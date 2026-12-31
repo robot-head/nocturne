@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Nocturne — A certificate-checked modal framekernel in Vesper. Read the architecture and formal design manuscript.">
+  <meta name="theme-color" content="#0c1524">
+  <title>Nocturne · A Modal Framekernel in Vesper</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1321; --panel:#121e31; --line:#29374b; --ink:#f4f5fa; --muted:#a8b5c8; --accent:#67e8d4; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { margin:0; background:radial-gradient(ellipse at 72% 7%,#183245 0%,transparent 36%),var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+    a:focus-visible, summary:focus-visible { outline:3px solid var(--accent); outline-offset:5px; }
+    .wrap { max-width:1150px; margin:auto; padding:0 30px; }
+    header { border-bottom:1px solid var(--line); }
+    .nav { display:flex; justify-content:space-between; align-items:center; min-height:76px; gap:1rem; }
+    .brand { color:var(--ink); display:flex; gap:12px; align-items:center; font-weight:700; letter-spacing:.03em; }
+    .mark { width:30px; height:30px; border:1px solid var(--accent); border-radius:8px; display:grid; place-items:center; color:var(--accent); font-size:20px; }
+    nav {display:flex; gap:1.5rem; flex-wrap:wrap; justify-content:flex-end; font-size:.92rem; }
+    nav a {color:var(--muted)}
+    .hero { display:grid; grid-template-columns:1.28fr .72fr; align-items:center; gap:70px; padding:84px 0 70px; }
+    .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.17em; font:700 .74rem/1.4 ui-monospace,SFMono-Regular,monospace; }
+    h1,h2,h3 { line-height:1.16; margin:0 0 15px; letter-spacing:-.025em; }
+    h1 { font-family:Georgia,"Times New Roman",serif; font-size:clamp(3.1rem,6vw,6.2rem); font-weight:500; letter-spacing:-.06em; margin:12px 0 18px; }
+    .sub { display:block; font:500 clamp(1.42rem,2.7vw,2.25rem)/1.25 Georgia,"Times New Roman",serif; color:#d9e6f4; letter-spacing:-.03em; }
+    .lede { max-width:650px; margin:24px 0; font-size:1.07rem; color:#b5c2d5; }
+    .actions { display:flex; gap:12px; flex-wrap:wrap; margin:28px 0 22px; }
+    .button { padding:13px 20px; border:1px solid var(--line); border-radius:8px; font-weight:650; color:var(--ink); display:inline-flex; align-items:center; gap:8px; background:#172337; }
+    .button.primary { background:var(--accent); color:#08222b; border-color:var(--accent); }
+    .button:hover { text-decoration:none; filter:brightness(1.07); }
+    .stats { display:flex; align-items:center; flex-wrap:wrap; gap:18px; color:var(--muted); font-size:.83rem; margin-top:25px; }
+    .stats span+span { border-left:1px solid var(--line); padding-left:18px; }
+    .cover { display:block; position:relative; padding:15px; background:#1b2b3d88; border:1px solid #395369; border-radius:14px; box-shadow:0 26px 60px #0006; }
+    .cover img { width:100%; display:block; border-radius:3px; background:#fff; }
+    .cover small { display:block; margin-top:10px; color:#b4c4d2; font:500 .72rem ui-monospace,monospace; text-align:center; text-transform:uppercase; letter-spacing:.12em; }
+    section { padding:48px 0 56px; border-top:1px solid var(--line); }
+    h2 { font-family:Georgia,"Times New Roman",serif; font-size:clamp(1.9rem,4vw,2.8rem); font-weight:500; }
+    .intro { color:var(--muted); max-width:760px; margin:0 0 26px; }
+    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+    .card { border:1px solid var(--line); background:var(--panel); padding:24px; border-radius:12px; }
+    .card .num {color:var(--accent);font:600 .76rem ui-monospace,monospace; letter-spacing:.07em;}
+    .card h3 { font-size:1.14rem; margin:15px 0 8px; }
+    .card p { color:var(--muted); margin:0; font-size:.95rem; }
+    .toc { display:grid; gap:15px; }
+    .part { padding:22px 25px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+    .part h3 { color:var(--accent); text-transform:uppercase; letter-spacing:.1em; font:600 .75rem/1.5 ui-monospace,monospace; margin:0 0 13px; }
+    .chapter { display:grid; grid-template-columns:2.2rem 1fr auto; gap:10px; align-items:baseline; padding:10px 0; border-top:1px solid #28374b; color:var(--ink); }
+    .chapter span:first-child { font:600 .83rem ui-monospace,monospace; color:var(--muted); }
+    .chapter span:last-child { color:var(--accent); font-size:.85rem; }
+    .chapter:hover { text-decoration:none; color:var(--accent); }
+    .reader { border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--panel); }
+    .reader-head { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; gap:16px; flex-wrap:wrap; color:var(--muted); font-size:.88rem; }
+    .reader iframe { border:0; display:block; width:100%; height:78vh; min-height:480px; background:#fff; }
+    footer { padding:35px 0; color:var(--muted); border-top:1px solid var(--line); font-size:.85rem; }
+    footer .wrap { display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; }
+    @media(max-width:800px){ .hero{grid-template-columns:1fr; gap:35px;padding:50px 0;} .cover{max-width:360px;margin:auto;} .grid{grid-template-columns:1fr;} .wrap{padding:0 20px;} .stats{gap:9px;} .stats span+span{padding-left:9px;} .reader iframe{height:65vh; min-height:360px;} }
+    @media(max-width:480px){nav{gap:.8rem;font-size:.79rem;} .nav{min-height:65px;} .brand{font-size:.92rem;} .mark{width:26px;height:26px;} .chapter{grid-template-columns:1.7rem 1fr auto;gap:8px;font-size:.87rem;}.part{padding:16px;} .chapter span:last-child{font-size:.74rem;} .stats{font-size:.76rem;} }
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto;}}
+  </style>
+</head>
+<body>
+<header><div class="wrap nav"><a class="brand" href="#top"><span class="mark" aria-hidden="true">☾</span> Nocturne</a><nav aria-label="Site navigation"><a href="#architecture">Architecture</a><a href="#contents">Contents</a><a href="https://github.com/robot-head/nocturne">GitHub ↗</a></nav></div></header>
+<main id="top" class="wrap">
+  <div class="hero">
+    <div>
+      <div class="eyebrow">Architecture monograph · December 2026</div>
+      <h1>Nocturne<span class="sub">A Certificate-Checked Modal Framekernel in Vesper</span></h1>
+      <p class="lede">An operating system architecture and formal-design manuscript exploring modal ownership, scoped memory, lexical effects, asynchronous I/O, and certificate-checked execution across a complete Vesper system.</p>
+      <div class="actions"><a class="button primary" href="nocturne.pdf">Read the manuscript ↗</a><a class="button" href="nocturne.pdf" download>Download PDF ↓</a><a class="button" href="https://github.com/robot-head/nocturne/blob/main/nocturne-vesper-os-manuscript.typ">Typst source ↗</a></div>
+      <div class="stats"><span>47 pages</span><span>12 chapters</span><span>77 references</span><span>Typst 0.15.1</span></div>
+    </div>
+    <a class="cover" href="nocturne.pdf" aria-label="Open the Nocturne manuscript PDF"><img src="cover.png" alt="First page of the Nocturne manuscript" width="827" height="1170"><small>Open manuscript · PDF</small></a>
+  </div>
+  <section id="architecture" aria-labelledby="architecture-title">
+    <div class="eyebrow">The design</div><h2 id="architecture-title">A system built around explicit obligations</h2>
+    <p class="intro">The manuscript proposes a certificate-checked framekernel spanning hardware state, service isolation, user-space workflows, and deterministic proof replay. It is an architectural specification and research design, not a claim of a released, independently verified operating system.</p>
+    <div class="grid">
+      <article class="card"><span class="num">01 / NUCLEUS</span><h3>Modal ownership and scoped memory</h3><p>Linear capabilities, field-level loans, scoped regions, and explicit effects model ownership and hardware-facing state.</p></article>
+      <article class="card"><span class="num">02 / EXECUTION</span><h3>Structured effects and I/O</h3><p>Continuation fission, escrow, graded resource budgets, and capability boundaries articulate asynchronous execution and extensibility.</p></article>
+      <article class="card"><span class="num">03 / SYSTEM</span><h3>A cohesive user space</h3><p>Vesh, Astral, VesperGlass and Lumen extend the design to shell pipelines, packages, desktop composition and browser isolation.</p></article>
+    </div>
+  </section>
+  <section id="contents" aria-labelledby="contents-title"><div class="eyebrow">Reader navigation</div><h2 id="contents-title">Contents</h2><p class="intro">Open a chapter directly in the full manuscript PDF.</p><div class="toc">
+    <article class="part"><h3>Part I · Foundations, Motivation, and Architectural Synthesis</h3><a class="chapter" href="nocturne.pdf#page=4"><span>01</span><span>The Post-Rust Operating System Design Space</span><span>↗</span></a></article>
+    <article class="part"><h3>Part II · The Modal Nucleus: Ownership, Capabilities, and Hardware State</h3><a class="chapter" href="nocturne.pdf#page=9"><span>02</span><span>Four-Axis Modal Ownership and Capability Derivation</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=13"><span>03</span><span>Polymorphic Memory Translation, Quotients, and Scoped Regions</span><span>↗</span></a></article>
+    <article class="part"><h3>Part III · Execution, Graded Extensibility, and Asynchronous I/O</h3><a class="chapter" href="nocturne.pdf#page=18"><span>04</span><span>Lexical Effect Kernel Loop, Resource Budgets, and Extensible Policies</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=22"><span>05</span><span>Continuation Fission, Coordinated I/O, and Foreign Driver Envelopes</span><span>↗</span></a></article>
+    <article class="part"><h3>Part IV · User-Space Environment: Capability Shell, Package Manager, Desktop, and Browser</h3><a class="chapter" href="nocturne.pdf#page=26"><span>06</span><span>Vesh: Capability-Typed, Speculative, and Parallel Dataflow Shell</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=28"><span>07</span><span>Astral: Functional Content-Addressed and Proof-Carrying System Management</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=31"><span>08</span><span>VesperGlass: Minimal-TCB Choreographed Compositor and Modal Reactive Desktop</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=34"><span>09</span><span>Lumen: Capability-Compartmentalized and Verified Web Browser</span><span>↗</span></a></article>
+    <article class="part"><h3>Part V · Distributed CXL Pods, Mechanized Proofs, and Build Governance</h3><a class="chapter" href="nocturne.pdf#page=38"><span>10</span><span>State-Partitioned CXL Single-System Image via Chorus</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=40"><span>11</span><span>End-to-End Verification, Logical Clocks, and Build Governance</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=43"><span>12</span><span>References</span><span>↗</span></a></article>
+  </div></section>
+  <section id="read" aria-labelledby="reader-title"><div class="eyebrow">Complete manuscript</div><h2 id="reader-title">Read online</h2><div class="reader"><div class="reader-head"><span>PDF edition · December 2026</span><a href="nocturne.pdf">Open in full screen ↗</a></div><iframe src="nocturne.pdf#view=FitH" title="Nocturne manuscript PDF reader" loading="lazy"></iframe></div><p class="intro" style="margin-top:14px;font-size:.9rem">If your browser does not display embedded PDFs, <a href="nocturne.pdf">open the manuscript directly</a> or download it. </p></section>
+</main>
+<footer><div class="wrap"><span>Nocturne Architecture Group · December 2026</span><span><a href="https://github.com/robot-head/nocturne">Repository</a> · <a href="nocturne_vesper_os_manuscript_typ.txt" download>Original source</a> · <a href="https://github.com/robot-head/vesper">Vesper language</a></span></div></footer>
+</body>
+</html>
