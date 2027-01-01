@@ -1,0 +1,130 @@
+{
+  "abi": "vesper.native.export-abi/2",
+  "library": "rv",
+  "types": {},
+  "functions": [
+    {
+      "name": "boot_entry",
+      "symbol": "vesper_rv_boot_entry",
+      "params": [
+        {
+          "name": "pfn",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "harts",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "Virt"
+      ]
+    },
+    {
+      "name": "prepare",
+      "symbol": "vesper_rv_prepare",
+      "params": [
+        {
+          "name": "tables",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "text_end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "ro_end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "guard",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "Virt"
+      ]
+    }
+  ],
+  "runtime": {
+    "seq_new": "vesper_rv_seq_new",
+    "seq_free": "vesper_rv_seq_free",
+    "live_allocations": "vesper_rv_live_allocations"
+  },
+  "foreign": [
+    {
+      "name": "Virt",
+      "handler": "direct",
+      "symbols": [
+        "board_flush",
+        "board_pte",
+        "capsule_text",
+        "console",
+        "disk_capability",
+        "disk_read",
+        "disk_reset",
+        "disk_write",
+        "enter_user",
+        "install_pte",
+        "pmp_exchange",
+        "queue_address",
+        "queue_load",
+        "queue_store",
+        "timebase"
+      ]
+    }
+  ]
+}

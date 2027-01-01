@@ -1,0 +1,48 @@
+{
+  "abi": "vesper.native.export-abi/2",
+  "library": "bootsh",
+  "types": {},
+  "functions": [
+    {
+      "name": "session",
+      "symbol": "vesper_bootsh_session",
+      "params": [
+        {
+          "name": "isa",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "InitialTask"
+      ]
+    }
+  ],
+  "runtime": {
+    "seq_new": "vesper_bootsh_seq_new",
+    "seq_free": "vesper_bootsh_seq_free",
+    "live_allocations": "vesper_bootsh_live_allocations"
+  },
+  "foreign": [
+    {
+      "name": "InitialTask",
+      "handler": "direct",
+      "symbols": [
+        "frame_byte",
+        "invoke",
+        "set_frame_byte"
+      ]
+    }
+  ]
+}

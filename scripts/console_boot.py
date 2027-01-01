@@ -10,6 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from boot_abi import verify as verify_abi
 from capsule import TARGETS, capsule
 from native import Library, compile_object
 import ports
@@ -194,6 +195,8 @@ def main():
                 if result:
                     sys.stdout.buffer.write(result)
                 continue
+            if args.mode == "test":
+                verify_abi(work, arch)
             transcript = session_test(arch, image, args.harts)
             if args.mode == "build" or args.output:
                 export(work, (args.output or ROOT/"build/console")/arch, arch,

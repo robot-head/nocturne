@@ -1,0 +1,126 @@
+{
+  "abi": "vesper.native.export-abi/2",
+  "library": "hal",
+  "types": {},
+  "functions": [
+    {
+      "name": "boot_entry",
+      "symbol": "vesper_hal_boot_entry",
+      "params": [
+        {
+          "name": "pfn",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "Board"
+      ]
+    },
+    {
+      "name": "prepare",
+      "symbol": "vesper_hal_prepare",
+      "params": [
+        {
+          "name": "tables",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "start",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "text_end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "ro_end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "guard",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "Board"
+      ]
+    }
+  ],
+  "runtime": {
+    "seq_new": "vesper_hal_seq_new",
+    "seq_free": "vesper_hal_seq_free",
+    "live_allocations": "vesper_hal_live_allocations"
+  },
+  "foreign": [
+    {
+      "name": "Board",
+      "handler": "direct",
+      "symbols": [
+        "architecture",
+        "capsule_text",
+        "install",
+        "invalidate",
+        "overlay_supported",
+        "poll_byte",
+        "put_byte",
+        "read_overlay",
+        "run_user",
+        "stop_bad_mapping",
+        "write_overlay"
+      ]
+    }
+  ]
+}
