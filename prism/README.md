@@ -167,3 +167,7 @@ JSON diagnostics as well. A byte result can write a binary file or
 pipe directly. Data returned to a terminal must pass the Conduit
 printable-text check. The generated targets and their Lean witnesses
 are separately checked by `sh scripts/test-prism.sh`.
+
+`net-cap` lists session origins and protocols, with an optional
+`--origin` filter. `fetch` streams the body of a successful brokered GET.
+See [Lumen](../lumen/) for the public HTTPS and explicit loopback grants.

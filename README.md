@@ -100,7 +100,7 @@ checkout to avoid fetching the standard library.
 
 ## Conduit, Vesh and Prism
 
-The Linux host adapters require CPython 3.11+, the `blake3` package, a host C linker, the
+The Linux host adapters require CPython 3.11+, the [Python dependencies](tools/requirements.txt), a host C linker, the
 Vesper compiler and its matching source tree. The first invocation
 builds the Vesper libraries in `build/native`. Set `VESPER_SOURCE` to
 reuse an existing checkout at the revision in `tools/vesper.rev`.
@@ -119,6 +119,10 @@ for typed pipes, diagnostics, jobs and transaction examples. See also
 the [live cards](brand/), [sealed data pages](services/conduit/),
 [Chorus control lane](services/control/), [directory grants](services/wallet/)
 and [Oxbow volume commands](services/oxbow/).
+
+[Lumen](lumen/) provides the origin-bound network broker for `fetch` and
+`net-cap`. Network access starts disabled. Run `sh scripts/test-lumen.sh` to
+check the origin and capsule rules and exercise the loopback transports.
 
 ## VesperGlass and Folio
 

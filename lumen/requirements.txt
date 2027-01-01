@@ -1,0 +1,4 @@
+# Linux host adapters. The Vesper renderer and origin packages have no socket imports.
+aioquic==1.11.0
+h11==0.16.0
+wsproto==1.3.2

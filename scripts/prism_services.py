@@ -9,7 +9,11 @@ from wallet import Right
 
 class Services:
     def __init__(self, stack, args):
-        self.store = self.vault = self.grafts = None
+        self.store = self.vault = self.grafts = self.network = None
+        if any(getattr(args, key, None) for key in ("net_origin", "local_origin", "http3",
+                                                   "credential_url", "allow_frame")):
+            from lumen_network import bind
+            self.network = bind(args)
         if args.store:
             from astral_store import Store
             self.store = stack.enter_context(Store(args.store))
@@ -30,6 +34,15 @@ class Services:
 
     def dispatch(self, runtime, stage, source, run):
         args = stage.args
+        if stage.name in ("net-cap", "fetch") and self.network and stage.wallet.rights == Right.NETWORK:
+            from lumen_origin import Denied
+            try:
+                if stage.name == "net-cap":
+                    return Stream.raw(encode(self.network.inspect(args.get("origin"))))
+                return Stream.raw(self.network.fetch(args["arg_url"], token=args.get("token"),
+                                                     check=run.task.check))
+            except Denied:
+                raise CliDiag("E_NETWORK", stage.offset, "network request declined") from None
         if stage.name in ("astral", "try") and self.store and stage.wallet.rights == Right.STORE:
             from prism_astral import command
             return command(self.store, runtime, stage, source, run)

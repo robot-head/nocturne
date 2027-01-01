@@ -32,3 +32,41 @@ their callers run in a trusted host process.
 
 Run the compiler, linearity, replay and host checks with
 `sh scripts/test-lumen.sh` from the repository root.
+
+## Network broker
+
+Install the [host dependencies](../tools/requirements.txt). Grant an exact
+origin for a single session. The following inspection performs no DNS lookup.
+
+~~~sh
+bin/prism --net-origin https://example.org net-cap
+bin/vesh --net-origin https://example.org -c 'net-cap [@net=api_grant]'
+~~~
+
+With a server you control on port 8080, these commands fetch a response
+body. A missing binding or a nonmatching stage grant stops the request.
+
+~~~sh
+bin/prism --local-origin http://127.0.0.1:8080 fetch http://127.0.0.1:8080/
+bin/vesh --local-origin http://127.0.0.1:8080 -c 'fetch [@net=api_grant] "http://127.0.0.1:8080/"'
+~~~
+
+Repeat `--net-origin` as needed. Supply `--http3 ORIGIN` for HTTP/3 on a
+granted HTTPS origin. HTTP/1.1 and HTTP/3 verify the name on the certificate.
+Cleartext HTTP is limited to explicit loopback grants. The broker pins one
+address through both OPTIONS and the data request. It declines mixed
+public and private DNS answers, redirects, automatic retries, cookies,
+response compression and bodies over 4 MiB. It never consults proxy variables.
+An optional Vesh secret token requires `--credential-url` with the complete
+HTTPS URL. Neither logs nor grant inspection echo tokens. For embedded pages,
+`--allow-frame SOURCE_ORIGIN EXACT_URL` permits that particular iframe on
+an already granted origin.
+
+The host [broker](../scripts/lumen_network.py) exchanges request and
+completion identifiers through the [Vesper Chorus](../services/rendezvous/)
+three-party projection. The Python transport handles the byte stream.
+Cross-origin reads require CORS. Binary POST and credentialed requests
+preflight before sending data. WebSockets send one binary message and
+receive one response per grant. There is no general-purpose socket in the
+renderer. The loopback suite creates a temporary CA and leaf certificate
+and exercises both TLS and QUIC with certificate verification enabled.

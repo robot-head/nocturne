@@ -76,6 +76,16 @@ def sysinfo(wallet, *, machine=False, **context):
 
 
 def add_grants(parser):
+    parser.add_argument("--net-origin", action="append", metavar="ORIGIN",
+                        help="allow one exact public HTTPS origin")
+    parser.add_argument("--local-origin", action="append", metavar="ORIGIN",
+                        help="allow an explicit test origin on 127.0.0.1 or [::1]")
+    parser.add_argument("--http3", action="append", metavar="ORIGIN",
+                        help="use HTTP/3 for an already granted HTTPS origin")
+    parser.add_argument("--credential-url", action="append", metavar="URL",
+                        help="allow a secret bearer at one exact granted HTTPS URL")
+    parser.add_argument("--allow-frame", action="append", nargs=2, metavar=("ORIGIN", "URL"),
+                        help="allow one exact cross-origin iframe within the origin grants")
     parser.add_argument("--grafts", metavar="DIR", help="install policy grafts in this Astral store")
     parser.add_argument("--store", metavar="DIR", help="delegate an initialized Astral store")
     parser.add_argument("--vault", metavar="DIR", help="delegate a private Vault directory")
@@ -91,6 +101,8 @@ def add_grants(parser):
 @contextmanager
 def open_wallet(args):
     services = Right(0)
+    if getattr(args, "net_origin", None) or getattr(args, "local_origin", None):
+        services |= Right.NETWORK
     if getattr(args, "store", None):
         services |= Right.STORE
     if getattr(args, "grafts", None):
