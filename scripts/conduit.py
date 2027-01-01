@@ -57,11 +57,16 @@ def viewport(columns, rows):
 
 
 class Session:
-    def __init__(self, columns=80, rows=24):
+    def __init__(self, columns=80, rows=24, *, deliver=None):
         self._lock = Lock()
         self._channel = secrets.randbits(64) or 1
         self._state = viewport(columns, rows)
         self._core = control_engine()
+        self._deliver = deliver
+
+    @property
+    def receipt(self):
+        return self._state
 
     @property
     def sequence(self):
@@ -85,6 +90,8 @@ class Session:
             state = self._core.call("exchange", self._channel, self._state, message)
             if not state:
                 raise ValueError("control transition denied")
+            if self._deliver is not None and self._deliver(message) != state:
+                raise ValueError("Conduit peer did not acknowledge the transition")
             self._state = state
             return number
 

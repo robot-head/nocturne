@@ -37,7 +37,11 @@ COLUMNS = '"@nocturne/prism-columns" = { version = "^0.1", path = "../../../pris
 
 
 def plan(text):
-    checked = Compiler(Wallet()).compile(text)
+    return stream_pipeline(Compiler(Wallet()).compile(text))
+
+
+def stream_pipeline(checked):
+    """Restrict a checked program to a single closed numeric stream."""
     if len(checked.body) != 1 or not isinstance(checked.body[0], Pipeline):
         raise CliDiag("E_BUILD", 0, "expected a single streaming pipeline")
     pipe = checked.body[0]

@@ -28,6 +28,10 @@ Each dimension ranges from 1 to 8192.
 A decision acknowledges a prompt. The owner must separately supply the
 corresponding grant. This protocol carries no capability objects.
 
+The [Linux worker](../conduit/#separate-producer-and-terminal-processes)
+replays these transitions at both ends of its own control socket. The
+worker checks the sequence and applies job control before responding.
+
 Run `sh scripts/test-control.sh` to check both packages, replay the
 exchange, explore asynchronous interleavings, and reject a discarded
 endpoint. Vesper's current lint report excludes trait methods. The test

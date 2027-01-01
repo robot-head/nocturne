@@ -56,6 +56,32 @@ are occupied.
 
 ## Separate producer and terminal processes
 
+Run a numeric Vesh pipeline in a separate StageWorker on Linux.
+
+```sh
+printf 'ababa\n' | bin/conduit --stage 'vscan aba |>> vrel --count --sum=offset'
+```
+
+The command prints `{"count":2,"sum":2}`. Both ends compile the
+same single `vscan` pipeline with optional `vrel` stages and agree on
+the output schema before accepting data. The worker has an empty Vesh
+wallet. It reads stdin and posts numeric tables or redacted diagnostics
+through the data socket. Its stdout and stderr go to the null device.
+The host renders JSON from the validated mapping. As with the local
+adapter, Python and the native libraries belong to the trusted host.
+The empty wallet restricts Vesh operations, without sandboxing Python.
+
+[Stage](../../scripts/conduit_stage.py) exposes `frames.receive()` and
+`session.request()` independently. Each end checks the numbered
+[Chorus transition](../control/) locally. The host commits a request
+only after matching the worker's receipt on a second socket. Suspend
+and prompt pause execution at job checkpoints. Resume or a prompt
+decision releases it. Secure attention cancels the group. No request
+installs a grant. A borrowed or queued data page can survive a pause.
+The [worker tests](../../scripts/test_conduit_stage.py) exercise the
+control lane while all page credits are in use and during a blocked
+stdin read.
+
 [The Linux transport](../../scripts/conduit_ipc.py) connects one sender
 and one in-order receiver over an inherited Unix `SOCK_SEQPACKET`
 socket pair. A data packet contains `NCP1`, the little-endian u64

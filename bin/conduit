@@ -14,7 +14,18 @@ def main():
     mode.add_argument("--boot", action="store_true")
     mode.add_argument("--legacy", action="store_true", help="filter untrusted terminal data from stdin")
     mode.add_argument("--text", action="store_true", help="validate one complete UTF-8 frame from stdin")
+    mode.add_argument("--stage", metavar="VESH",
+                      help="run a numeric vscan/vrel pipeline in a separate worker")
     args = parser.parse_args()
+    if args.stage is not None:
+        from conduit_stage import Stage
+        from prism_schema import CliDiag
+        try:
+            with Stage(args.stage) as stage:
+                return stage.display(sys.stdout.buffer, sys.stderr.buffer)
+        except CliDiag as exc:
+            print(f"conduit: {exc.code} at byte {exc.at}", file=sys.stderr)
+            return 2
     with DataLane() as lane:
         if args.legacy:
             shim = Legacy()
@@ -28,7 +39,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except (ValueError, OSError) as exc:
         print(f"conduit: {exc}", file=sys.stderr)
         sys.exit(1)
