@@ -5,9 +5,17 @@ from enum import IntFlag
 from fnmatch import fnmatchcase
 from functools import lru_cache
 import os
+import errno
 
 import local_library
 import oxbow
+
+
+@dataclass(frozen=True, slots=True)
+class FileVersion:
+    inode: int
+    mode: int
+    data: bytes
 
 
 class Right(IntFlag):
@@ -148,6 +156,32 @@ class Wallet:
     def read(self, path):
         with self._at(path, RO) as (image, target):
             return image.read(target)
+
+    def read_version(self, path):
+        """A value snapshot that carries no directory or file handle."""
+        with self._at(path, RO) as (image, target):
+            entry = image.stat(target)
+            return FileVersion(entry.inode, entry.mode, image.read(target))
+
+    def save(self, path, data, expected):
+        """Compare and replace under the directory pin. None means create only."""
+        if expected is not None and type(expected) is not FileVersion:
+            raise TypeError("expected an Oxbow file version")
+        if type(data) is not bytes:
+            raise TypeError("expected immutable file contents")
+        with self._at(path, RO) as (image, target):
+            try:
+                entry = image.stat(target)
+            except FileNotFoundError:
+                current = None
+            else:
+                current = FileVersion(entry.inode, entry.mode, image.read(target))
+            if current != expected:
+                raise OSError(errno.ESTALE, "file changed since open")
+            mode = current.mode if current else oxbow.READ | oxbow.WRITE
+            self._authorize(self.rights, ALL, Right.TRUNCATE if current else Right.CREATE)
+            image.write(target, data, mode)
+            return FileVersion(image.stat(target).inode, mode, data)
 
     def write(self, path, data, *, mode=oxbow.READ | oxbow.WRITE):
         with self._at(path, Right.LOOKUP) as (image, target):

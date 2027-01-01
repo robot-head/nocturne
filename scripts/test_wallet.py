@@ -21,6 +21,45 @@ class WalletTests(unittest.TestCase):
         self.fs.write("outside/data", b"private")
         self.wallet = Wallet.attach(self.fs, "docs", DIRECTORY)
 
+    def test_save_guard(self):
+        entry = self.wallet.save("file", b"one", None)
+        self.assertEqual(self.wallet.read_version("file"), entry)
+        with self.assertRaises(PermissionError):
+            self.wallet.project(RO, RO).save("file", b"oops", entry)
+        for stale in [None, self.wallet.save("other", b"one", None)]:
+            with self.assertRaises(OSError) as caught:
+                self.wallet.save("file", b"oops", stale)
+            self.assertEqual(caught.exception.errno, errno.ESTALE)
+        newer = self.wallet.save("file", b"two", entry)
+        with self.assertRaises(OSError):
+            self.wallet.save("file", b"oops", entry)
+        self.assertEqual(self.wallet.read_version("file"), newer)
+        self.wallet.remove("file")
+        with self.assertRaises(OSError):
+            self.wallet.save("file", b"oops", newer)
+        self.wallet.write("file", b"two", mode=7)
+        self.assertEqual(self.wallet.save("file", b"three", self.wallet.read_version("file")).mode, 7)
+        self.assertEqual(self.wallet.stat("file").mode, 7)
+
+    def test_writers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        start = self.wallet.save("data", b"old", None)
+        ready = Barrier(4)
+
+        def compete(i):
+            ready.wait()
+            try:
+                return self.wallet.save("data", bytes([i]), start)
+            except OSError as exc:
+                if exc.errno != errno.ESTALE:
+                    raise
+                return None
+
+        with ThreadPoolExecutor(4) as pool:
+            wins = list(filter(None, pool.map(compete, range(4))))
+        self.assertEqual(wins, [self.wallet.read_version("data")])
+
     def test_rights(self):
         for parent in range(64):
             for ask in range(64):
