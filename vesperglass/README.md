@@ -25,7 +25,7 @@ host account and wallet. A plain launch grants no directory.
 
 A command ending in a nonempty Prism table opens a grid. The text
 transcript stays available. For example, mount the project below and
-enter `prism lsd` or `vscan fn < evening.ves` in Conduit.
+enter `prism lsd [@cwd=cwd]` or `vscan fn < evening.ves` in Conduit.
 
 Use the arrow keys, wheel, Page Up, Page Down, Home or End to move.
 Click a cell or navigate to it to select its text for X-Ray. Enter or
@@ -71,7 +71,8 @@ A large read-only SumTree can be streamed independently of that log.
 | Click a dock icon | Show or hide the app. The session keeps its document |
 | Ctrl+Q | Quit. A modified document requires a second request |
 | Tab in Conduit | Complete from the active schema and wallet |
-| Ctrl+C in Conduit | Interrupt the foreground job |
+| Ctrl+C in Conduit | Interrupt the foreground job, including while paused |
+| Ctrl+Z in Conduit | Pause at a checkpoint or resume the foreground job |
 | Ctrl+G in Conduit | Toggle the last table and its transcript |
 | Enter on a table | Cycle the sort order for the current column |
 | Ctrl+L in Lumen | Select the location. Enter opens an address and Escape stops navigation |

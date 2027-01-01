@@ -70,6 +70,22 @@ The host worker pool uses cooperative checkpoints and joins cancelled
 workers before releasing their pages. The separate linear controller
 above handles device queues in Vesper.
 
+### Suspending a command in GlassTerm
+
+Ctrl+Z sends a suspend request on the [Chorus control lane](../control/).
+A second Ctrl+Z resumes the job. The command and its joined workers
+park at checkpoints after the matching receipt. The prompt shows
+**Pausing** until a worker parks. In-flight calls can finish, including
+an atomic publication that has already started. A paused job still
+consumes its wall-clock deadline. Window resizing stays available.
+
+Ctrl+C wakes paused workers and interrupts an outstanding `await_job`.
+Vesh waits for those workers to stop before releasing uncommitted
+Oxbow layers. Each `adopt_daemon` transfers its worker to the session
+supervisor, outside the foreground pause. Closing the session reaps
+these workers too. Run `python3 scripts/test_glass_jobs.py` to check
+receipts, cancellation, deadline expiry and rollback.
+
 ### Directory grants and rollback
 
 ```sh

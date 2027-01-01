@@ -22,6 +22,7 @@ class ConsoleApp:
         self.stamp = self.state = None
         self.counter = 0
         self.grid = None
+        self.waiting = False
 
     def _sync_table(self):
         current = self.console.table
@@ -44,7 +45,8 @@ class ConsoleApp:
     def version(self):
         t = self.console
         self._sync_table()
-        value = (t.tape.revision, t.serial, self.chosen, self.grid.version if self.grid else 0)
+        value = (t.tape.revision, t.serial, self.chosen, self.grid.version if self.grid else 0,
+                 bool(t.control.waiting))
         if value != self.stamp:
             self.counter += 1
             self.stamp = value
@@ -56,6 +58,9 @@ class ConsoleApp:
             self.chosen = self.drag = None
         self._sync_table()
         changed = self.grid is not None and self.grid.poll()
+        waiting = bool(self.console.control.waiting)
+        changed |= self.waiting != waiting
+        self.waiting = waiting
         return changed or result is not None or self.console.tape.revision != self.displayed
 
     def badge(self):
@@ -101,6 +106,8 @@ class ConsoleApp:
     def key(self, key, ctrl, shift):
         term = self.console
         self._sync_table()
+        if ctrl and key == "z":
+            return term.suspend()
         if ctrl and key == "g" and self.grid:
             self.chosen = self.drag = self.state = None
             self.grid.show(not self.grid.visible)
@@ -236,7 +243,15 @@ class ConsoleApp:
         x = base+14
         count = int((box.x+box.w-23-x)//advance)
         start = max(0, t.cursor-count+1)
-        value = "Running…" if t.busy else t.line[start:start+count]
+        value = t.line[start:start+count]
+        if t.busy:
+            value = "Running…   Ctrl+Z  Pause"
+            if t.control.paused:
+                state = "Paused" if t.control.waiting else "Pausing…"
+                value = state+"   Ctrl+Z  Resume"
+            elif t.control.interrupted:
+                value = "Stopping…"
+            value = value[:count]
         mono(scene, x, bottom+29, value, FAINT if t.busy else MOON, size)
         if self.grid and not t.line and box.w >= 350:
             label(scene, box.x+box.w-103, bottom+29, "Ctrl+G   Table", MUTED, 12)

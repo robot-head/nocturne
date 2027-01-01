@@ -3,7 +3,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass
-from threading import Event, Lock
+from threading import Lock
 from unicodedata import category
 
 from conduit import DataLane, Operation, Session, viewport
@@ -13,7 +13,7 @@ from prism_schema import CliDiag
 from prism_services import Services
 from vesh_complete import Sample, candidates, lex
 from vesh_history import History
-from vesh_runtime import Runtime
+from vesh_runtime import JobControl, Runtime
 from vesh_syntax import Kind
 
 LINE = 4096
@@ -100,7 +100,7 @@ class Console:
         self.line = ""
         self.cursor = self.scroll = 0
         self.serial = 1
-        self.cancel = Event()
+        self.control = JobControl()
         self.future = None
         self.table = None
         self.selection = None
@@ -136,6 +136,15 @@ class Console:
     @property
     def busy(self):
         return self.future is not None
+
+    def suspend(self):
+        if not self.busy or self.future.done() or self.control.interrupted:
+            return False
+        hold = not self.control.paused
+        self.session.request(Operation.SUSPEND if hold else Operation.RESUME)
+        self.control.pause(hold)
+        self.serial += 1
+        return True
 
     def replace(self, start, end, text):
         if self.busy or self.runtime.exit:
@@ -195,7 +204,11 @@ class Console:
 
     def _run(self, line):
         try:
-            self.runtime.run(line, cancel=self.cancel)
+            self.terminal.checkpoint = lambda: self.runtime.foreground.check()
+            try:
+                self.runtime.run(line, control=self.control)
+            finally:
+                self.terminal.checkpoint = None
             return 0
         except CliDiag as err:
             self.terminal.error(err)
@@ -214,7 +227,7 @@ class Console:
             echo = "…"
         self.clear_table()
         self.tape.put(echo+"\n", "prompt")
-        self.cancel = Event()
+        self.control = JobControl()
         self.future = self.worker.submit(self._run, line)
 
     def poll(self, *, wait=False):
@@ -223,18 +236,24 @@ class Console:
         task, self.future = self.future, None
         try:
             status = task.result()
-            if status == 0 and not self.cancel.is_set():
+            if status == 0 and not self.control.interrupted:
                 self.table = self.terminal.take()
                 if self.table is not None:
                     self.serial += 1
             return status
         finally:
             self.terminal.clear()
+            # A pause may race the last checkpoint. Retire the receipt
+            # before another command can acquire this session.
+            if self.control.paused:
+                self.session.request(Operation.RESUME)
+                self.control.pause(False)
+            self.serial += 1
 
     def interrupt(self):
         cols, rows = self.session.dimensions
         self.session.request(Operation.ATTENTION)
-        self.cancel.set()
+        self.control.interrupt()
         self._close_session()
         self.session = Session(cols, rows)
         if not self.busy:
@@ -242,7 +261,7 @@ class Console:
         self.tape.put("^C\n", "note")
 
     def close(self):
-        self.cancel.set()
+        self.control.interrupt()
         self._stack.close()
 
     def __enter__(self):

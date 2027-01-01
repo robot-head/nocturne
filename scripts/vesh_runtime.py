@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import errno
 import os
 import re
-from threading import Event, Lock
+from threading import Condition, Event, Lock, TIMEOUT_MAX
 from time import monotonic_ns
 
 from identity import sysinfo
@@ -68,6 +68,56 @@ class Stopped(CliDiag):
     """Cancellation leaves a worker through cleanup, never through a data pipe."""
 
 
+class JobControl:
+    """One foreground command and its joined tasks, independent of the data lane."""
+
+    def __init__(self):
+        self.changed = Condition()
+        self.paused = False
+        self.interrupted = False
+        self.waiting = 0
+
+    def pause(self, held):
+        with self.changed:
+            self.paused = held
+            self.changed.notify_all()
+
+    def interrupt(self):
+        with self.changed:
+            self.interrupted = True
+            self.paused = False
+            self.changed.notify_all()
+
+    def release(self, task, *, retiring=False):
+        # A job leaves the foreground only through explicit adoption or
+        # retirement. An interrupted group cannot hand off another daemon.
+        with self.changed:
+            if self.interrupted and not retiring:
+                return False
+            task.control = None
+            self.changed.notify_all()
+            return True
+
+    def checkpoint(self, task):
+        with self.changed:
+            if self.paused:
+                self.waiting += 1
+                self.changed.notify_all()
+                try:
+                    while self.paused and task.control is self and not task.cancel.is_set():
+                        delay = None
+                        if task.deadline:
+                            remaining = task.deadline-monotonic_ns()
+                            if remaining <= 0:
+                                break
+                            delay = min(remaining, int(TIMEOUT_MAX)*1_000_000_000)/1_000_000_000
+                        self.changed.wait(delay)
+                finally:
+                    self.waiting -= 1
+            if self.interrupted and task.control is self:
+                task.cancel.set()
+
+
 @dataclass(repr=False)
 class Task:
     number: int
@@ -79,9 +129,13 @@ class Task:
     escrow: int = 0
     cache: int = 0
     status: str = "running"
+    control: JobControl | None = None
 
     def check(self):
         self.checkpoints += 1
+        group = self.control
+        if group is not None:
+            group.checkpoint(self)
         if self.cancel.is_set():
             raise Stopped("E_CANCEL", self.offset, "job cancelled")
         if self.deadline and monotonic_ns() >= self.deadline:
@@ -178,19 +232,19 @@ class Runtime:
             layer.close()
         self.layers.clear()
 
-    def run(self, text, *, cancel=None):
+    def run(self, text, *, cancel=None, control=None):
         compiler = Compiler(self.wallet, self.bindings)
         program = compiler.compile(text)
         if self.history is not None:
             self.history.append(program)
-        self.execute(program, cancel=cancel)
+        self.execute(program, cancel=cancel, control=control)
         self.bindings = compiler.bindings
 
-    def execute(self, program, *, cancel=None):
+    def execute(self, program, *, cancel=None, control=None):
         program.verify()
         if program.authority != self.wallet:
             raise CliDiag("E_CAP_DENIED", 0, "program belongs to a different wallet")
-        self.foreground = Task(0)
+        self.foreground = Task(0, control=control)
         if cancel is not None:
             self.foreground.cancel = cancel
         try:
@@ -259,6 +313,7 @@ class Runtime:
         try:
             with translate(statement.offset):
                 self._block(statement.body, layer, buffer)
+                self.foreground.check()
                 if keep:
                     report = self._diff(key, layer)
                     self.layers[key] = layer
@@ -320,12 +375,14 @@ class Runtime:
 
     def _parallel(self, first, second, mount, send):
         self.speculations += 1
-        task = Task(0, second.offset)
+        task = Task(0, second.offset, control=self.foreground.control)
         with Layer(mount) as snapshot:
             future = self.pool.submit(self._materialize, second, Run(task, snapshot))
             try:
                 self._foreground(first, mount, send)
-                send(future.result())
+                result = future.result()
+                self.foreground.check()
+                send(result)
             finally:
                 self._stop(Job(task, future, None))
 
@@ -347,6 +404,7 @@ class Runtime:
             if layer:
                 result = result.freeze(self.foreground.check)
                 if not run.discard and layer.diff():
+                    self.foreground.check()
                     layer.commit()
             send(result)
         finally:
@@ -358,7 +416,8 @@ class Runtime:
     def _spawn(self, step, mount):
         layer = Layer(mount) if mount else None
         self.serial += 1
-        task = Task(self.serial, step.offset, monotonic_ns()+step.milliseconds*1000000)
+        task = Task(self.serial, step.offset, monotonic_ns()+step.milliseconds*1000000,
+                    control=self.foreground.control)
         run = Run(task, layer)
         try:
             future = self.pool.submit(self._materialize, step.pipeline, run)
@@ -383,6 +442,8 @@ class Runtime:
 
     def _stop(self, job):
         job.task.cancel.set()
+        if job.task.control is not None:
+            job.task.control.release(job.task, retiring=True)
         if not job.future.cancel():
             # Wait for quiescence before releasing a layer. Exceptions are
             # delivered only by the explicit await disposition.
@@ -417,6 +478,9 @@ class Runtime:
             self._stop(job)
             raise CliDiag("E_LIMIT", stage.offset, "service supervisor is full")
         else:
+            if job.task.control is not None and not job.task.control.release(job.task):
+                self._stop(job)
+                raise Stopped("E_CANCEL", stage.offset, "job cancelled")
             self.daemons.append(job)
         return Stream.raw()
 

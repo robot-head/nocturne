@@ -143,10 +143,12 @@ class Terminal:
         self.lane, self.output, self.errors = lane, output, errors
         self.machine = machine
         self.tty = output.isatty()
-        self.capture = self.sample = None
+        self.capture = self.sample = self.checkpoint = None
 
     def text(self, data, target=None):
         for page in legacy(data):
+            if self.checkpoint is not None:
+                self.checkpoint()
             conduit.write_text(self.lane, page, target or self.output)
 
     def error(self, exc):
@@ -193,6 +195,8 @@ class Terminal:
 
     def _render(self, frame, lease):
         render = line if self.tty and not self.machine else encode
-        for row in lease.rows():
+        for i, row in enumerate(lease.rows()):
+            if self.checkpoint is not None and i % 128 == 0:
+                self.checkpoint()
             self.output.write(render(row))
         self.output.flush()
