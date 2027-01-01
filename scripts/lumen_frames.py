@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 from glass_layout import Layer, compose
 from glass_manager import Rect
 from glass_render import Scene
+from lumen_crypto import SubtleCrypto
 from lumen_dom import Invalid
 from lumen_flow import Page
 from lumen_html import document
@@ -52,6 +53,10 @@ class Window:
     children: dict = field(default_factory=dict)
     scroll: int = 0
     closed: bool = False
+    crypto: SubtleCrypto = field(init=False, repr=False)
+
+    def __post_init__(self):
+        self.crypto = SubtleCrypto(self.authority, self.session)
 
     def close(self):
         if not self.closed:
@@ -59,6 +64,7 @@ class Window:
             for child in self.children.values():
                 child.close()
             self.children.clear()
+            self.crypto.close()
             self.page.doc.close()
             self.authority.close(self.session)
 

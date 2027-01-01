@@ -1,0 +1,69 @@
+// Public routing metadata and two opaque tag words. No private key bytes
+// enter the renderer or the projection passed to telemetry.
+copy struct KeyHandle {
+    lo: u64,
+    hi: u64,
+}
+
+impl Telemetrable for KeyHandle {
+    fn telemetry_attr(in self) -> TelemetryAttr {
+        TelemetryAttr::Redacted
+    }
+}
+
+fn verify_webcrypto_tag_ct(expected: u64, received: u64) -> bool eff [ConstTime @== 1] {
+    expected == received
+}
+
+fn matches(expected: KeyHandle, received: KeyHandle) -> bool {
+    let left = verify_webcrypto_tag_ct(expected.lo, received.lo);
+    let right = verify_webcrypto_tag_ct(expected.hi, received.hi);
+    left && right
+}
+
+fn get(in row: Slice[u64], i: u64) -> u64 {
+    row.try_get(i).unwrap_or(0)
+}
+
+// Broker row: live and bound epoch/surface, algorithm, usages, operation,
+// expected tag, submitted tag. Bit 6 permits public export only.
+pub fn authorize(in row: Slice[u64]) -> u64 {
+    if row.len() != 11 {
+        return 0;
+    }
+    let epoch = get(in row, 0);
+    let surface = get(in row, 1);
+    let suite = get(in row, 4);
+    let granted = get(in row, 5);
+    let operation = get(in row, 6);
+    let expected = KeyHandle { lo: get(in row, 7), hi: get(in row, 8) };
+    let received = KeyHandle { lo: get(in row, 9), hi: get(in row, 10) };
+    let hidden = match received.telemetry_attr() {
+        TelemetryAttr::Redacted => true,
+        _ => false,
+    };
+    let ceiling = if suite == 1 {
+        3u64
+    } else if suite == 2 {
+        76u64
+    } else if suite == 3 {
+        112u64
+    } else {
+        0u64
+    };
+    if !hidden
+        || epoch == 0
+        || surface == 0
+        || epoch != get(in row, 2)
+        || surface != get(in row, 3)
+        || (expected.lo | expected.hi) == 0
+        || !matches(expected, received)
+        || operation == 0
+        || (operation & (operation -% 1)) != 0
+        || (granted & ceiling) != granted
+        || (operation & granted) == 0
+    {
+        return 0;
+    }
+    operation
+}

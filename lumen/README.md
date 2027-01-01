@@ -211,3 +211,23 @@ cross-origin link between two granted origins. The destination includes
 the entire query. This permission is separate from `--allow-frame`.
 There is no confirmation fallback in headless mode. Limit each run to 32
 navigation steps. The reader does not return child documents or link URLs.
+
+## Window keys
+
+The hosted `Window.crypto` service provides non-exportable, in-memory
+AES-256-GCM, ML-DSA-65 and ML-KEM-768 keys. Each of up to 128 keys per
+window has a single algorithm and a usage mask. Only asymmetric public
+keys cross the export interface. Imported keys can verify or encapsulate.
+Encapsulation and decapsulation return separate encrypt-only and
+decrypt-only handles. HKDF-SHA256 binds the derived AES key to the
+capsule and the Lumen v1 context. AES-GCM messages carry a 12-byte
+random IV followed by ciphertext and a 16-byte tag.
+
+Vesper checks the epoch, surface, usage and two opaque handle words.
+Each word comparison has a one-unit source cost. Key telemetry is always
+redacted. The hosted provider in `cryptography` handles the cryptographic
+operations and authentication. There is no claim of a timing proof for
+the provider, compiler or Python host. Closing a window drops its table
+and releases the provider objects. This is a host API, with no automatic
+access for page scripts, no persistent credential store and no guarantee
+of immediate physical memory erasure.

@@ -46,3 +46,6 @@ python3 scripts/test_lumen_reflow.py
 python3 scripts/test_lumen_flow.py
 python3 scripts/test_lumen_frames.py
 python3 scripts/test_lumen_agent.py
+check_impl_package lumen/crypto
+replay_package tests/webcrypto
+python3 scripts/test_lumen_crypto.py
