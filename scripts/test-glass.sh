@@ -56,3 +56,4 @@ native_package tests/frame-clock
 python3 scripts/test_glass_clock.py
 check_package vesperglass/planes
 python3 scripts/test_glass_planes.py
+python3 scripts/test_glass_manager.py
