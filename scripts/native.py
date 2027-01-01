@@ -1,4 +1,5 @@
 """Call small scalar and borrowed byte-slice exports from a Vesper package."""
+from contextlib import ExitStack
 import ctypes as c
 import json
 import os
@@ -20,7 +21,11 @@ def compile_object(package, work, name, exports, triple=None, foreign=(), quiet=
                    stdout=subprocess.DEVNULL if quiet else None)
     abi = json.loads(path.read_bytes())
     expected = dict(exports)
-    require(abi["abi"] == "vesper.native.export-abi/2" and abi["library"] == name,
+    scalar_abi = abi["abi"] == "vesper.native.export-abi/1"
+    require((abi["abi"] == "vesper.native.export-abi/2" or
+             scalar_abi and not foreign and all(arg not in ("bytes", "buffer")
+                                                for args in exports.values() for arg in args))
+            and abi["library"] == name,
             "unsupported library ABI")
     for f in abi["functions"]:
         args = expected.pop(f["name"], None)
@@ -34,9 +39,27 @@ def compile_object(package, work, name, exports, triple=None, foreign=(), quiet=
             ty = ({"kind": "slice", "elem": {"kind": "scalar", "name": "u8"}}
                   if is_slice else {"kind": "scalar", "name": want})
             require(p["pointer"] == is_slice and p["ty"] == ty and
-                    p["pass"] == ("inout" if want == "buffer" else "in"), "wrong parameter ABI")
+                    p.get("pass", "in" if scalar_abi else None) == ("inout" if want == "buffer" else "in"), "wrong parameter ABI")
     require(not expected, "missing library export")
     return obj
+
+
+class _Buffer(c.Structure):
+    """CPython stable ABI Py_buffer (3.11+), acquired with PyBUF_SIMPLE."""
+
+    _fields_ = [("buf", c.c_void_p), ("obj", c.c_void_p),
+                ("len", c.c_ssize_t), ("itemsize", c.c_ssize_t),
+                ("readonly", c.c_int), ("ndim", c.c_int), ("format", c.c_char_p),
+                ("shape", c.POINTER(c.c_ssize_t)), ("strides", c.POINTER(c.c_ssize_t)),
+                ("suboffsets", c.POINTER(c.c_ssize_t)), ("internal", c.c_void_p)]
+
+
+_acquire = c.pythonapi.PyObject_GetBuffer
+_acquire.argtypes = [c.py_object, c.POINTER(_Buffer), c.c_int]
+_acquire.restype = c.c_int
+_release = c.pythonapi.PyBuffer_Release
+_release.argtypes = [c.POINTER(_Buffer)]
+_release.restype = None
 
 
 class Library:
@@ -67,19 +90,31 @@ class Library:
             self.functions[key] = f
 
     def call(self, key, *params):
+        with ExitStack() as stack:
+            return self._invoke(stack, key, params)
+
+    def _invoke(self, stack, key, params):
         args = []
         keep = []
+        regions = []
         kinds = self.exports[key]
         require(len(params) == len(kinds), "wrong Vesper argument count")
         for value, kind in zip(params, kinds):
             if kind in ("bytes", "buffer"):
                 if kind == "buffer":
                     require(isinstance(value, bytearray), "mutable export requires a bytearray")
-                    data = (c.c_ubyte * len(value)).from_buffer(value)
-                else:
-                    data = c.create_string_buffer(value)
-                n = len(value)
-                header = Words(n, n, c.addressof(data))
+                data = _Buffer()
+                _acquire(value, c.byref(data), 1 if kind == "buffer" else 0)
+                stack.callback(_release, c.byref(data))
+                require(kind == "buffer" or data.readonly, "expected a read-only byte view")
+                n = data.len
+                if n:
+                    start, end = data.buf, data.buf + n
+                    for a, b, mutable in regions:
+                        require(end <= a or start >= b or not (mutable or kind == "buffer"),
+                                "overlapping mutable Vesper borrows")
+                    regions.append((start, end, kind == "buffer"))
+                header = Words(n, n, data.buf)
                 args.append(Words(c.addressof(header), 0, n))
                 keep.extend((header, data))
             else:

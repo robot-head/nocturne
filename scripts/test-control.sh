@@ -12,3 +12,4 @@ check_package tests/control
 native_package tests/control
 reject tests/drop-control E0302
 echo "checked Chorus projections and linear Conduit control transactions"
+python3 scripts/test_conduit.py
