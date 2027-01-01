@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and exercise Nocturne's single-core EL1 board."""
+"""Build and exercise Nocturne's single-core EL1 and x86-64 boards."""
 import argparse
 import json
 import os
@@ -15,6 +15,7 @@ PORTS = ROOT / "nucleus/ports"
 LAYOUTS = {
     # ELF machine number, kernel address, physically distinct init page
     "aarch64": (183, 0x40080000, 0x40200000),
+    "x86_64": (62, 0x100000, 0x300000),
 }
 PAGE = 4096
 
@@ -47,6 +48,7 @@ def audit(image, arch):
             (machine, 2, 1, base), "unexpected kernel ABI or entry")
     require(size == 56 and count == 4, "unexpected ELF load plan")
     previous = base
+    segments = []
     for i, expected in enumerate((5, 4, 6, 5)):
         typ, mode, offset, va, pa, file_size, mem_size, align = struct.unpack_from(
             "<IIQQQQQQ", data, phoff + i * size)
@@ -60,7 +62,25 @@ def audit(image, arch):
             require(pa == base, "entry must start in text")
         if i == 3:
             require(pa == user and mem_size <= PAGE, "init must occupy its own page")
+        segments.append((pa, data[offset:offset + file_size]))
         previous = pa + mem_size
+    if arch == "x86_64":
+        # Multiboot v1 loads a flat image by physical address. Use only
+        # the audited load ranges and explicitly zero the gaps.
+        raw = bytearray(previous - base)
+        for pa, payload in segments:
+            raw[pa - base:pa - base + len(payload)] = payload
+        header = raw.find(struct.pack("<I", 0x1badb002), 0, 8192)
+        require(header >= 0 and header % 4 == 0, "missing Multiboot header")
+        fields = struct.unpack_from("<8I", raw, header)
+        require(sum(fields[:3]) % (1 << 32) == 0 and fields[1] == 0x10003 and
+                fields[3:] == (base + header, base, previous, 0, base),
+                "invalid Multiboot address fields")
+        flat = image.with_suffix(".bin")
+        require(flat != image, "choose an ELF output name distinct from the .bin image")
+        flat.write_bytes(raw)
+        return flat
+    return image
 
 
 def link(work, arch, image, board, negative):
@@ -74,11 +94,12 @@ def link(work, arch, image, board, negative):
                         f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}", *args, "-c",
                         PORTS / arch / (name + ".S"), "-o", obj], check=True)
         objects.append(obj)
-    subprocess.run([*zig(), "ld.lld", "-m", "aarch64elf", "-static", "--gc-sections",
+    target = "aarch64elf" if arch == "aarch64" else "elf_x86_64"
+    subprocess.run([*zig(), "ld.lld", "-m", target, "-static", "--gc-sections",
                     "--no-relax", "-z", "max-page-size=4096", f"--defsym=KERNEL={base}",
                     f"--defsym=USER_IMAGE={user}", "-T", PORTS / "kernel.ld",
                     *objects, board, "-o", image], check=True)
-    audit(image, arch)
+    return audit(image, arch)
 
 
 def boot_arm(image, cpu, negative):
@@ -113,6 +134,37 @@ def boot_arm(image, cpu, negative):
     print(f"AArch64 {cpu} passed, {traps.count('IRQ')} timer IRQs, {len(faults)} expected faults")
 
 
+def boot_x86(image, cpu, negative):
+    trace = image.with_suffix(".trace")
+    qemu = os.environ.get("QEMU_X86_64", "qemu-system-x86_64")
+    result = subprocess.run([qemu, "-machine", "pc", "-cpu", cpu, "-m", "128M", "-nic",
+                             "none", "-monitor", "none", "-display", "none", "-serial",
+                             "stdio", "-no-reboot", "-kernel", image, "-device",
+                             "isa-debug-exit,iobase=0xf4,iosize=0x04", "-d", "int,guest_errors",
+                             "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE)
+    prefix = SPLASH.read_bytes() + b"Nocturne  x86-64  IDT  PML4\n"
+    expected = (b"!" if negative else
+                b"Init  CPL3 capability, unmap, RX and timer checks passed\n"
+                b"Nucleus  donation retired\n")
+    require(result.returncode == (65 if negative else 33) and result.stdout == prefix + expected,
+            f"{cpu} exit {result.returncode}, console tail {result.stdout[-150:]!r}")
+    events = trace.read_text()
+    traps = [line for line in events.splitlines() if ": v=" in line]
+    require(all(" cpl=3 " in line and " IP=0023:0000000000400" in line and
+                " SP=001b:0000000000420000" in line for line in traps), "non-CPL3 trap")
+    faults = [(int(code, 16), int(cr2, 16)) for code, cr2 in re.findall(
+        r"v=0e e=(\w+) i=0 .*? CR2=(\w+)", events)]
+    wanted = [(5, 0x100000)] if negative else [(4, 0x420000), (7, 0x400000)]
+    irq = events.count("v=20 e=0000 i=0")
+    calls = events.count("v=80 e=0000 i=1")
+    require(faults == wanted and len(traps) == irq + calls + len(wanted),
+            f"unexpected IDT traps, page faults {faults!r}")
+    if not negative:
+        require(irq > 0 and calls > 50, "missing IRQ or syscall")
+    print(f"x86_64 {cpu} passed, {irq} timer IRQs, {len(faults)} expected faults")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["build", "test"])
@@ -125,14 +177,18 @@ def main():
         if args.mode == "build":
             image = args.o or ROOT / f"build/nocturne-{args.arch}.elf"
             image.parent.mkdir(exist_ok=True, parents=True)
-            link(work, args.arch, image, board, False)
-            print(f"Built {image}")
+            bootable = link(work, args.arch, image, board, False)
+            print(f"Built {bootable}")
             return
         for bad in (False, True):
             image = work / ("negative.elf" if bad else "kernel.elf")
-            link(work, args.arch, image, board, bad)
-            for cpu in ("cortex-a72", "max"):
-                boot_arm(image, cpu, bad)
+            bootable = link(work, args.arch, image, board, bad)
+            if args.arch == "aarch64":
+                for cpu in ("cortex-a72", "max"):
+                    boot_arm(bootable, cpu, bad)
+            else:
+                for cpu in ("qemu64", "max"):
+                    boot_x86(bootable, cpu, bad)
 
 
 if __name__ == "__main__":

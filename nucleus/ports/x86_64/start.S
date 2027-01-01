@@ -1,0 +1,352 @@
+// Legacy IDT path (§4.2). Multiboot address fields describe a flat image,
+// including the zero gap between the kernel and the disjoint user page.
+.section .boot,"ax"
+.code32
+.globl _start
+_start:
+    cli
+    cld
+    jmp enter32
+.balign 4
+header:
+    .long 0x1badb002, 0x10003, -(0x1badb002 + 0x10003)
+    .long header, kernel_base, image_end, 0, _start
+enter32:
+    lgdt gdtr
+    movw $0x10, %ax
+    movw %ax, %ss
+    movw %ax, %ds
+    movw %ax, %es
+    xorl %eax, %eax
+    movl $bss_begin, %edi
+    movl $stack_top, %ecx
+    subl %edi, %ecx
+    rep stosb
+    movl $user_stack, %edi
+    movl $2048, %ecx
+    rep stosl
+    // Temporary supervisor-only 2 MiB identity mapping. The Vesper
+    // adapter replaces this root before any unprivileged instruction.
+    movl $0x70000, %edi
+    movl $3072, %ecx
+    rep stosl
+    movl $0x71003, 0x70000
+    movl $0x72003, 0x71000
+    movl $0x83, 0x72000
+    movl %cr4, %eax
+    orl $0x630, %eax
+    movl %eax, %cr4
+    movl $0x70000, %eax
+    movl %eax, %cr3
+    movl $0xc0000080, %ecx
+    rdmsr
+    orl $0x900, %eax           // EFER.LME and NXE
+    wrmsr
+    movl %cr0, %eax
+    andl $-13, %eax
+    orl $0x80010003, %eax      // paging and supervisor write protection
+    movl %eax, %cr0
+    .byte 0xea
+    .long long_mode
+    .short 8
+
+.code64
+long_mode:
+    movq $stack_top, %rsp
+    xor %ebp, %ebp
+    lgdt gdtr(%rip)
+    fninit
+    movw $104, tss+102(%rip)  // I/O bitmap beyond TSS limit denies ports
+    movl $tss, %eax
+    movw %ax, tss_desc+2(%rip)
+    shrl $16, %eax
+    movb %al, tss_desc+4(%rip)
+    movb %ah, tss_desc+7(%rip)
+    movw $0x28, %ax
+    ltr %ax
+
+    xorl %ecx, %ecx
+1:
+    movl $stop_bad_mapping, %eax
+    movb $0x8e, %dl
+    call gate
+    incl %ecx
+    cmpl $256, %ecx
+    jb 1b
+    movl $14, %ecx
+    movl $page_fault, %eax
+    call gate
+    movl $32, %ecx
+    movl $timer, %eax
+    call gate
+    movl $128, %ecx
+    movl $service, %eax
+    movb $0xee, %dl            // only INT 0x80 permits DPL3
+    call gate
+    lidt idtr(%rip)
+    call serial_init
+
+    movl $tables, %edi
+    movl $kernel_base, %esi
+    movl $text_end, %edx
+    movl $ro_end, %ecx
+    movl $stack_guard, %r8d
+    movl $stack_top, %r9d
+    call vesper_hal_prepare
+    testq %rax, %rax
+    jnz stop_bad_mapping
+    movl $tables, %eax
+    movq %rax, %cr3
+    leaq greeting(%rip), %rsi
+    call puts
+    call start_clock
+    movl $window_frame, %edi
+    shrq $12, %rdi
+    call vesper_hal_boot_entry
+    testq %rax, %rax
+    jnz stop_bad_mapping
+    leaq passed(%rip), %rsi
+    call puts
+    movl $16, %eax
+    jmp exit_board
+
+gate:
+    movq %rcx, %rdi
+    shlq $4, %rdi
+    addq $idt, %rdi
+    movw %ax, (%rdi)
+    movw $8, 2(%rdi)
+    movb %dl, 5(%rdi)
+    shrl $16, %eax
+    movw %ax, 6(%rdi)
+    ret
+
+.globl architecture
+architecture:
+    movl $3, %eax
+    ret
+
+.globl install
+install:
+    cmpq $8, %rdi
+    jae stop_bad_mapping
+    cmpq $512, %rsi
+    jae stop_bad_mapping
+    shlq $12, %rdi
+    movq %rdx, tables(%rdi,%rsi,8)
+    ret
+
+.globl invalidate
+invalidate:
+    invlpg (%rdi)
+    ret
+
+serial_init:
+    movw $0x3f9, %dx
+    xorl %eax, %eax
+    outb %al, %dx
+    movw $0x3fb, %dx
+    movb $0x80, %al
+    outb %al, %dx
+    movw $0x3f8, %dx
+    movb $1, %al
+    outb %al, %dx
+    incw %dx
+    movb $0, %al
+    outb %al, %dx
+    movw $0x3fb, %dx
+    movb $3, %al
+    outb %al, %dx
+    ret
+
+.globl put_byte
+put_byte:
+    movw $0x3fd, %dx
+1:
+    inb %dx, %al
+    testb $32, %al
+    jz 1b
+    movw $0x3f8, %dx
+    movl %edi, %eax
+    outb %al, %dx
+    ret
+puts:
+    movzbl (%rsi), %edi
+    incq %rsi
+    testb %dil, %dil
+    jz 1f
+    call put_byte
+    jmp puts
+1:
+    ret
+
+.globl stop_bad_mapping
+stop_bad_mapping:
+    cli
+    movl $'!', %edi
+    call put_byte
+    movl $32, %eax
+exit_board:
+    outl %eax, $0xf4
+1:
+    hlt
+    jmp 1b
+
+start_clock:
+    // Remap 8259s and enable only PIT IRQ0. Interrupts stay masked at CPL0.
+    movb $0x11, %al
+    outb %al, $0x20
+    outb %al, $0xa0
+    movb $0x20, %al
+    outb %al, $0x21
+    movb $0x28, %al
+    outb %al, $0xa1
+    movb $4, %al
+    outb %al, $0x21
+    movb $2, %al
+    outb %al, $0xa1
+    movb $1, %al
+    outb %al, $0x21
+    outb %al, $0xa1
+    movb $0xfe, %al
+    outb %al, $0x21
+    movb $0xff, %al
+    outb %al, $0xa1
+    movb $0x34, %al
+    outb %al, $0x43
+    movw $11932, %ax
+    outb %al, $0x40
+    movb %ah, %al
+    outb %al, $0x40
+    ret
+
+// Save the kernel stack in TSS.RSP0 before IRETQ. A privilege change
+// enters on that stack regardless of the user value of RSP.
+.globl run_user
+run_user:
+    cmpq $36, %rsi
+    jne stop_bad_mapping
+    pushq %rbp
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    pushq %rdi
+    movq %rsp, tss+4(%rip)
+    movq 248(%rdi), %rax
+    andq $0x8d5, %rax          // preserve arithmetic flags only
+    orq $0x202, %rax
+    pushq $0x1b
+    pushq 16(%rdi)
+    pushq %rax
+    pushq $0x23
+    pushq 256(%rdi)
+    movq %cr0, %rax
+    orq $8, %rax               // no user FP/SIMD state in this ABI
+    movq %rax, %cr0
+    movw $0x1b, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movq (%rdi), %rcx
+    movq 8(%rdi), %rsi
+    movq 24(%rdi), %rbp
+    movq 32(%rdi), %r8
+    movq 40(%rdi), %r9
+    movq 48(%rdi), %r10
+    movq 56(%rdi), %r11
+    movq 64(%rdi), %r12
+    movq 72(%rdi), %r13
+    movq 80(%rdi), %rax
+    movq 88(%rdi), %rbx
+    movq 96(%rdi), %rdx
+    movq 104(%rdi), %r14
+    movq 112(%rdi), %r15
+    movq 136(%rdi), %rdi
+    iretq
+
+service:
+    pushq $0
+    pushq $128
+    jmp save
+timer:
+    pushq $0
+    pushq $32
+    jmp save
+page_fault:
+    pushq $14                  // hardware has already pushed an error code
+save:
+    cmpw $0x23, 24(%rsp)       // CPL0 traps have no suspended user context
+    jne stop_bad_mapping
+    clts
+    cld
+    pushq %rax
+    movq 64(%rsp), %rax
+    movq %rcx, (%rax)
+    movq %rsi, 8(%rax)
+    movq %rbp, 24(%rax)
+    movq %r8, 32(%rax)
+    movq %r9, 40(%rax)
+    movq %r10, 48(%rax)
+    movq %r11, 56(%rax)
+    movq %r12, 64(%rax)
+    movq %r13, 72(%rax)
+    movq %rbx, 88(%rax)
+    movq %rdx, 96(%rax)
+    movq %r14, 104(%rax)
+    movq %r15, 112(%rax)
+    movq %rdi, 136(%rax)
+    movq (%rsp), %rcx
+    movq %rcx, 80(%rax)
+    movq 48(%rsp), %rcx
+    movq %rcx, 16(%rax)
+    movq 40(%rsp), %rcx
+    movq %rcx, 248(%rax)
+    movq 24(%rsp), %rcx
+    movq %rcx, 256(%rax)
+    movq 32(%rsp), %rcx
+    movq %rcx, 264(%rax)
+    movq 8(%rsp), %rcx
+    movq %rcx, 272(%rax)
+    movq %cr2, %rdx
+    movq %rdx, 280(%rax)
+    cmpq $32, %rcx
+    jne 1f
+    movb $32, %al
+    outb %al, $0x20
+1:
+    movq 16(%rsp), %rax
+    addq $72, %rsp
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %rbx
+    popq %rbp
+    ret
+
+.section .rodata,"a"
+greeting:
+    .incbin NOCTURNE_SPLASH
+    .asciz "Nocturne  x86-64  IDT  PML4\n"
+passed: .asciz "Nucleus  donation retired\n"
+.balign 8
+gdtr:
+    .word gdt_end - gdt - 1
+    .quad gdt
+idtr:
+    .word 4095
+    .quad idt
+.section .data,"aw"
+.balign 8
+gdt:
+    .quad 0, 0x00af9a000000ffff, 0x00cf92000000ffff
+    .quad 0x00cff2000000ffff, 0x00affa000000ffff
+tss_desc:
+    .quad 0x0000890000000067, 0
+gdt_end:
+.section .bss,"aw",@nobits
+.balign 16
+tss: .space 104
+.balign 16
+idt: .space 4096

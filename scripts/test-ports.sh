@@ -8,3 +8,4 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package nucleus/ports
 python3 scripts/ports.py test aarch64
+python3 scripts/ports.py test x86_64
