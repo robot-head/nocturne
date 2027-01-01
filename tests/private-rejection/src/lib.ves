@@ -1,0 +1,14 @@
+use @nocturne/nucleus::{
+    FramePool,
+    PendingTlbShootdown,
+    PhysFrame4K,
+    allocate,
+    finish_shootdown,
+    provision_boot_pool,
+    release,
+};
+
+// A caller outside the nucleus cannot name or obtain an internal token.
+pub fn forge() -> PhysFrame4K {
+    PhysFrame4K { pfn: 1, region_id: 1, rights: 1 }
+}

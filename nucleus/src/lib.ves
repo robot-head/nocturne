@@ -1,0 +1,208 @@
+// Nocturne Nucleus: bounded, allocation-free physical frame custody.
+// Manuscript §§2.1–2.3, 3.1. This is the software ownership layer, not
+// an MMU implementation or a hardware shootdown driver.
+
+pub const PAGE_BYTES: u64 = 4096;
+pub const MAX_PAGES: u64 = 64;
+const MAX_PFN: u64 = 0xfffffffffffff;
+pub const READ: u8 = 1;
+pub const WRITE: u8 = 2;
+pub const EXECUTE: u8 = 4;
+const ALL_RIGHTS: u8 = 7;
+
+// Runtime lineage is kept until the manuscript's ghost-layout/certificate
+// path can be checked. All authority types and transitions stay private to
+// this module; the currently pinned compiler does not enforce private fields
+// on a public struct. Only the pure extent validator is exported.
+linear struct PhysFrame4K {
+    pfn: u64,
+    region_id: u64,
+    rights: u8,
+}
+
+linear struct FramePool {
+    base: u64,
+    pages: u64,
+    region_id: u64,
+    rights: u8,
+    full: u64,
+    available: u64,
+}
+
+linear struct PendingTlbShootdown {
+    frame: PhysFrame4K,
+    vaddr: u64,
+    asid: u16,
+    waiting: u64,
+}
+
+fn valid_rights(rights: u8) -> bool {
+    rights != 0 && (rights & ALL_RIGHTS) == rights
+}
+
+fn bit(index: u64) -> u64 {
+    wrapping_shl_u64(1, wrapping_u32(index))
+}
+
+// Boot provisioning boundary: the caller must supply the unique region ID
+// and a disjoint physical extent from the trusted memory map. This function
+// validates the representable extent, not global boot-map disjointness.
+pub fn validate_boot_extent(base: u64, pages: u64, region_id: u64, rights: u8) -> bool {
+    if pages == 0 || pages > MAX_PAGES || region_id == 0 || !valid_rights(rights) {
+        return false;
+    }
+    base <= MAX_PFN && pages -% 1 <= MAX_PFN -% base
+}
+
+fn provision_boot_pool(base: u64, pages: u64, region_id: u64, rights: u8) -> Option[FramePool] {
+    if !validate_boot_extent(base, pages, region_id, rights) {
+        return Option::None;
+    }
+    let full = if pages == MAX_PAGES {
+        0xffffffffffffffff
+    } else {
+        bit(pages) -% 1
+    };
+    Option::Some(FramePool { base, pages, region_id, rights, full, available: full })
+}
+
+fn frame_pfn(in frame: PhysFrame4K) -> u64 {
+    frame.pfn
+}
+
+fn frame_rights(in frame: PhysFrame4K) -> u8 {
+    frame.rights
+}
+
+fn available_pages(in pool: FramePool) -> u64 {
+    let mut count: u64 = 0;
+    for i in 0..pool.pages {
+        if (pool.available & bit(i)) != 0 {
+            count = count +% 1;
+        }
+    }
+    count
+}
+
+// Deterministic lowest-free allocation. The state is unchanged on refusal.
+fn allocate(
+    inout pool.{base, pages, region_id, rights, available}: FramePool,
+    rights: u8,
+) -> Option[PhysFrame4K] {
+    if !valid_rights(rights) || (rights & pool.rights) != rights {
+        return Option::None;
+    }
+    for i in 0..pool.pages {
+        let selected = bit(i);
+        if (pool.available & selected) != 0 {
+            pool.available = pool.available & ~selected;
+            // provision_boot_pool proves this addition is within MAX_PFN.
+            return Option::Some(PhysFrame4K {
+                pfn: pool.base +% i,
+                region_id: pool.region_id,
+                rights,
+            });
+        }
+    }
+    Option::None
+}
+
+// Restrict, never enlarge, the token's existing rights.
+fn attenuate(inout frame.{rights}: PhysFrame4K, rights: u8) -> bool {
+    if !valid_rights(rights) || (rights & frame.rights) != rights {
+        return false;
+    }
+    frame.rights = rights;
+    true
+}
+
+// None means the token was consumed and the frame returned to its pool.
+// Some returns the original linear token unchanged on a wrong-pool,
+// out-of-range, or already-free refusal.
+fn release(
+    inout pool.{base, pages, region_id, available}: FramePool,
+    sink frame: PhysFrame4K,
+) -> Option[PhysFrame4K] {
+    if frame.region_id != pool.region_id || frame.pfn < pool.base {
+        return Option::Some(frame);
+    }
+    let index = frame.pfn -% pool.base;
+    if index >= pool.pages {
+        return Option::Some(frame);
+    }
+    let selected = bit(index);
+    if (pool.available & selected) != 0 {
+        return Option::Some(frame);
+    }
+    let PhysFrame4K { pfn: _, region_id: _, rights: _ } = frame;
+    pool.available = pool.available | selected;
+    Option::None
+}
+
+// Refuse retirement while any frame remains outside the pool.
+fn retire(sink pool: FramePool) -> Option[FramePool] {
+    if pool.available != pool.full {
+        return Option::Some(pool);
+    }
+    let FramePool { base: _, pages: _, region_id: _, rights: _, full: _, available: _ } = pool;
+    Option::None
+}
+
+// Caller must have removed the mapping and identified all affected harts.
+// This transition moves the existing frame into quarantine, never remints it.
+// An unaligned address is refused with the original frame intact.
+linear enum ShootdownStart {
+    Rejected(PhysFrame4K),
+    Waiting(PendingTlbShootdown),
+}
+
+fn begin_shootdown(
+    sink frame: PhysFrame4K,
+    vaddr: u64,
+    asid: u16,
+    hart_mask: u64,
+) -> ShootdownStart {
+    if (vaddr & (PAGE_BYTES -% 1)) != 0 {
+        return ShootdownStart::Rejected(frame);
+    }
+    ShootdownStart::Waiting(PendingTlbShootdown { frame, vaddr, asid, waiting: hart_mask })
+}
+
+fn waiting_harts(in pending: PendingTlbShootdown) -> u64 {
+    pending.waiting
+}
+
+fn shootdown_vaddr(in pending: PendingTlbShootdown) -> u64 {
+    pending.vaddr
+}
+
+fn shootdown_asid(in pending: PendingTlbShootdown) -> u16 {
+    pending.asid
+}
+
+// Trusted architecture adapter boundary: callers must supply an actual
+// completion for this request from the hart. A timeout is not an ack.
+fn acknowledge_hart(inout pending.{waiting}: PendingTlbShootdown, hart: u64) -> bool {
+    if hart >= MAX_PAGES {
+        return false;
+    }
+    let selected = bit(hart);
+    if (pending.waiting & selected) == 0 {
+        return false;
+    }
+    pending.waiting = pending.waiting & ~selected;
+    true
+}
+
+linear enum ShootdownFinish {
+    Waiting(PendingTlbShootdown),
+    Reclaimed(PhysFrame4K),
+}
+
+fn finish_shootdown(sink pending: PendingTlbShootdown) -> ShootdownFinish {
+    if pending.waiting != 0 {
+        return ShootdownFinish::Waiting(pending);
+    }
+    let PendingTlbShootdown { frame, vaddr: _, asid: _, waiting: _ } = pending;
+    ShootdownFinish::Reclaimed(frame)
+}

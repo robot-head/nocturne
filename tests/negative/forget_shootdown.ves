@@ -1,0 +1,3 @@
+pub fn forget_shootdown(sink pending: PendingTlbShootdown) -> u64 {
+    0
+}

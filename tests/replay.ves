@@ -1,0 +1,318 @@
+fn dispose_test_frame(sink frame: PhysFrame4K) {
+    let PhysFrame4K { pfn: _, region_id: _, rights: _ } = frame;
+}
+
+fn dispose_test_pool(sink pool: FramePool) {
+    let FramePool { base: _, pages: _, region_id: _, rights: _, full: _, available: _ } = pool;
+}
+
+fn rejected_frame(sink value: Option[PhysFrame4K]) -> bool {
+    match value {
+        Option::None => true,
+        Option::Some(frame) => {
+            dispose_test_frame(sink frame);
+            false
+        },
+    }
+}
+
+fn rejected_pool(sink value: Option[FramePool]) -> bool {
+    match value {
+        Option::None => true,
+        Option::Some(pool) => {
+            dispose_test_pool(sink pool);
+            false
+        },
+    }
+}
+
+fn release_ok(inout pool: FramePool, sink frame: PhysFrame4K) -> bool {
+    rejected_frame(release(inout pool, sink frame))
+}
+
+fn retire_ok(sink pool: FramePool) -> bool {
+    rejected_pool(retire(sink pool))
+}
+
+fn dispose_test_start(sink value: ShootdownStart) {
+    match value {
+        ShootdownStart::Rejected(frame) => dispose_test_frame(sink frame),
+        ShootdownStart::Waiting(pending) => {
+            let PendingTlbShootdown { frame, vaddr: _, asid: _, waiting: _ } = pending;
+            dispose_test_frame(sink frame);
+        },
+    }
+}
+
+fn dispose_test_finish(sink value: ShootdownFinish) {
+    match value {
+        ShootdownFinish::Reclaimed(frame) => dispose_test_frame(sink frame),
+        ShootdownFinish::Waiting(pending) => {
+            let PendingTlbShootdown { frame, vaddr: _, asid: _, waiting: _ } = pending;
+            dispose_test_frame(sink frame);
+        },
+    }
+}
+
+fn test_invalid_boot_extent_and_rights() -> bool {
+    rejected_pool(provision_boot_pool(0, 0, 1, READ))
+        && rejected_pool(provision_boot_pool(0, 65, 1, READ))
+        && rejected_pool(provision_boot_pool(MAX_PFN, 2, 1, READ))
+        && rejected_pool(provision_boot_pool(MAX_PFN +% 1, 1, 1, READ))
+        && rejected_pool(provision_boot_pool(0, 1, 0, READ))
+        && rejected_pool(provision_boot_pool(0, 1, 1, 0))
+        && rejected_pool(provision_boot_pool(0, 1, 1, 8))
+}
+
+fn test_boundary_extent() -> bool {
+    match provision_boot_pool(MAX_PFN -% 63, 64, 1, READ) {
+        Option::Some(pool) => {
+            let valid = available_pages(in pool) == 64;
+            retire_ok(sink pool) && valid
+        },
+        Option::None => false,
+    }
+}
+
+fn test_allocate_attenuate_and_reclaim() -> bool {
+    match provision_boot_pool(32, 2, 7, READ | WRITE) {
+        Option::Some(initial) => {
+            let mut pool = initial;
+            let denied = rejected_frame(allocate(inout pool, EXECUTE))
+                && rejected_frame(allocate(inout pool, 0))
+                && available_pages(in pool) == 2;
+            match allocate(inout pool, READ | WRITE) {
+                Option::Some(first) => check_second(sink pool, sink first, denied),
+                Option::None => {
+                    dispose_test_pool(sink pool);
+                    false
+                },
+            }
+        },
+        Option::None => false,
+    }
+}
+
+fn check_second(sink initial: FramePool, sink first: PhysFrame4K, denied: bool) -> bool {
+    let mut pool = initial;
+    let mut a = first;
+    match allocate(inout pool, READ) {
+        Option::Some(b) => {
+            let unique = frame_pfn(in a) == 32 && frame_pfn(in b) == 33;
+            let limited = attenuate(inout a, READ)
+                && !attenuate(inout a, READ | WRITE)
+                && frame_rights(in a) == READ;
+            let exhausted = rejected_frame(allocate(inout pool, READ))
+                && available_pages(in pool) == 0;
+            let returned_a = release_ok(inout pool, sink a);
+            check_reuse(sink pool, sink b, denied && unique && limited && exhausted && returned_a)
+        },
+        Option::None => {
+            dispose_test_frame(sink a);
+            dispose_test_pool(sink pool);
+            false
+        },
+    }
+}
+
+fn check_reuse(sink initial: FramePool, sink b: PhysFrame4K, prefix: bool) -> bool {
+    let mut pool = initial;
+    match allocate(inout pool, READ) {
+        Option::Some(c) => {
+            let reused = frame_pfn(in c) == 32;
+            let returned_b = release_ok(inout pool, sink b);
+            let returned_c = release_ok(inout pool, sink c);
+            let restored = available_pages(in pool) == 2;
+            let retired = retire_ok(sink pool);
+            prefix && reused && returned_b && returned_c && restored && retired
+        },
+        Option::None => {
+            dispose_test_frame(sink b);
+            dispose_test_pool(sink pool);
+            false
+        },
+    }
+}
+
+fn test_wrong_pool_and_busy_retirement_preserve_custody() -> bool {
+    match provision_boot_pool(12, 1, 1, READ) {
+        Option::Some(a) => {
+            match provision_boot_pool(40, 1, 2, READ) {
+                Option::Some(b) => check_wrong_pool(sink a, sink b),
+                Option::None => {
+                    dispose_test_pool(sink a);
+                    false
+                },
+            }
+        },
+        Option::None => false,
+    }
+}
+
+fn check_wrong_pool(sink a: FramePool, sink b: FramePool) -> bool {
+    let mut left = a;
+    let mut right = b;
+    match allocate(inout left, READ) {
+        Option::Some(frame) => {
+            match release(inout right, sink frame) {
+                Option::Some(refused) => {
+                    let intact = frame_pfn(in refused) == 12
+                        && frame_rights(in refused) == READ
+                        && available_pages(in right) == 1
+                        && available_pages(in left) == 0;
+                    check_busy(sink left, sink right, sink refused, intact)
+                },
+                Option::None => {
+                    dispose_test_pool(sink left);
+                    dispose_test_pool(sink right);
+                    false
+                },
+            }
+        },
+        Option::None => {
+            dispose_test_pool(sink left);
+            dispose_test_pool(sink right);
+            false
+        },
+    }
+}
+
+fn check_busy(
+    sink left: FramePool,
+    sink right: FramePool,
+    sink refused: PhysFrame4K,
+    intact: bool,
+) -> bool {
+    match retire(sink left) {
+        Option::Some(busy) => {
+            let mut recovered = busy;
+            let restored = release_ok(inout recovered, sink refused);
+            let retired_left = retire_ok(sink recovered);
+            let retired_right = retire_ok(sink right);
+            intact && restored && retired_left && retired_right
+        },
+        Option::None => {
+            dispose_test_frame(sink refused);
+            dispose_test_pool(sink right);
+            false
+        },
+    }
+}
+
+fn test_already_free_defense() -> bool {
+    match provision_boot_pool(12, 1, 1, READ) {
+        Option::Some(initial) => {
+            let mut pool = initial;
+            // Fault-injection fixture: public clients cannot construct this token.
+            let forged = PhysFrame4K { pfn: 12, region_id: 1, rights: READ };
+            match release(inout pool, sink forged) {
+                Option::Some(refused) => {
+                    let intact = frame_pfn(in refused) == 12 && available_pages(in pool) == 1;
+                    dispose_test_frame(sink refused);
+                    retire_ok(sink pool) && intact
+                },
+                Option::None => {
+                    dispose_test_pool(sink pool);
+                    false
+                },
+            }
+        },
+        Option::None => false,
+    }
+}
+
+fn test_shootdown_quarantine_and_acknowledgements() -> bool {
+    match provision_boot_pool(20, 1, 1, READ) {
+        Option::Some(initial) => {
+            let mut pool = initial;
+            match allocate(inout pool, READ) {
+                Option::Some(frame) => check_bad_address(sink pool, sink frame),
+                Option::None => {
+                    dispose_test_pool(sink pool);
+                    false
+                },
+            }
+        },
+        Option::None => false,
+    }
+}
+
+fn check_bad_address(sink pool: FramePool, sink frame: PhysFrame4K) -> bool {
+    match begin_shootdown(sink frame, 1, 3, 5) {
+        ShootdownStart::Rejected(refused) => check_start(sink pool, sink refused),
+        ShootdownStart::Waiting(pending) => {
+            dispose_test_start(ShootdownStart::Waiting(pending));
+            dispose_test_pool(sink pool);
+            false
+        },
+    }
+}
+
+fn check_start(sink pool: FramePool, sink frame: PhysFrame4K) -> bool {
+    match begin_shootdown(sink frame, PAGE_BYTES, 3, 5) {
+        ShootdownStart::Waiting(value) => check_ack(sink pool, sink value),
+        ShootdownStart::Rejected(refused) => {
+            dispose_test_frame(sink refused);
+            dispose_test_pool(sink pool);
+            false
+        },
+    }
+}
+
+fn check_ack(sink pool: FramePool, sink value: PendingTlbShootdown) -> bool {
+    let mut pending = value;
+    let topology = waiting_harts(in pending) == 5
+        && shootdown_vaddr(in pending) == PAGE_BYTES
+        && shootdown_asid(in pending) == 3
+        && available_pages(in pool) == 0;
+    let ack = !acknowledge_hart(inout pending, 64)
+        && !acknowledge_hart(inout pending, 1)
+        && acknowledge_hart(inout pending, 0)
+        && !acknowledge_hart(inout pending, 0)
+        && waiting_harts(in pending) == 4;
+    match finish_shootdown(sink pending) {
+        ShootdownFinish::Waiting(value) => check_completion(sink pool, sink value, topology && ack),
+        ShootdownFinish::Reclaimed(frame) => {
+            dispose_test_frame(sink frame);
+            dispose_test_pool(sink pool);
+            false
+        },
+    }
+}
+
+fn check_completion(
+    sink initial: FramePool,
+    sink value: PendingTlbShootdown,
+    prefix: bool,
+) -> bool {
+    let mut pool = initial;
+    let mut waiting = value;
+    let complete = acknowledge_hart(inout waiting, 2) && waiting_harts(in waiting) == 0;
+    match finish_shootdown(sink waiting) {
+        ShootdownFinish::Reclaimed(frame) => {
+            let same_frame = frame_pfn(in frame) == 20 && frame_rights(in frame) == READ;
+            let returned = release_ok(inout pool, sink frame);
+            let retired = retire_ok(sink pool);
+            prefix && complete && same_frame && returned && retired
+        },
+        ShootdownFinish::Waiting(value) => {
+            dispose_test_finish(ShootdownFinish::Waiting(value));
+            dispose_test_pool(sink pool);
+            false
+        },
+    }
+}
+
+pub fn main() -> u64 {
+    if test_invalid_boot_extent_and_rights()
+        && test_boundary_extent()
+        && test_allocate_attenuate_and_reclaim()
+        && test_wrong_pool_and_busy_retirement_preserve_custody()
+        && test_already_free_defense()
+        && test_shootdown_quarantine_and_acknowledgements()
+    {
+        42
+    } else {
+        1
+    }
+}

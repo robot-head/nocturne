@@ -1,0 +1,3 @@
+pub fn duplicate_frame(sink frame: PhysFrame4K) -> (PhysFrame4K, PhysFrame4K) {
+    (frame, frame)
+}
