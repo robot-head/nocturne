@@ -1,0 +1,5 @@
+use @nocturne/vesh::directory::NonRootDirId;
+
+pub fn root() -> Option[NonRootDirId] {
+    Option::Some(0)
+}

@@ -1,0 +1,4 @@
+pub fn duplicate(sink handle: JobHandle, inout owner: Supervisor) {
+    adopt_daemon(inout owner, sink handle);
+    adopt_daemon(inout owner, sink handle);
+}

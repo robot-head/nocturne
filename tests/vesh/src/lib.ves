@@ -1,0 +1,207 @@
+use @nocturne/nucleus::dma::{Completion, FROM_DEVICE, IotlbFence, QueueKey};
+use @nocturne/vesh::{
+    Grant,
+    Issuer,
+    JobHandle,
+    Progress,
+    Request,
+    Supervisor,
+    acknowledge,
+    adopt_daemon,
+    await_job,
+    cancel_job,
+    collect,
+    complete,
+    daemons,
+    drained,
+    exited,
+    granted,
+    identity,
+    invalidate,
+    issue,
+    issuer,
+    pause,
+    reclaim_daemon,
+    services,
+    spawn_job,
+    timeout,
+};
+
+fn request(directory: u64) -> Request {
+    Request {
+        grant: Grant { volume: 37, directory, rights: 31, requested: 3, ceiling: 3, required: 3 },
+        base: 0x10000,
+        sqid: 7,
+        start: 100,
+        timeout: 500,
+        pages: 1,
+        parent: 9,
+        staged: 10,
+    }
+}
+
+fn settled(inout owner: Supervisor, sink progress: Progress, id: u64, status: u64) -> bool {
+    match progress {
+        Progress::Settled(s) => {
+            s.job_id == id
+                && s.domain == 17
+                && s.status == status
+                && s.commit == (status == 0)
+                && s.epoch == (if status == 0 { 10 } else { 9 })
+        },
+        Progress::Pending(p) => {
+            adopt_daemon(inout owner, sink p);
+            false
+        },
+    }
+}
+
+fn succeed(inout job: JobHandle) -> bool eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let key = identity(in job);
+    if granted(in job) != 3
+        || !pause(inout job, true)
+        || pause(inout job, true)
+        || issue(inout job, 3, 8, FROM_DEVICE).is_some()
+        || !pause(inout job, false)
+    {
+        return false;
+    }
+    let desc = match issue(inout job, 3, 8, FROM_DEVICE) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(d) => d,
+    };
+    let cqe = Completion { queue: key, cid: desc.id.cid, phase: true, status: 0 };
+    if issue(inout job, 4, 8, FROM_DEVICE).is_some()
+        || exited(inout job, 0)
+        || drained(inout job, key)
+        || !complete(inout job, cqe)
+        || complete(inout job, cqe)
+    {
+        return false;
+    }
+    let f = match invalidate(inout job, desc.id) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(fence) => fence,
+    };
+    collect(inout job, desc.id).is_none()
+        && acknowledge(inout job, f)
+        && collect(inout job, desc.id) == Option::Some((1u64 <<% 32) | 8)
+        && exited(inout job, 0)
+        && !exited(inout job, 1)
+        && drained(inout job, key)
+        && !drained(inout job, key)
+}
+
+fn normal(inout source: Issuer, inout owner: Supervisor) -> bool
+    eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let fresh = match spawn_job(inout source, request(2)) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(j) => j,
+    };
+    adopt_daemon(inout owner, sink fresh);
+    let count = daemons(in owner);
+    let mut job = match reclaim_daemon(inout owner) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(j) => j,
+    };
+    let ok = succeed(inout job);
+    let done = settled(inout owner, sink await_job(sink job), 1, 0);
+    count == 1 && ok && done
+}
+
+fn timed(inout source: Issuer, inout owner: Supervisor) -> bool {
+    let mut job = match spawn_job(inout source, request(2)) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(j) => j,
+    };
+    let key = identity(in job);
+    let stale = QueueKey { domain: key.domain, epoch: 1, sqid: key.sqid };
+    let ok = !timeout(inout job, 599)
+        && timeout(inout job, 600)
+        && !drained(inout job, stale)
+        && drained(inout job, key);
+    let done = settled(inout owner, sink await_job(sink job), 2, 124);
+    ok && done
+}
+
+fn abort(inout source: Issuer, inout owner: Supervisor) -> bool
+    eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let mut job = match spawn_job(inout source, request(2)) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(j) => j,
+    };
+    let desc = match issue(inout job, 4, 55, FROM_DEVICE) {
+        Option::None => {
+            adopt_daemon(inout owner, sink job);
+            return false;
+        },
+        Option::Some(d) => d,
+    };
+    let mut stopping = match cancel_job(sink job) {
+        Progress::Settled(_) => {
+            return false;
+        },
+        Progress::Pending(j) => j,
+    };
+    let key = identity(in stopping);
+    let ok = issue(inout stopping, 5, 3, FROM_DEVICE).is_none()
+        && invalidate(inout stopping, desc.id).is_none()
+        && drained(inout stopping, key);
+    let f = match invalidate(inout stopping, desc.id) {
+        Option::None => {
+            adopt_daemon(inout owner, sink stopping);
+            return false;
+        },
+        Option::Some(fence) => fence,
+    };
+    let mut draining = match await_job(sink stopping) {
+        Progress::Settled(_) => {
+            return false;
+        },
+        Progress::Pending(j) => j,
+    };
+    let wrong = IotlbFence { id: desc.id, iova: f.iova +% 4096 };
+    let fence_ok = !acknowledge(inout draining, wrong)
+        && collect(inout draining, desc.id).is_none()
+        && acknowledge(inout draining, f)
+        && collect(inout draining, desc.id) == Option::Some(0);
+    let done = settled(inout owner, sink cancel_job(sink draining), 3, 130);
+    ok && fence_ok && done
+}
+
+pub fn main() -> u64 eff [IoReap @<= 4, EscrowMem @<= 24] {
+    let mut source = issuer(17);
+    let mut owner = services();
+    match spawn_job(inout source, request(0)) {
+        Option::None => {},
+        Option::Some(j) => {
+            adopt_daemon(inout owner, sink j);
+            return 1;
+        },
+    }
+    if !normal(inout source, inout owner) {
+        return 2;
+    }
+    if !timed(inout source, inout owner) {
+        return 3;
+    }
+    if !abort(inout source, inout owner) {
+        return 4;
+    }
+    if daemons(in owner) != 0 {
+        return 5;
+    }
+    42
+}

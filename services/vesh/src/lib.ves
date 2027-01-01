@@ -1,0 +1,267 @@
+// Linear job custody. A domain and an issuer belong to one live shell.
+// The adapter donates non-overlapping queue windows in that domain.
+use @nocturne/nucleus::dma::{
+    Completion,
+    Descriptor,
+    IotlbFence,
+    LoanId,
+    QueueKey,
+    Ring,
+    accept_cqe,
+    accept_drain,
+    accept_fence,
+    can_destroy,
+    new_ring,
+    outstanding,
+    revoke_iova,
+    stop_queue,
+    submit,
+};
+use @nocturne/nucleus::escrow::deliver;
+use @nocturne/wallet::{LOOKUP, project};
+use self::directory::non_root;
+
+pub struct Issuer {
+    domain: u64,
+    serial: u64,
+}
+
+pub copy struct Grant {
+    pub volume: u64,
+    pub directory: u64,
+    pub rights: u64,
+    pub requested: u64,
+    pub ceiling: u64,
+    pub required: u64,
+}
+
+pub copy struct Request {
+    pub grant: Grant,
+    pub base: u64,
+    pub sqid: u16,
+    pub start: u64,
+    pub timeout: u64,
+    pub pages: u32,
+    pub parent: u64,
+    pub staged: u64,
+}
+
+struct Task {
+    key: QueueKey,
+    ring: Ring,
+    deadline: u64,
+    pages: u32,
+    rights: u64,
+    paused: bool,
+    outcome: Option[u64],
+    aborted: bool,
+    parent: u64,
+    staged: u64,
+}
+
+pub linear struct JobHandle {
+    task: Task,
+}
+
+pub copy struct Settlement {
+    pub job_id: u64,
+    pub domain: u64,
+    pub status: u64,
+    pub commit: bool,
+    pub epoch: u64,
+}
+
+pub linear enum Progress {
+    Pending(JobHandle),
+    Settled(Settlement),
+}
+
+// The session service owns this table beyond any one script's lifetime.
+// Adoption transfers a task, including the queue, never an integer PID.
+pub struct Supervisor {
+    owned: ChunkSeq[Task],
+}
+
+pub fn services() -> Supervisor {
+    Supervisor { owned: ChunkSeq::new[Task]() }
+}
+
+pub fn daemons(in supervisor: Supervisor) -> u64 {
+    supervisor.owned.len()
+}
+
+pub fn adopt_daemon(inout supervisor: Supervisor, sink job: JobHandle) {
+    let JobHandle { task } = job;
+    supervisor.owned.push(sink task);
+}
+
+pub fn reclaim_daemon(inout supervisor: Supervisor) -> Option[JobHandle] {
+    match supervisor.owned.pop() {
+        Option::Some(task) => Option::Some(JobHandle { task }),
+        Option::None => Option::None,
+    }
+}
+
+pub fn issuer(domain: u64) -> Issuer {
+    Issuer { domain, serial: 0 }
+}
+
+fn allowed(g: Grant) -> bool {
+    if (g.requested & LOOKUP) != 0 {
+        match non_root(g.directory) {
+            Option::Some(id) => {
+                if id != g.directory {
+                    return false;
+                }
+            },
+            Option::None => {
+                return false;
+            },
+        }
+    }
+    project(g.volume, g.directory, g.rights, g.requested, g.ceiling, g.required) == 1
+}
+
+pub fn spawn_job(inout source.{domain, serial}: Issuer, req: Request) -> Option[JobHandle] {
+    if source.serial == u64::MAX
+        || req.start > u64::MAX -% req.timeout
+        || req.timeout == 0
+        || req.pages > 16
+        || req.staged <= req.parent
+        || !allowed(req.grant)
+    {
+        return Option::None;
+    }
+    let key = QueueKey { domain: source.domain, epoch: source.serial +% 1, sqid: req.sqid };
+    let ring = match new_ring(key, req.base) {
+        Option::Some(q) => q,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    source.serial = key.epoch;
+    Option::Some(JobHandle {
+        task: Task {
+            key,
+            ring,
+            deadline: req.start +% req.timeout,
+            pages: req.pages,
+            rights: req.grant.requested,
+            paused: false,
+            outcome: Option::None,
+            aborted: false,
+            parent: req.parent,
+            staged: req.staged,
+        },
+    })
+}
+
+pub fn identity(in job: JobHandle) -> QueueKey {
+    job.task.key
+}
+
+pub fn granted(in job: JobHandle) -> u64 {
+    job.task.rights
+}
+
+pub fn pause(inout job.{task.paused, task.outcome}: JobHandle, paused: bool) -> bool {
+    if job.task.outcome.is_some() || job.task.paused == paused {
+        return false;
+    }
+    job.task.paused = paused;
+    true
+}
+
+pub fn issue(
+    inout job.{task.ring, task.paused, task.pages, task.outcome}: JobHandle,
+    pfn: u64,
+    bytes: u64,
+    direction: u8,
+) -> Option[Descriptor] {
+    if job.task.paused
+        || job.task.outcome.is_some()
+        || outstanding(in job.task.ring) >= job.task.pages
+    {
+        return Option::None;
+    }
+    submit(inout job.task.ring, pfn, bytes, direction)
+}
+
+pub fn complete(inout job.{task.ring}: JobHandle, cqe: Completion) -> bool {
+    accept_cqe(inout job.task.ring, cqe)
+}
+
+pub fn invalidate(inout job.{task.ring}: JobHandle, id: LoanId) -> Option[IotlbFence] {
+    revoke_iova(inout job.task.ring, id)
+}
+
+pub fn acknowledge(inout job.{task.ring}: JobHandle, fence: IotlbFence) -> bool {
+    accept_fence(inout job.task.ring, fence)
+}
+
+pub fn collect(inout job.{task.ring}: JobHandle, id: LoanId) -> Option[u64]
+    eff [IoReap @<= 1, EscrowMem @<= 24] {
+    // A stopped queue fissions through the escrow waiter's k.reap().
+    deliver(inout job.task.ring, id)
+}
+
+pub fn drained(
+    inout job.{
+        task.ring.key,
+        task.ring.live,
+        task.ring.stopped,
+        task.ring.stopping,
+        task.ring.terminal
+    }: JobHandle,
+    key: QueueKey,
+) -> bool {
+    accept_drain(inout job.task.ring, key)
+}
+
+fn stop(inout task.{aborted, outcome, paused, ring}: Task, status: u64, aborted: bool) -> bool {
+    if task.outcome.is_some() || (!aborted && outstanding(in task.ring) != 0) {
+        return false;
+    }
+    if !stop_queue(inout task.ring) {
+        return false;
+    }
+    task.paused = false;
+    task.aborted = aborted;
+    task.outcome = Option::Some(status);
+    true
+}
+
+pub fn exited(
+    inout job.{task.aborted, task.outcome, task.paused, task.ring}: JobHandle,
+    status: u64,
+) -> bool {
+    stop(inout job.task, status, status != 0)
+}
+
+pub fn timeout(
+    inout job.{task.deadline, task.aborted, task.outcome, task.paused, task.ring}: JobHandle,
+    now: u64,
+) -> bool {
+    now >= job.task.deadline && stop(inout job.task, 124, true)
+}
+
+pub fn await_job(sink job: JobHandle) -> Progress {
+    if !can_destroy(in job.task.ring) || job.task.outcome.is_none() {
+        return Progress::Pending(sink job);
+    }
+    let JobHandle { task } = job;
+    let commit = !task.aborted && task.outcome == Option::Some(0);
+    Progress::Settled(Settlement {
+        job_id: task.key.epoch,
+        domain: task.key.domain,
+        status: task.outcome.unwrap_or(125),
+        commit,
+        epoch: if commit { task.staged } else { task.parent },
+    })
+}
+
+pub fn cancel_job(sink job: JobHandle) -> Progress {
+    let mut held = job;
+    let _first = stop(inout held.task, 130, true);
+    await_job(sink held)
+}

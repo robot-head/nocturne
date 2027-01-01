@@ -1,0 +1,3 @@
+pub fn lost(sink handle: JobHandle) -> u64 {
+    0
+}

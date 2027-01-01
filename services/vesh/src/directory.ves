@@ -1,0 +1,12 @@
+@sentinel_packed
+pub type NonRootDirId = {
+    v: u64 | v != 0
+};
+
+pub fn non_root(id: u64) -> Option[NonRootDirId] {
+    if id != 0 {
+        Option::Some(id)
+    } else {
+        Option::None
+    }
+}
