@@ -81,16 +81,12 @@ fn ready(o: Offer) -> bool {
     o.domain != 0 && o.epoch != 0 && member(o.eligible, o.baseline)
 }
 
-fn request(o: Offer) -> Decision eff [tenant: SchedPolicy @== 1] {
-    tenant.pick_next(o)
-}
-
 pub fn schedule(g: Graft, o: Offer) -> Option[Decision] {
     if !ready(o) {
         return Option::None;
     }
     let decision = handle tenant: SchedPolicy in {
-        request(o)
+        tenant.pick_next(o)
     } with {
         return value => value,
         pick_next(offer, resume) => resume(invoke(g, offer)),
