@@ -79,3 +79,21 @@ def browse(wallet, broker, address, steps=(), width=980):
                                for i, label in enumerate(links.values(), 1)])
         finally:
             site.close()
+
+
+def guest(wallet, address, *, export=None, args=(), arch=None, fuel=None):
+    """Only the address bar may explicitly select a local closed guest."""
+    from wasm_native import HOST, Limits, run
+
+    if not address.startswith("oxbow:") or wallet.rights & Right.NETWORK:
+        raise Denied()
+    with dry_run(wallet) as isolated:
+        data = isolated.read(address[6:])
+    result = run(data, export if export is not None else "main", args, arch or HOST,
+                 Limits() if fuel is None else Limits(fuel=fuel))
+    proof = result.receipt.evidence.closure
+    return dict(status=result.status, value=result.value, fuel_remaining=result.remaining,
+                arch=result.arch, module=result.module, image=result.image, untrusted=True,
+                proof=dict(binding=result.receipt.binding, kernel=proof.kernel,
+                           checked=proof.checked, controls=proof.controls,
+                           roots=proof.roots, inventory=proof.inventory))

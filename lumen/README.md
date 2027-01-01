@@ -249,3 +249,51 @@ replay data and element writes in binary order. A later overlapping write
 wins. Admission alone creates no executable mapping. There are no module
 imports, start functions, passive segments, shared memories or ambient WASI
 descriptors in this profile.
+
+## Native integer Wasm
+
+Install the [Logos and Lean prerequisites](../astral/#proof-carrying-grafts)
+before running a guest. With the normal Python dependencies installed,
+build and run the included example in a fresh volume.
+
+~~~sh
+bin/oxbow demo.img new --blocks 96
+bin/oxbow demo.img mkdir guests
+python3 -c 'import sys, wasmtime; sys.stdout.buffer.write(wasmtime.wat2wasm(open("examples/lumen/count.wat").read()))' |
+  bin/oxbow demo.img put guests/count.wasm
+bin/lumen --image demo.img --cwd guests --wasm --arg 7 --json oxbow:count.wasm
+~~~
+
+The result should be 42. Use --fuel to lower the work limit, --export
+to choose a named function, and repeated --arg options for integer
+parameters. The optional --arch selects x86_64, rv64 or aarch64. Cross
+execution uses the corresponding Linux user-mode QEMU. A guest trap
+exits with status 3. A refusal or unavailable checker exits with status 1.
+No web page can enable this command or pass it a network grant.
+
+The [translator](../scripts/wasm_lower.py) takes validated integer core
+modules with at most 384 operations, 32 functions, 32 local slots per
+function, 64 stack slots and 2,048 initial data bytes. It supports i32
+and i64 arithmetic, conversions, immutable globals, locals, blocks,
+branches, loops, calls, checked indirect calls, grow and memory access.
+Calls must form an acyclic graph at most 16 functions deep. The profile
+excludes floats, reference expressions, SIMD, multi-value results,
+unbounded recursion and host callbacks. The planner may admit modules
+that the native profile subsequently declines.
+
+The Vesper runtime stores only written bytes, up to 131,072 entries.
+Every dispatch through the integer program uses fuel. Each byte lookup
+also spends fuel per inspected write. Local arithmetic helpers have
+bounded loops. A trap returns no guest value. The host accepts only
+three fixed-size result words from the isolated process.
+
+For every invocation the host regenerates the Vesper source, requests
+the verified backend, validates the RX text and optional separate RW
+heap, and binds both the source and the complete ELF to the guest's
+[descriptor proof](../proofs/). It executes only freshly compiled images
+after every witness in the batch passes Lean and Logos. The command
+never loads an ELF or a certificate from the volume. The integer
+translator, Wasmtime validator, Vesper toolchain, host process boundary
+and QEMU where applicable remain trusted. This checks sandbox boundary
+theorems and compiler range certificates. Instruction-by-instruction
+semantic equivalence of this translator is still an open proof obligation.

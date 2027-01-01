@@ -51,7 +51,8 @@ def _row(tag, *values):
     return "⟨"+", ".join((_bool(tag), *map(_natural, values)))+"⟩"
 
 
-def model(module, token):
+def _declaration(module, token, suffix):
+    require(suffix == "" or suffix.isdecimal())
     # No free text from the guest enters Lean. Even names and hashes become
     # canonical natural number literals. Memory is measured in bytes here.
     mem, tab, limits = module.memory, module.table, module.limits
@@ -65,22 +66,39 @@ namespace Sandbox
 set_option maxRecDepth 20000
 set_option maxHeartbeats 4000000
 
-def candidate : Plan :=
+def candidate{suffix} : Plan :=
   ⟨{_natural(len(module.data))}, {memory}, {table}, [],
    [{segments}], {_natural(limits.fuel)}, {code}⟩
 
-theorem moduleAccepted :
-    instantiate candidate (some {_natural(mem.initial*PAGE)}) (some {_natural(tab.initial)}) =
+theorem moduleAccepted{suffix} :
+    instantiate candidate{suffix} (some {_natural(mem.initial*PAGE)}) (some {_natural(tab.initial)}) =
     some {code} := by decide
 
 end Sandbox
 """
-    return (ROOT/"proofs/Sandbox.lean").read_bytes()+descriptor.encode()
+    return descriptor.encode()
+
+
+def model(module, token):
+    return (ROOT/"proofs/Sandbox.lean").read_bytes()+_declaration(module, token, "")
+
+
+def replay_all(pairs):
+    """Every image has its own witness, even when several share one audit."""
+    require(0 < len(pairs) <= 32)
+    source = [(ROOT/"proofs/Sandbox.lean").read_bytes()]
+    names, tokens = list(THEOREMS[:-1]), []
+    for i, (module, image) in enumerate(pairs):
+        require(type(module) is Plan and module == plan(module.data, module.limits))
+        token = binding(module, image)
+        suffix = str(i) if i else ""
+        source.append(_declaration(module, token, suffix))
+        names.append(THEOREMS[-1]+suffix)
+        tokens.append(token.hex())
+    evidence = certify("Sandbox", tuple(names), source_text=b"".join(source))
+    require(evidence.closure.roots == tuple(names))
+    return tuple(Receipt(t, evidence) for t in tokens)
 
 
 def replay(module, image):
-    require(type(module) is Plan and module == plan(module.data, module.limits))
-    token = binding(module, image)
-    evidence = certify("Sandbox", THEOREMS, source_text=model(module, token))
-    require(evidence.closure.roots == THEOREMS)
-    return Receipt(token.hex(), evidence)
+    return replay_all([(module, image)])[0]

@@ -8,7 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
 from identity import open_wallet
-from lumen_agent import browse
+from lumen_agent import browse, guest
 from lumen_network import bind
 
 
@@ -28,11 +28,28 @@ def main():
                      help="follow rendered link N, starting at 1, up to 32 steps")
     cli.add_argument("--width", type=int, default=980, help="viewport width in pixels")
     cli.add_argument("--json", action="store_true", help="also return provenance and link labels")
+    cli.add_argument("--wasm", action="store_true", help="run an explicit local integer Wasm module")
+    cli.add_argument("--arg", type=int, action="append", help="integer argument to the Wasm export")
+    cli.add_argument("--export", help="Wasm function name, default main")
+    cli.add_argument("--arch", choices=("x86_64", "rv64", "aarch64"), help="Wasm compilation target")
+    cli.add_argument("--fuel", type=int, help="maximum Wasm work budget")
     cli.set_defaults(write=False, unlink=False)
     args = cli.parse_args()
     with open_wallet(args) as wallet:
-        result = browse(wallet, bind(args), args.address, args.follow, args.width)
-    print(json.dumps(result) if args.json else result["text"])
+        if args.wasm:
+            if args.follow or args.allow_action or args.allow_frame or args.http3:
+                cli.error("a local Wasm invocation cannot also browse")
+            result = guest(wallet, args.address, export=args.export, args=tuple(args.arg or ()),
+                           arch=args.arch, fuel=args.fuel)
+            print(json.dumps(result) if args.json else
+                  result["value"] if result["status"] == "ok" else "trap: "+result["status"])
+            if result["status"] != "ok":
+                sys.exit(3)
+        else:
+            if any(value is not None for value in (args.arg, args.export, args.arch, args.fuel)):
+                cli.error("Wasm options require --wasm")
+            result = browse(wallet, bind(args), args.address, args.follow, args.width)
+            print(json.dumps(result) if args.json else result["text"])
 
 
 if __name__ == "__main__":
