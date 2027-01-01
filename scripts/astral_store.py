@@ -7,8 +7,9 @@ import stat
 import struct
 from threading import RLock
 
-from astral_manifest import ALL_CAPS, ISA, NATIVE, SLOTS, Manifest, caps, check, closure, load, root_bytes
-from astral_profile import Profile, satisfies
+import astral_pcc
+from astral_manifest import ISA, SLOTS, Manifest, caps, check, closure, load, root_bytes
+from astral_profile import Profile
 from astral_shards import POINTER, Shards
 from castore import Tree
 from key_service import BUNDLE
@@ -99,6 +100,7 @@ class Store:
             self.policy, self.arch, self.trust = read_policy(self.fs.read("policy"))
             self.shards = Shards(base/"extents", self.fs._core)
             self.by_root, self.rows = {}, []
+            self._admissions = {}
             self._read_catalogue()
             raw = self.fs.read("profiles")
             check(len(raw) == 24*len(HEADS))
@@ -217,14 +219,12 @@ class Store:
                 check(top.kind == "graft" and top.slot == slot, "wrong graft or slot")
             else:
                 check(top.kind != "graft", "activate a graft only through its designated slot")
-            for package in packages:
-                checkpoint()
-                item = package.manifest
-                check(satisfies(self.policy, item.identity.cbom))
-                check(item.arch is None or item.arch == self.arch)
-                if item.kind in NATIVE or item.kind == "wasm":
-                    item.verify_files(package.tree, checkpoint)
-                    raise PermissionError("executable requires a local admission proof")
+            evidence = astral_pcc.admit(packages, self.policy, self.arch, checkpoint)
+            result = dict(slot=slot, preview=preview, current=after.current, previous=after.previous,
+                          epoch=after.epoch, root=top.root.hex(), closure=[p.number for p in packages])
+            if evidence:
+                result["proof"] = evidence.summary()
+            check(self.profiles[slot] == before, "profile changed during audit")
             if not preview and before != after:
                 profiles = dict(self.profiles)
                 profiles[slot] = after
@@ -232,8 +232,25 @@ class Store:
                 checkpoint()
                 self.fs.write("profiles", raw)
                 self.profiles = profiles
-            return dict(slot=slot, preview=preview, current=after.current, previous=after.previous,
-                        epoch=after.epoch, root=top.root.hex(), closure=[p.number for p in packages])
+            if not preview:
+                self._admissions[slot] = (after, evidence)
+            return result
+
+    def policy_for(self, slot):
+        """A durable selection still needs fresh replay in a new session."""
+        with self._lock:
+            self.fs._open()
+            check(slot in SLOTS)
+            profile = self.profiles[slot]
+            if not profile.current:
+                return None
+            seen, evidence = self._admissions.get(slot, (None, None))
+            if seen != profile or not evidence:
+                raise PermissionError("selected policy has no live attestation")
+            root = self.rows[profile.current-1][0]
+            item = evidence.policies[root]
+            check(item.slot == slot and item.arch == self.arch)
+            return item
 
     def status(self):
         with self._lock:

@@ -167,3 +167,24 @@ class Pager:
 
     def __exit__(self, *_):
         self.close()
+
+
+class PolicyPager(Pager):
+    """A lease on one freshly checked policy generation, pinned until close."""
+
+    def __init__(self, store, slot):
+        from policy_image import BASE, START
+        with store._lock:
+            policy = store.policy_for(slot)
+            if policy is None:
+                raise FileNotFoundError("no active policy")
+            super().__init__(store, policy.root, base=BASE)
+            self.entry = BASE+START
+            self._image = policy.image
+
+    def _decode(self, index, record):
+        page, va, _ = super()._decode(index, record)
+        offset = index*PAGE
+        check(page == self._image[offset:offset+PAGE].ljust(PAGE, b"\0"),
+              "page differs from the sealed RX segment")
+        return page, va, 5

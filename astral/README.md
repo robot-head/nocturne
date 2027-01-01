@@ -128,3 +128,39 @@ the same image. The final short page is zero-padded. No writable executable
 mapping is allowed. A successful software translation does not grant access
 to physical machine frames. Closing the address space joins the worker and
 drops all stored records and mappings.
+
+## Proof-carrying grafts
+
+The [local admission gate](../scripts/astral_pcc.py) accepts the closed
+baseline and ranked policy recipes. It checks the publisher and deployment
+ceilings, architecture, exact file set, modes, signed inputs, projection
+receipt, instruction image and a fresh rebuild. The generation switch waits
+for the dependency calculus, policy witnesses and external model check.
+Other executable kinds remain ineligible for activation until a corresponding
+local checker is available.
+
+Set up the checker from the same Vesper checkout as the compiler. Follow
+the setup section of [Vesper's Logos guide](https://github.com/robot-head/vesper/blob/main/tools/logos42/README.md)
+using Lean 4.37.1, Rust 1.101 and a new directory. Supply that directory
+in the environment. The test runs real external rechecking and can take
+an hour on a development machine.
+
+```sh
+export VESPER_LOGOS42_ROOT=/absolute/path/to/prepared/logos
+export VESPER_LEAN=$(command -v lean)
+export VESPER_LOGOS42=$(python3 scripts/build-logos.py)
+sh scripts/test-certified.sh
+```
+
+The build uses the upstream oracle's public configuration with its extended
+wall-clock budgets. The external checker covers all eligible declarations
+in Vesper's rewrite witness, arithmetic oracle and ResourceModel42 snapshot.
+The separate Lean kernel audits cover the local dependency and policy
+models. A successful check does not establish a machine-code refinement
+proof for the whole OS.
+
+The ledger retains the selected root. The authority to map that policy RX
+is local to a checked session and is lost on restart. A failed check, a
+cancelled installation or a preview leaves the current selection intact.
+Reopening a selected slot requires fresh replay before use. The pager
+compares each faulted page with the freshly checked image.
