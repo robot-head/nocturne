@@ -38,3 +38,4 @@ check_package atelier/chronicle
 check_package tests/chronicle
 native_package tests/chronicle
 python3 scripts/test_chronicle.py
+python3 scripts/test_atelier_machine.py

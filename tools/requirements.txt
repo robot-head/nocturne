@@ -1,4 +1,5 @@
 blake3==1.0.12
+capstone==5.0.9
 cryptography==51.0.1
 lz4==4.4.5
 pyelftools==0.33

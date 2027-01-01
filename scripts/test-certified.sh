@@ -13,3 +13,4 @@ python3 scripts/test_wasm_proof.py
 python3 scripts/test_wasm_native.py
 python3 scripts/test_astral_wasm.py
 python3 scripts/test_astral_pcc.py
+python3 scripts/test_atelier_replay.py

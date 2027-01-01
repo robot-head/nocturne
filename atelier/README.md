@@ -115,3 +115,22 @@ failed assertion and inspect zero-based debug memory with writes and DMA
 overlays. This includes only instrumented effects and debug memory.
 Uninstrumented process state cannot be recovered. There is one writer
 per log and a limit of 65,536 events and 32 MiB.
+
+## Code and proof views
+
+The [machine lens](../scripts/atelier_machine.py) builds a temporary
+standalone source snapshot. It reads the emitted bytes without running
+the inspected program. RV64 uses verified codegen, checks the executable
+layout and decodes every instruction with Capstone. The sealed image has
+no line table. The eBPF lens pairs Vesper's stack and path checker with
+the actual XDP section, including double-slot instructions and BTF line
+records validated against the editor text.
+
+The [proof view](../scripts/atelier_proof.py) extracts the Lean model
+and indexes contract, admissibility and fuel declarations. Viewing
+extracted source grants no proof status. A full replay is available for
+the two exact local policy revisions. It regenerates the model and checks
+the nine local witness, termination and correctness theorems in Lean and
+Logos. An edit invalidates the source binding. Both the source and
+artifact hashes accompany their views. Compiler backend theorems have
+their own release check in `scripts/test-codegen.sh`.
