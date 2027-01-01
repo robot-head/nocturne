@@ -97,3 +97,21 @@ fresh arbitrary state. The exit check assumes the invariant and a false
 guard. Each result applies to its own reachable path. A later proof of a
 postcondition says nothing about earlier checked arithmetic failures or
 termination. Unsupported translations produce one refusal.
+
+## Chronicle
+
+[Chronicle](../scripts/chronicle.py) records a sequence of boundary replies,
+writes, capability changes and peer deliveries. A receipt is 16 bytes.
+The [indexer](chronicle/) decodes the wire schema and checks tick order
+using pinned append slots. The 32-bit payload tag helps catch mistakes.
+Store the BLAKE3 root separately in trusted metadata to bind the entire
+recording, including the source revision. Anyone with the recording can
+read its contents, so choose which effects to record accordingly.
+
+Replay checks the operation, capsule, source position and request before
+returning a saved reply. The handler is never called during replay. A
+cursor can apply and undo receipts, follow capability parents, locate a
+failed assertion and inspect zero-based debug memory with writes and DMA
+overlays. This includes only instrumented effects and debug memory.
+Uninstrumented process state cannot be recovered. There is one writer
+per log and a limit of 65,536 events and 32 MiB.

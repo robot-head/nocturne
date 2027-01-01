@@ -34,3 +34,7 @@ check_package tests/goals
 native_package tests/goals
 python3 scripts/test_atelier_sundance.py
 python3 scripts/test_atelier_obligations.py
+check_package atelier/chronicle
+check_package tests/chronicle
+native_package tests/chronicle
+python3 scripts/test_chronicle.py

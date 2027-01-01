@@ -1,0 +1,60 @@
+// Exactly one producer per pinned buffer. A stale checkpoint cannot rewrite
+// a published slot. The full payload lives in the separate recording stream.
+pub wire struct ChronicleEffectReceiptWire {
+    tick_seq: u64le,
+    effect_opcode: u16le,
+    capsule_id: u16le,
+    payload_digest: u32le,
+}
+
+copy struct Event {
+    key: u64,
+    tag: u64,
+}
+
+fn append(in events: AppendBuffer[Event], expected: u64, in packet: Slice[u8]) -> bool {
+    let h = match packet.view_wire_checked[ChronicleEffectReceiptWire]() {
+        Result::Ok(header) => header,
+        Result::Err(_) => {
+            return false;
+        },
+    };
+    if h.tick_seq != expected +% 1
+        || h.effect_opcode == 0
+        || h.effect_opcode > 10
+        || h.capsule_id == 0
+    {
+        return false;
+    }
+    let key = (h.tick_seq <<% 16) | (h.effect_opcode :> u64);
+    let tag = ((h.capsule_id :> u64) <<% 32) | (h.payload_digest :> u64);
+    events.try_push(expected, Event { key, tag })
+}
+
+// Return a snapshot index only after the complete transcript is valid.
+// First word of a row is tick:opcode. Second word is capsule:digest.
+pub fn index(in packets: Slice[u8], inout words: Slice[u64]) -> u64 {
+    let n = packets.len() / 16;
+    if n == 0 || n > 65536 || packets.len() != n *% 16 || words.len() != n *% 2 {
+        return 0;
+    }
+    let events = AppendBuffer::with_capacity[Event](n);
+    for i in 0..n {
+        let offset = i *% 16;
+        if !append(in events, i, in packets[offset..offset +% 16]) {
+            return 0;
+        }
+    }
+    let frozen = events.clone();
+    if frozen.len() != n {
+        return 0;
+    }
+    for i in 0..n {
+        let Option::Some(row) = frozen.get(i) else {
+            return 0;
+        };
+        let _key = words.try_set(i *% 2, row.key);
+        let _tag = words.try_set(i *% 2 +% 1, row.tag);
+    }
+    n
+}

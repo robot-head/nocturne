@@ -1,0 +1,29 @@
+use @nocturne/chronicle::index;
+
+pub fn main() -> u64 {
+    let packets: [u8; 32] = [
+        1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 9, 0, 0x78, 0x56, 0x34, 0x12,
+        2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 5, 0, 1, 0, 0, 0,
+    ];
+    let mut words = [0u64; 4];
+    if index(in packets[0..32], inout words[0..4]) != 2
+        || words[0] != 0x10002
+        || words[1] != 0x912345678
+        || words[2] != 0x20004
+        || words[3] != 0x500000001
+    {
+        return 1;
+    }
+    if index(in packets[16..32], inout words[0..2]) != 0
+        || index(in packets[0..31], inout words[0..4]) != 0
+        || index(in packets[0..32], inout words[0..2]) != 0
+    {
+        return 2;
+    }
+    let events = AppendBuffer::with_capacity[u64](1);
+    let stale = events.clone();
+    if !events.try_push(0, 42) || stale.try_push(0, 123) || events.try_push(1, 4) {
+        return 3;
+    }
+    stale.get(0).unwrap_or(0)
+}

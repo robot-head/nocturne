@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/chronicle-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc", "Fail"]
+
+[dependencies]
+"@nocturne/chronicle" = { version = "^0.1", path = "../../atelier/chronicle" }
