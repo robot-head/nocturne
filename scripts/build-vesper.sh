@@ -1,21 +1,23 @@
 #!/bin/sh
-# Build upstream's self-hosted CLI and its sibling tools. Progress goes to
-# stderr so the command can provide a single path to the caller.
+# Resolve the published compiler or explicitly request a source checkout
+# or Bazel build. Keep stdout to one path for use in command substitution.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 remote=https://github.com/robot-head/vesper.git
-source_only=false
-if test "${1:-}" = --source; then
-    source_only=true
-    shift
-fi
+case "${1:-main}" in
+    --source) source_only=true; shift ;;
+    --from-source) source_only=false; shift ;;
+    main) test "$#" -le 1; exec python3 "$root/scripts/vesper_release.py" ;;
+    --locked) test "$#" -eq 1; exec python3 "$root/scripts/vesper_release.py" --locked ;;
+    *) echo "usage: $0 [--source|--from-source] [main|--locked]" >&2; exit 2 ;;
+esac
 test "$#" -le 1
 case ${1:-main} in
     main)
         rev=$(git ls-remote --exit-code "$remote" refs/heads/main | cut -f1)
         ;;
     --locked) rev=$(cat "$root/tools/vesper.rev") ;;
-    *) echo "usage: $0 [--source] [main|--locked]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--source|--from-source] [main|--locked]" >&2; exit 2 ;;
 esac
 case "$rev" in
     *[!0-9a-f]*|'') echo "invalid Vesper revision" >&2; exit 1 ;;

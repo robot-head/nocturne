@@ -14,9 +14,11 @@ The revision covers RV64, AArch64 and x86-64, scoped regions, effect handlers, s
 
 ## Build and test from Vesper main
 
-On Linux, install Git LFS and Bazelisk as `bazel`. The upstream self-hosted
-`//:vesper_shipped` target reserves 24 GiB. The [RV64 guide](nucleus/rv64/README.md)
-lists the assembler and emulator requirements.
+On Linux x86-64 use glibc 2.38 or newer, Git, curl, Python 3.12 and a C
+toolchain. The [RV64 guide](nucleus/rv64/README.md) lists the assembler
+and emulator requirements. The full test suite also needs the
+[Python dependencies](tools/requirements.txt), Git LFS for the Vesper
+sources and the tools in the [proof guide](proofs/README.md).
 
 ```sh
 VESPER=$(sh scripts/build-vesper.sh) || exit 1
@@ -24,11 +26,19 @@ export VESPER
 sh scripts/test-all.sh
 ```
 
-The build resolves [Vesper main](https://github.com/robot-head/vesper/tree/main)
-each time and caches a detached checkout by commit. Use `--locked` to rebuild
-the [recorded revision](tools/vesper.rev) or `--source` to fetch the sources
-and LFS seed without running Bazel. Set `NOCTURNE_CACHE` to change the cache
-location. You can also supply `VESPER` directly. Every test runs locally.
+The installer resolves [Vesper main](https://github.com/robot-head/vesper/tree/main)
+and uses the [published wave](https://github.com/robot-head/vesper/releases)
+tagged at that exact commit. It verifies SHA-256 before unpacking the CLI,
+standard library and sibling tools. The [recorded revision](tools/vesper.rev)
+has a [local archive pin](tools/vesper-linux.json). For newer waves the
+installer reads the matching release's `SHA256SUMS`. If publication is still
+pending, use `sh scripts/build-vesper.sh --locked` to explicitly select the
+recorded release. Set `NOCTURNE_CACHE` to change the cache directory.
+
+For development, `--source` fetches the checkout and LFS seed. The optional
+`--from-source` mode also invokes Bazelisk as `bazel` on `//:vesper_shipped`
+(24 GiB reservation). Either mode accepts `--locked`. An existing `VESPER`
+path works too. The tests run locally.
 
 For import-free components such as [Atelier](atelier/) checks and
 [Forge](nucleus/forge/) macros, the builder normally uses the CLI.
