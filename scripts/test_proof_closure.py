@@ -43,6 +43,15 @@ class ExternalReplay(unittest.TestCase):
         self.assertEqual(proof.closure.controls, 42)
         self.assertNotIn("sorryAx", proof.audit.axioms)
 
+    def test_machine(self):
+        import machine_image
+        proof = machine_image.certify()
+        self.assertEqual(proof.audit.theorems, tuple(sorted(machine_image.THEOREMS)))
+        self.assertEqual(proof.closure.roots, machine_image.THEOREMS)
+        self.assertGreater(proof.closure.checked, len(machine_image.THEOREMS))
+        self.assertEqual(proof.closure.controls, 42)
+        self.assertNotIn("sorryAx", proof.audit.axioms)
+
     def test_workspace(self):
         result = certify("Workspace", THEOREMS)
         self.assertEqual(result.audit.theorems, tuple(sorted(THEOREMS)))

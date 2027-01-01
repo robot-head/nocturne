@@ -101,3 +101,23 @@ The [doorbell test](../scripts/test_doorbell.py) binds the strong-update
 signature to the production body and checks invalid exits and discarded
 results. The [control-plane proof](Reconcile.lean) covers productive ticks
 and quiescence under the [pod assumptions](../pod/README.md).
+
+## Serial machine policy
+
+[Machine.lean](Machine.lean) models the exact VPKG capability bits used
+by the [serial machine checker](../astral/machine/). Fourteen theorems
+cover the two independent ceilings, disk permissions, board parameters,
+equality of both task images under zero expansion and invalidation of a
+live decision on a generation change. The model assumes authenticated
+profile lookup and correct byte comparison. It does not prove that the
+linked machine code implements the kernel.
+
+Run this check from the root with the Logos environment set up as above.
+
+```sh
+PYTHONPATH=scripts python3 -m unittest -v test_proof_closure.ExternalReplay.test_machine
+```
+
+The test compiles a fresh module, checks all fourteen named roots with
+Vesper's Lean auditor, then replays the exported dependency closure with
+the external Logos kernel and checks all 42 controls.

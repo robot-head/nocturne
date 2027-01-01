@@ -26,3 +26,15 @@ def inspect(work, arch, image):
     elf = image.with_suffix(".elf")
     return validate(arch, elf.read_bytes(), (work/"user.elf").read_bytes(),
                     (work/"worker.elf").read_bytes(), image.read_bytes() if arch == "x86_64" else b"")
+
+
+THEOREMS = tuple("Machine."+name for name in (
+    "parameters", "bothPrincipals", "explicitBoot", "diskBoard", "noExtraHarts",
+    "diskRead", "diskWrite", "noImplicitWrite", "privateClient", "clearedGap",
+    "privateWorker", "taskEquality", "currentOnly", "rollbackRechecks",
+))
+
+
+def certify():
+    from proof_closure import certify as replay
+    return replay("Machine", THEOREMS, large=True)

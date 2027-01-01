@@ -1,0 +1,126 @@
+/-
+  Serial boot. The predicates below take the results of byte comparison
+  and authenticated store lookup as inputs. They model the admission
+  decision, task expansion and selection of live evidence. They do not
+  establish that an arbitrary ELF implements its intended semantics.
+-/
+namespace Machine
+
+structure Plan where
+  isa : Nat
+  harts : Nat
+  access : Nat
+  deriving DecidableEq
+
+def legal (p : Plan) : Prop :=
+  1 ≤ p.isa ∧ p.isa ≤ 3 ∧ 1 ≤ p.harts ∧ p.harts ≤ 4 ∧ p.access ≤ 2 ∧
+  (p.isa = 1 ∨ (p.harts = 1 ∧ p.access = 0))
+
+instance (p : Plan) : Decidable (legal p) := by unfold legal; infer_instance
+
+-- VPKG v1 uses the bit positions in astral/machine.
+def required (p : Plan) : Nat :=
+  (7 <<< 44) ||| (7 <<< 35) ||| (1 <<< 23) ||| (1 <<< 8) |||
+  (if p.isa = 1 then 1 <<< 11 else 1 <<< 10) |||
+  (if p.access = 0 then 0 else
+   (1 <<< 9) ||| (1 <<< 13) ||| (if p.access = 2 then 1 <<< 14 else 0))
+
+def covers (need owner publisher : Nat) : Bool :=
+  (need &&& (owner &&& publisher)) == need
+
+def accept (p : Plan) (declared owner publisher : Nat) : Bool :=
+  decide (legal p) && (declared == required p) && covers declared owner publisher
+
+theorem parameters {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
+    legal p ∧ d = required p ∧ (d &&& (o &&& k)) = d := by
+  simp only [accept, covers, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at ok
+  exact ⟨ok.1.1,ok.1.2,ok.2⟩
+
+theorem bothPrincipals {p : Plan} {d o k i : Nat} (ok : accept p d o k = true)
+    (needed : (required p).testBit i = true) :
+    o.testBit i = true ∧ k.testBit i = true := by
+  obtain ⟨_, rfl, eq⟩ := parameters ok
+  have bit := congrArg (fun n : Nat => n.testBit i) eq
+  simpa only [Nat.testBit_and, needed, Bool.true_and, Bool.and_eq_true] using bit
+
+theorem explicitBoot {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
+    o.testBit 46 = true ∧ k.testBit 46 = true := by
+  apply bothPrincipals ok
+  simp [required, Nat.testBit_or]
+  exact Or.inl (Or.inl (by decide))
+
+theorem diskBoard {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (volume : p.access ≠ 0) : p.isa = 1 := by
+  exact (parameters ok).1.2.2.2.2.2.resolve_right (fun hp => volume hp.2)
+
+theorem noExtraHarts {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (other : p.isa ≠ 1) : p.harts = 1 ∧ p.access = 0 := by
+  exact (parameters ok).1.2.2.2.2.2.resolve_left other
+
+theorem diskRead {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (volume : p.access ≠ 0) : o.testBit 13 = true ∧ k.testBit 13 = true := by
+  apply bothPrincipals ok
+  simp [required, volume, Nat.testBit_or]
+  exact Or.inr (Or.inl (by decide))
+
+theorem diskWrite {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (write : p.access = 2) :
+    o.testBit 14 = true ∧ k.testBit 14 = true := by
+  apply bothPrincipals ok
+  simp [required, write, Nat.testBit_or]
+  exact Or.inr (by decide)
+
+theorem noImplicitWrite {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (readonly : p.access < 2) : d.testBit 14 = false := by
+  rw [(parameters ok).2.1]
+  have small : p.access = 0 ∨ p.access = 1 := by omega
+  rcases small with h | h <;> by_cases rv : p.isa = 1 <;> simp [required, h, rv] <;> decide
+
+-- The image builder places the two checked 416 KiB expansions one
+-- mebibyte apart. Every other byte of the loadable extent is zero.
+abbrev Bytes := Nat → Nat
+
+def expand (client worker : Bytes) (i : Nat) : Nat :=
+  if i < 0x68000 then client i else
+  if i < 0x100000 then 0 else
+  if i < 0x168000 then worker (i - 0x100000) else 0
+
+theorem privateClient (c w : Bytes) {i : Nat} (inside : i < 0x68000) :
+    expand c w i = c i := by simp [expand, inside]
+
+theorem clearedGap (c w : Bytes) {i : Nat} (lo : 0x68000 ≤ i) (hi : i < 0x100000) :
+    expand c w i = 0 := by simp [expand, Nat.not_lt.mpr lo, hi]
+
+theorem privateWorker (c w : Bytes) {i : Nat} (inside : i < 0x68000) :
+    expand c w (0x100000 + i) = w i := by
+  have a : ¬ 0x100000 + i < 0x68000 := by omega
+  have b : ¬ 0x100000 + i < 0x100000 := by omega
+  have d : 0x100000 + i < 0x168000 := by omega
+  simp [expand, a, b, d]
+
+theorem taskEquality {a b c d : Bytes} (same : expand a b = expand c d)
+    {i : Nat} (inside : i < 0x68000) : a i = c i ∧ b i = d i := by
+  constructor
+  · simpa [privateClient a b inside, privateClient c d inside] using congrFun same i
+  · simpa [privateWorker a b inside, privateWorker c d inside] using congrFun same (0x100000 + i)
+
+structure Selection where
+  root : Nat
+  epoch : Nat
+  deriving DecidableEq
+
+def live (audited selected : Selection) (signed request : Plan) : Bool :=
+  (audited == selected) && (signed == request)
+
+theorem currentOnly {a b : Selection} {p q : Plan} (h : live a b p q = true) :
+    a.root = b.root ∧ a.epoch = b.epoch ∧ p = q := by
+  simp only [live, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨congrArg Selection.root h.1, congrArg Selection.epoch h.1, h.2⟩
+
+theorem rollbackRechecks {a b : Selection} {p q : Plan} (later : a.epoch < b.epoch) :
+    live a b p q = false := by
+  cases h : live a b p q
+  · rfl
+  · exact False.elim (Nat.ne_of_lt later (currentOnly h).2.1)
+
+end Machine
