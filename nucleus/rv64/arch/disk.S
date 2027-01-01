@@ -1,14 +1,22 @@
-// Coherent DMA and VirtIO MMIO operations for the disposable block test.
-// Only the image built with DISK_TEST installs a block device capability.
+// Coherent DMA and board MMIO operations for the disposable block test.
+// A device is selected at link time for a disposable test image.
 .option nopic
 .option norelax
 .text
 .globl disk_capability
 disk_capability:
+#ifdef NVME_TEST
+    li a0, 2
+#define MMIO_SIZE 12288
+#define QUEUE_SIZE 20480
+#else
+#define MMIO_SIZE 4096
+#define QUEUE_SIZE 4096
 #ifdef DISK_TEST
     li a0, 1
 #else
     li a0, 0
+#endif
 #endif
     ret
 
@@ -19,7 +27,7 @@ timebase:
 
 .globl disk_read
 disk_read:
-    li t0, 4096
+    li t0, MMIO_SIZE
     bgeu a0, t0, fatal
     andi t0, a0, 3
     bnez t0, fatal
@@ -32,7 +40,7 @@ disk_read:
 
 .globl disk_write
 disk_write:
-    li t0, 4096
+    li t0, MMIO_SIZE
     bgeu a0, t0, fatal
     andi t0, a0, 3
     bnez t0, fatal
@@ -46,6 +54,31 @@ disk_write:
 // If reset does not complete the board must stop with the loan still held.
 .globl disk_reset
 disk_reset:
+#ifdef NVME_TEST
+    li t0, 0x10002000
+    fence iorw, iorw
+    sw zero, 0x14(t0)       // CC.EN = 0
+    fence iorw, iorw
+    rdtime t2
+    li t3, 10000000
+1:  lw t1, 0x1c(t0)         // CSTS.RDY must fall before queue reuse.
+    andi t1, t1, 1
+    beqz t1, 2f
+    rdtime t1
+    sub t1, t1, t2
+    bltu t1, t3, 1b
+    j fatal
+2:  fence iorw, iorw
+    li t0, 0x10001000
+    li t1, 0x402            // Clear PCI command Bus Master Enable.
+    sw t1, 4(t0)
+    fence iorw, iorw
+    lwu t1, 4(t0)
+    andi t1, t1, 4
+    bnez t1, fatal
+    fence iorw, iorw
+    ret
+#else
     li t0, 0x10001000
     fence iorw, iorw
     sw zero, 0x70(t0)
@@ -61,6 +94,8 @@ disk_reset:
 2:  fence iorw, iorw
     ret
 
+#endif
+
 .globl queue_address
 queue_address:
     lla a0, disk_queue
@@ -68,7 +103,7 @@ queue_address:
 
 .globl queue_load
 queue_load:
-    li t0, 4096
+    li t0, QUEUE_SIZE
     bgeu a0, t0, fatal
     andi t0, a0, 7
     bnez t0, fatal
@@ -80,7 +115,7 @@ queue_load:
 
 .globl queue_store
 queue_store:
-    li t0, 4096
+    li t0, QUEUE_SIZE
     bgeu a0, t0, fatal
     andi t0, a0, 7
     bnez t0, fatal
@@ -92,4 +127,4 @@ queue_store:
 
 .section .bss,"aw",@nobits
 .balign 4096
-disk_queue: .space 4096
+disk_queue: .space QUEUE_SIZE

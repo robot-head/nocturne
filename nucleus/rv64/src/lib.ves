@@ -49,7 +49,7 @@ pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
             let action = resume_task(inout task, selector, mapped);
             k(action, sink task)
         },
-        block(iova, write, regs, k) => k(transfer(iova, write), sink regs),
+        block(d, regs, k) => k(transfer(d), sink regs),
         set_leaf(pte, regs, k) => {
             board_pte(pte);
             k((), sink regs)
@@ -84,8 +84,8 @@ fn leaf(page: u64, va: u64, pa: u64, rights: u8, user: bool) eff [Ffi[Virt]] {
 }
 
 // Build an Sv48 root while the supervisor is running with translation off.
-// Map only the DRAM segments in the linker layout, two MMIO registers' pages
-// and the initial task. No supervisor identity alias for a user frame.
+// Map only the DRAM segments in the linker layout, the selected device
+// pages and the initial task. No supervisor identity alias for a user frame.
 pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) -> u64
     eff [Ffi[Virt]] {
     if !page_aligned(tables | text_end | ro_end | guard | end)
@@ -125,8 +125,12 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
     }
     leaf(5, 0x100000, 0x100000, READ | WRITE, false);
     leaf(6, 0x10000000, 0x10000000, READ | WRITE, false);
-    if disk_capability() != 0 {
+    if disk_capability() == 1 {
         leaf(6, 0x10001000, 0x10001000, READ | WRITE, false);
+    } else if disk_capability() == 2 {
+        leaf(6, 0x10001000, 0x30008000, READ | WRITE, false);
+        leaf(6, 0x10002000, 0x40000000, READ | WRITE, false);
+        leaf(6, 0x10003000, 0x40001000, READ | WRITE, false);
     }
     let text = capsule_text();
     if text > MAX_TEXT || WINDOW != USER_PC +% DATA_WINDOW *% SIZE {

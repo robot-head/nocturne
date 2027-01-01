@@ -53,7 +53,16 @@ init:
     mv a0, s0
     li a2, 0
     ecall
-#ifdef DISK_TEST
+#ifdef NVME_DENY
+    li t0, 13
+    bne a0, t0, .Lbad
+    ld t0, 0(s1)
+    bnez t0, .Lbad
+    ld t0, 504(s1)
+    bnez t0, .Lbad
+    lla a1, disk_ok
+    call .Lputs
+#elif defined(DISK_TEST)
     bnez a0, .Lbad
     li t0, 0x1122334455667788
     ld t1, 0(s1)
@@ -164,7 +173,11 @@ init:
     addi t2, t2, 1
     j 1b
 2:  ret
-#ifdef DISK_TEST
+#ifdef NVME_DENY
+disk_ok: .asciz "Init  unsupported NVMe namespace declined\n"
+#elif defined(NVME_TEST)
+disk_ok: .asciz "Init  NVMe sector read and write passed\n"
+#elif defined(DISK_TEST)
 disk_ok: .asciz "Init  VirtIO sector read and write passed\n"
 #endif
 caps_ok:  .asciz "Init  capability checks passed\n"

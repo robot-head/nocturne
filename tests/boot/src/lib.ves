@@ -32,7 +32,7 @@ fn lifecycle() -> bool {
                 k(EXIT, 20)
             }
         },
-        block(_iova, _write, _step, k) => k(13, 20),
+        block(_desc, _step, k) => k(13, 20),
         set_leaf(pte, step, k) => {
             let ok = (step == 2 && pte == 16407) || (step == 5 && pte == 0);
             k((), if ok { step +% 1 } else { 20 })

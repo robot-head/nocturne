@@ -35,6 +35,19 @@ pub wire struct NvmeSqeWire {
     pub tags: u64le,
 }
 
+// During single-flight controller setup the SQ head is known exactly.
+// Require the completion of that command before using its result or PRP.
+pub fn nvme_received(in bytes: Slice[u8], queue: u16, cid: u16, head: u16) -> bool {
+    if bytes.len() != 16 || cid == 0 || widen_u64(head) >= DEPTH {
+        return false;
+    }
+    match bytes.view_wire_checked[NvmeCqeWire]() {
+        Result::Ok(v) =>
+            v.sq_id == queue && v.sq_head == head && v.cid == cid && v.status_phase == 1,
+        Result::Err(_) => false,
+    }
+}
+
 // Decode exactly one CQE after the board's acquire fence. The Ring
 // validates the controller incarnation, CID, CQ phase and terminal state.
 pub fn nvme_cq_isr(in bytes: Slice[u8], key: QueueKey, inout ring: Ring) -> bool {

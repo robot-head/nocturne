@@ -254,7 +254,7 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
             let action = resume_task(inout ctx, selector, mapped);
             k(action, sink ctx)
         },
-        block(_iova, _write, regs, k) => k(13, sink regs),
+        block(_desc, regs, k) => k(13, sink regs),
         set_leaf(pte, regs, k) => {
             window(pte);
             k((), sink regs)

@@ -111,7 +111,9 @@ fault paths and record architectural traces.
 The [RV64 board](nucleus/rv64/README.md) boots a freestanding Sv48 kernel
 and unprivileged acceptance task in QEMU. It exercises real traps, timer
 interrupts, per-hart invalidation, PMP, capability-backed mappings and fault
-upcalls. The board guide covers the ABI, tool dependencies and trust boundary.
+upcalls. Separate VirtIO and PCIe NVMe tests check real DMA against a
+disposable disk, including refusal of an unsupported NVMe sector size.
+The board guide covers the ABI, tool dependencies and trust boundary.
 
 ```sh
 sh scripts/test-rv64.sh

@@ -1,6 +1,8 @@
 // Single-flight, identity-DMA VirtIO block transport. Only the test image
 // has a disk capability. The board never accepts a guest-selected address.
 use @nocturne/drivers::virtio::{AVAIL, HEADER, STATUS, USED, block_desc_control, modern_block};
+use @nocturne/nucleus::dma::{Descriptor, FROM_DEVICE, TO_DEVICE};
+use self::nvme::nvme_transfer;
 use self::sys::virt::{
     disk_capability,
     disk_read,
@@ -122,8 +124,17 @@ fn post(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
     0
 }
 
-pub fn transfer(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
-    if disk_capability() == 0 || iova != 0x80220000 {
+pub fn transfer(d: Descriptor) -> u64 eff [Ffi[Virt]] {
+    if disk_capability() == 2 {
+        return nvme_transfer(d);
+    }
+    let iova = d.iova;
+    let write = d.direction == TO_DEVICE;
+    if disk_capability() != 1
+        || iova != 0x80220000
+        || d.bytes != 512
+        || (!write && d.direction != FROM_DEVICE)
+    {
         return DENIED;
     }
     if disk_read(MAGIC) != 0x74726976 || disk_read(DEVICE_ID) != 2 {

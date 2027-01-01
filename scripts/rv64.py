@@ -82,6 +82,10 @@ def link(work, harts, init, image, disk=False, text=0):
         options.append(f"-DCAPSULE_TEXT={text}")
     if disk:
         options.append("-DDISK_TEST")
+        if disk in ("nvme", "nvme-4k"):
+            options.append("-DNVME_TEST")
+        if disk == "nvme-4k":
+            options.append("-DNVME_DENY")
     for path in [ARCH / "start.S", ARCH / "trap.S", ARCH / "disk.S", init]:
         target = work / f"{path.stem}-{harts}-{disk}-{text}.o"
         if not target.exists():
@@ -94,13 +98,48 @@ def link(work, harts, init, image, disk=False, text=0):
     audit(image, bool(text))
 
 
-def boot(image, harts, negative=False, disk=None):
+NVME_EVENTS = ("mmio_start_success", "admin_cmd", "io_cmd", "read", "write", "mmio_stopped")
+
+
+def check_nvme(lines, device):
+    # Use QEMU's device observations as an independent witness. The
+    # guest cannot satisfy this check with UART output or CPU stores.
+    observed = []
+    for line in lines:
+        event = line.split()[0].removeprefix("pci_nvme_")
+        fields = {k: int(v, 0) for k, v in
+                  re.findall(r"\b(cid|sqid|nsid|opc|nlb|count|lba) (0x[\da-f]+|\d+)\b", line)}
+        observed.append((event, fields))
+    identify = [("mmio_start_success", {}), ("admin_cmd", dict(cid=1, sqid=0, opc=6))]
+    stopped = ("mmio_stopped", {})
+    if device == "nvme-4k":
+        require(observed == [*identify, stopped], "a declined namespace reached an I/O queue")
+        return
+    expected = []
+    for op, name in [(2, "read"), (1, "write")]:
+        expected.extend(identify)
+        expected.extend(("admin_cmd", dict(cid=cid, sqid=0, opc=opcode))
+                        for cid, opcode in enumerate((9, 5, 1), start=2))
+        expected.extend([("io_cmd", dict(cid=1, nsid=1, sqid=1, opc=op)),
+                         (name, dict(cid=1, nsid=1, nlb=1, count=512, lba=0)), stopped])
+    require(observed == expected, f"unexpected NVMe controller trace {observed[:20]}")
+
+
+def boot(image, harts, negative=False, disk=None, device="virtio"):
     trace = image.with_suffix(".trace")
     devices = []
     if disk is not None:
-        devices = ["-global", "virtio-mmio.force-legacy=false",
-                   "-drive", f"if=none,format=raw,file={disk},id=disk0",
-                   "-device", "virtio-blk-device,drive=disk0,bus=virtio-mmio-bus.0"]
+        devices = ["-drive", f"if=none,format=raw,file={disk},id=disk0"]
+        if device == "virtio":
+            devices += ["-global", "virtio-mmio.force-legacy=false",
+                        "-device", "virtio-blk-device,drive=disk0,bus=virtio-mmio-bus.0"]
+        else:
+            require(device in ("nvme", "nvme-4k"), "unsupported test controller")
+            size = 4096 if device == "nvme-4k" else 512
+            devices += ["-device", "nvme,drive=disk0,serial=NOCTURNE,bus=pcie.0,addr=1.0,"
+                        f"logical_block_size={size},physical_block_size={size}"]
+            for event in NVME_EVENTS:
+                devices += ["-trace", "enable=pci_nvme_"+event]
     result = subprocess.run([QEMU, "-machine", "virt", "-cpu", "rv64", "-m", "128M",
                              "-smp", str(harts), "-nographic", "-monitor", "none",
                              "-serial", "stdio", "-bios", "none", "-kernel", image, *devices,
@@ -115,14 +154,20 @@ def boot(image, harts, negative=False, disk=None):
               "Init  timer and register round trip passed\n"
               "Nucleus  donation retired\n")
     if disk is not None:
-        normal = normal.replace("Init  unmap", "Init  VirtIO sector read and write passed\nInit  unmap")
+        event = {"virtio": "VirtIO sector read and write passed",
+                 "nvme": "NVMe sector read and write passed",
+                 "nvme-4k": "unsupported NVMe namespace declined"}[device]
+        normal = normal.replace("Init  unmap", f"Init  {event}\nInit  unmap")
     require(output == greeting + ("!" if negative else normal), "incomplete console transcript")
-    faults = []
+    faults, controller = [], []
     timer = ecalls = gates = 0
     call_pc = None
     in_window = False
     returned = False
     for line in trace.read_text().splitlines():
+        if line.startswith("pci_nvme_"):
+            controller.append(line)
+            continue
         match = re.search(r"hart:(\d+), async:(\d), cause:([0-9a-f]+), "
                           r"epc:0x([0-9a-f]+), tval:0x([0-9a-f]+)", line)
         require(match, f"unexpected QEMU event {line}")
@@ -149,20 +194,25 @@ def boot(image, harts, negative=False, disk=None):
             faults.append((cause, addr))
     require(not in_window and (gates == 0 if negative else gates >= 4),
             "missing PMP transitions or failure to restore previous mode")
+    if device.startswith("nvme"):
+        check_nvme(controller, device)
+    else:
+        require(not controller, "unexpected controller event")
     expected = [(13, 0x10000000)] if negative else [(13, 0x420000), (15, RAM), (5, 0x421000)]
     require(faults == expected, f"unexpected faults {faults}")
     require(ecalls == 0 if negative else timer > 0 and ecalls > 10, "missing trap coverage")
 
 
-def block_test(work, image):
-    link(work, 2, ARCH / "init.S", image, disk=True)
+def block_test(work, image, device):
+    link(work, 2, ARCH / "init.S", image, disk=device)
     disk = work / "disposable.raw"
     initial = struct.pack("<Q", 0x1122334455667788) * 64 + bytes([0xA5]) * (1024 * 1024 - 512)
     disk.write_bytes(initial)
-    boot(image, 2, disk=disk)
+    boot(image, 2, disk=disk, device=device)
     expected = bytearray(initial)
-    struct.pack_into("<Q", expected, 0, 0x734678AB)
-    struct.pack_into("<q", expected, 504, ~0x734678AB)
+    if device != "nvme-4k":
+        struct.pack_into("<Q", expected, 0, 0x734678AB)
+        struct.pack_into("<q", expected, 504, ~0x734678AB)
     require(disk.read_bytes() == expected, "unexpected contents after block DMA")
 
 
@@ -187,7 +237,8 @@ def main():
             for count in (1, 2, 4):
                 link(work, count, ARCH / "init.S", image)
                 boot(image, count)
-            block_test(work, image)
+            for device in ("virtio", "nvme", "nvme-4k"):
+                block_test(work, image, device)
             link(work, 1, NEGATIVE, image)
             boot(image, 1, negative=True)
             print("RV64 image, trap traces and unhandled fault control passed.")

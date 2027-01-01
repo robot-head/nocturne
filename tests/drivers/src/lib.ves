@@ -1,4 +1,4 @@
-use @nocturne/drivers::{nvme_command, nvme_cq_isr};
+use @nocturne/drivers::{nvme_command, nvme_cq_isr, nvme_received};
 use @nocturne/drivers::net::decode_udp;
 use @nocturne/drivers::virtio::{descriptor, inspect, modern_block, ready};
 use @nocturne/nucleus::dma::{
@@ -52,10 +52,23 @@ fn nvme() -> bool {
     }
     bytes[14] = 1;
     bytes[4] = 9;
-    if nvme_cq_isr(in bytes[0..16], key, inout q) {
+    if nvme_received(in bytes[0..16], 8, 1, 0) || nvme_cq_isr(in bytes[0..16], key, inout q) {
         return false;
     }
     bytes[4] = 0;
+    if !nvme_received(in bytes[0..16], 8, 1, 0)
+        || nvme_received(in bytes[0..15], 8, 1, 0)
+        || nvme_received(in bytes[0..16], 9, 1, 0)
+        || nvme_received(in bytes[0..16], 8, 2, 0)
+        || nvme_received(in bytes[0..16], 8, 1, 1)
+    {
+        return false;
+    }
+    bytes[14] = 3;
+    if nvme_received(in bytes[0..16], 8, 1, 0) {
+        return false;
+    }
+    bytes[14] = 1;
     if !nvme_cq_isr(in bytes[0..16], key, inout q) || nvme_cq_isr(in bytes[0..16], key, inout q) {
         return false;
     }

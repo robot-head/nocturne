@@ -94,3 +94,32 @@ also complete a reset before returning, including after a timeout. The
 kernel remaps the frame only after loan retirement. This target trusts
 QEMU's coherent identity DMA and device reset semantics. Its software
 IOVA checks cannot constrain a rogue bus master without an IOMMU.
+
+## PCIe NVMe test
+
+The same test command boots two additional two-hart images with an NVMe
+controller at PCI 00:01.0. This requires QEMU system emulation with PCI,
+NVMe and its log trace backend. QEMU 9.2.4 exposes the six device event
+types checked by [the harness](../../scripts/rv64.py). The two images
+have separate PMP grants for exactly one ECAM page and two BAR0 pages.
+Those are mapped only in supervisor mode. The VirtIO page is absent.
+
+The [driver](src/nvme.ves) assigns BAR0 with bus mastering disabled.
+It checks the controller profile and uses five dedicated zeroed pages
+for two submission/completion queue pairs and Identify data. Identify
+Namespace must report 512-byte LBAs without metadata. The admin path
+negotiates one queue pair and creates contiguous 16-entry queues. Both
+the admin and I/O paths validate the phase, command ID, queue ID,
+submission head, reserved word and completion status. A command uses the
+original DMA loan descriptor and the shared [wire encoder](../../drivers/).
+Writes request force unit access. The board polls one command at a time.
+The test checks the controller command order and the LBA and byte count
+in QEMU's trace, as well as the traps, serial transcript and entire disk.
+
+The second namespace uses 4096-byte LBAs. The expected trace has only
+controller start, Identify and controller stop. The user page and disk
+remain unchanged. On either path the board waits for CSTS.RDY to clear
+and confirms PCI bus mastering is disabled before returning. A failed
+reset halts with the loan outstanding. This is a coherent QEMU transport
+with a fixed device and queue layout. It has no physical IOMMU isolation,
+hotplug, interrupt-driven scheduling or concurrent command submission.

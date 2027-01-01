@@ -34,7 +34,7 @@ _start:
     // Lower-priority NAPOT entries for RAM, UART and the test finisher.
     li t0, (0x80000000 >> 2) | (0x400000 / 8 - 1)
     csrw pmpaddr3, t0
-#ifdef DISK_TEST
+#if defined(DISK_TEST) && !defined(NVME_TEST)
     li t0, (0x10000000 >> 2) | (8192 / 8 - 1)
 #else
     li t0, (0x10000000 >> 2) | (4096 / 8 - 1)
@@ -42,7 +42,17 @@ _start:
     csrw pmpaddr4, t0
     li t0, (0x100000 >> 2) | (4096 / 8 - 1)
     csrw pmpaddr5, t0
+#ifdef NVME_TEST
+    // PCI 00:01.0 configuration page and the two BAR0 pages we use.
+    // Neither range is user-mapped. No other PCI or VirtIO aperture.
+    li t0, (0x30008000 >> 2) | (4096 / 8 - 1)
+    csrw pmpaddr6, t0
+    li t0, (0x40000000 >> 2) | (8192 / 8 - 1)
+    csrw pmpaddr7, t0
+    li t0, 0x1b1b1b1b1f080800
+#else
     li t0, 0x1b1b1f080800
+#endif
     csrw pmpcfg0, t0
     csrr t1, pmpcfg0
     bne t0, t1, fatal

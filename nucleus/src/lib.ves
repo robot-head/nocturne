@@ -478,7 +478,7 @@ use self::trap::{ASID, BLOCK_READ, BLOCK_WRITE, EXIT, MAP, RETYPE, UNMAP, WINDOW
 pub linear effect Machine {
     fn resume(reply: u64, selector: u64, mapped: bool) -> u64;
     fn set_leaf(pte: u64);
-    fn block(iova: u64, write: bool) -> u64;
+    fn block(d: Descriptor) -> u64;
     fn flush(hart: u64, va: u64, asid: u16);
 }
 
@@ -705,7 +705,7 @@ fn block_loan(sink frame: PhysFrame4K, epoch: u64, write: bool) -> Option[Return
         },
     };
     let id = transfer.descriptor.id;
-    let status = Machine::block(transfer.descriptor.iova, write);
+    let status = Machine::block(transfer.descriptor);
     let cqe = Completion { queue: key, cid: id.cid, phase: true, status: status as% u16 };
     let completed = accept_cqe(inout ring, cqe);
     let drained = match revoke_iova(inout ring, id) {
