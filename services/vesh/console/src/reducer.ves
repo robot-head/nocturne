@@ -1,0 +1,76 @@
+use @nocturne/prism-endpoint::{ACK, REJECT, TAG};
+use @nocturne/prism-endpoint::reduce::{
+    BEGIN,
+    BLOCK,
+    GET,
+    INVALID,
+    RUN,
+    WITH_COUNT,
+    WITH_SUM,
+    part,
+    schema,
+};
+use self::serial::{number, say};
+use self::sys::initial::{frame_byte, invoke};
+
+fn send(value: u64) -> u64 eff [Ffi[InitialTask]] {
+    invoke(5, 1, value, 0) ^ TAG
+}
+
+fn offer(length: u64) -> u64 eff [Ffi[InitialTask]] {
+    if length > 4096 || send(BEGIN | length) != ACK {
+        return REJECT;
+    }
+    let mut at = 0u64;
+    while at < length {
+        let mut packet = BLOCK;
+        for i in 0..7 {
+            if at < length {
+                packet = packet | (frame_byte(at) <<% (8 *% i));
+                at = at +% 1;
+            }
+        }
+        if send(packet) != (ACK | at) {
+            return REJECT;
+        }
+    }
+    send(RUN)
+}
+
+// Only numbers cross the endpoint. Even a compromised worker cannot
+// supply a label, byte escape, prompt or a forged partial result.
+pub fn evaluate(length: u64) eff [Ffi[InitialTask]] {
+    let answer = offer(length);
+    if answer == INVALID {
+        say(in "service rejected input\n");
+        return;
+    }
+    let fields = schema(answer, length);
+    if fields == 0 {
+        say(in "service unavailable\n");
+        return;
+    }
+    let mut total = 0u64;
+    if (fields & WITH_SUM) != 0 {
+        let low = part(send(GET), 0);
+        let high = part(send(GET | 1), 1);
+        if low > 0xffffffff || high > 0xffffffff {
+            say(in "service unavailable\n");
+            return;
+        }
+        total = low | (high <<% 32);
+    }
+    say(in "{");
+    if (fields & WITH_COUNT) != 0 {
+        say(in "\"count\":");
+        number(answer & 65535);
+        if (fields & WITH_SUM) != 0 {
+            say(in ",");
+        }
+    }
+    if (fields & WITH_SUM) != 0 {
+        say(in "\"sum\":");
+        number(total);
+    }
+    say(in "}\n");
+}

@@ -8,7 +8,7 @@ fn flush_tile($input n: u64, inout $sink, start: u64) -> u64 {
     $filters
     $position
     for lane in 0..n {
-        if ((mask >>% lane) & 1) != 0 {
+        if ((mask >>% lane) & 1) != 0$condition {
             $action
         }
     }

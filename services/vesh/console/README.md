@@ -111,6 +111,36 @@ rejected input, the [brand](../../../brand/) strokes, timer monotonicity and the
 the mapping. A live proof count requires an attestation service, so the
 serial card reports its absence.
 
+## Running a compiled pipeline
+
+Bind one [Vesh service](../stream/) when building or launching an image.
+A guest reduction accepts a single frame and ends in `vrel --count`,
+`vrel --sum=FIELD` or both. Its input can come from `frame put`, an
+Oxbow load or a broker response. Invoke it explicitly with `prism service`.
+
+```sh
+printf 'frame put "0,3,50,200,9,0\\n0,4,49,200,8,1"\nprism service\n' |
+  bin/nocturne run riscv64 --service examples/vesh/slow.vesh
+# {"count":1,"sum":50}
+```
+
+The [build adapter](../../../scripts/guest_service.py) checks the script
+under an empty wallet and specializes the pipeline before linking.
+The generated worker retains the fixed `Worker` interface with only
+`receive_word` and `reply_word`. It shares that endpoint with ordinary
+`vscan`. The worker uses integer comparisons over 16-row tiles because
+it has no grant to borrow vector registers. It never sees the client
+mapping, a volume handle or a network endpoint. A [typed exchange](../../../prism/endpoint/#single-frame-reductions)
+checks packet positions and returns only the requested unsigned fields.
+The client supplies all display labels.
+
+A guest with no bound reduction reports `service unavailable`.
+Malformed metrics report `service rejected input`. Each request starts
+with fresh reduction state and leaves the live frame unchanged. The
+`--service` option cannot override the worker of a selected `--store`
+generation. Use `bin/nocturne test` to exercise the same service in all
+three guests, including a full 4096-byte telemetry page loaded from Oxbow.
+
 ## Portable images
 
 `--archive FILE.zip` packages the selected boards under `nocturne/`.

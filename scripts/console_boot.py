@@ -200,12 +200,23 @@ def session_test(arch, image, harts):
     return output
 
 
-def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False):
+def compile_worker(work, arch, service=None, *, quiet=False):
+    package = nullcontext(WORKER)
+    if service is not None:
+        from guest_service import worker
+        package = worker(service)
+    with package as source:
+        target = TARGETS[arch][1]+"-unknown-linux-gnu"
+        compile_object(source, work, "worker", {"run": []}, target, ["Worker"], quiet=quiet)
+
+
+def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
+          service=None):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
     compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"], quiet=quiet)
-    compile_object(WORKER, work, "worker", {"run": []}, target, ["Worker"], quiet=quiet)
+    compile_worker(work, arch, service, quiet=quiet)
     if arch == "riscv64":
         rv64.compile_nucleus(work, quiet=quiet)
     else:
@@ -300,6 +311,8 @@ def main():
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
+    parser.add_argument("--service", type=Path, metavar="FILE",
+                        help="bind a frame-local Vesh count/sum pipeline to the isolated worker")
     view = parser.add_mutually_exclusive_group()
     view.add_argument("--display", action="store_true",
                       help="grant the shell a display and use a QEMU window with serial keyboard input")
@@ -311,6 +324,18 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    service = None
+    if args.service is not None:
+        if args.store:
+            parser.error("a signed machine fixes its own worker")
+        from guest_service import reduction
+        try:
+            with args.service.open("rb") as source:
+                service = reduction(source.read(65537))
+        except OSError:
+            parser.error("cannot read service")
+        except ValueError as exc:
+            parser.error(str(exc))
     broker = None
     if args.net_origin is not None or args.local_origin is not None:
         if args.mode != "run":
@@ -358,7 +383,7 @@ def main():
             display = args.display or args.capture is not None
             image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
                           display=display and args.mode != "test",
-                          network=broker is not None)
+                          network=broker is not None, service=service)
             if args.mode == "run":
                 try:
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,
@@ -371,6 +396,8 @@ def main():
             if args.mode == "test":
                 verify_abi(work, arch)
                 from test_network_boot import test as test_broker
+                from test_service_boot import test as test_service
+                test_service(work, arch, args.harts, loader, boot, compile_worker, link_tasks)
                 paired.test(work, arch, args.harts, loader, boot, command)
                 test_broker(work, arch, args.harts, loader, boot, link_tasks)
                 volume_boot.test(work, loader, command, RETIRED, arch=arch)

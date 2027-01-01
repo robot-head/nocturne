@@ -1,3 +1,4 @@
+use self::reducer::evaluate;
 // A freestanding Vesh profile. No host shell, heap or sockets.
 // An optional volume grant lends the same frame used for the note.
 use self::serial::{number, print_bytes, put, say, visible_byte};
@@ -421,7 +422,7 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ff
         return false;
     } else if n == 1 && is_word(in raw, cmd, in "help") {
         say(
-            in "prism sysinfo | ps-cap | pulse-top | vscan PATTERN | lsd [DIR]\nvscan PATTERN |> vsort --reverse   vscan PATTERN |>> vrel --count\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
+            in "prism sysinfo | ps-cap | pulse-top | service | vscan PATTERN | lsd [DIR]\nvscan PATTERN |> vsort --reverse   vscan PATTERN |>> vrel --count\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
         if s.broker {
             say(in "prism net-cap | fetch URL\n");
@@ -462,6 +463,12 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ff
             vscan(in s, in raw, value, plan);
         } else if n != 2 {
             say(in "unknown command or arguments\n");
+        } else if is_word(in raw, op, in "service") {
+            if s.mapped {
+                evaluate(s.length);
+            } else {
+                say(in "frame unavailable\n");
+            }
         } else if is_word(in raw, op, in "sysinfo") {
             let mark = include_str("data/sysinfo.txt");
             card(in s, in mark, false);

@@ -72,7 +72,10 @@ def record(fields):
 
 
 def specialize(text, package):
-    pipe = plan(text)
+    generate(plan(text), package, guest=False)
+
+
+def generate(pipe, package, *, guest):
     scan, *rest = pipe.stages
     names = scan.output.names
     setup = ""
@@ -94,17 +97,23 @@ def specialize(text, package):
     def cell(name):
         return f"tile.try_get({16 * names.index(name)}u64 +% lane).unwrap_or(0)"
 
-    filters = []
+    filters, clauses = [], []
     for stage in rest:
         for op, code in OPS.items():
             if op in stage.args:
                 offset = 16 * names.index(stage.args["field"])
                 value = int(stage.args[op])
-                filters.append(f"mask = mask & select(in tile, {offset}, n, {code}, {value}u64);")
+                if guest:
+                    # The isolated worker has integer context only. Keep the
+                    # same tile order without probing for SIMD facilities.
+                    operator = {"eq": "==", "gt": ">", "ge": ">=", "lt": "<"}[op]
+                    clauses.append(f" && ({cell(stage.args['field'])} {operator} {value}u64)")
+                else:
+                    filters.append(f"mask = mask & select(in tile, {offset}, n, {code}, {value}u64);")
     args = pipe.stages[-1].args
     summary = ""
     reduce = "count" in args or "sum" in args
-    consume = not reduce or bool(filters) or "sum" in args
+    consume = not reduce or bool(filters or clauses) or "sum" in args
     if reduce:
         imports += ", accumulate"
         value = cell(args["sum"]) if "sum" in args else "0u64"
@@ -116,7 +125,7 @@ def specialize(text, package):
 
     template = Template((STREAM/"service.ves.in").read_text())
     code = template.substitute(imports=imports, setup=setup, step=step, width=len(names),
-                               mutable="mut " if filters else "",
+                               condition="".join(clauses), mutable="mut " if filters else "",
                                input="in tile: Slice[u64]," if consume else "",
                                source="in tile[0..96]," if consume else "",
                                sink="state: Slice[u64]" if reduce else "dst: Slice[u8]",

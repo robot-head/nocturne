@@ -1,0 +1,44 @@
+use @nocturne/prism-endpoint::{TAG, KIND, REJECT, accept, query};
+use @nocturne/prism-endpoint::reduce::{BEGIN, Receiver, accept_word, extent, idle, pending, result};
+use @nocturne/compiled-pipeline::feed;
+use sys::endpoint::{receive_word, reply_word};
+
+// The service and the literal scanner time-share one endpoint, with no
+// grants for display, block storage, guest frames, clocks or networking.
+fn execute(inout rx: Receiver, inout page: Slice[u8], request: u64) -> u64 {
+    let status = accept_word(inout rx, inout page, request);
+    if status != TAG {
+        return status;
+    }
+    let n = extent(in rx);
+    let mut state = [0u64; 16];
+    let mut output = [0u8; 64];
+    let produced = feed(in page[0..n], 1, inout state[0..16], inout output[0..64]);
+    let fields = if produced > 0 && produced <= 64 { ${fields}u64 } else { 0u64 };
+    result(inout rx, inout page, fields, state[12], state[13])
+}
+
+pub fn run() -> u64 eff [Ffi[Worker]] {
+    let mut search = query();
+    let mut rx = idle();
+    let mut page = [0u8; 4096];
+    loop {
+        let received = receive_word();
+        if received < TAG {
+            return 1;
+        }
+        let request = received ^ TAG;
+        let start = (request & KIND) == BEGIN;
+        if start {
+            let _cancel = accept(inout search, REJECT);
+        }
+        let response = if start || pending(in rx) {
+            execute(inout rx, inout page[0..4096], request)
+        } else {
+            accept(inout search, request)
+        };
+        if response >= TAG || reply_word(response) != 0 {
+            return 2;
+        }
+    }
+}

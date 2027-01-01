@@ -195,7 +195,10 @@ printf 'one two one\n' | bin/vesh -c 'vscan one |>> vrel --count'
 ```
 
 Use `bin/vesh --build examples/vesh/slow.vesh -o build/slow` for a
-[standalone streaming service](services/vesh/stream/).
+[standalone streaming service](services/vesh/stream/). Bind the same
+source to the [isolated guest worker](services/vesh/console/#running-a-compiled-pipeline)
+with `bin/nocturne run --service examples/vesh/slow.vesh` and invoke it
+over the current frame with `prism service`.
 
 See the [Vesh scripting guide](services/vesh/) and [Prism commands](prism/)
 for typed pipes, diagnostics, jobs and transaction examples. See also

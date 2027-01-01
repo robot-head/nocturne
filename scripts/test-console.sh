@@ -15,6 +15,7 @@ native_package tests/glass-terminal
 python3 scripts/test_ramfb_terminal.py
 python3 scripts/test_boot_abi.py
 python3 scripts/test_guest_disk.py
+python3 scripts/test_guest_service.py
 bin/nocturne test -o "$scratch/console" --archive "$scratch/console.zip"
 python3 scripts/test_console_bundle.py "$scratch/console.zip"
 python3 scripts/test_machine_image.py "$scratch/console"
