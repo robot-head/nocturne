@@ -1,0 +1,135 @@
+// No ambiguous all-ones error sentinel. The u64 payload has its own
+// output slot. Failed reads and edits leave the destination unchanged.
+use @nocturne/conduit::{ConduitFrameWire, inspect};
+
+fn fits(length: u64, offset: u64, width: u64, little: u64) -> bool eff [] {
+    little <= 1
+        && (width == 1 || width == 2 || width == 4 || width == 8)
+        && offset <= length
+        && width <= length -% offset
+}
+
+pub fn unpack(
+    in bytes: Slice[u8],
+    offset: u64,
+    width: u64,
+    little: u64,
+    inout dst: Slice[u64],
+) -> u64 eff [] {
+    if dst.len() != 1 || !fits(bytes.len(), offset, width, little) {
+        return 0;
+    }
+    let word = if width == 1 {
+        widen_u64(bytes.try_get(offset).unwrap_or(0))
+    } else if width == 2 {
+        if little == 1 {
+            widen_u64(bytes.try_read_u16_le(offset).unwrap_or(0))
+        } else {
+            widen_u64(bytes.try_read_u16_be(offset).unwrap_or(0))
+        }
+    } else if width == 4 {
+        if little == 1 {
+            widen_u64(bytes.try_read_u32_le(offset).unwrap_or(0))
+        } else {
+            widen_u64(bytes.try_read_u32_be(offset).unwrap_or(0))
+        }
+    } else if little == 1 {
+        bytes.try_read_u64_le(offset).unwrap_or(0)
+    } else {
+        bytes.try_read_u64_be(offset).unwrap_or(0)
+    };
+    if dst.try_set(0, word) { 1 } else { 0 }
+}
+
+pub fn patch(inout bytes: Slice[u8], offset: u64, width: u64, little: u64, value: u64) -> u64
+    eff [] {
+    if !fits(bytes.len(), offset, width, little) || (width < 8 && (value >>% (width *% 8)) != 0) {
+        return 0;
+    }
+    let ok = if width == 1 {
+        bytes.try_set(offset, value as% u8)
+    } else if width == 2 {
+        if little == 1 {
+            bytes.try_write_u16_le(offset, value as% u16)
+        } else {
+            bytes.try_write_u16_be(offset, value as% u16)
+        }
+    } else if width == 4 {
+        if little == 1 {
+            bytes.try_write_u32_le(offset, value as% u32)
+        } else {
+            bytes.try_write_u32_be(offset, value as% u32)
+        }
+    } else if little == 1 {
+        bytes.try_write_u64_le(offset, value)
+    } else {
+        bytes.try_write_u64_be(offset, value)
+    };
+    if ok { 1 } else { 0 }
+}
+
+// Validate an entire data envelope before exposing its header. The
+// decoder has no control-lane reference. An optional schema pins the
+// expected consumer, zero selects structural inspection only.
+pub fn frame(in raw: Slice[u8], expected: u64) -> u64 eff [] {
+    if raw.len() < 24 || raw.len() > 1048600 {
+        return 0;
+    }
+    let header = raw[0..24];
+    match header.view_wire_checked[ConduitFrameWire]() {
+        Result::Ok(h) => {
+            if expected != 0 && expected != h.schema_hash {
+                return 0;
+            }
+            inspect(in header, in raw[24..raw.len()], h.schema_hash)
+        },
+        Result::Err(_) => 0,
+    }
+}
+
+fn nibble(b: u8) -> u8 eff [] {
+    if b >= 48 && b <= 57 {
+        return b -% 48;
+    }
+    let lower = b | 32;
+    if lower >= 97 && lower <= 102 {
+        lower -% 87
+    } else {
+        255
+    }
+}
+
+fn hex(v: u8) -> u8 eff [] {
+    if v < 10 { v +% 48 } else { v +% 87 }
+}
+
+pub fn hexadecimal(in bytes: Slice[u8], decode: u64, inout dst: Slice[u8]) -> u64 eff [] {
+    if decode > 1 || bytes.len() > 2097152 {
+        return 0;
+    }
+    if decode == 0 {
+        if dst.len() != bytes.len() *% 2 {
+            return 0;
+        }
+        for i in 0..bytes.len() {
+            let v = bytes.try_get(i).unwrap_or(0);
+            let _high = dst.try_set(i *% 2, hex(v >> 4));
+            let _low = dst.try_set(i *% 2 +% 1, hex(v & 15));
+        }
+    } else {
+        if (bytes.len() & 1) != 0 || dst.len() != bytes.len() / 2 {
+            return 0;
+        }
+        for i in 0..bytes.len() {
+            if nibble(bytes.try_get(i).unwrap_or(0)) > 15 {
+                return i +% 2;
+            }
+        }
+        for i in 0..dst.len() {
+            let a = nibble(bytes.try_get(i *% 2).unwrap_or(0));
+            let b = nibble(bytes.try_get(i *% 2 +% 1).unwrap_or(0));
+            let _stored = dst.try_set(i, (a << 4) | b);
+        }
+    }
+    1
+}

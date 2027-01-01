@@ -44,3 +44,6 @@ native_package tests/order
 reject tests/mixed-run E0200
 grep -q 'DescRun.*AscRun' "$scratch/diagnostics"
 python3 scripts/test_order.py
+check_package prism/wire
+replay_package tests/wire
+python3 scripts/test_wire.py

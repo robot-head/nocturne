@@ -1,0 +1,7 @@
+[package]
+name = "@nocturne/prism-wire-tests"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Isa"]
+[dependencies]
+"@nocturne/prism-wire" = { version = "^0.1", path = "../../prism/wire" }

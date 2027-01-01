@@ -1,0 +1,36 @@
+use @nocturne/prism-wire::{frame, hexadecimal, patch, unpack};
+
+fn main() -> i64 {
+    let mut data = [0u8; 10];
+    let mut word = [0u64; 1];
+    if patch(inout data[0..10], 1, 4, 1, 0x10203040) != 1
+        || patch(inout data[0..10], 4, 8, 1, 0) != 0
+        || patch(inout data[0..10], 1, 1, 1, 256) != 0
+        || unpack(in data[0..10], 1, 4, 0, inout word[0..1]) != 1
+        || word[0] != 0x40302010
+    {
+        return 1;
+    }
+    let mut encoded = [0u8; 8];
+    if hexadecimal(in data[1..5], 0, inout encoded[0..8]) != 1
+        || encoded[0] != 52
+        || encoded[6] != 49
+    {
+        return 2;
+    }
+    encoded[5] = 103;
+    if hexadecimal(in encoded[0..8], 1, inout data[0..4]) != 7 || data[0] != 0 {
+        return 3;
+    }
+    let mut text: [u8; 25] = [
+        78, 67, 68, 49, 4, 0, 85, 84, 70, 56, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 65,
+    ];
+    if frame(in text[0..25], 0) != 4 || frame(in text[0..25], 123) != 0 {
+        return 4;
+    }
+    text[24] = 27;
+    if frame(in text[0..25], 0) != 0 {
+        return 5;
+    }
+    42
+}

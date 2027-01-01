@@ -125,3 +125,14 @@ bounded merge windows. The page cache and host interpreter overhead are
 additional to the Vesper region. The pure kernels never open a file.
 Display labels stay outside the comparison loop. Top without a key
 takes a prefix or retains a bounded tail in input order.
+
+## Wire formats
+
+[The wire kernels](wire/src/lib.ves) support 1, 2, 4 and 8 byte
+unsigned words in either byte order at arbitrary offsets. Bounds and
+width checks precede all writes. Hex decoding checks both nibbles of
+every octet before changing the destination. Frame inspection validates
+the complete Conduit envelope and its payload, including schema binding
+when a consumer provides an expected ID. The legacy adapter validates
+UTF-8 in page-sized windows and rejects terminal controls, malformed
+scalars and directional overrides before forwarding a window.
