@@ -1,6 +1,14 @@
 // Each selection is lexical. Identical virtual addresses should be
 // equivalent on different roots, even when mappings were added out of order.
-use @nocturne/engines::{ElasticCuckoo, FlattenedMpt, MmuEngine, Sv48Radix, VSpace, create};
+use @nocturne/engines::{
+    ElasticCuckoo,
+    FlattenedMpt,
+    MmuEngine,
+    Sv48Radix,
+    VSpace,
+    create,
+    export_mapping,
+};
 use @nocturne/nucleus::{READ, WRITE};
 use @nocturne/nucleus::mmu::{CUCKOO, FLAT, PtePerms, RADIX};
 
@@ -56,6 +64,20 @@ fn flat(inout s: VSpace, perms: PtePerms, in reference: VSpace) -> bool {
     }
 }
 
+fn same(in a: VSpace, in b: VSpace) -> bool {
+    let mut first = [0u64; 34];
+    let mut other = [u64::MAX; 34];
+    if !export_mapping(in a, inout first[0..34]) || !export_mapping(in b, inout other[0..34]) {
+        return false;
+    }
+    for i in 0..34 {
+        if first[i] != other[i] {
+            return false;
+        }
+    }
+    first[0] == 1 && first[1] == 2 && first[2] == 1 && first[4] == 2
+}
+
 pub fn main() -> u64 {
     if !self::hardware::all() {
         return 5;
@@ -79,7 +101,12 @@ pub fn main() -> u64 {
         },
     };
     let perms = PtePerms { rights: READ | WRITE, user: true };
-    if radix(inout a, perms) && cuckoo(inout b, perms, in a) && flat(inout c, perms, in b) {
+    if radix(inout a, perms)
+        && cuckoo(inout b, perms, in a)
+        && flat(inout c, perms, in b)
+        && same(in a, in b)
+        && same(in b, in c)
+    {
         42
     } else {
         4

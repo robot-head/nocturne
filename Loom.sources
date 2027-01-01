@@ -77,7 +77,7 @@
 {"blake3":"b9e9fdecc515cfcf849b51e43878e3eee675f5322158e5ba7455ea0d3c919089","path":"nocturne/drivers/xdp/ingress.ves"}
 {"blake3":"d1724760772b5b272c33e973440208b379c0f3f79d97be6e92b8a32c3d3b7ddb","ceiling":[],"package":"@nocturne/engines","path":"nocturne/engines/Loom.toml"}
 {"blake3":"02db61dfd7090b986c439a820ad3667a6f485507097f4867a7bd949d9659261c","path":"nocturne/engines/src/hal.ves"}
-{"blake3":"5f87fff486e59ca63742d95c0c22b18c65dd6eb3363bf5bbfe5ade2e49d19087","path":"nocturne/engines/src/lib.ves"}
+{"blake3":"d5c01b64c21e5e658fc9305ec5645438be97bb3c9630af7451ed56e4ff1bfe51","path":"nocturne/engines/src/lib.ves"}
 {"blake3":"0f74d26b1d2e4eff590a02390fbe0ed9907a0c8c7ddd7b09d42223e409bc26ea","path":"nocturne/examples/atelier/rename.wat"}
 {"blake3":"61c24c2696acc566b1cf0dd93e138435efe90b192a3a2671cd1edbaa26d32539","ceiling":["Alloc"],"package":"@nocturne/evening","path":"nocturne/examples/evening/Loom.toml"}
 {"blake3":"d33ad25aecdbeb6578819a4b653c7155afb5fc6ac9cf966b2ecf66e545635c12","path":"nocturne/examples/evening/src/lib.ves"}
@@ -195,7 +195,7 @@
 {"blake3":"16271bad7ae3700e07a20e1681331ad53a695a97617d5598ad51c135e7a08e15","path":"nocturne/nucleus/src/index.ves"}
 {"blake3":"756df3f3be41ff8d444be6b68c7ad0abbc6d9e7977128b5216d64d7705681331","path":"nocturne/nucleus/src/lib.ves"}
 {"blake3":"314a093651ecd847c99ccdb8214eef406acde018ba3e7c3889209e251cd62156","path":"nocturne/nucleus/src/lineage.ves"}
-{"blake3":"db323dfaa656e40ae492d13c76d76ed1daace3bd1fc5b38553f39f7ee25fb9ca","path":"nocturne/nucleus/src/mmu.ves"}
+{"blake3":"781e325f78261495b75cb3843494db4e3aee4a2faebe2a84eba69667a0b4e52b","path":"nocturne/nucleus/src/mmu.ves"}
 {"blake3":"dae330db403e6c5456dbd6d52ec17af62864dfc7e9a4e3e25e26b963f29fed85","path":"nocturne/nucleus/src/overlay.ves"}
 {"blake3":"0608caddd0748de39ec7aa7ae0aadad0f071605469130be026f21b79a11c4757","path":"nocturne/nucleus/src/quarantine.ves"}
 {"blake3":"f2dcebb8df01f75f2a8ef324fd70904fd9580373e3bf6995166d6e5f2011540d","path":"nocturne/nucleus/src/task.ves"}
@@ -403,7 +403,7 @@
 {"blake3":"f722c46aa992d962929a98fca7553c3e59636666f6941bd8c6748bfdeedfc2ba","path":"nocturne/tests/editor-marks/src/lib.ves"}
 {"blake3":"6dd13eb95ffd47a07652003c14e7e3358ee93767341bb75a5c9df2a567c7382c","ceiling":[],"package":"@nocturne/engines-check","path":"nocturne/tests/engines/Loom.toml"}
 {"blake3":"aaaf2f95c14a13fc7c7e63deada8b1f8c4e412d2cc97102f3db760e6ccc36a0e","path":"nocturne/tests/engines/src/hardware.ves"}
-{"blake3":"a6fce8c052f8b6328d258cc01c07425ee9b20bd1471149715dd844d3d057c601","path":"nocturne/tests/engines/src/lib.ves"}
+{"blake3":"0b56cddaca51962a9f62769591c4e4962a52786a3ebc194444fa45932ea139b1","path":"nocturne/tests/engines/src/lib.ves"}
 {"blake3":"ca7416e384c14f1fc7adbe86c2c564e1b1f097fa10fcda2c2b361ff9c4539da2","ceiling":[],"package":"@nocturne/test-entries","path":"nocturne/tests/entries/Loom.toml"}
 {"blake3":"cf2904154ef20c2a5d6b5a56590f3a87c645d1b88f77cddf897d442b15bfb22a","path":"nocturne/tests/entries/src/lib.ves"}
 {"blake3":"1ec8286e46d06c4645d3f4ff1e0ce07ffe20e5c64d1519360675b1c4571ace74","ceiling":[],"package":"@nocturne/vpkg-tests","path":"nocturne/tests/envelope/Loom.toml"}
@@ -458,7 +458,7 @@
 {"blake3":"1e5ee8e42b49ba6e80726106302c27223213cc778050c57eb4b4167c027c9b80","ceiling":["Alloc","Region"],"package":"@nocturne/prism-mixed-order-tests","path":"nocturne/tests/mixed-run/Loom.toml"}
 {"blake3":"8ad61f236a0298485a754735f0650d6408fd833b857c6188177413c05324ecbd","path":"nocturne/tests/mixed-run/src/lib.ves"}
 {"blake3":"5844339440db1aa68b70605f12e33eb4a76c06fe2b3f98daad604e21ce999819","ceiling":[],"package":"@nocturne/mmu-check","path":"nocturne/tests/mmu/Loom.toml"}
-{"blake3":"048eb4451ad3a24a69c61fc94108e6cd2117148f6f688d540e64245b8c997201","path":"nocturne/tests/mmu/src/lib.ves"}
+{"blake3":"e6f9637ffaa83e82e24e3204b18538aa4a4731ec73858354c2a80a74dd1fb235","path":"nocturne/tests/mmu/src/lib.ves"}
 {"blake3":"1dec5c0ec6750856720b52ebe549e191813d360be1db90986d619c5c0660769f","path":"nocturne/tests/model_shootdown.ves"}
 {"blake3":"b41465dacf4d6ca9b295fba906b95819bd09bb11960fb6ed70d08e29141bb53f","path":"nocturne/tests/negative/aliased_metrics.ves"}
 {"blake3":"d6220b8e89d1a013bb1de62a3afbbbe91cfe93b72840b50bc9a275dca6ccc4c1","path":"nocturne/tests/negative/borrowed_yield.ves"}

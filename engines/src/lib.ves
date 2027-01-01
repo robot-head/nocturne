@@ -20,6 +20,7 @@ use @nocturne/nucleus::mmu::{
     retire_row,
     same_arch_mapping,
     translate,
+    write_mapping,
 };
 
 pub struct VSpace {
@@ -40,6 +41,11 @@ pub copy struct CanonicalVSpace {
     pub asid: u16,
     pub pages: u64,
     pub digest: u64,
+}
+
+// Materialization is the same for all models and carries no mapping cursor.
+pub fn export_mapping(in space: VSpace, inout words: Slice[u64]) -> bool {
+    write_mapping(in space.table, inout words)
 }
 
 pub copy struct ShootdownRequest {

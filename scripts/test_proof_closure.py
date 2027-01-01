@@ -29,6 +29,20 @@ class ExternalReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _setup(source, tool, lean, dict(data, **{key: other}))
 
+    def test_mapping(self):
+        roots = tuple("Mapping."+name for name in (
+            "placePerm", "placeSorted", "collectPerm", "collectSorted", "canonicalPerm",
+            "canonicalSorted", "exactOrder", "subsetPerm", "noDuplicates", "oneWalk",
+            "payloadSize", "fixedSize", "padInjective", "respects", "faithful", "exportExact",
+            "matchesSnapshot", "residentCongruence", "digestCongruence",
+        ))
+        proof = certify("Mapping", roots, large=True)
+        self.assertEqual(proof.audit.theorems, tuple(sorted(roots)))
+        self.assertEqual(proof.closure.roots, roots)
+        self.assertGreater(proof.closure.checked, len(roots))
+        self.assertEqual(proof.closure.controls, 42)
+        self.assertNotIn("sorryAx", proof.audit.axioms)
+
     def test_lineage(self):
         roots = tuple("Lineage."+name for name in (
             "parent", "pathSound", "pathComplete", "attenuation", "acyclic", "rootSafe",

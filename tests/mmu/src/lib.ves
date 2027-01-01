@@ -21,6 +21,7 @@ use @nocturne/nucleus::mmu::{
     same_arch_mapping,
     sv48_index,
     translate,
+    write_mapping,
 };
 
 // All sixteen VPNs hash to the same two buckets. The stash must preserve
@@ -46,6 +47,49 @@ fn boundaries() -> bool {
         && leaf_pte(1, PtePerms { rights: READ | WRITE | EXECUTE, user: true }).is_none()
 }
 
+fn observed(in t: Table, in words: Slice[u64]) -> bool {
+    if words.try_get(0) != Option::Some(9)
+        || words.try_get(1) != Option::Some(resident_bytes(in t) >>% 12)
+    {
+        return false;
+    }
+    let mut at = 2u64;
+    for i in 0u64..16u64 {
+        match read_pte(in t, address(i)) {
+            Option::Some(pte) => {
+                if words.try_get(at) != Option::Some(address(i) >>% 12)
+                    || words.try_get(at +% 1) != Option::Some(pte)
+                {
+                    return false;
+                }
+                at = at +% 2;
+            },
+            Option::None => {},
+        }
+    }
+    for tail in at..34u64 {
+        if words.try_get(tail) != Option::Some(0) {
+            return false;
+        }
+    }
+    true
+}
+
+fn exact(in t: Table) -> bool {
+    let mut words = [u64::MAX; 35];
+    if write_mapping(in t, inout words[0..33]) || write_mapping(in t, inout words[0..35]) {
+        return false;
+    }
+    for i in 0..35 {
+        if words[i] != u64::MAX {
+            return false;
+        }
+    }
+    write_mapping(in t, inout words[0..34])
+        && words[34] == u64::MAX
+        && observed(in t, in words[0..34])
+}
+
 fn populate(inout t: Table, reverse: bool) -> bool {
     let perms = PtePerms { rights: READ | WRITE, user: true };
     if !activate(inout t, 63)
@@ -60,7 +104,7 @@ fn populate(inout t: Table, reverse: bool) -> bool {
         if insert_leaf(inout t, address(j), j +% 1, perms).is_none() {
             return false;
         }
-        if insert_leaf(inout t, address(j), j +% 2, perms).is_some() {
+        if insert_leaf(inout t, address(j), j +% 2, perms).is_some() || !exact(in t) {
             return false;
         }
     }
@@ -87,7 +131,9 @@ fn drain(inout t: Table, reverse: bool) -> bool {
         let stale = MappingId { root_id: t.root_id, serial: slot, slot };
         if invalidate(inout t, stale)
             || !mark_access(inout t, id, true)
+            || !exact(in t)
             || !invalidate(inout t, id)
+            || !exact(in t)
             || read_pte(in t, address(j)).is_some()
             || can_retire(in t)
             || retire_row(inout t, stale)

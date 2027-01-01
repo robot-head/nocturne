@@ -54,3 +54,46 @@ superset of the permitted requests. The Vesper code also checks concrete
 object kinds, page count and nonempty masks. Failed requests correspond
 to stuttering steps. The model proves no claim about instruction
 selection or the hardware implementation of the masks.
+
+## Keeping an exact address-space snapshot
+
+The [three engines](../engines/src/lib.ves) export the same 34-word view
+through `export_mapping`. Call [`mmu::write_mapping`](src/mmu.ves)
+directly when holding a translation table. Supply an exclusive slice of
+exactly 34 unsigned 64-bit words. A size mismatch leaves the buffer
+untouched.
+
+| Word | Contents |
+| --- | --- |
+| 0 | Address-space ID |
+| 1 | Number of live leaves, from zero to sixteen |
+| 2–33 | Pairs of virtual page number and complete PTE in increasing VPN order, followed by zeros |
+
+Accessed and dirty bits belong to the PTE. A row disappears at
+invalidation, even while its slot remains unavailable for reuse.
+No physical row number, root incarnation, hart set, serial, model
+choice or retired data is present. The output contains physical frame
+numbers and must stay with an authorized observer. It carries no
+capability to restore, alter or access those frames.
+
+For a quick candidate lookup, use the compact `snapshot()`. Always
+check the underlying mapping with `equivalent` or compare the exact
+views before declaring equality. A matching fingerprint alone is
+insufficient.
+
+[Mapping.lean](../proofs/Mapping.lean) defines an address-space quotient
+by ASID and permutation of live rows. The proofs cover insertion into
+the sorted prefix, exact equality by a single directional walk with
+equal row counts, padding, the fixed length, and equality of the
+materialized output in both directions. The cache-key theorem holds
+for any fixed per-leaf mixing function. This model assumes one live row
+per VPN, correct traversal of live entries and faithful word operations.
+The [Vesper tests](../tests/mmu/src/lib.ves) exercise all sixteen slots,
+including VPNs sharing both hash buckets, reversed insertion, accesses,
+invalidation and a destination prefilled with nonzero words.
+
+```sh
+sh scripts/test-engines.sh
+sh scripts/test-nucleus.sh
+python3 scripts/test_proof_closure.py ExternalReplay.test_mapping
+```

@@ -5,6 +5,7 @@ pub const RADIX: u8 = 1;
 pub const CUCKOO: u8 = 2;
 pub const FLAT: u8 = 3;
 pub const LEAVES: u64 = 16;
+pub const MAPPING_WORDS: u64 = 34;
 pub const MISS: u64 = 16;
 const ALL: u64 = 0xffff;
 const OFFSET_MASK: u64 = 4095;
@@ -374,6 +375,41 @@ pub fn retire_row(inout t: Table, id: MappingId) -> bool {
     }
     t.retiring = t.retiring & ~bit(id.slot);
     t.rows[id.slot & 15] = Leaf { vpn: 0, pte: 0, serial: 0 };
+    true
+}
+
+// §3.2. Canonical materialization for observers that must keep an exact
+// snapshot after the table changes. Sort live (VPN, PTE) rows at the
+// destination. Neither dead rows nor their former values escape.
+pub fn write_mapping(in t: Table, inout words: Slice[u64]) -> bool {
+    if words.len() != MAPPING_WORDS {
+        return false;
+    }
+    let _tag = words.try_set(0, widen_u64(t.asid));
+    let mut end = 2u64;
+    for i in 0..LEAVES {
+        if (t.live & bit(i)) != 0 {
+            let row = t.rows[i & 15];
+            let mut at = end;
+            while at > 2 {
+                let before = words.try_get(at -% 2).unwrap_or(0);
+                if before < row.vpn {
+                    break;
+                }
+                let pte = words.try_get(at -% 1).unwrap_or(0);
+                let _prev = words.try_set(at, before);
+                let _value = words.try_set(at +% 1, pte);
+                at = at -% 2;
+            }
+            let _index = words.try_set(at, row.vpn);
+            let _leaf = words.try_set(at +% 1, row.pte);
+            end = end +% 2;
+        }
+    }
+    let _pages = words.try_set(1, (end -% 2) >>% 1);
+    for tail in end..MAPPING_WORDS {
+        let _blank = words.try_set(tail, 0);
+    }
     true
 }
 
