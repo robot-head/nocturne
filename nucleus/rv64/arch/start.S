@@ -25,7 +25,7 @@ _start:
     call .Lclear
 #ifdef WORKER_TEXT
     lla t0, worker_stack
-    li t1, 32768
+    li t1, 65536
     add t1, t0, t1
     call .Lclear
 #endif
@@ -256,7 +256,7 @@ install_pte:
 .globl board_pte
 board_pte:
     lla t0, tables
-    li t1, 7 * 4096 + 32 * 8
+    li t1, 7 * 4096 + 128 * 8
     add t0, t0, t1
     ld t1, 0(t0)
     beqz a0, .Lunmap

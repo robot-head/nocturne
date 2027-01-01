@@ -7,13 +7,13 @@ PHDRS {
 SECTIONS {
     . = 0x400000;
     .text : { KEEP(*(.entry)) *(.text .text.*) } :text
-    ASSERT(SIZEOF(.text) <= 65536, "capsule code is too large")
-    . = 0x410000;
+    ASSERT(SIZEOF(.text) <= 0x60000, "capsule code is too large")
+    . = 0x460000;
     .rodata : { *(.rodata .rodata.* .srodata .srodata.* .got .got.*) } :ro
-    ASSERT(SIZEOF(.rodata) <= 4096, "capsule rodata is too large")
-    . = 0x411000;
+    ASSERT(SIZEOF(.rodata) <= 0x4000, "capsule rodata is too large")
+    . = 0x464000;
     .data : { BYTE(0) *(.data .data.* .sdata .sdata.*) } :data
     .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* COMMON) } :data
-    ASSERT(. <= 0x412000, "capsule data is too large")
+    ASSERT(. <= 0x468000, "capsule data is too large")
     /DISCARD/ : { *(.eh_frame* .comment .note* .llvm_addrsig .ARM.attributes .riscv.attributes) }
 }

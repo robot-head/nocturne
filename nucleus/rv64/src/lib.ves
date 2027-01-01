@@ -2,7 +2,7 @@ use @nocturne/dispatcher::{Tasks, serving, start, step};
 use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::arch::{Event, RV64, rv64_event};
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
-use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, rights};
+use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, rights};
 use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext};
 use self::block::transfer;
 use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user, pmp_exchange};
@@ -117,7 +117,7 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         || guard >= USER_FRAME
         || end <= guard +% SIZE
         || end > USER_FRAME
-        || WINDOW != 0x420000
+        || WINDOW != 0x480000
         || USER_PC != 0x400000
     {
         return 0;
@@ -156,7 +156,7 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
     if text > MAX_TEXT || WINDOW != USER_PC +% DATA_WINDOW *% SIZE {
         return 0;
     }
-    for i in 0..32 {
+    for i in 0..DATA_WINDOW {
         let flags = rights(text, i);
         let off = i *% SIZE;
         if flags != 0 {
@@ -176,11 +176,11 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         link(10, 0, tables, 5);
         link(10, 128, tables, 6);
         link(10, 2, tables, 11);
-        for i in 0..32 {
+        for i in 0..DATA_WINDOW {
             let flags = rights(peer, i);
             if flags != 0 {
                 let off = i *% SIZE;
-                leaf(11, USER_PC +% off, USER_FRAME +% 0x40000 +% off, flags, true);
+                leaf(11, USER_PC +% off, USER_FRAME +% PEER_OFFSET +% off, flags, true);
             }
         }
     }

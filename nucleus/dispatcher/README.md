@@ -44,9 +44,14 @@ preservation, preemption, worker failure, timeout and single-task behavior.
 
 Each image carries either one linked program or an independently
 admitted pair. The two tasks use the same virtual addresses. In a
-paired image the worker's physical slot starts 256 KiB after the
+paired image the worker's physical slot starts 1 MiB after the
 client's. Both have their own code, read-only data, writable data
-and 32 KiB stack. Tables 8–11 form a second root and private path
+and 64 KiB stack. Code starts at 0x400000 and occupies at most 384 KiB.
+Only the pages that intersect the admitted executable are mapped RX.
+The next two 16 KiB slots, at 0x460000 and 0x464000, hold constants
+and private data. The 32 KiB gap below the stack stays unmapped.
+The stack ends at the loan window at 0x480000. The one-page built-in
+acceptance task uses only the top page of its stack. Tables 8–11 form a second root and private path
 to the user leaves. Only supervisor mappings are shared.
 
 RV64 switches Sv48 roots on hart zero and fences translations.

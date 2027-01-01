@@ -3,12 +3,27 @@
 #include <stdint.h>
 
 #define DELIVERED (UINT64_C(1) << 63)
-#define WINDOW ((volatile uint64_t *)(uintptr_t)0x420000)
-#define PRIVATE ((volatile uint64_t *)(uintptr_t)0x411000)
+#define WINDOW ((volatile uint64_t *)(uintptr_t)0x480000)
+#define PRIVATE ((volatile uint64_t *)(uintptr_t)0x464000)
 #define COOKIE UINT64_C(0x73546172646f776e)
 extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t read_window(void);
 extern void on_fault(void);
+extern uint64_t extent(void);
+extern const volatile uint64_t far_constant;
+extern volatile uint64_t far_data;
+#define LOW_STACK ((volatile uint64_t *)(uintptr_t)0x470000)
+
+static int full_extent(uint64_t value) {
+    if (extent() != far_constant || far_constant != 73 || far_data != 18 || *LOW_STACK) return 0;
+    far_data = value;
+    *LOW_STACK = ~value;
+    return 1;
+}
+
+static int intact(uint64_t value) {
+    return far_data == value && *LOW_STACK == ~value;
+}
 
 static _Noreturn void stop(int result) {
     for (;;) (void)invoke(4, 3, result, 0);
@@ -22,7 +37,7 @@ static void print(const char *s) {
 #define CHECK(c) do { if (!(c)) { print("failed " #c "\n"); stop(31); } } while (0)
 
 _Noreturn void task(void) {
-    CHECK(!*PRIVATE);
+    CHECK(!*PRIVATE && full_extent(COOKIE));
     *PRIVATE = COOKIE;
     uint64_t cap = invoke(1, 0, 3, 0);
     CHECK(cap == 129 && !invoke(2, cap, (uintptr_t)WINDOW, 3));
@@ -34,7 +49,7 @@ _Noreturn void task(void) {
     while (invoke(5, 4, 2, 0) == DELIVERED) {}
     for (uint64_t i = 0; i < 4; ++i) {
         CHECK(invoke(5, 1, i, 0) == (DELIVERED | (COOKIE ^ i)));
-        CHECK(*PRIVATE == COOKIE && *WINDOW == COOKIE);
+        CHECK(*PRIVATE == COOKIE && *WINDOW == COOKIE && intact(COOKIE));
         CHECK(!invoke(2, cap, (uintptr_t)WINDOW, 0));
         CHECK(!invoke(4, 5, 0, 0));
         CHECK(!invoke(2, cap, (uintptr_t)WINDOW, 3));
@@ -58,7 +73,7 @@ _Noreturn void task(void) {
 _Noreturn void task(void) {
     // Ensure a nonempty read-only segment and force a physical interrupt.
     static const volatile uint64_t challenge = COOKIE;
-    if (*PRIVATE) stop(32);
+    if (*PRIVATE || !full_extent(~COOKIE)) stop(32);
     *PRIVATE = ~challenge;
     if (invoke(1, 0, 3, 0) != 13 || invoke(2, 129, (uintptr_t)WINDOW, 3) != 13 ||
         invoke(3, 129, 0, 0) != 13 || invoke(4, 1, '!', 0) != 13 ||
@@ -67,7 +82,7 @@ _Noreturn void task(void) {
     while (!invoke(4, 0, 0, 0)) {}
     for (uint64_t i = 0; i < 4; ++i) {
         if (invoke(5, 2, 0, 0) != (DELIVERED | i)) stop(34);
-        if (*PRIVATE != ~COOKIE || invoke(4, 4, (uintptr_t)on_fault, 0) || !read_window()) stop(35);
+        if (*PRIVATE != ~COOKIE || !intact(~COOKIE) || invoke(4, 4, (uintptr_t)on_fault, 0) || !read_window()) stop(35);
         if (invoke(5, 3, challenge ^ i, 0)) stop(36);
     }
     if (invoke(5, 2, 0, 0) != (DELIVERED | 4)) stop(37);

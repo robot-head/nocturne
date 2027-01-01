@@ -5,7 +5,7 @@
 .section .user,"ax"
 .globl init
 init:
-    li s1, 0x420000
+    li s1, 0x480000
     bne sp, s1, .Lbad
     li s2, 0x734678ab
     sd s2, -8(sp)
@@ -120,14 +120,14 @@ init:
     lla a1, .Ldenied
     ecall
     bnez a0, .Lbad
-    li t0, 0x421000
+    li t0, 0x481000
 .Lforeign:
     ld t1, 0(t0)
     j .Lbad
 .Ldenied:
     li t0, 13
     bne a0, t0, .Lbad
-    li t0, 0x421000
+    li t0, 0x481000
     bne a1, t0, .Lbad
     lla t0, .Lforeign
     bne a2, t0, .Lbad

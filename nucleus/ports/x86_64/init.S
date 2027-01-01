@@ -13,7 +13,7 @@ init:
     int $0x80
     cmpq $-1, %rax
     jne bad
-    movl $0x420000, %r12d
+    movl $0x480000, %r12d
     cmpq %rsp, %r12
     jne bad
     movl $0x4237, %r13d
@@ -98,7 +98,7 @@ other:
 denied:
     cmpq $13, %rax
     jne bad
-    cmpq $0x421000, %rbx
+    cmpq $0x481000, %rbx
     jne bad
     leaq other(%rip), %rax
     cmpq %rax, %rdx

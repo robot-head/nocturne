@@ -1,5 +1,5 @@
 use @nocturne/dispatcher::{Tasks, serving, start, step};
-use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, rights};
+use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, rights};
 // The Arm and x86 boards share this entire paging and first-task path.
 // The only architecture-dependent operations below are typed encoders,
 // exception delivery and the narrow board interface.
@@ -137,7 +137,7 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
     if text > MAX_TEXT {
         return 3;
     }
-    for i in 0..32 {
+    for i in 0..DATA_WINDOW {
         let flags = rights(text, i);
         let off = i *% PAGE_BYTES;
         if flags != 0 && !map_page(arm, LEAF_TABLE, USER_PC +% off, image +% off, flags, true) {
@@ -159,11 +159,11 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         } else {
             child(false, tables, 10, 0, 4);
         }
-        for i in 0..32 {
+        for i in 0..DATA_WINDOW {
             let flags = rights(peer, i);
             let off = i *% PAGE_BYTES;
             if flags != 0
-                && !map_page(arm, 11, USER_PC +% off, image +% 0x40000 +% off, flags, true)
+                && !map_page(arm, 11, USER_PC +% off, image +% PEER_OFFSET +% off, flags, true)
             {
                 return 3;
             }

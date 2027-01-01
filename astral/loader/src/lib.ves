@@ -16,12 +16,12 @@ pub fn capsule(isa: u64, in raw: Slice[u8]) -> u64 {
                 || image.count != 3
                 || text.base != image.entry
                 || text.offset != 4096
-                || text.files > 65536
-                || ro.base != 0x410000
-                || ro.memory > 4096
+                || text.files > 0x60000
+                || ro.base != 0x460000
+                || ro.memory > 0x4000
                 || ro.flags != 4
-                || data.base != 0x411000
-                || data.memory > 4096
+                || data.base != 0x464000
+                || data.memory > 0x4000
                 || data.flags != 6
             {
                 return 0;

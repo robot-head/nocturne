@@ -9,6 +9,7 @@ import struct
 import subprocess
 import tempfile
 
+from capsule_layout import MAX_TEXT, PAGE, WINDOW, load_size
 from rv64 import ROOT, SPLASH, VESPER, require, zig
 
 PORTS = ROOT / "nucleus/ports"
@@ -17,7 +18,6 @@ LAYOUTS = {
     "aarch64": (183, 0x40080000, 0x40200000),
     "x86_64": (62, 0x100000, 0x300000),
 }
-PAGE = 4096
 
 
 def compile_board(work, arch):
@@ -61,7 +61,7 @@ def audit(image, arch, capsule=False, peer=False):
         if i == 0:
             require(pa == base, "entry must start in text")
         if i == 3:
-            require(pa == user and (mem_size == (0x52000 if peer else 0x12000) if capsule else mem_size <= PAGE),
+            require(pa == user and load_size(mem_size, capsule, peer),
                     "invalid user load range")
         segments.append((pa, data[offset:offset + file_size]))
         previous = pa + mem_size
@@ -92,10 +92,10 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0):
         args = ["-DNO_HANDLER"] if negative else []
         source = PORTS / arch / (name + ".S")
         if peer:
-            require(init is not None and 0 < peer <= 65536, "invalid capsule pair")
+            require(init is not None and 0 < peer <= MAX_TEXT, "invalid capsule pair")
             args.append(f"-DWORKER_TEXT={peer}")
         if init is not None:
-            require(0 < text <= 65536 and not negative, "invalid capsule parameters")
+            require(0 < text <= MAX_TEXT and not negative, "invalid capsule parameters")
             args.append(f"-DCAPSULE_TEXT={text}")
             if name == "init":
                 source = init
@@ -140,8 +140,8 @@ def boot_arm(image, cpu, negative):
     faults = [(int(esr, 16), int(far, 16)) for esr, far in re.findall(
         r"with ESR 0x24/0x(\w+)\n\.\.\.with FAR 0x(\w+)", events)]
     wanted = ([(0x9200000f, 0x9000000)] if negative else
-              [(0x92000007, 0x420000), (0x9200004f, 0x400000),
-               (0x9200000f if active else 0x92000007, 0x421000)])
+              [(0x92000007, WINDOW), (0x9200004f, 0x400000),
+               (0x9200000f if active else 0x92000007, WINDOW + PAGE)])
     require(faults == wanted and traps.count("Data Abort") == len(wanted),
             f"unexpected data aborts {faults!r}")
     if not negative:
@@ -171,11 +171,11 @@ def boot_x86(image, cpu, negative):
     events = trace.read_text()
     traps = [line for line in events.splitlines() if ": v=" in line]
     require(all(" cpl=3 " in line and " IP=0023:0000000000400" in line and
-                " SP=001b:0000000000420000" in line for line in traps), "non-CPL3 trap")
+                f" SP=001b:{WINDOW:016x}" in line for line in traps), "non-CPL3 trap")
     faults = [(int(code, 16), int(cr2, 16)) for code, cr2 in re.findall(
         r"v=0e e=(\w+) i=0 .*? CR2=(\w+)", events)]
-    wanted = [(5, 0x100000)] if negative else [(4, 0x420000), (7, 0x400000),
-                                                   (37 if pku else 4, 0x421000)]
+    wanted = [(5, 0x100000)] if negative else [(4, WINDOW), (7, 0x400000),
+                                                   (37 if pku else 4, WINDOW + PAGE)]
     irq = events.count("v=20 e=0000 i=0")
     calls = events.count("v=80 e=0000 i=1")
     require(faults == wanted and len(traps) == irq + calls + len(wanted),

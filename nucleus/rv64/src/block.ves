@@ -138,7 +138,7 @@ pub fn transfer(d: Descriptor) -> u64 eff [Ffi[Virt]] {
     let iova = d.iova;
     let write = d.direction == TO_DEVICE;
     if disk_capability() != 1
-        || iova != 0x80220000
+        || iova != 0x80280000
         || d.bytes != 512
         || (!write && d.direction != FROM_DEVICE)
     {

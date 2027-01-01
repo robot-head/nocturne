@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+from capsule_layout import MAX_TEXT, PAGE, WINDOW, load_size
+
 ROOT = Path(__file__).resolve().parent.parent
 SPLASH = ROOT / "brand/boot.txt"
 BOARD = ROOT / "nucleus/rv64"
@@ -21,7 +23,6 @@ VESPER = os.environ.get("VESPER", "vesper")
 QEMU = os.environ.get("QEMU_RV64", "qemu-system-riscv64")
 RAM = 0x80000000
 USER = RAM + 0x200000
-PAGE = 4096
 
 
 def require(ok, message):
@@ -71,7 +72,7 @@ def audit(image, capsule=False, peer=False):
         if index < 3:
             require(last <= USER, "kernel overlaps user image")
         else:
-            require(pa == USER and filesz == memsz and (memsz == (0x52000 if peer else 0x12000) if capsule else memsz <= PAGE),
+            require(pa == USER and filesz == memsz and load_size(memsz, capsule, peer),
                     "user image outside its slot")
 
 
@@ -79,9 +80,10 @@ def link(work, harts, init, image, disk=False, text=0, peer=0):
     objects = [work / "rv64.o"]
     options = [f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}"]
     if peer:
-        require(0 < text <= 65536 and 0 < peer <= 65536, "invalid capsule pair")
+        require(0 < text <= MAX_TEXT and 0 < peer <= MAX_TEXT, "invalid capsule pair")
         options.append(f"-DWORKER_TEXT={peer}")
     if text:
+        require(0 < text <= MAX_TEXT, "invalid capsule size")
         options.append(f"-DCAPSULE_TEXT={text}")
     if disk:
         options.append("-DDISK_TEST")
@@ -201,7 +203,7 @@ def boot(image, harts, negative=False, disk=None, device="virtio"):
         check_nvme(controller, device)
     else:
         require(not controller, "unexpected controller event")
-    expected = [(13, 0x10000000)] if negative else [(13, 0x420000), (15, RAM), (5, 0x421000)]
+    expected = [(13, 0x10000000)] if negative else [(13, WINDOW), (15, RAM), (5, WINDOW + PAGE)]
     require(faults == expected, f"unexpected faults {faults}")
     require(ecalls == 0 if negative else timer > 0 and ecalls > 10, "missing trap coverage")
 

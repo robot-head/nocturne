@@ -1,7 +1,8 @@
 """Board tests for timer dispatch, isolated address spaces and fault delivery."""
 import shutil
+import struct
 
-from capsule import capsule, pair
+from capsule import TARGETS, capsule, pair
 import ports
 import rv64
 from rv64 import ROOT, SPLASH, require
@@ -13,10 +14,19 @@ def test(work, arch, harts, loader, boot):
         path = work/("timeout" if timeout else "fault")
         path.mkdir(exist_ok=True)
         flags = ["-DTIMEOUT"] if timeout else []
-        _, text = capsule(path, arch, None, loader, [fixture/"task.c"], name="user",
+        _, text = capsule(path, arch, None, loader, [fixture/"task.c", fixture/"extent.S"], name="user",
                           defines=[*flags, "-DCLIENT"])
-        _, peer = capsule(path, arch, None, loader, [fixture/"task.c", fixture/"window.S"],
+        _, peer = capsule(path, arch, None, loader, [fixture/"task.c", fixture/"window.S", fixture/"extent.S"],
                           name="worker", defines=flags)
+        require(min(text, peer) > 0x50000, "large entry test was discarded")
+        raw = (path/"user.elf").read_bytes()
+        # Mutate each side of the two slot boundaries independently.
+        for segment, field, value in ((1, 16, 0x45f000), (2, 16, 0x465000),
+                                      (1, 40, 0x4001), (2, 40, 0x4001)):
+            changed = bytearray(raw)
+            struct.pack_into("<Q", changed, 64 + segment * 56 + field, value)
+            require(loader.call("capsule", TARGETS[arch][0], bytes(changed)) == 0,
+                    "Astral accepted a misplaced or oversized segment")
         init = pair(path)
         image = path/"probe.elf"
         if arch == "riscv64":

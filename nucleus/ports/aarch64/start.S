@@ -31,11 +31,11 @@ _start:
     ldr x1, =stack_top
     bl zero
     ldr x0, =user_stack
-    add x1, x0, #40960
+    add x1, x0, #73728
     bl zero
 #ifdef WORKER_TEXT
     ldr x0, =worker_stack
-    add x1, x0, #32768
+    add x1, x0, #65536
     bl zero
 #endif
     bl overlay_supported

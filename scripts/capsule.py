@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import subprocess
 
+from capsule_layout import ENTRY, MAX_TEXT, PAYLOAD, PEER
 from rv64 import ROOT, require, zig
 
 ABI = ROOT / "nucleus/user"
@@ -32,17 +33,17 @@ def capsule(work, arch, module, loader, sources, *, name, defines=()):
                     *objects, *([module] if module else []), "-o", elf], check=True)
     raw = elf.read_bytes()
     text = loader.call("capsule", isa, raw)
-    require(0 < text <= 65536, f"{arch} capsule denied by Astral")
+    require(0 < text <= MAX_TEXT, f"{arch} capsule denied by Astral")
     require(loader.call("capsule", isa, raw[:100]) == 0 and
             loader.call("capsule", isa, raw[:68] + b"\x07" + raw[69:]) == 0,
             "truncated or writable code admitted")
     # Copy the exact buffer checked above, never reopen a package by path.
-    payload = bytearray(0x12000)
+    payload = bytearray(PAYLOAD)
     for i in range(3):
         _, _, offset, va, _, size, _, _ = struct.unpack_from("<IIQQQQQQ", raw, 64 + 56 * i)
-        start = va - 0x400000
+        start = va - ENTRY
         payload[start:start + size] = raw[offset:offset + size]
-    require(len(payload) == 0x12000, "bad load range")
+    require(len(payload) == PAYLOAD, "bad load range")
     flat = work / (name + ".bin")
     flat.write_bytes(payload)
     init = work / "payload.S"
@@ -54,10 +55,10 @@ def capsule(work, arch, module, loader, sources, *, name, defines=()):
 def pair(work, client="user", worker="worker"):
     """Embed two Astral-checked capsules at disjoint physical offsets."""
     files = [work / (name + ".bin") for name in (client, worker)]
-    require(files[0] != files[1] and all(p.stat().st_size == 0x12000 for p in files),
+    require(files[0] != files[1] and all(p.stat().st_size == PAYLOAD for p in files),
             "invalid capsule pair")
     init = work / "paired.S"
     init.write_text('.section .user,"ax"\n.globl init\ninit:\n.incbin ' +
-                    json.dumps(str(files[0])) + '\n.org 0x40000, 0\n.incbin ' +
+                    json.dumps(str(files[0])) + f'\n.org {PEER}, 0\n.incbin ' +
                     json.dumps(str(files[1])) + '\n.globl image_end\nimage_end:\n')
     return init

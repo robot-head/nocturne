@@ -5,7 +5,7 @@
 
 extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_bootsh_session(uint64_t);
-#define FRAME ((volatile uint8_t *)(uintptr_t)0x420000)
+#define FRAME ((volatile uint8_t *)(uintptr_t)0x480000)
 
 extern _Noreturn void exit(int);
 

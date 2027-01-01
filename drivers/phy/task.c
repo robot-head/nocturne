@@ -49,14 +49,14 @@ long write(int fd, const void *data, size_t len) {
 
 _Noreturn void task(void) {
     const uint64_t grant = invoke(1, 0, 3, 0);
-    if (grant != 129 || invoke(2, grant, 0x420000, 3)) exit(23);
+    if (grant != 129 || invoke(2, grant, 0x480000, 3)) exit(23);
     if (vesper_phy_poll(0) != 1000) exit(24);
     for (unsigned port = 1; port <= 7; port++)
         if (vesper_phy_poll(port) != 0) exit(25);
     // A failed poll, failed mapping and rejected report all retire their
     // resources. Reopening exercises both cleanup paths and handle reuse.
     if (vesper_phy_poll(0) != 1000 || busy) exit(26);
-    if (invoke(2, grant, 0x420000, 0)) exit(27);
+    if (invoke(2, grant, 0x480000, 0)) exit(27);
     const char msg[] = "PHY  1000 Mbps, rejected 7 invalid reports and calls\n";
     if (write(1, msg, sizeof msg - 1) != sizeof msg - 1) exit(28);
     exit(0);

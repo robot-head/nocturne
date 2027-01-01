@@ -36,9 +36,9 @@ SECTIONS {
     ASSERT(stack_top <= 0x80200000, "kernel exceeds its 2 MiB slot")
     . = 0x80200000;
     .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
-    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x12000 || SIZEOF(.init_task) == 0x52000), "invalid task layout")
-    user_stack = 0x80218000;
-    worker_stack = 0x80200000 + 0x58000;
-    window_frame = 0x80220000;
+    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x68000 || SIZEOF(.init_task) == 0x168000), "invalid task layout")
+    user_stack = 0x80270000;
+    worker_stack = 0x80200000 + 0x170000;
+    window_frame = 0x80280000;
     /DISCARD/ : { *(.eh_frame* .comment .note* .riscv.attributes) }
 }

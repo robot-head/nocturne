@@ -11,6 +11,7 @@ import tempfile
 import ports
 import rv64
 from capsule import TARGETS, capsule as link_user
+from capsule_layout import ENTRY, PAGE, WINDOW
 from native import Library, compile_object
 from rv64 import ROOT, SPLASH, require
 
@@ -64,8 +65,8 @@ def boot(work, image, arch, negative, size):
         faults = re.findall(r"v=0e e=0025 i=0 cpl=3 .*?pc=(\w+) .*?CR2=(\w+)", events)
         require("v=80 e=0000 i=1 cpl=3" in events, "missing CPL3 calls")
     if negative:
-        require(len(faults) == 1 and int(faults[0][1], 16) == 0x421000 and
-                0x400000 <= int(faults[0][0], 16) < 0x400000 + size,
+        require(len(faults) == 1 and int(faults[0][1], 16) == WINDOW + PAGE and
+                ENTRY <= int(faults[0][0], 16) < ENTRY + size,
                 f"missing foreign access denial {faults!r}")
     else:
         require(not faults, "unexpected data abort")

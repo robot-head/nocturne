@@ -8,7 +8,7 @@ read_window:
 #ifdef __x86_64__
     pushq %rbx
 .Lread:
-    movq 0x420000, %rax
+    movq 0x480000, %rax
 .Lbad:
     xorl %eax, %eax
     popq %rbx
@@ -17,7 +17,7 @@ on_fault:
     endbr64
     cmpq $13, %rax
     jne .Lbad
-    cmpq $0x420000, %rbx
+    cmpq $0x480000, %rbx
     jne .Lbad
     leaq .Lread(%rip), %rax
     cmpq %rax, %rdx
@@ -26,7 +26,7 @@ on_fault:
     popq %rbx
     ret
 #elif defined(__aarch64__)
-    mov x9, #0x420000
+    mov x9, #0x480000
 .Lread:
     ldr x0, [x9]
 .Lbad:
@@ -36,7 +36,7 @@ on_fault:
     hint #34
     cmp x10, #13
     b.ne .Lbad
-    mov x9, #0x420000
+    mov x9, #0x480000
     cmp x11, x9
     b.ne .Lbad
     adr x9, .Lread
@@ -46,7 +46,7 @@ on_fault:
     ret
 #elif defined(__riscv)
     .option norelax
-    li t0, 0x420000
+    li t0, 0x480000
 .Lread:
     ld a0, (t0)
 .Lbad:
@@ -55,7 +55,7 @@ on_fault:
 on_fault:
     li t0, 13
     bne a0, t0, .Lbad
-    li t0, 0x420000
+    li t0, 0x480000
     bne a1, t0, .Lbad
     lla t0, .Lread
     bne a2, t0, .Lbad

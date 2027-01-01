@@ -34,8 +34,8 @@ this negative control. `QEMU_RV64` overrides the emulator path.
 2. Vesper builds four levels of Sv48 tables, excluding the stack guard,
    supervisor aliases of the user frames and unused DRAM. One task starts
    in U-mode at `0x400000` with a single 4 KiB RX code page, RW stack below
-   `0x420000` and an initially absent loan window at `0x420000`. The
-   adjacent domain at `0x421000` has a present PTE. Its read must cause a
+   `0x480000` and an initially absent loan window at `0x480000`. The
+   adjacent domain at `0x481000` has a present PTE. Its read must cause a
    PMP load access fault (5), distinct from a missing mapping (13).
 3. `arch/trap.S` switches via `sscratch`. The supervisor owns the register
    image, saved PC, cause, status and trap value. It initializes status on

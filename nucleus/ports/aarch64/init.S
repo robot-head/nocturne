@@ -14,7 +14,7 @@ init:
     svc #0
     cmn x10, #1
     b.ne bad
-    mov x19, #0x420000
+    mov x19, #0x480000
     cmp sp, x19
     b.ne bad
     mov x20, #0x4237
