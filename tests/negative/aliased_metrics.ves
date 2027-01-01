@@ -1,0 +1,8 @@
+struct Hart { calls: u64 }
+fn add(inout state.{calls}: Hart, inout other: u64) {
+    state.calls = state.calls +% 1;
+    other = other +% 1;
+}
+fn test_overlap(inout h: Hart) {
+    add(inout h, inout h.calls);
+}

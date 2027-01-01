@@ -1,0 +1,10 @@
+// The scalar fallback bills both independent reductions. Work and span
+// count source operations. The realtime annotation supplies a byte limit.
+@realtime(stack_budget_bytes = 2048, period_us = 1000) pub fn fuse(
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+) -> u64 eff [Realtime, Pulse @<= (5, 5), Fuel @<= 5, Stack @<= 64, EscrowMem @<= 0] {
+    ((a +| b) >>% 1) +| ((c +| d) >>% 1)
+}

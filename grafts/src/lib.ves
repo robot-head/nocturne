@@ -1,0 +1,68 @@
+// §5.1. The guard expands to one evaluation of the condition and evaluates
+// the error expression only on failure. The caller handles Fail locally.
+@lean_notation
+sugar ensure_cap: stmt emits eff [Fail] {
+    rule (ensure_cap $condition:expr else $error:expr; $..rest:stmts) => {
+        if $condition {
+            $..rest
+        } else {
+            let failure = $error;
+            Fail::raise(failure)
+        }
+    }
+}
+
+pub copy struct HartTopology {
+    pub hart_id: u32,
+    pub numa_node: u16,
+}
+
+pub copy struct HartMetrics {
+    pub syscalls: u64,
+    pub faults: u64,
+}
+
+pub copy struct TaskBudget {
+    pub used_ticks: u64,
+    pub max_ticks: u64,
+}
+
+pub struct PerHartState {
+    pub topology: HartTopology,
+    pub metrics: HartMetrics,
+    pub active_asid: u16,
+}
+
+fn account(
+    inout hart.{metrics.syscalls, active_asid}: PerHartState,
+    topology: HartTopology,
+    budget.{inout used_ticks, max_ticks}: TaskBudget,
+    target: u16,
+    cost: u64,
+) -> u32 eff [Fail[u32]] {
+    ensure_cap(target != 0 && cost != 0) else 22u32;
+    // A saturating sum alone accepts wraparound when the limit is MAX.
+    ensure_cap(
+        budget.used_ticks <= budget.max_ticks && cost <= budget.max_ticks -% budget.used_ticks
+    ) else 11u32;
+    budget.used_ticks = budget.used_ticks +% cost;
+    hart.metrics.syscalls = hart.metrics.syscalls +| 1;
+    if topology.numa_node == 0 {
+        hart.active_asid = target;
+    }
+    topology.hart_id
+}
+
+pub fn syscall(
+    inout hart: PerHartState,
+    inout budget: TaskBudget,
+    target: u16,
+    cost: u64,
+) -> Result[u32, u32] {
+    handle Fail[u32] in {
+        account(inout hart, hart.topology, inout budget, target, cost)
+    } with {
+        return id => Result::Ok(id),
+        raise(errno, _) => Result::Err(errno),
+    }
+}

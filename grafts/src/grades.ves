@@ -1,0 +1,36 @@
+// This is the fixed-work equality/selection step only. Callers authenticate
+// the full token separately. No branching or memory lookup uses the input.
+pub fn select_mask(expected: u64, candidate: u64, good: u64, denied: u64) -> u64
+    eff [ConstTime @== 10] {
+    let v = expected ^ candidate;
+    let mask = ((v | (0u64 -% v)) >>% 63) -% 1;
+    (good & mask) | (denied & ~mask)
+}
+
+// One decreasing argument and one inspection per candidate. The public
+// entry limits this helper to twelve probes, even on an untrusted request.
+fn scan(in ages: Slice[u64], probes: u32) -> u64
+    eff [Fail[RuntimeError], Fuel @<= 5 * probes + 1, Stack @<= probes + 1, EscrowMem @<= 0] {
+    if probes == 0 {
+        0
+    } else {
+        let prev = scan(in ages, probes -% 1);
+        let age = ages[(probes -% 1) :> u64];
+        if age > prev { age } else { prev }
+    }
+}
+
+pub fn oldest(in ages: Slice[u64], requested: u32) -> u64 {
+    let probes = if requested > 12 { 12u32 } else { requested };
+    let count = if ages.len() < (probes :> u64) {
+        ages.len() as% u32
+    } else {
+        probes
+    };
+    handle Fail[RuntimeError] in {
+        scan(in ages, count)
+    } with {
+        return best => best,
+        raise(_, _) => 0,
+    }
+}

@@ -1,0 +1,54 @@
+use @nocturne/grafts::{HartMetrics, HartTopology, PerHartState, TaskBudget, syscall};
+use @nocturne/grafts::grades::{oldest, select_mask};
+
+fn accounts() -> bool {
+    let mut hart = PerHartState {
+        topology: HartTopology { hart_id: 7, numa_node: 0 },
+        metrics: HartMetrics { syscalls: u64::MAX -% 1, faults: 23 },
+        active_asid: 1,
+    };
+    let mut budget = TaskBudget { used_ticks: u64::MAX -% 1, max_ticks: u64::MAX };
+    if syscall(inout hart, inout budget, 4, 2) != Result::Err(11)
+        || syscall(inout hart, inout budget, 0, 1) != Result::Err(22)
+        || syscall(inout hart, inout budget, 4, 0) != Result::Err(22)
+        || hart.active_asid != 1
+        || hart.metrics.syscalls != u64::MAX -% 1
+        || budget.used_ticks != u64::MAX -% 1
+    {
+        return false;
+    }
+    if syscall(inout hart, inout budget, 4, 1) != Result::Ok(7)
+        || hart.active_asid != 4
+        || budget.used_ticks != u64::MAX
+    {
+        return false;
+    }
+    hart.topology.numa_node = 2;
+    budget.used_ticks = 0;
+    syscall(inout hart, inout budget, 6, 5) == Result::Ok(7)
+        && hart.active_asid == 4
+        && hart.metrics.syscalls == u64::MAX
+        && hart.metrics.faults == 23
+        && budget.used_ticks == 5
+}
+
+pub fn main() -> u64 {
+    if !accounts() {
+        return 1;
+    }
+    if select_mask(5, 5, 42, 17) != 42
+        || select_mask(0, 1, 42, 17) != 17
+        || select_mask(0x8000000000000000, 0, 42, 17) != 17
+    {
+        return 2;
+    }
+    let ages: [u64; 13] = [2, 4, 20, 0, 1, 6, 4, 2, 6, 5, 14, 80, 1000];
+    if oldest(in ages[0..13], 40) != 80
+        || oldest(in ages[0..3], u32::MAX) != 20
+        || oldest(in ages[0..0], 2) != 0
+        || oldest(in ages[0..12], 0) != 0
+    {
+        return 3;
+    }
+    42
+}
