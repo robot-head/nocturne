@@ -106,3 +106,19 @@ Scrubbing does not erase a journaled copy or any earlier snapshot.
 
 Run `sh scripts/test-pipeline.sh` for the planner, execution, terminal
 and subprocess tests.
+
+### Redacted history
+
+`history` displays the checked program structure including its own
+invocation. Names, grants, variable bindings, URLs, argument values
+and redirection targets never enter the log. The serializer accepts
+a lowered program and emits only words from a closed vocabulary.
+Neither a parsing failure nor an incomplete input creates a record.
+
+History defaults to session memory. An explicit `--history FILE` enables
+persistence in a private file owned by the current account. Every update
+merges the current [workspace graph](../workspace/) while holding the
+directory lock and atomically replaces the file. Replicas must share
+the document ID. Concurrent histories merge in deterministic order
+and imported atoms pass the same vocabulary check. The displayed lines
+are for review, with no replay or shell-evaluation operation.

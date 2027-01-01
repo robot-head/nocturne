@@ -14,6 +14,7 @@ from conduit import DataLane, Operation, ROOT, Session, viewport
 from identity import add_grants, login, open_wallet
 from prism_schema import CliDiag
 from prism_stream import Terminal
+from vesh_history import History
 from vesh_plan import Compiler
 from vesh_runtime import Runtime, guide
 
@@ -77,7 +78,8 @@ def host(args, *, shell, script_stdin=False):
         # Dynamic input leases belong to a nested stack so workers always
         # quiesce before their last mapping is released.
         io = stack.enter_context(ExitStack())
-        runtime = stack.enter_context(Runtime(wallet, terminal, shell=shell,
+        history = History(args.history) if shell else None
+        runtime = stack.enter_context(Runtime(wallet, terminal, shell=shell, history=history,
                                               stdin=Input(io, disabled=script_stdin)))
         yield runtime, terminal, session
 
@@ -127,6 +129,7 @@ def prompt(runtime, terminal, session):
 
 def vesh(argv):
     parser = options("vesh")
+    parser.add_argument("--history", metavar="FILE", help="persist redacted command shapes privately")
     parser.add_argument("--login", action="store_true", help="show the login glyph even in a pipe")
     parser.add_argument("--boot", action="store_true", help="also show the serial splash")
     parser.add_argument("-c", dest="command", help="execute a Vesh script supplied as a string")

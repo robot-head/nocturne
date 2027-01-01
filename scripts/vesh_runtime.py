@@ -176,7 +176,7 @@ class Runtime:
         compiler = Compiler(self.wallet, self.bindings)
         program = compiler.compile(text)
         if self.history is not None:
-            self.history.append(text)
+            self.history.append(program)
         self.execute(program)
         self.bindings = compiler.bindings
 
