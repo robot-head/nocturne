@@ -13,3 +13,7 @@ check_package pod/transfer
 check_package tests/pod-transfer
 native_package tests/pod-transfer
 python3 scripts/test_pod_transport.py
+check_package pod/ledger
+check_package tests/pod-ledger
+native_package tests/pod-ledger
+python3 scripts/test_pod_ledger.py

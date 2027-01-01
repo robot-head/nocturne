@@ -1,0 +1,297 @@
+// Single-writer durable coordination records. The provider owns cookies,
+// page contents and the persistence barrier, never the ownership decision.
+use @nocturne/nucleus::quarantine::{WindowId, advance, drained, hold, INVALIDATE, DRAIN};
+
+const MOVE: u64 = 1;
+const COPY: u64 = 2;
+const REVOKE: u64 = 3;
+const SAVE: u64 = 4;
+const PERSIST: u64 = 5;
+const UNBIND: u64 = 6;
+const FLUSH: u64 = 7;
+const ACK: u64 = 8;
+const FINISH: u64 = 9;
+const DURABLE: u64 = 4;
+const RETIRED: u64 = 2;
+
+copy struct Group {
+    fabric: u64,
+    group: u64,
+    nodes: u64,
+    owner: u64,
+    epoch: u64,
+    sequence: u64,
+    image: u64,
+    replica: u64,
+    action: u64,
+    peer: u64,
+    phase: u64,
+    kind: u64,
+    key: u64,
+    waiting: u64,
+    mask: u64,
+    pages: u64,
+}
+
+fn bit(node: u64) -> u64 {
+    wrapping_shl_u64(1, wrapping_u32(node -% 1))
+}
+
+// One run in the leaf bitmap. A busy or fragmented pool is backpressure.
+pub fn reserve(used: u64, pages: u64) -> u64 {
+    if pages == 0 || pages > 16 {
+        return 0;
+    }
+    let base = wrapping_shl_u64(1, wrapping_u32(pages)) -% 1;
+    for i in 0..(65 -% pages) {
+        let mask = wrapping_shl_u64(base, wrapping_u32(i));
+        if (used & mask) == 0 {
+            return mask;
+        }
+    }
+    0
+}
+
+fn idle(g: Group) -> Group {
+    Group {
+        fabric: g.fabric,
+        group: g.group,
+        nodes: g.nodes,
+        owner: g.owner,
+        epoch: g.epoch,
+        sequence: g.sequence,
+        image: g.image,
+        replica: g.replica,
+        action: 0,
+        peer: 0,
+        phase: 0,
+        kind: 0,
+        key: 0,
+        waiting: 0,
+        mask: 0,
+        pages: g.pages,
+    }
+}
+
+fn window(g: Group) -> WindowId {
+    WindowId {
+        fabric: g.fabric,
+        target: g.peer -% 1,
+        group: g.group,
+        generation: g.epoch,
+        key: wrapping_u32(g.key),
+        kind: wrapping_u8(g.kind),
+        through: g.sequence,
+    }
+}
+
+fn valid(g: Group) -> bool {
+    if g.fabric == 0
+        || g.group == 0
+        || g.nodes < 2
+        || g.nodes > 8
+        || g.owner > g.nodes
+        || g.replica > g.nodes
+        || g.epoch == 0
+        || g.epoch != g.sequence
+        || g.image == 0
+        || g.image > g.sequence
+        || g.pages == 0
+        || g.pages > 16
+        || (g.replica != 0 && (g.owner == 0 || g.replica == g.owner))
+    {
+        return false;
+    }
+    if g.action == 0 {
+        return (g.peer | g.phase | g.kind | g.key | g.waiting | g.mask) == 0;
+    }
+    if g.action > REVOKE
+        || g.owner == 0
+        || g.peer == 0
+        || g.peer > g.nodes
+        || g.peer == g.owner
+        || g.key > 0xffffffff
+        || g.kind > 2
+        || g.image >= g.sequence
+        || g.phase > (DURABLE | RETIRED)
+        || (g.phase & 3) > RETIRED
+        || (g.waiting & (bit(g.peer) | bit(g.owner))) != g.waiting
+        || (g.action == REVOKE && g.phase >= DURABLE)
+    {
+        return false;
+    }
+    hold(window(g)).is_some() && reserve(g.mask ^ u64::MAX, g.pages) == g.mask && g.mask != 0
+}
+
+fn at(in data: Slice[u64], i: u64) -> u64 {
+    data.try_get(i).unwrap_or(0)
+}
+
+fn read(in s: Slice[u64]) -> Group {
+    Group {
+        fabric: at(in s, 0),
+        group: at(in s, 1),
+        nodes: at(in s, 2),
+        owner: at(in s, 3),
+        epoch: at(in s, 4),
+        sequence: at(in s, 5),
+        image: at(in s, 6),
+        replica: at(in s, 7),
+        action: at(in s, 8),
+        peer: at(in s, 9),
+        phase: at(in s, 10),
+        kind: at(in s, 11),
+        key: at(in s, 12),
+        waiting: at(in s, 13),
+        mask: at(in s, 14),
+        pages: at(in s, 15),
+    }
+}
+
+pub fn validate(in s: Slice[u64]) -> u64 {
+    if s.len() == 16 && valid(read(in s)) {
+        1
+    } else {
+        0
+    }
+}
+
+fn decide(g: Group, in e: Slice[u64]) -> Option[Group] {
+    let op = at(in e, 0);
+    if g.owner == 0
+        || op == 0
+        || op > FINISH
+        || at(in e, 1) != g.fabric
+        || at(in e, 2) != g.group
+        || at(in e, 3) != g.owner
+        || at(in e, 4) != g.epoch
+        || at(in e, 5) != g.sequence
+    {
+        return Option::None;
+    }
+    let peer = at(in e, 6);
+    let kind = at(in e, 7);
+    let key = at(in e, 8);
+    let through = at(in e, 9);
+    let extra = at(in e, 10);
+    let mut next = g;
+    if g.action == 0 {
+        if op > SAVE || next.sequence == u64::MAX || through != 0 {
+            return Option::None;
+        }
+        // Revoke the execution lease before a provider may post its write.
+        next.epoch = g.epoch +% 1;
+        next.sequence = g.sequence +% 1;
+        if op == REVOKE || op == SAVE {
+            if (peer | kind | key | extra) != 0 {
+                return Option::None;
+            }
+            next.replica = 0;
+            if op == REVOKE {
+                next.owner = 0;
+            } else {
+                next.image = next.sequence;
+            }
+            return Option::Some(next);
+        }
+        next.action = op;
+        next.peer = peer;
+        next.kind = kind;
+        next.key = key;
+        next.waiting = bit(peer) | bit(g.owner);
+        next.mask = reserve(extra, g.pages);
+        return Option::Some(next);
+    }
+    if peer != g.peer
+        || kind != g.kind
+        || key != g.key
+        || through != g.sequence
+        || (op != ACK && extra != 0)
+    {
+        return Option::None;
+    }
+    let fence = g.phase & 3;
+    if op == REVOKE && g.action != REVOKE {
+        // Even an already persisted copy can no longer be promoted.
+        next.action = REVOKE;
+        next.phase = fence;
+    } else if op == PERSIST && g.phase == 0 && g.action != REVOKE {
+        next.phase = DURABLE;
+    } else if op == UNBIND || op == FLUSH {
+        let id = window(g);
+        let mut gate = match hold(id) {
+            Option::Some(item) => item,
+            Option::None => {
+                return Option::None;
+            },
+        };
+        if fence != 0 && !advance(inout gate, id, INVALIDATE) {
+            return Option::None;
+        }
+        let event = if op == UNBIND { INVALIDATE } else { DRAIN };
+        if fence == RETIRED || !advance(inout gate, id, event) {
+            return Option::None;
+        }
+        next.phase = (g.phase & DURABLE) | (if drained(gate) { RETIRED } else { 1 });
+    } else if op == ACK && extra > 0 && extra <= g.nodes && (bit(extra) & g.waiting) != 0 {
+        next.waiting = g.waiting ^ bit(extra);
+    } else if op == FINISH && fence == RETIRED && g.waiting == 0 {
+        next = idle(g);
+        if g.action == REVOKE {
+            next.owner = 0;
+            next.replica = 0;
+        } else if (g.phase & DURABLE) != 0 {
+            if g.action == MOVE {
+                next.owner = peer;
+                next.replica = 0;
+                next.image = g.sequence;
+            } else {
+                next.replica = peer;
+            }
+        }
+    } else {
+        return Option::None;
+    }
+    Option::Some(next)
+}
+
+pub fn step(in s: Slice[u64], in e: Slice[u64], inout outbox: Slice[u64]) -> u64 {
+    if s.len() != 16 || e.len() != 11 || outbox.len() != 16 {
+        return 0;
+    }
+    let current = read(in s);
+    if !valid(current) {
+        return 0;
+    }
+    let next = match decide(current, in e) {
+        Option::Some(result) => result,
+        Option::None => {
+            return 0;
+        },
+    };
+    if !valid(next) {
+        return 0;
+    }
+    let words = [
+        next.fabric,
+        next.group,
+        next.nodes,
+        next.owner,
+        next.epoch,
+        next.sequence,
+        next.image,
+        next.replica,
+        next.action,
+        next.peer,
+        next.phase,
+        next.kind,
+        next.key,
+        next.waiting,
+        next.mask,
+        next.pages,
+    ];
+    for i in 0..16 {
+        let _written = outbox.try_set(i, words[i]);
+    }
+    1
+}
