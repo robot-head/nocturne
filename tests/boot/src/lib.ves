@@ -1,0 +1,90 @@
+use @nocturne/nucleus::{Machine, run_initial_task};
+use @nocturne/nucleus::trap::{
+    AGAIN,
+    ASID,
+    EXIT,
+    MAP,
+    RETYPE,
+    UNMAP,
+    USER_PC,
+    WINDOW,
+    dispatch,
+    user_context,
+};
+
+// Replay an exact three-hart transcript with a monotonically failing
+// cursor. A missing, duplicate or reordered hardware call is observable.
+fn lifecycle() -> bool {
+    handle Machine state step = 0u64 in {
+        run_initial_task(16, 3)
+    } with {
+        return (code, step) => code == 0 && step == 10,
+        resume(reply, selector, mapped, step, k) => {
+            if step == 0 && reply == 0 && selector == 0 && !mapped {
+                k(RETYPE, 1)
+            } else if step == 1 && reply == 129 && selector == 129 && !mapped {
+                k(MAP, 2)
+            } else if step == 4 && reply == 0 && selector == 129 && mapped {
+                k(UNMAP, 5)
+            } else if step == 9 && reply == 0 && selector == 129 && !mapped {
+                k(EXIT, 10)
+            } else {
+                k(EXIT, 20)
+            }
+        },
+        set_leaf(pte, step, k) => {
+            let ok = (step == 2 && pte == 16407) || (step == 5 && pte == 0);
+            k((), if ok { step +% 1 } else { 20 })
+        },
+        flush(hart, va, asid, step, k) => {
+            let slot = if step == 3 { 0 } else { step -% 6 };
+            let ok = (step == 3 || (step >= 6 && step <= 8))
+                && slot == hart
+                && va == WINDOW
+                && asid == ASID;
+            k((), if ok { step +% 1 } else { 20 })
+        },
+    }
+}
+
+fn traps() -> bool {
+    let mut ctx = user_context();
+    ctx.words[34] = 0x8000000000000005;
+    if dispatch(inout ctx, 0, false) != AGAIN || ctx.ticks != 1 || ctx.words[32] != USER_PC {
+        return false;
+    }
+    ctx.words[34] = 8;
+    ctx.words[17] = 4;
+    ctx.words[10] = 4;
+    ctx.words[11] = USER_PC +% 3;
+    if dispatch(inout ctx, 0, false) != AGAIN || ctx.words[10] != 22 || ctx.on_fault != 0 {
+        return false;
+    }
+    ctx.words[10] = 4;
+    ctx.words[11] = USER_PC +% 32;
+    if dispatch(inout ctx, 0, false) != AGAIN || ctx.words[10] != 0 {
+        return false;
+    }
+    ctx.words[34] = 13;
+    ctx.words[35] = WINDOW;
+    if dispatch(inout ctx, 0, false) != AGAIN
+        || ctx.words[10] != 13
+        || ctx.words[11] != WINDOW
+        || ctx.words[12] != USER_PC +% 8
+        || ctx.words[32] != USER_PC +% 32
+        || ctx.on_fault != 0
+    {
+        return false;
+    }
+    dispatch(inout ctx, 0, false) == EXIT && ctx.exit_code == 14
+}
+
+pub fn main() -> u64 {
+    if !traps() {
+        return 1;
+    }
+    if !lifecycle() {
+        return 2;
+    }
+    42
+}

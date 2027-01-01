@@ -32,6 +32,18 @@ The script checks package-wide typed lint, runs an external boot-map consumer, a
 
 The runtime checks in the Nucleus complement the erased proof-only lineage definitions. Boot must supply non-overlapping ranges and unique region identities. The trusted trap path must supply the current actor. The architecture adapter must remove mappings and authenticate hardware completions. The replay does not establish a hardware or machine-code proof.
 
+## Boot the kernel
+
+The [RV64 board](nucleus/rv64/README.md) boots a freestanding Sv48 kernel
+and unprivileged acceptance task in QEMU. It exercises real traps, timer
+interrupts, per-hart invalidation, capability-backed mappings and fault
+upcalls. The board guide covers the ABI, tool dependencies and trust boundary.
+
+```sh
+sh scripts/test-rv64.sh
+python3 scripts/rv64.py build --harts 2
+```
+
 ## Rebuild the manuscript
 
 Install [Typst 0.15.1](https://github.com/typst/typst/releases/tag/v0.15.1) and run from the repository root:

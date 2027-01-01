@@ -1,0 +1,209 @@
+// QEMU virt reset, RV64GC with Sstc. No OpenSBI or firmware calls.
+.option nopic
+.option norelax
+.section .boot,"ax"
+.balign 4
+.globl _start
+_start:
+    csrr a0, mhartid
+    li t0, HARTS
+    bgeu a0, t0, .Lpark
+    csrw mie, zero
+    csrw satp, zero
+    lla t0, fatal
+    csrw mtvec, t0
+    csrw stvec, t0
+    csrw sscratch, zero
+    // PMP NAPOT entries for 4 MiB of RAM, UART and the test finisher.
+    // No matching PMP region exists for any other S/U access.
+    li t0, (0x80000000 >> 2) | (0x400000 / 8 - 1)
+    csrw pmpaddr0, t0
+    li t0, (0x10000000 >> 2) | (4096 / 8 - 1)
+    csrw pmpaddr1, t0
+    li t0, (0x100000 >> 2) | (4096 / 8 - 1)
+    csrw pmpaddr2, t0
+    li t0, 0x1b1b1f
+    csrw pmpcfg0, t0
+    li t0, 0xb1ff
+    csrw medeleg, t0
+    li t0, 32
+    csrw mideleg, t0
+    li t0, 2
+    csrw mcounteren, t0
+    li t0, 1 << 63
+    csrs menvcfg, t0
+    csrr t0, menvcfg
+    bgez t0, fatal
+    li t0, 1 << 11
+    csrw mstatus, t0
+    lla t0, supervisor
+    csrw mepc, t0
+    mret
+.Lpark:
+    wfi
+    j .Lpark
+
+supervisor:
+    bnez a0, .Lsecondary
+    lla sp, stack_top
+    lla t0, bss_begin
+    lla t1, bss_end
+    call .Lclear
+    lla t0, user_stack
+    lla t1, window_frame
+    li t2, 4096
+    add t1, t1, t2
+    call .Lclear
+    lla a0, tables
+    lla a1, text_end
+    lla a2, ro_end
+    lla a3, stack_guard
+    lla a4, stack_top
+    call vesper_rv_prepare
+    beqz a0, fatal
+    fence rw, rw
+    csrw satp, a0
+    sfence.vma
+    csrr t1, satp
+    bne t1, a0, fatal
+    lla t0, active_root
+    fence rw, w
+    sd a0, 0(t0)
+    li t3, 1
+    li t4, HARTS
+.Ljoin:
+    bgeu t3, t4, .Lready
+    lla t0, mailboxes
+    slli t1, t3, 6
+    add t0, t0, t1
+.Lwait:
+    ld t1, 0(t0)
+    beqz t1, .Lwait
+    fence r, rw
+    addi t3, t3, 1
+    j .Ljoin
+.Lready:
+    lla a0, greeting
+    call puts
+    li a0, 1
+    li a1, '0' + HARTS
+    call console
+    lla a0, line_end
+    call puts
+    lla t0, trap_entry
+    csrw stvec, t0
+    call rearm_timer
+    li t0, 32
+    csrs sie, t0
+    lla a0, window_frame
+    srli a0, a0, 12
+    li a1, HARTS
+    call vesper_rv_boot_entry
+    bnez a0, fail
+    lla a0, success
+    call puts
+    li t0, 0x100000
+    li t1, 0x5555
+    sw t1, 0(t0)
+    j .Lpark
+.Lclear:
+    sd zero, 0(t0)
+    addi t0, t0, 8
+    bltu t0, t1, .Lclear
+    ret
+
+// Only hart 0 submits work. Each peer performs an acquire before reading
+// its private mailbox and a release after the address-scoped fence.
+.Lsecondary:
+    lla t0, active_root
+1:  ld t1, 0(t0)
+    beqz t1, 1b
+    fence r, rw
+    csrw satp, t1
+    sfence.vma
+    lla t0, mailboxes
+    slli t1, a0, 6
+    add t0, t0, t1
+    li t1, 1
+    fence rw, w
+    sd t1, 0(t0)
+2:  ld t1, 24(t0)
+    beqz t1, 2b
+    fence r, rw
+    ld t1, 8(t0)
+    ld t2, 16(t0)
+    sfence.vma t1, t2
+    fence rw, w
+    sd zero, 24(t0)
+    j 2b
+
+.globl board_flush
+board_flush:
+    beqz a0, .Llocal
+    li t1, HARTS
+    bgeu a0, t1, fatal
+    lla t0, mailboxes
+    slli t1, a0, 6
+    add t0, t0, t1
+    sd a1, 8(t0)
+    sd a2, 16(t0)
+    li t1, 1
+    fence rw, w
+    sd t1, 24(t0)
+1:  ld t1, 24(t0)
+    bnez t1, 1b
+    fence r, rw
+    ret
+.Llocal:
+    sfence.vma a1, a2
+    ret
+
+// The general installer is closed as soon as translation is enabled.
+.globl install_pte
+install_pte:
+    csrr t0, satp
+    bnez t0, fatal
+    li t0, 8
+    bgeu a0, t0, fatal
+    li t0, 512
+    bgeu a1, t0, fatal
+    lla t0, tables
+    slli a0, a0, 12
+    add t0, t0, a0
+    slli a1, a1, 3
+    add t0, t0, a1
+    ld t1, 0(t0)
+    bnez t1, fatal
+    sd a2, 0(t0)
+    ret
+
+.globl board_pte
+board_pte:
+    lla t0, tables
+    li t1, 7 * 4096 + 32 * 8
+    add t0, t0, t1
+    ld t1, 0(t0)
+    beqz a0, .Lunmap
+    bnez t1, fatal
+    lla t2, window_frame
+    srli t2, t2, 2
+    ori t2, t2, 23
+    bne a0, t2, fatal
+    j .Lstore
+.Lunmap:
+    beqz t1, fatal
+.Lstore:
+    sd a0, 0(t0)
+    fence rw, rw
+    ret
+
+.section .data,"aw"
+.balign 8
+active_root: .dword 0
+.section .bss,"aw",@nobits
+.balign 64
+mailboxes: .space HARTS * 64
+.section .rodata,"a"
+greeting: .asciz "Nocturne  RV64 Sv48  harts="
+line_end: .asciz "\n"
+success: .asciz "Nucleus  donation retired\n"

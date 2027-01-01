@@ -14,6 +14,7 @@ check_package tests/extent
 test "$("$vesper" run tests/extent)" = 42
 replay_package tests/donation
 replay_package tests/mmu
+replay_package tests/boot
 
 # Use the real package manifest and sibling modules. A loose .ves file can
 # miss the capability ceiling and only get syntax lint for pinned guards.

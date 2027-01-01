@@ -1,0 +1,43 @@
+OUTPUT_ARCH(riscv)
+ENTRY(_start)
+PHDRS {
+    text PT_LOAD FLAGS(5);
+    ro PT_LOAD FLAGS(4);
+    rw PT_LOAD FLAGS(6);
+    init PT_LOAD FLAGS(5);
+}
+SECTIONS {
+    . = 0x80000000;
+    .text : ALIGN(4096) {
+        KEEP(*(.boot))
+        *(.text .text.*)
+    } :text
+    . = ALIGN(4096);
+    text_end = .;
+    .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } :ro
+    . = ALIGN(4096);
+    ro_end = .;
+    .data : {
+        *(.data .data.* .sdata .sdata.*)
+        *(.got .got.*)
+    } :rw
+    .bss (NOLOAD) : ALIGN(16) {
+        bss_begin = .;
+        *(.bss .bss.* .sbss .sbss.* COMMON)
+        . = ALIGN(4096);
+        tables = .;
+        . += 8 * 4096;
+        bss_end = .;
+        stack_guard = .;
+        . += 4096;
+        . += 256 * 1024;
+        stack_top = .;
+    } :rw
+    ASSERT(stack_top <= 0x80200000, "kernel exceeds its 2 MiB slot")
+    . = 0x80200000;
+    .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
+    ASSERT(SIZEOF(.init_task) > 0 && SIZEOF(.init_task) <= 4096, "init must fit one page")
+    user_stack = 0x80201000;
+    window_frame = 0x80202000;
+    /DISCARD/ : { *(.eh_frame* .comment .note* .riscv.attributes) }
+}

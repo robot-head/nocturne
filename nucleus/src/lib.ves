@@ -390,3 +390,131 @@ fn uninstall_cspace(sink space: CapSpace) -> Result[FramePool, CapSpace] {
     let CapSpace { pool, tree: _ } = space;
     Result::Ok(pool)
 }
+
+use self::mmu::{RADIX, activate, new_table, read_pte};
+use self::trap::{ASID, EXIT, MAP, RETYPE, UNMAP, WINDOW};
+
+// The board must stop on hardware failure. A successful fence return is
+// evidence for that specific hart, address and ASID, never a timeout.
+pub linear effect Machine {
+    fn resume(reply: u64, selector: u64, mapped: bool) -> u64;
+    fn set_leaf(pte: u64);
+    fn flush(hart: u64, va: u64, asid: u16);
+}
+
+// A damaged donation is sealed for the rest of this boot. No path from
+// an internal error returns an affected frame to an allocator.
+fn seal_frame(sink frame: PhysFrame4K) {
+    let PhysFrame4K { pfn: _, region_id: _, rights: _ } = frame;
+}
+
+fn close_donation(sink space: CapSpace, status: u64) -> u64 {
+    let CapSpace { pool, tree } = space;
+    let ready = pool.available == pool.full && live_nodes(in tree) == 1;
+    let FramePool { base: _, pages: _, region_id: _, rights: _, full: _, available: _ } = pool;
+    if ready { status } else { 120 }
+}
+
+const INIT_ACTOR: u64 = 1;
+
+// Run one task with one donated page, allowing repeated map/unmap cycles.
+// An ordinary data structure never stands in for the resident frame. The
+// mapped token survives the complete excursion to U-mode on the S stack.
+pub fn run_initial_task(pfn: u64, harts: u64) -> u64 eff [Machine] {
+    if pfn == 0 || pfn >= 0x100000000000 || harts == 0 || harts > 64 {
+        return 100;
+    }
+    let mut table = match new_table(1, ASID, RADIX) {
+        Option::Some(t) => t,
+        Option::None => {
+            return 101;
+        },
+    };
+    for hart in 0u64..harts {
+        if !activate(inout table, hart) {
+            return 102;
+        }
+    }
+    let rights = READ | WRITE;
+    let pool = match provision_boot_pool(pfn, 1, 1, rights) {
+        Option::Some(p) => p,
+        Option::None => {
+            return 103;
+        },
+    };
+    let mut space = CapSpace { pool, tree: cdt_root(1, INIT_ACTOR, 1, rights) };
+    let root = root_key(in space.tree);
+    let initial = Machine::resume(0, 0, false);
+    if initial != RETYPE {
+        let code = if initial == EXIT { 0 } else { 104 };
+        return close_donation(sink space, code);
+    }
+    let spec = RetypeRequest { owner: INIT_ACTOR, pages: 1, rights, kind: PAGE };
+    let key = match cap_retype(inout space, INIT_ACTOR, root, spec) {
+        Option::Some(cap) => cap,
+        Option::None => {
+            return close_donation(sink space, 105);
+        },
+    };
+    let selector = (key.epoch <<% 6) | key.slot;
+    let mut action = Machine::resume(selector, selector, false);
+    while action == MAP {
+        let frame = match cap_take_page(inout space, INIT_ACTOR, key, rights) {
+            Option::Some(f) => f,
+            Option::None => {
+                return close_donation(sink space, 106);
+            },
+        };
+        let perms = PtePerms { rights, user: true };
+        let leaf = match map_leaf(inout table, WINDOW, sink frame, perms) {
+            Result::Ok(l) => l,
+            Result::Err(f) => {
+                seal_frame(sink f);
+                return close_donation(sink space, 107);
+            },
+        };
+        let pte = read_pte(in table, WINDOW).unwrap_or(0);
+        Machine::set_leaf(pte);
+        Machine::flush(0, WINDOW, ASID);
+        action = Machine::resume(0, selector, true);
+        Machine::set_leaf(0);
+        let mut pending = match unmap_leaf(inout table, sink leaf) {
+            Result::Ok(p) => p,
+            Result::Err(l) => {
+                let MappedLeaf { frame: f, id: _, vaddr: _ } = l;
+                seal_frame(sink f);
+                return close_donation(sink space, 108);
+            },
+        };
+        for hart in 0u64..harts {
+            Machine::flush(hart, WINDOW, ASID);
+            let done = HartFence { id: pending.id, vaddr: WINDOW, asid: ASID, hart };
+            let _ack = acknowledge_hart(inout pending, sink done);
+        }
+        let returned = match finish_shootdown(inout table, sink pending) {
+            ShootdownFinish::Reclaimed(f) => f,
+            ShootdownFinish::Waiting(p) => {
+                let PendingTlbShootdown { id: _, frame: f, vaddr: _, asid: _, waiting: _ } = p;
+                seal_frame(sink f);
+                return close_donation(sink space, 109);
+            },
+        };
+        match release(inout space.pool, sink returned) {
+            Option::Some(f) => {
+                seal_frame(sink f);
+                return close_donation(sink space, 110);
+            },
+            Option::None => {},
+        }
+        if action == UNMAP {
+            action = Machine::resume(0, selector, false);
+        }
+    }
+    let clean = cap_revoke(inout space, INIT_ACTOR, root, key);
+    let status = if clean && action == EXIT {
+        0
+    } else {
+        111
+    };
+    close_donation(sink space, status)
+}

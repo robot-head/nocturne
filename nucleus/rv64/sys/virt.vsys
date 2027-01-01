@@ -1,0 +1,10 @@
+// QEMU virt. Each symbol is defined by the supervisor adapter, never libc.
+sys module virt capability Virt;
+
+link system "nocturne_board";
+
+fn enter_user(@len_elems(len) inout ctx: *mut [u64], len: usize) -> u64;
+fn board_pte(pte: u64);
+fn board_flush(hart: u64, va: u64, asid: u64);
+fn console(op: u64, value: u64) -> u64;
+fn install_pte(page: u64, index: u64, bits: u64);

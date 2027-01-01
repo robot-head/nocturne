@@ -1,0 +1,107 @@
+use @nocturne/nucleus::{Machine, run_initial_task};
+use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, dispatch, user_context};
+use sys::virt::{board_flush, board_pte, console, enter_user};
+
+fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [Ffi[Virt]] {
+    let mut action = AGAIN;
+    while action == AGAIN {
+        let _saved = enter_user(inout ctx.words[0..36]);
+        action = dispatch(inout ctx, selector, mapped);
+        if action == CONSOLE {
+            ctx.words[10] = console(ctx.words[10], ctx.words[11] & 255);
+            action = AGAIN;
+        }
+    }
+    action
+}
+
+pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
+    handle Machine state regs = user_context() in {
+        run_initial_task(pfn, harts)
+    } with {
+        return (status, regs) => if status == 0 { regs.exit_code } else { status },
+        resume(reply, selector, mapped, regs, k) => {
+            let mut task = regs;
+            task.words[10] = reply;
+            let action = resume_task(inout task, selector, mapped);
+            k(action, sink task)
+        },
+        set_leaf(pte, regs, k) => {
+            board_pte(pte);
+            k((), sink regs)
+        },
+        flush(hart, va, asid, regs, k) => {
+            board_flush(hart, va, asid :> u64);
+            k((), sink regs)
+        },
+    }
+}
+
+use @nocturne/nucleus::{EXECUTE, READ, WRITE};
+use @nocturne/nucleus::mmu::{PtePerms, leaf_pte, page_aligned};
+use @nocturne/nucleus::trap::{ASID, STACK_TOP, USER_PC, WINDOW};
+use sys::virt::install_pte;
+
+const RAM: u64 = 0x80000000;
+const USER_FRAME: u64 = 0x80200000;
+const SIZE: u64 = 4096;
+
+fn link(page: u64, slot: u64, tables: u64, child: u64) eff [Ffi[Virt]] {
+    install_pte(page, slot, (((tables >>% 12) +% child) <<% 10) | 1);
+}
+
+fn leaf(page: u64, va: u64, pa: u64, rights: u8, user: bool) eff [Ffi[Virt]] {
+    let perm = PtePerms { rights, user };
+    // Pre-set A/D on fixed boot leaves. User loans start with both clear.
+    let bits = leaf_pte(pa >>% 12, perm).unwrap_or(0);
+    if bits != 0 {
+        install_pte(page, (va >>% 12) & 511, bits | 192);
+    }
+}
+
+// Build an Sv48 root while the supervisor is running with translation off.
+// Map only the DRAM segments in the linker layout, two MMIO registers' pages
+// and the initial task. No supervisor identity alias for a user frame.
+pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) -> u64
+    eff [Ffi[Virt]] {
+    if !page_aligned(tables | text_end | ro_end | guard | end)
+        || text_end <= RAM
+        || ro_end < text_end
+        || tables < ro_end
+        || tables >= USER_FRAME
+        || guard < tables +% 32768
+        || guard >= USER_FRAME
+        || end <= guard +% SIZE
+        || end > USER_FRAME
+        || WINDOW != 0x420000
+        || USER_PC != 0x400000
+    {
+        return 0;
+    }
+    link(0, 0, tables, 1);
+    link(1, 0, tables, 2);
+    link(1, 2, tables, 3);
+    link(3, 0, tables, 4);
+    link(2, 0, tables, 5);
+    link(2, 128, tables, 6);
+    link(2, 2, tables, 7);
+    let mut pa = RAM;
+    while pa < end {
+        if pa != guard {
+            let rights = if pa < text_end {
+                READ | EXECUTE
+            } else if pa < ro_end {
+                READ
+            } else {
+                READ | WRITE
+            };
+            leaf(4, pa, pa, rights, false);
+        }
+        pa = pa +% SIZE;
+    }
+    leaf(5, 0x100000, 0x100000, READ | WRITE, false);
+    leaf(6, 0x10000000, 0x10000000, READ | WRITE, false);
+    leaf(7, USER_PC, USER_FRAME, READ | EXECUTE, true);
+    leaf(7, STACK_TOP -% SIZE, USER_FRAME +% SIZE, READ | WRITE, true);
+    (9 <<% 60) | ((ASID :> u64) <<% 44) | (tables >>% 12)
+}

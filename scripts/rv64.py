@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Build a standalone QEMU virt kernel and audit its ELF and actual trap trace."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent.parent
+BOARD = ROOT / "nucleus/rv64"
+ARCH = BOARD / "arch"
+NEGATIVE = ROOT / "tests/rv64/no-handler.S"
+VESPER = os.environ.get("VESPER", "vesper")
+QEMU = os.environ.get("QEMU_RV64", "qemu-system-riscv64")
+RAM = 0x80000000
+USER = RAM + 0x200000
+PAGE = 4096
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def zig():
+    return ["zig"] if shutil.which("zig") else [sys.executable, "-m", "ziglang"]
+
+
+def compile_nucleus(work):
+    interface = work / "rv64.json"
+    # The C-ABI library target selects LP64D. There is no CRT, libc or OS
+    # interface in the final link. The ELF checks below reject a dynamic link.
+    subprocess.run([VESPER, "build", BOARD, "--lib", "--lib-name", "rv",
+                    "--interface", interface, "--target", "riscv64gc-unknown-linux-gnu",
+                    "--simple", "-o", work / "rv64.o"], check=True)
+    functions = json.loads(interface.read_text())["functions"]
+    expected = {"vesper_rv_boot_entry": 2, "vesper_rv_prepare": 5}
+    require(len(functions) == len(expected), "unexpected board exports")
+    scalar = {"kind": "scalar", "name": "u64"}
+    for fn in functions:
+        require(expected.pop(fn["symbol"], None) == len(fn["params"]) and
+                fn["result"] == scalar and not fn["result_pointer"] and
+                all(p["ty"] == scalar and not p["pointer"] for p in fn["params"]),
+                "an exported function no longer matches the assembly call site")
+
+
+def audit(image):
+    raw = image.read_bytes()
+    ident, kind, isa, version, pc, phoff, _, flags, _, size, count = struct.unpack_from(
+        "<16sHHIQQQIHHH", raw)
+    require(ident[:7] == b"\x7fELF\x02\x01\x01" and version == 1 and kind == 2 and
+            isa == 243 and flags & 6 == 4 and pc == RAM, "invalid RV64 LP64D kernel")
+    require(size == 56 and count == 4, "expected exactly four fixed load segments")
+    last = RAM
+    for index, perms in enumerate((5, 4, 6, 5)):
+        typ, mode, offset, va, pa, filesz, memsz, align = struct.unpack_from(
+            "<IIQQQQQQ", raw, phoff + index * size)
+        require(typ == 1 and mode == perms and va == pa and pa % PAGE == 0 and
+                align >= PAGE and offset % align == va % align and
+                0 < filesz <= memsz and offset + filesz <= len(raw),
+                f"bad segment {index} permissions or bounds")
+        require(pa >= last and (index != 0 or pa == RAM), "overlap or missing entry")
+        last = pa + memsz
+        if index < 3:
+            require(last <= USER, "kernel overlaps user image")
+        else:
+            require(pa == USER and memsz <= PAGE, "user image outside its frame")
+
+
+def link(work, harts, init, image):
+    objects = [work / "rv64.o"]
+    for path in [ARCH / "start.S", ARCH / "trap.S", init]:
+        target = work / f"{path.stem}-{harts}.o"
+        if not target.exists():
+            subprocess.run([*zig(), "cc", "-target", "riscv64-linux-gnu", "-ffreestanding",
+                            "-nostdlib", "-g0", f"-DHARTS={harts}", "-c", path, "-o", target],
+                           check=True)
+        objects.append(target)
+    subprocess.run([*zig(), "ld.lld", "-m", "elf64lriscv", "-static", "--gc-sections",
+                    "--no-relax", "-T", ARCH / "virt.ld", *objects, "-o", image], check=True)
+    audit(image)
+
+
+def boot(image, harts, negative=False):
+    trace = image.with_suffix(".trace")
+    result = subprocess.run([QEMU, "-machine", "virt", "-cpu", "rv64", "-m", "128M",
+                             "-smp", str(harts), "-nographic", "-monitor", "none",
+                             "-serial", "stdio", "-bios", "none", "-kernel", image,
+                             "-d", "int,guest_errors", "-D", trace],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=30)
+    output = result.stdout.decode("ascii")
+    print(output, end="\n" if negative else "", flush=True)
+    require(result.returncode == (14 if negative else 0), f"exit status {result.returncode}")
+    greeting = f"Nocturne  RV64 Sv48  harts={harts}\n"
+    normal = ("Init  capability checks passed\n"
+              "Init  unmap and protection faults delivered\n"
+              "Init  timer and register round trip passed\n"
+              "Nucleus  donation retired\n")
+    require(output == greeting + ("!" if negative else normal), "incomplete console transcript")
+    faults = []
+    timer = ecalls = 0
+    for line in trace.read_text().splitlines():
+        match = re.search(r"hart:(\d+), async:(\d), cause:([0-9a-f]+), "
+                          r"epc:0x([0-9a-f]+), tval:0x([0-9a-f]+)", line)
+        require(match, f"unexpected QEMU event {line}")
+        hart, asynchronous, cause, pc, addr = (int(field, 16) for field in match.groups())
+        require(hart == 0 and 0x400000 <= pc < 0x401000, "trap outside init")
+        if asynchronous:
+            require(cause == 5, "unexpected interrupt")
+            timer += 1
+        elif cause == 8:
+            ecalls += 1
+        else:
+            faults.append((cause, addr))
+    expected = [(13, 0x10000000)] if negative else [(13, 0x420000), (15, RAM)]
+    require(faults == expected, f"unexpected faults {faults}")
+    require(ecalls == 0 if negative else timer > 0 and ecalls > 10, "missing trap coverage")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    build = sub.add_parser("build")
+    build.add_argument("--harts", type=int, choices=range(1, 5), default=2)
+    build.add_argument("-o", type=Path, default=Path("build/nocturne.elf"))
+    sub.add_parser("test")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        compile_nucleus(work)
+        image = work / "kernel.elf"
+        if args.command == "build":
+            link(work, args.harts, ARCH / "init.S", image)
+            args.o.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(image, args.o)
+            print(f"Built {args.o} for {args.harts} hart(s)")
+        else:
+            for count in (1, 2, 4):
+                link(work, count, ARCH / "init.S", image)
+                boot(image, count)
+            link(work, 1, NEGATIVE, image)
+            boot(image, 1, negative=True)
+            print("RV64 image, trap traces and unhandled fault control passed.")
+
+
+if __name__ == "__main__":
+    main()
