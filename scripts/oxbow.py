@@ -1,5 +1,6 @@
 """File-backed Oxbow. Vesper owns the on-disk format and validates every root."""
 from collections import OrderedDict
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import errno
@@ -266,6 +267,14 @@ class Volume:
         if parent.mode & (WRITE | EXEC) != (WRITE | EXEC):
             raise PermissionError("directory write denied")
         return parent
+
+    @contextmanager
+    def pinned(self, path, inode):
+        """Use a name only while its original inode is bound at that path."""
+        with self._lock:
+            if self.stat(path).inode != inode:
+                raise OSError(errno.ESTALE, "Oxbow entry was replaced")
+            yield
 
     def stat(self, path):
         with self._lock:

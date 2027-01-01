@@ -8,3 +8,4 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package services/wallet
 replay_package tests/wallet
+python3 scripts/test_wallet.py
