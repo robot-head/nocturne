@@ -1,0 +1,281 @@
+// One hardware plane. A retired image can still be owned by the
+// compositor. The client obtains a new drawing token only after release.
+pub const FREE: u64 = 0;
+pub const DRAWING: u64 = 1;
+pub const QUEUED: u64 = 2;
+pub const SCANOUT: u64 = 3;
+pub const RETIRED: u64 = 4;
+pub const QUARANTINE: u64 = 5;
+pub const UNMAPPED: u64 = 6;
+pub const REAPED: u64 = 7;
+
+pub copy struct Fence {
+    pub plane: u64,
+    pub epoch: u64,
+    pub index: u64,
+    pub serial: u64,
+}
+
+pub copy struct Surface {
+    pub buffer_id: u64,
+    pub serial: u64,
+    pub phase: u64,
+}
+
+pub struct Chain {
+    plane: u64,
+    epoch: u64,
+    serial: u64,
+    tick: u64,
+    closing: bool,
+    disabled: bool,
+    buffers: [Surface; 3],
+}
+
+linear struct DmaSurfaceFrame {
+    fence: Fence,
+    buffer_id: u64,
+}
+
+pub linear struct Drawing {
+    frame: DmaSurfaceFrame,
+}
+
+fn vacant(buffer_id: u64) -> Surface {
+    Surface { buffer_id, serial: 0, phase: FREE }
+}
+
+pub fn open(plane: u64, epoch: u64, a: u64, b: u64, c: u64) -> Option[Chain] {
+    if plane == 0 || epoch == 0 || a == 0 || b == 0 || c == 0 || a == b || b == c || a == c {
+        return Option::None;
+    }
+    let buffers: [Surface; 3] = [vacant(a), vacant(b), vacant(c)];
+    Option::Some(Chain {
+        plane,
+        epoch,
+        serial: 0,
+        tick: 0,
+        closing: false,
+        disabled: false,
+        buffers,
+    })
+}
+
+fn tag(in chain: Chain, index: u64, serial: u64) -> Fence {
+    Fence { plane: chain.plane, epoch: chain.epoch, index, serial }
+}
+
+pub fn inspect(in chain: Chain, index: u64) -> Option[Surface] {
+    if index < 3 {
+        Option::Some(chain.buffers[index])
+    } else {
+        Option::None
+    }
+}
+
+pub fn begin(inout chain: Chain, index: u64) -> Option[Drawing] {
+    if chain.closing
+        || chain.serial == u64::MAX
+        || index >= 3
+        || chain.buffers[index].phase != FREE
+    {
+        return Option::None;
+    }
+    chain.serial = chain.serial +% 1;
+    let buffer_id = chain.buffers[index].buffer_id;
+    chain.buffers[index] = Surface { buffer_id, serial: chain.serial, phase: DRAWING };
+    let frame = DmaSurfaceFrame { fence: tag(in chain, index, chain.serial), buffer_id };
+    Option::Some(Drawing { frame })
+}
+
+pub fn describe(in loan: Drawing) -> Fence {
+    loan.frame.fence
+}
+
+pub fn handle_of(in loan: Drawing) -> u64 {
+    loan.frame.buffer_id
+}
+
+fn current(in chain: Chain, f: Fence, phase: u64) -> bool {
+    let i = f.index;
+    f.plane == chain.plane
+        && f.epoch == chain.epoch
+        && i < 3
+        && chain.buffers[i].phase == phase
+        && chain.buffers[i].serial == f.serial
+}
+
+fn phase(inout chain.{buffers}: Chain, i: u64, next: u64) {
+    if i < 3 {
+        let mut row = chain.buffers[i];
+        row.phase = next;
+        chain.buffers[i] = row;
+    }
+}
+
+fn consume(sink loan: Drawing) -> Fence {
+    let Drawing { frame } = loan;
+    let DmaSurfaceFrame { fence, buffer_id: _ } = frame;
+    fence
+}
+
+// FIFO depth one. The caller keeps its immutable completed image while the
+// previous submission waits for the controller to latch it.
+pub fn present(inout chain: Chain, sink loan: Drawing) -> Result[Fence, Drawing] {
+    if chain.closing || !current(in chain, describe(in loan), DRAWING) {
+        return Result::Err(loan);
+    }
+    for i in 0..3 {
+        if chain.buffers[i].phase == QUEUED {
+            return Result::Err(loan);
+        }
+    }
+    let ticket = consume(sink loan);
+    phase(inout chain, ticket.index, QUEUED);
+    Result::Ok(ticket)
+}
+
+// Cancellation is terminal. A misrouted return never recycles a foreign
+// slot. Its actual owner must retain it until device reset.
+pub fn cancel(inout chain: Chain, sink loan: Drawing) -> bool {
+    let ticket = consume(sink loan);
+    if !current(in chain, ticket, DRAWING) {
+        return false;
+    }
+    let next = if chain.closing { QUARANTINE } else { FREE };
+    phase(inout chain, ticket.index, next);
+    true
+}
+
+// The KMS adapter authenticates the VBlank queue. A repeated interrupt,
+// wrong plane or stale incarnation never retires a currently scanned image.
+pub fn vblank(inout chain: Chain, tick: u64, latched: Fence) -> Result[Option[Fence], u64] {
+    if chain.closing || tick <= chain.tick || !current(in chain, latched, QUEUED) {
+        return Result::Err(116);
+    }
+    let mut prior: Option[Fence] = Option::None;
+    for i in 0..3 {
+        let row = chain.buffers[i];
+        if row.phase == SCANOUT {
+            prior = Option::Some(tag(in chain, i, row.serial));
+            phase(inout chain, i, RETIRED);
+        }
+    }
+    phase(inout chain, latched.index, SCANOUT);
+    chain.tick = tick;
+    Result::Ok(prior)
+}
+
+effect Completion {
+    fn vblank(crash: bool) -> u64;
+}
+
+struct Escrow {
+    buffer_id: u64,
+    plane: u64,
+    serial: u64,
+}
+
+linear struct ScanLease {
+    buffer_id: u64,
+    reap(sink self, escrow frame: Escrow) eff [IoReap @<= 1] {
+        let ScanLease { buffer_id: _ } = self;
+    }
+}
+
+fn hold(escrow frame: Escrow, buffer_id: u64) -> ScanLease {
+    ScanLease { buffer_id }
+}
+
+fn release(sink lease: ScanLease, escrow frame: Escrow, ack: u64) -> u64 {
+    let ScanLease { buffer_id } = lease;
+    if ack == 1 { buffer_id } else { 0 }
+}
+
+fn finish(row: Surface, plane: u64, crash: bool) -> u64 eff [IoReap @<= 1, EscrowMem @<= 24] {
+    handle Completion in {
+        let frame = Escrow { buffer_id: row.buffer_id, plane, serial: row.serial };
+        let lease = hold(escrow frame, row.buffer_id);
+        let ack = Completion::vblank(crash);
+        release(sink lease, escrow frame, ack)
+    } with {
+        return buffer_id => buffer_id,
+        vblank(cancelled, k) => if cancelled {
+            k.reap();
+            0u64
+        } else {
+            k.resume(1u64)
+        },
+    }
+}
+
+pub fn recycle(inout chain: Chain, f: Fence) -> Option[u64] eff [IoReap @<= 1, EscrowMem @<= 24] {
+    let i = f.index;
+    if chain.closing || i >= 3 || !current(in chain, f, RETIRED) {
+        return Option::None;
+    }
+    let value = finish(chain.buffers[i], chain.plane, false);
+    phase(inout chain, i, FREE);
+    Option::Some(value)
+}
+
+pub fn disconnect(inout chain.{closing, buffers}: Chain) {
+    chain.closing = true;
+    for i in 0..3 {
+        let state = chain.buffers[i].phase;
+        if state <= RETIRED && state != DRAWING {
+            phase(inout chain, i, QUARANTINE);
+        }
+    }
+}
+
+// A crash cannot release a DMA target. First wait for the hardware stop,
+// then unmap every donated surface and wait for its individual IOTLB fence.
+pub fn stopped(
+    inout chain.{disabled, tick, closing, epoch, plane}: Chain,
+    plane: u64,
+    epoch: u64,
+    tick: u64,
+) -> bool {
+    if !chain.closing
+        || chain.disabled
+        || plane != chain.plane
+        || epoch != chain.epoch
+        || tick <= chain.tick
+    {
+        return false;
+    }
+    chain.tick = tick;
+    chain.disabled = true;
+    true
+}
+
+pub fn unmap(inout chain: Chain, i: u64) -> Option[Fence] {
+    if !chain.disabled || i >= 3 || chain.buffers[i].phase != QUARANTINE {
+        return Option::None;
+    }
+    let row = chain.buffers[i];
+    phase(inout chain, i, UNMAPPED);
+    Option::Some(tag(in chain, i, row.serial))
+}
+
+pub fn drained(inout chain: Chain, f: Fence) -> bool eff [IoReap @<= 1, EscrowMem @<= 24] {
+    let i = f.index;
+    if !chain.disabled || i >= 3 || !current(in chain, f, UNMAPPED) {
+        return false;
+    }
+    if finish(chain.buffers[i], chain.plane, true) != 0 {
+        return false;
+    }
+    phase(inout chain, i, REAPED);
+    true
+}
+
+pub fn quiescent(in chain: Chain) -> bool {
+    for i in 0..3 {
+        if chain.buffers[i].phase != REAPED {
+            return false;
+        }
+    }
+    chain.disabled
+}

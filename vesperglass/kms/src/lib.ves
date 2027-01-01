@@ -1,0 +1,135 @@
+// Virtual KMS queue. The controller supplies a plane id and incarnation.
+// EOF at any point stops scanout and drains all three donations.
+use @nocturne/swap::{
+    Chain,
+    begin,
+    cancel,
+    describe,
+    disconnect,
+    drained,
+    open,
+    present,
+    quiescent,
+    recycle,
+    stopped,
+    unmap,
+    vblank,
+};
+use sys::display::{getchar, write};
+
+fn receive() -> u64 eff [Ffi[DisplayPipe]] {
+    let mut value = 0u64;
+    for i in 0..8 {
+        let byte = getchar();
+        if byte < 0 {
+            return 0;
+        }
+        value = value | ((byte as% u64) <<% (i *% 8));
+    }
+    value
+}
+
+fn send(value: u64) -> bool eff [Ffi[DisplayPipe]] {
+    let mut bytes = [0u8; 8];
+    for i in 0..8 {
+        bytes[i] = (value >>% (i *% 8)) as% u8;
+    }
+    write(1, in bytes[0..8]) == 8
+}
+
+// Request i+1, receive a serial. Echo the serial after filling the
+// buffer. Send the VBlank tick only after the plane has latched.
+fn step(inout q: Chain, index: u64, prior_tick: u64) -> u64
+    eff [Ffi[DisplayPipe], IoReap @<= 1, EscrowMem @<= 24] {
+    let drawing = match begin(inout q, index) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 0;
+        },
+    };
+    let ticket = describe(in drawing);
+    if !send(ticket.serial) || receive() != ticket.serial {
+        let _ = cancel(inout q, sink drawing);
+        return 0;
+    }
+    let queued = match present(inout q, sink drawing) {
+        Result::Ok(f) => f,
+        Result::Err(loan) => {
+            let _ = cancel(inout q, sink loan);
+            return 0;
+        },
+    };
+    if !send(queued.serial) {
+        return 0;
+    }
+    let tick = receive();
+    if tick <= prior_tick || tick == u64::MAX {
+        return 0;
+    }
+    let old = match vblank(inout q, tick, queued) {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let released = match old {
+        Option::None => 0,
+        Option::Some(f) => match recycle(inout q, f) {
+            Option::Some(id) => id,
+            Option::None => {
+                return 0;
+            },
+        },
+    };
+    if send(released) { tick } else { 0 }
+}
+
+fn shutdown(inout q: Chain, plane: u64, epoch: u64, tick: u64) -> bool
+    eff [IoReap @<= 3, EscrowMem @<= 24] {
+    disconnect(inout q);
+    if !stopped(inout q, plane, epoch, tick +% 1) {
+        return false;
+    }
+    for i in 0..3 {
+        let fence = match unmap(inout q, i) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        if !drained(inout q, fence) {
+            return false;
+        }
+    }
+    quiescent(in q)
+}
+
+pub fn main() -> u64 eff [Ffi[DisplayPipe], IoReap @<= 1048579, EscrowMem @<= 24] {
+    let plane = receive();
+    let epoch = receive();
+    let mut q = match open(plane, epoch, 1, 2, 3) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 1;
+        },
+    };
+    let mut last = 0u64;
+    let mut status = 0u64;
+    for _ in 0..1048576 {
+        let requested = receive();
+        if requested == 0 {
+            break;
+        }
+        let tick = step(inout q, requested -% 1, last);
+        if tick == 0 {
+            status = 2;
+            break;
+        }
+        last = tick;
+    }
+    if shutdown(inout q, plane, epoch, last) {
+        status
+    } else {
+        3
+    }
+}

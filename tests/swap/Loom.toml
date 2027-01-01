@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/swap-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/swap" = { version = "^0.1", path = "../../vesperglass/swap" }

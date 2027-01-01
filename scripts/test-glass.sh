@@ -18,3 +18,7 @@ check_package vesperglass/cadence
 check_package tests/cadence
 test "$("$vesper" run tests/cadence)" = 42
 native_package tests/cadence
+check_package vesperglass/swap
+replay_package tests/swap
+check_package vesperglass/kms
+python3 scripts/test_display.py

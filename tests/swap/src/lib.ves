@@ -1,0 +1,146 @@
+use @nocturne/swap::{
+    Chain,
+    FREE,
+    Fence,
+    QUARANTINE,
+    QUEUED,
+    RETIRED,
+    SCANOUT,
+    begin,
+    cancel,
+    describe,
+    disconnect,
+    drained,
+    handle_of,
+    inspect,
+    open,
+    present,
+    quiescent,
+    recycle,
+    stopped,
+    unmap,
+    vblank,
+};
+fn missing() -> Fence {
+    Fence { plane: 0, epoch: 0, index: 0, serial: 0 }
+}
+
+fn post(inout q: Chain, i: u64) -> Fence {
+    let draw = match begin(inout q, i) {
+        Option::Some(v) => v,
+        Option::None => {
+            return missing();
+        },
+    };
+    let id = describe(in draw);
+    let expect = handle_of(in draw) == 100 +% i;
+    match present(inout q, sink draw) {
+        Result::Ok(v) => if expect && id.serial == v.serial {
+            v
+        } else {
+            missing()
+        },
+        Result::Err(v) => {
+            let _ = cancel(inout q, sink v);
+            missing()
+        },
+    }
+}
+
+fn state (in q: Chain, i: u64) -> u64 {
+    match inspect(in q, i) {
+        Option::Some(row) => row.phase,
+        Option::None => 99,
+    }
+}
+
+fn latch(inout q: Chain, tick: u64, fence: Fence) -> u64 {
+    match vblank(inout q, tick, fence) {
+        Result::Ok(f) => match f {
+            Option::None => 0,
+            Option::Some(prior) => prior.serial,
+        },
+        Result::Err(_) => u64::MAX,
+    }
+}
+
+fn crash(inout q: Chain) -> bool eff [IoReap @<= 9, EscrowMem @<= 24] {
+    let writing = match begin(inout q, 2) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    disconnect(inout q);
+    let early = unmap(inout q, 0).is_some()
+        || stopped(inout q, 2, 8, 15)
+        || stopped(inout q, 2, 7, 12)
+        || !stopped(inout q, 2, 7, 15)
+        || unmap(inout q, 2).is_some();
+    if !cancel(inout q, sink writing) || early || quiescent(in q) {
+        return false;
+    }
+    for i in 0..3 {
+        if state (in q, i) != QUARANTINE {
+            return false;
+        }
+        let token = match unmap(inout q, i) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        let mut old = token;
+        old.epoch = 6;
+        if drained(inout q, old)
+            || !drained(inout q, token)
+            || drained(inout q, token)
+            || post(inout q, i).serial != 0
+        {
+            return false;
+        }
+    }
+    quiescent(in q)
+}
+
+pub fn main() -> u64 eff [IoReap @<= 13, EscrowMem @<= 24] {
+    let mut q = match open(2, 7, 100, 101, 102) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 1;
+        },
+    };
+    let a = post(inout q, 0);
+    if a.serial == 0
+        || state (in q, 0) != QUEUED
+        || post(inout q, 1).serial != 0
+        || state (in q, 1) != FREE
+        || latch(inout q, 11, a) != 0
+        || state (in q, 0) != SCANOUT
+        || recycle(inout q, a).is_some()
+        || post(inout q, 0).serial != 0
+    {
+        return 2;
+    }
+    let b = post(inout q, 1);
+    if b.serial <= a.serial
+        || latch(inout q, 11, b) != u64::MAX
+        || latch(inout q, 12, a) != u64::MAX
+        || latch(inout q, 12, b) != a.serial
+        || state (in q, 0) != RETIRED
+        || post(inout q, 0).serial != 0
+        || recycle(inout q, a) != Option::Some(100)
+        || recycle(inout q, a).is_some()
+    {
+        return 3;
+    }
+    let c = post(inout q, 0);
+    if c.serial <= b.serial
+        || recycle(inout q, a).is_some()
+        || latch(inout q, 13, a) != u64::MAX
+        || !crash(inout q)
+    {
+        return 4;
+    }
+    42
+}
