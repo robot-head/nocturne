@@ -257,3 +257,15 @@ pub fn flush_plan(g: Geometry, va: u64) -> Option[Flush] {
     };
     Option::Some(Flush { isa: g.isa, va, tag: g.tag, operand, broadcast: g.isa == ARM64 })
 }
+
+// A model chooses both a register-frame brand and a paging format. Actual
+// effects execute only at the board boundary after these checks succeed.
+pub trait ArchHal {
+    type TrapFrame: mod copy;
+    fn decode(in self, in bytes: Slice[u8]) -> Option[Self::TrapFrame];
+    fn event(in self, frame: Self::TrapFrame) -> Event;
+    fn fault_linear_addr(in self, frame: Self::TrapFrame) -> Option[u64];
+    fn layout(in self) -> Option[Geometry];
+    fn leaf(in self, pfn: u64, perms: PtePerms, key: u8) -> Option[u64];
+    fn invalidation(in self, address: u64) -> Option[Flush];
+}

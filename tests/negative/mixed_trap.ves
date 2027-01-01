@@ -1,0 +1,5 @@
+
+fn wrong_handler(in p: Port, f: @nocturne/engines::hal::RvTrap) -> u8 {
+    use model AArch64Armv9Hal;
+    p.event(f).isa
+}

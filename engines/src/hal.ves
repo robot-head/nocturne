@@ -1,0 +1,154 @@
+// §4.1. The controller instantiates a named model for one hardware port.
+// Decode before interpreting the event. Models return a shootdown plan,
+// never an acknowledgement of hardware they have no authority to touch.
+use @nocturne/nucleus::arch::{
+    ARM64,
+    RV64,
+    X64,
+    ArchHal,
+    Event,
+    Geometry,
+    Flush,
+    LOAD_FAULT,
+    STORE_FAULT,
+    decode_frame,
+    geometry,
+    descriptor,
+    flush_plan,
+};
+use @nocturne/nucleus::mmu::PtePerms;
+
+pub copy struct Port {
+    pub levels: u8,
+    pub tag: u16,
+    pub overlay: bool,
+}
+
+pub copy struct RvTrap { value: Event }
+pub copy struct ArmTrap { value: Event }
+pub copy struct FredTrap { value: Event }
+
+fn address_of(e: Event) -> Option[u64] {
+    if e.user && (e.cause == LOAD_FAULT || e.cause == STORE_FAULT) {
+        Option::Some(e.fault)
+    } else {
+        Option::None
+    }
+}
+
+fn parameters(in p: Port, isa: u8) -> Option[Geometry] {
+    geometry(isa, p.levels, p.tag, p.overlay)
+}
+
+fn encode(in p: Port, isa: u8, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
+    match parameters(in p, isa) {
+        Option::Some(g) => descriptor(g, pfn, perms, key),
+        Option::None => Option::None,
+    }
+}
+
+fn plan(in p: Port, isa: u8, address: u64) -> Option[Flush] {
+    match parameters(in p, isa) {
+        Option::Some(g) => flush_plan(g, address),
+        Option::None => Option::None,
+    }
+}
+
+pub model Rv64Rva23Hal: ArchHal for Port {
+    type TrapFrame = RvTrap;
+    fn decode(in self, in bytes: Slice[u8]) -> Option[RvTrap] {
+        if parameters(in self, RV64).is_none() {
+            return Option::None;
+        }
+        match decode_frame(RV64, in bytes) {
+            Option::Some(value) => Option::Some(RvTrap { value }),
+            Option::None => Option::None,
+        }
+    }
+
+    fn event(in self, frame: RvTrap) -> Event {
+        frame.value
+    }
+
+    fn fault_linear_addr(in self, frame: RvTrap) -> Option[u64] {
+        address_of(frame.value)
+    }
+
+    fn layout(in self) -> Option[Geometry] {
+        parameters(in self, RV64)
+    }
+
+    fn leaf(in self, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
+        encode(in self, RV64, pfn, perms, key)
+    }
+
+    fn invalidation(in self, address: u64) -> Option[Flush] {
+        plan(in self, RV64, address)
+    }
+}
+
+pub model AArch64Armv9Hal: ArchHal for Port {
+    type TrapFrame = ArmTrap;
+    fn decode(in self, in bytes: Slice[u8]) -> Option[ArmTrap] {
+        if parameters(in self, ARM64).is_none() {
+            return Option::None;
+        }
+        match decode_frame(ARM64, in bytes) {
+            Option::Some(value) => Option::Some(ArmTrap { value }),
+            Option::None => Option::None,
+        }
+    }
+
+    fn event(in self, frame: ArmTrap) -> Event {
+        frame.value
+    }
+
+    fn fault_linear_addr(in self, frame: ArmTrap) -> Option[u64] {
+        address_of(frame.value)
+    }
+
+    fn layout(in self) -> Option[Geometry] {
+        parameters(in self, ARM64)
+    }
+
+    fn leaf(in self, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
+        encode(in self, ARM64, pfn, perms, key)
+    }
+
+    fn invalidation(in self, address: u64) -> Option[Flush] {
+        plan(in self, ARM64, address)
+    }
+}
+
+pub model X86_64FredHal: ArchHal for Port {
+    type TrapFrame = FredTrap;
+    fn decode(in self, in bytes: Slice[u8]) -> Option[FredTrap] {
+        if parameters(in self, X64).is_none() {
+            return Option::None;
+        }
+        match decode_frame(X64, in bytes) {
+            Option::Some(value) => Option::Some(FredTrap { value }),
+            Option::None => Option::None,
+        }
+    }
+
+    fn event(in self, frame: FredTrap) -> Event {
+        frame.value
+    }
+
+    fn fault_linear_addr(in self, frame: FredTrap) -> Option[u64] {
+        address_of(frame.value)
+    }
+
+    fn layout(in self) -> Option[Geometry] {
+        parameters(in self, X64)
+    }
+
+    fn leaf(in self, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
+        encode(in self, X64, pfn, perms, key)
+    }
+
+    fn invalidation(in self, address: u64) -> Option[Flush] {
+        plan(in self, X64, address)
+    }
+}

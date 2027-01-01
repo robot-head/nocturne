@@ -12,7 +12,7 @@ cp -R nucleus "$scratch/nucleus"
 "$vesper" lint engines --json > "$scratch/models.json"
 python3 scripts/check_models.py "$scratch/models.json" "$scratch/methods"
 check_package "$scratch/methods"
-echo "checked all 45 specialized method bodies"
+echo "checked all 63 specialized method bodies"
 replay_package tests/engines
 
 cp -R engines "$scratch/engines"
@@ -24,6 +24,10 @@ cp -R tests/engines "$scratch/tests/mixed"
 cat tests/negative/mixed_cursor.ves >> "$scratch/tests/mixed/src/lib.ves"
 reject "$scratch/tests/mixed" E0200
 grep -q 'HashCursor.*RadixCursor' "$scratch/diagnostics"
+cp -R tests/engines "$scratch/tests/trap"
+cat tests/negative/mixed_trap.ves >> "$scratch/tests/trap/src/hardware.ves"
+reject "$scratch/tests/trap" E0200
+grep -q 'ArmTrap.*RvTrap' "$scratch/diagnostics"
 
 # The word-valued quotient front end has separate source diagnostics.
 # This exercises congruence in the source checker and evaluator. The

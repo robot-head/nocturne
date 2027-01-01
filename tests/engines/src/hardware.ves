@@ -1,0 +1,58 @@
+use @nocturne/engines::hal::{AArch64Armv9Hal, Port, Rv64Rva23Hal, X86_64FredHal};
+use @nocturne/nucleus::arch::{ARM64, ArchHal, RV64, X64};
+use @nocturne/nucleus::mmu::PtePerms;
+
+fn rv(in p: Port) -> bool {
+    use model Rv64Rva23Hal;
+    let mut bytes: [u8; 32] = [0; 32];
+    bytes[16] = 13;
+    bytes[26] = 66;
+    match p.decode(in bytes[0..32]) {
+        Option::Some(f) =>
+            p.fault_linear_addr(f) == Option::Some(0x420000)
+                && p.event(f).isa == RV64
+                && p.leaf(1, PtePerms { rights: 3, user: true }, 0) == Option::Some(1047),
+        Option::None => false,
+    }
+}
+
+fn arm(in p: Port) -> bool {
+    use model AArch64Armv9Hal;
+    let mut bytes: [u8; 48] = [0; 48];
+    bytes[16] = 7;
+    bytes[19] = 146;
+    bytes[26] = 66;
+    match p.decode(in bytes[0..48]) {
+        Option::Some(f) =>
+            p.fault_linear_addr(f) == Option::Some(0x420000)
+                && p.event(f).isa == ARM64
+                && p.leaf(1, PtePerms { rights: 3, user: true }, 0)
+                    == Option::Some(0x60000000001f43),
+        Option::None => false,
+    }
+}
+
+fn x86(in p: Port) -> bool {
+    use model X86_64FredHal;
+    let mut bytes: [u8; 64] = [0; 64];
+    bytes[0] = 4;
+    bytes[16] = 35;
+    bytes[44] = 14;
+    bytes[46] = 3;
+    bytes[50] = 66;
+    match p.decode(in bytes[0..64]) {
+        Option::Some(f) =>
+            p.fault_linear_addr(f) == Option::Some(0x420000)
+                && p.event(f).isa == X64
+                && p.leaf(1, PtePerms { rights: 3, user: true }, 0)
+                    == Option::Some(0x8000000000001007)
+                && p.invalidation(0x420000).is_some()
+                && p.layout().is_some(),
+        Option::None => false,
+    }
+}
+
+pub fn all() -> bool {
+    let p = Port { levels: 4, tag: 1, overlay: false };
+    rv(in p) && arm(in p) && x86(in p)
+}

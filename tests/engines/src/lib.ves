@@ -57,6 +57,9 @@ fn flat(inout s: VSpace, perms: PtePerms, in reference: VSpace) -> bool {
 }
 
 pub fn main() -> u64 {
+    if !self::hardware::all() {
+        return 5;
+    }
     let mut a = match create(1, 1, RADIX) {
         Option::Some(s) => s,
         Option::None => {
