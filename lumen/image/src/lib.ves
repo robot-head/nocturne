@@ -1,0 +1,87 @@
+// The verified heap profile is distinct from Astral's policy profile.
+// This is a structural check on freshly emitted code, never authority
+// to execute caller-supplied bytes. There is no dynamic loader.
+use @nocturne/astral::image::acceptable;
+
+wire struct GuestElf {
+    const magic: u32le = 0x464c457f,
+    const class: u32le = 0x00010102,
+    const abi: u64le = 0,
+    const kind: u16le = 2,
+    machine: u16le,
+    const revision: u32le = 1,
+    entry: u64le,
+    const phoff: u64le = 64,
+    const shoff: u64le = 0,
+    const flags: u32le = 0,
+    const header: u16le = 64,
+    const phsize: u16le = 56,
+    count: u16le,
+    const shsize: u16le = 64,
+    const sections: u32le = 0,
+    const load: u32le = 1,
+    const rx: u32le = 5,
+    const offset: u64le = 0,
+    const base: u64le = 0x400000,
+    const physical: u64le = 0x400000,
+    size: u64le,
+    memory: u64le,
+    const alignment: u64le = 4096,
+}
+
+wire struct GuestHeap {
+    const heap: u32le = 1,
+    const rw: u32le = 6,
+    const position: u64le = 0,
+    const start: u64le = 0x10000000,
+    const address: u64le = 0x10000000,
+    const zero: u64le = 0,
+    const capacity: u64le = 0x20000000,
+    const page: u64le = 4096,
+}
+
+pub fn inspect(arch: u64, in data: Slice[u8]) -> u64 {
+    if arch == 0 || arch > 3 || data.len() <= 128 || data.len() > 4194304 {
+        return 0;
+    }
+    let elf = match data.view_wire_checked[GuestElf]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let machine = if arch == 1 {
+        243u16
+    } else if arch == 2 {
+        183u16
+    } else {
+        62u16
+    };
+    if elf.machine != machine || elf.size != data.len() || elf.memory != elf.size {
+        return 0;
+    }
+    let header = if elf.count == 1 && elf.entry == 0x400080 {
+        128u64
+    } else if elf.count == 2 && elf.entry == 0x400100 && data.len() > 256 {
+        let tail = data[120..176];
+        match tail.view_wire_checked[GuestHeap]() {
+            Result::Ok(_) => 256u64,
+            Result::Err(_) => {
+                return 0;
+            },
+        }
+    } else {
+        return 0;
+    };
+    let padding = if header == 256 { 176u64 } else { 120u64 };
+    for i in padding..header {
+        if data.try_get(i).unwrap_or(1) != 0 {
+            return 0;
+        }
+    }
+    let code = data[header..data.len()];
+    if !acceptable(arch as% u8, in code, 0, false) || (arch == 1 && (code.len() & 3) != 0) {
+        return 0;
+    }
+    code.len()
+}

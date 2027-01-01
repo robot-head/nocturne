@@ -54,3 +54,5 @@ replay_package tests/sandbox
 python3 scripts/test_wasm_plan.py
 check_package lumen/integer
 replay_package tests/integer
+check_package lumen/image
+replay_package tests/guest-image

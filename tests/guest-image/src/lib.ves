@@ -1,0 +1,53 @@
+use @nocturne/lumen-image::inspect;
+
+pub fn main() -> u64 {
+    let mut header = [0u8; 260];
+    header[0] = 127;
+    header[1] = 69;
+    header[2] = 76;
+    header[3] = 70;
+    header[4] = 2;
+    header[5] = 1;
+    header[6] = 1;
+    header[16] = 2;
+    header[18] = 243;
+    header[20] = 1;
+    header[25] = 1;
+    header[26] = 64;
+    header[32] = 64;
+    header[52] = 64;
+    header[54] = 56;
+    header[56] = 2;
+    header[58] = 64;
+    header[64] = 1;
+    header[68] = 5;
+    header[82] = 64;
+    header[90] = 64;
+    header[96] = 4;
+    header[97] = 1;
+    header[104] = 4;
+    header[105] = 1;
+    header[113] = 16;
+    header[120] = 1;
+    header[124] = 6;
+    header[139] = 16;
+    header[147] = 16;
+    header[163] = 32;
+    header[169] = 16;
+    header[256] = 19;
+    if inspect(1, in header[0..260]) != 4
+        || inspect(2, in header[0..260]) != 0
+        || inspect(1, in header[0..259]) != 0
+    {
+        return 1;
+    }
+    for i in 0..256 {
+        let old = header[i];
+        header[i] = old ^ 1;
+        if inspect(1, in header[0..260]) != 0 {
+            return 2;
+        }
+        header[i] = old;
+    }
+    42
+}
