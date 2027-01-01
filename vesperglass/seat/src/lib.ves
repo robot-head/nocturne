@@ -1,0 +1,198 @@
+// The seat lives in the display server. Only its bound input queue calls
+// physical(). Software-injected events have a separate entry point.
+pub const ATTENTION: u64 = 1;
+pub const CTRL_SHIFT_C: u64 = 2;
+pub const CTRL_SHIFT_V: u64 = 3;
+pub const CANCEL: u64 = 4;
+pub const DRAG: u64 = 5;
+pub const DROP: u64 = 6;
+pub const TIMEOUT: u64 = 256;
+
+pub copy struct Focus {
+    pub domain: u64,
+    pub serial: u64,
+}
+
+pub copy struct Document {
+    pub source: Focus,
+    pub version: u64,
+    pub drag: bool,
+}
+
+pub struct Seat {
+    id: u64,
+    input: u64,
+    last: u64,
+    attention: bool,
+    locked: bool,
+    focus: Focus,
+    offered: Document,
+    valid_until: u64,
+    pending: u64,
+}
+
+linear struct UserPasteIntent {
+    seat: u64,
+    document: Document,
+    target: Focus,
+    nonce: u64,
+}
+
+pub linear struct Transfer {
+    intent: UserPasteIntent,
+}
+
+fn nowhere() -> Focus {
+    Focus { domain: 0, serial: 0 }
+}
+
+fn vacant() -> Document {
+    Document { source: nowhere(), version: 0, drag: false }
+}
+
+pub fn open(id: u64, input: u64) -> Option[Seat] {
+    if id == 0 || input == 0 {
+        return Option::None;
+    }
+    Option::Some(Seat {
+        id,
+        input,
+        last: 0,
+        attention: false,
+        locked: false,
+        focus: nowhere(),
+        offered: vacant(),
+        valid_until: 0,
+        pending: 0,
+    })
+}
+
+fn same(a: Focus, b: Focus) -> bool {
+    a.domain == b.domain && a.serial == b.serial
+}
+
+pub fn focus(inout s.{locked, focus, pending, offered}: Seat, target: Focus) -> bool {
+    if s.locked || target.domain == 0 || target.serial == 0 {
+        return false;
+    }
+    if !same(target, s.focus) {
+        if s.pending != 0 {
+            s.offered = vacant();
+        }
+        s.pending = 0;
+        s.focus = target;
+    }
+    true
+}
+
+pub fn xray(in s: Seat) -> bool {
+    s.attention
+}
+
+pub fn software(in s: Seat, sender: u64, target: Focus) -> bool {
+    !s.attention && !s.locked && sender != 0 && sender == target.domain && same(s.focus, target)
+}
+
+pub fn revoke(inout s.{offered, focus, pending}: Seat, surface: Focus) {
+    if same(surface, s.focus) {
+        s.focus = nowhere();
+        s.pending = 0;
+    }
+    if same(s.offered.source, surface) {
+        s.offered = vacant();
+        s.pending = 0;
+    }
+}
+
+pub fn physical(
+    inout s.{attention, last, offered, pending, valid_until, focus, id, input, locked}: Seat,
+    port: u64,
+    sequence: u64,
+    gesture: u64,
+    version: u64,
+) -> Option[Transfer] {
+    if port != s.input || sequence <= s.last {
+        return Option::None;
+    }
+    s.last = sequence;
+    if s.pending != 0 {
+        s.offered = vacant();
+    }
+    s.pending = 0;
+    if s.locked {
+        return Option::None;
+    }
+    if gesture == ATTENTION || gesture == CANCEL {
+        s.attention = gesture == ATTENTION && !s.attention;
+        s.offered = vacant();
+        return Option::None;
+    }
+    if !s.attention || s.focus.domain == 0 {
+        return Option::None;
+    }
+    if gesture == CTRL_SHIFT_C || gesture == DRAG {
+        s.offered = Document { source: s.focus, version, drag: gesture == DRAG };
+        s.valid_until = sequence +| TIMEOUT;
+        return Option::None;
+    }
+    let doc = s.offered;
+    s.offered = vacant();
+    if sequence > s.valid_until
+        || doc.version == 0
+        || same(s.focus, doc.source)
+        || gesture != (if doc.drag { DROP } else { CTRL_SHIFT_V })
+    {
+        return Option::None;
+    }
+    // Keep the source visible to revoke() until the transfer is redeemed.
+    s.offered = doc;
+    s.pending = sequence;
+    Option::Some(Transfer {
+        intent: UserPasteIntent { seat: s.id, document: doc, target: s.focus, nonce: sequence },
+    })
+}
+
+pub fn redeem(
+    inout s.{offered, pending, attention, focus, id, locked}: Seat,
+    sink ticket: Transfer,
+    current: Document,
+    target: Focus,
+) -> bool {
+    let Transfer { intent } = ticket;
+    let UserPasteIntent { seat, document, target: authorized, nonce } = intent;
+    if seat != s.id || nonce != s.pending {
+        return false;
+    }
+    s.offered = vacant();
+    s.pending = 0;
+    s.attention
+        && !s.locked
+        && same(s.focus, target)
+        && same(target, authorized)
+        && same(document.source, current.source)
+        && document.version == current.version
+        && document.drag == current.drag
+}
+
+pub fn lock(inout s.{attention, locked, pending, offered, focus}: Seat) {
+    s.attention = true;
+    s.locked = true;
+    s.pending = 0;
+    s.offered = vacant();
+    s.focus = nowhere();
+}
+
+// One fixed-cost comparison on the confirmation word of a trusted provider.
+// The seat never handles the user's cleartext credential.
+pub fn confirmed(expected: u64, received: u64) -> bool eff [ConstTime @== 1] {
+    expected == received
+}
+
+pub fn unlock(inout s.{locked, attention}: Seat, expected: u64, received: u64) -> bool {
+    if !s.locked || expected == 0 || !confirmed(expected, received) {
+        return false;
+    }
+    s.locked = false;
+    s.attention = false;
+    true
+}
