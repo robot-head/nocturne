@@ -14,8 +14,11 @@ use @nocturne/nucleus::trap::{
     BLOCK_READ,
     BLOCK_WRITE,
     CONSOLE,
+    PAGE_READ,
+    PAGE_WRITE,
     USER_PC,
     UserContext,
+    VOLUME,
     WINDOW,
 };
 use sys::board::{
@@ -253,7 +256,12 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
                 tasks.client.words[10] = poll_byte();
             }
             action = AGAIN;
-        } else if action == BLOCK_READ || action == BLOCK_WRITE {
+        } else if action == BLOCK_READ
+            || action == BLOCK_WRITE
+            || action == PAGE_READ
+            || action == PAGE_WRITE
+            || action == VOLUME
+        {
             tasks.client.words[10] = 13;
             action = AGAIN;
         }

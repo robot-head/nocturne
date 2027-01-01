@@ -16,6 +16,7 @@ from native import Library, compile_object
 import paired
 import ports
 import rv64
+import volume_boot
 from rv64 import ROOT, SPLASH, require
 
 USER = ROOT/"services/vesh/console"
@@ -230,6 +231,8 @@ def main():
             if args.mode == "test":
                 verify_abi(work, arch)
                 paired.test(work, arch, args.harts, loader, boot)
+                if arch == "riscv64":
+                    volume_boot.test(work, loader, command, RETIRED)
             transcript = session_test(arch, image, args.harts)
             if args.mode == "build" or args.output:
                 export(work, (args.output or ROOT/"build/console")/arch, arch,

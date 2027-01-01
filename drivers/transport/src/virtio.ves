@@ -122,8 +122,8 @@ pub fn modern_block(magic: u64, version: u64, device: u64, upper_features: u64) 
     magic == MAGIC && version == 2 && device == DEVICE_BLOCK && (upper_features & 1) != 0
 }
 
-// Descriptor fields for a three-element, one-sector request placed in
-// one coherent page. The status is only visible after used.idx advances.
+// The request, status and descriptors occupy one coherent queue page.
+// Only a matching used entry can publish the status of the separate loan.
 pub const AVAIL: u64 = 256;
 pub const USED: u64 = 512;
 pub const HEADER: u64 = 1024;
@@ -131,13 +131,28 @@ pub const STATUS: u64 = 1040;
 pub const PAYLOAD: u64 = 1536;
 
 pub fn block_desc_control(index: u64, write: bool) -> u64 {
-    if index == 0 {
+    block_control(index, write, 512)
+}
+
+// A zero-payload flush uses just the header and a status descriptor.
+pub fn block_control(index: u64, write: bool, bytes: u64) -> u64 {
+    if bytes == 0 && write {
+        if index == 0 {
+            0x1000100000010
+        } else if index == 1 {
+            (2 <<% 32) | 1
+        } else {
+            0
+        }
+    } else if bytes != 512 && bytes != 4096 {
+        0
+    } else if index == 0 {
         // len = 16, flags = NEXT, next = 1
         0x1000100000010
     } else if index == 1 {
         // A block read writes into the payload buffer.
         let flags: u64 = if write { 1 } else { 3 };
-        (2 <<% 48) | (flags <<% 32) | 512
+        (2 <<% 48) | (flags <<% 32) | bytes
     } else if index == 2 {
         (2 <<% 32) | 1
     } else {

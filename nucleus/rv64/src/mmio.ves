@@ -42,6 +42,8 @@ pub const QUEUE_USED_LOW: u64 = 160;
 // write-only
 pub const QUEUE_USED_HIGH: u64 = 164;
 // read-only
+pub const CONFIG_GENERATION: u64 = 252;
+// read-only
 pub const CAPACITY_LOW: u64 = 256;
 // read-only
 pub const CAPACITY_HIGH: u64 = 260;

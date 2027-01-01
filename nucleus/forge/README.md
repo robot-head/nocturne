@@ -6,7 +6,7 @@ runs outside the Nucleus. It has no WASI imports, host file handles or
 access to guest memory.
 
 The component embeds the [syscall table](data/syscalls.tbl) and a
-[CMSIS-SVD description](data/virtio.svd) of the 23 registers used on the
+[CMSIS-SVD description](data/virtio.svd) of the 24 registers used on the
 QEMU RV64 board. Its only runtime input is a Forge entry name.
 `dispatch` emits nested full-word comparisons. A register entry returns
 its decimal offset. The SVD reader accepts the compact single-register

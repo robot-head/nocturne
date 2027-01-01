@@ -41,7 +41,7 @@ def registers(raw):
         require(access in ("read-only", "write-only", "read-write"), "invalid MMIO mode")
         names[name] = (offset, access)
         offsets.add(offset)
-    require(len(names) == 23, "incomplete VirtIO register set")
+    require(len(names) == 24, "incomplete VirtIO register set")
     return names
 
 

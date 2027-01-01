@@ -471,7 +471,18 @@ fn uninstall_cspace(sink space: CapSpace) -> Result[FramePool, CapSpace] {
 }
 
 use self::mmu::{RADIX, activate, new_table, read_pte};
-use self::trap::{ASID, BLOCK_READ, BLOCK_WRITE, EXIT, MAP, RETYPE, UNMAP, WINDOW};
+use self::trap::{
+    ASID,
+    BLOCK_READ,
+    BLOCK_WRITE,
+    EXIT,
+    MAP,
+    PAGE_READ,
+    PAGE_WRITE,
+    RETYPE,
+    UNMAP,
+    WINDOW,
+};
 
 // The board must stop on hardware failure. A successful fence return is
 // evidence for that specific hart, address and ASID, never a timeout.
@@ -599,9 +610,12 @@ fn serve_initial(
                 return 109;
             },
         };
-        let returned_page = if action == BLOCK_READ || action == BLOCK_WRITE {
+        let page_io = action == PAGE_READ || action == PAGE_WRITE;
+        let returned_page = if page_io || action == BLOCK_READ || action == BLOCK_WRITE {
             epoch = epoch +% 1;
-            match block_loan(sink returned, epoch, action == BLOCK_WRITE) {
+            let write = action == BLOCK_WRITE || action == PAGE_WRITE;
+            let length = if page_io { PAGE_BYTES } else { 512u64 };
+            match block_loan(sink returned, epoch, write, length) {
                 Option::Some(done) => {
                     let ReturnedDma { frame: page, notification } = done;
                     response = notification;
@@ -686,7 +700,7 @@ use self::dma::{
 // The virt board has coherent identity DMA. A synchronous reset and I/O
 // fence must finish before block returns. No IOMMU isolation is assumed on
 // this board. The sole outstanding command gets the complete ring epoch.
-fn block_loan(sink frame: PhysFrame4K, epoch: u64, write: bool) -> Option[ReturnedDma]
+fn block_loan(sink frame: PhysFrame4K, epoch: u64, write: bool, bytes: u64) -> Option[ReturnedDma]
     eff [Machine] {
     let key = QueueKey { domain: 1, epoch, sqid: 1 };
     let mut ring = match new_ring(key, frame.pfn <<% 12) {
@@ -697,7 +711,7 @@ fn block_loan(sink frame: PhysFrame4K, epoch: u64, write: bool) -> Option[Return
         },
     };
     let direction = if write { TO_DEVICE } else { FROM_DEVICE };
-    let transfer = match lend_dma(inout ring, sink frame, 512, direction) {
+    let transfer = match lend_dma(inout ring, sink frame, bytes, direction) {
         Result::Ok(loan) => loan,
         Result::Err(f) => {
             seal_frame(sink f);

@@ -31,6 +31,7 @@
         <register><name>QUEUE_AVAIL_HIGH</name><addressOffset>148</addressOffset><access>write-only</access></register>
         <register><name>QUEUE_USED_LOW</name><addressOffset>160</addressOffset><access>write-only</access></register>
         <register><name>QUEUE_USED_HIGH</name><addressOffset>164</addressOffset><access>write-only</access></register>
+        <register><name>CONFIG_GENERATION</name><addressOffset>252</addressOffset><access>read-only</access></register>
         <register><name>CAPACITY_LOW</name><addressOffset>256</addressOffset><access>read-only</access></register>
         <register><name>CAPACITY_HIGH</name><addressOffset>260</addressOffset><access>read-only</access></register>
       </registers>

@@ -87,6 +87,11 @@ def link(work, harts, init, image, disk=False, text=0, peer=0):
         options.append(f"-DCAPSULE_TEXT={text}")
     if disk:
         options.append("-DDISK_TEST")
+        if disk in ("volume-ro", "volume-rw"):
+            require(text > 0, "volume requires an admitted task")
+            options.append("-DVOLUME_RW" if disk == "volume-rw" else "-DVOLUME_RO")
+        elif disk not in ("virtio", "nvme", "nvme-4k"):
+            raise ValueError("unknown controller grant")
         if disk in ("nvme", "nvme-4k"):
             options.append("-DNVME_TEST")
         if disk == "nvme-4k":

@@ -1,6 +1,13 @@
 use @nocturne/drivers::{nvme_command, nvme_cq_isr, nvme_received};
 use @nocturne/drivers::net::decode_udp;
-use @nocturne/drivers::virtio::{descriptor, inspect, modern_block, ready};
+use @nocturne/drivers::virtio::{
+    block_control,
+    block_desc_control,
+    descriptor,
+    inspect,
+    modern_block,
+    ready,
+};
 use @nocturne/nucleus::dma::{
     FROM_DEVICE,
     QueueKey,
@@ -88,6 +95,18 @@ fn nvme() -> bool {
 }
 
 fn virtio() -> bool {
+    if block_control(0, false, 4096) != block_desc_control(0, false)
+        || block_control(1, false, 4096) != 0x2000300001000
+        || block_control(1, true, 4096) != 0x2000100001000
+        || block_control(2, true, 4096) != 0x200000001
+        || block_control(1, true, 0) != 0x200000001
+        || block_control(2, true, 0) != 0
+        || block_control(1, false, 0) != 0
+        || block_control(0, true, 4095) != 0
+        || block_control(3, false, 4096) != 0
+    {
+        return false;
+    }
     let mut table: [u8; 256] = [0; 256];
     if descriptor(inout table[0..16], 4096, 16, 1, 1) != Result::Ok(true)
         || descriptor(inout table[16..32], 4112, 512, 3, 2) != Result::Ok(true)

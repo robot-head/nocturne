@@ -1,5 +1,5 @@
-// Coherent DMA and board MMIO operations for the disposable block test.
-// A device is selected at link time for a disposable test image.
+// The board grants one sector to the acceptance fixture, or a bounded
+// VirtIO volume to an explicitly selected shell. Default images get none.
 .option nopic
 .option norelax
 .text
@@ -12,7 +12,11 @@ disk_capability:
 #else
 #define MMIO_SIZE 4096
 #define QUEUE_SIZE 4096
-#ifdef DISK_TEST
+#ifdef VOLUME_RW
+    li a0, 4
+#elif defined(VOLUME_RO)
+    li a0, 3
+#elif defined(DISK_TEST)
     li a0, 1
 #else
     li a0, 0

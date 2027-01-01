@@ -18,4 +18,5 @@ pub use @nocturne/block-transport::virtio::{
     STATUS,
     PAYLOAD,
     block_desc_control,
+    block_control,
 };

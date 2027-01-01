@@ -67,6 +67,8 @@ the grant epoch above them. It is local to this one task.
 | 1 | root 0, rights 3 | Retype the donation and return its selector |
 | 2 | selector, window, rights 3 or 0 | Map or unmap the window, returning 0 |
 | 3 | selector, 0 for read or 1 for write, sector 0 | Test image only. Lend the mapped window for one 512-byte block |
+| 3 | selector, 2 for read or 3 for write, block | Lend the mapped window for one 4 KiB volume block |
+| 3 | selector, 4, 0 | Discover the whole-volume grant |
 | 4 | 0 | Yield and read the timer tick count |
 | 4 | 1, byte | Write one byte to the console |
 | 4 | 2 | Read a byte or return all ones if empty |
@@ -94,6 +96,31 @@ also complete a reset before returning, including after a timeout. The
 kernel remaps the frame only after loan retirement. This target trusts
 QEMU's coherent identity DMA and device reset semantics. Its software
 IOVA checks cannot constrain a rogue bus master without an IOMMU.
+
+## Whole-volume VirtIO
+
+The 4 KiB operations require an independently linked volume grant. The
+one-sector test and NVMe images refuse them. The initial task must hold
+a valid selector and mapping even to query the volume. On success the
+upper bits are `0x4f580000`, the low 13 bits are the count of complete
+4 KiB blocks (11–4096), and bit 15 means writable. A block number is
+relative to the start of the image. The device capacity and block count
+are checked before the board translates that index to a 512-byte sector.
+A changing configuration generation invalidates the capacity sample.
+
+A write requires a writable device and `VIRTIO_BLK_F_FLUSH`. After the
+device returns the used entry for the data, the driver reuses descriptor
+zero to submit a header and status for FLUSH. It requires the second used
+entry and a successful status before reporting success. Any failure ends
+in reset before the loan returns. As with all storage errors, a failed
+operation might already have modified the medium.
+
+`bin/nocturne test riscv64` exercises a [two-hart test task](../../tests/block/volume.c)
+against disposable disks. It compares every byte and checks the QEMU
+completion count for absent, read-only, mismatched and writable grants.
+The [host adapter](../../scripts/guest_disk.py) takes the same exclusive
+lock as Oxbow, verifies a regular image and passes a descriptor to QEMU.
+Renaming the file cannot substitute another image after validation.
 
 ## PCIe NVMe test
 

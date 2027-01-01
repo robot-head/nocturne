@@ -1,13 +1,6 @@
-// Single-flight, identity-DMA VirtIO block transport. Only the test image
-// has a disk capability. The board never accepts a guest-selected address.
-use @nocturne/block-transport::virtio::{
-    AVAIL,
-    HEADER,
-    STATUS,
-    USED,
-    block_desc_control,
-    modern_block,
-};
+// Single-flight, identity-DMA VirtIO block transport. The board chooses the
+// DMA address. A volume grant and a test-sector grant are disjoint.
+use @nocturne/block-transport::virtio::{AVAIL, HEADER, STATUS, USED, block_control, modern_block};
 use @nocturne/nucleus::dma::{Descriptor, FROM_DEVICE, TO_DEVICE};
 use self::nvme::nvme_transfer;
 use self::sys::virt::{
@@ -24,6 +17,7 @@ use self::sys::virt::{
 use self::mmio::{
     CAPACITY_HIGH,
     CAPACITY_LOW,
+    CONFIG_GENERATION,
     DEVICE_FEATURES,
     DEVICE_FEATURES_SEL,
     DEVICE_ID,
@@ -57,7 +51,44 @@ fn register_address(low: u64, high: u64, address: u64) eff [Ffi[Virt]] {
     disk_write(high, address >>% 32);
 }
 
-fn negotiate(write: bool) -> bool eff [Ffi[Virt]] {
+const FEATURE_RO: u64 = 32;
+const FEATURE_FLUSH: u64 = 512;
+
+fn capacity() -> u64 eff [Ffi[Virt]] {
+    // A resizable device may change the two halves between MMIO reads.
+    let before = disk_read(CONFIG_GENERATION);
+    let low = disk_read(CAPACITY_LOW);
+    let high = disk_read(CAPACITY_HIGH);
+    if before != disk_read(CONFIG_GENERATION) || high != 0 {
+        return 0;
+    }
+    low
+}
+
+// Only the explicitly linked volume grant allows discovery. The low
+// thirteen bits are a block count and bit 15 is the write permission.
+pub fn volume_info() -> u64 eff [Ffi[Virt]] {
+    let grant = disk_capability();
+    if (grant != 3 && grant != 4)
+        || disk_read(MAGIC) != 0x74726976
+        || disk_read(VERSION) != 2
+        || disk_read(DEVICE_ID) != 2
+    {
+        return DENIED;
+    }
+    let sectors = capacity();
+    if sectors < 88 || sectors > 32768 || (sectors & 7) != 0 {
+        return IO_ERROR;
+    }
+    disk_write(DEVICE_FEATURES_SEL, 0);
+    let features = disk_read(DEVICE_FEATURES);
+    if grant == 4 && (features & (FEATURE_RO | FEATURE_FLUSH)) != FEATURE_FLUSH {
+        return DENIED;
+    }
+    0x4f580000 | (if grant == 4 { 0x8000u64 } else { 0u64 }) | (sectors >>% 3)
+}
+
+fn negotiate(write: bool, sync: bool, end: u64) -> bool eff [Ffi[Virt]] {
     disk_write(DEVICE_STATUS, 1);
     disk_write(DEVICE_STATUS, 3);
     disk_write(DEVICE_FEATURES_SEL, 1);
@@ -70,18 +101,19 @@ fn negotiate(write: bool) -> bool eff [Ffi[Virt]] {
         return false;
     }
     disk_write(DEVICE_FEATURES_SEL, 0);
-    if write && (disk_read(DEVICE_FEATURES) & 32) != 0 {
+    let lower = disk_read(DEVICE_FEATURES);
+    if (write && (lower & FEATURE_RO) != 0) || (sync && (lower & FEATURE_FLUSH) == 0) {
         return false;
     }
     disk_write(DRIVER_FEATURES_SEL, 0);
-    disk_write(DRIVER_FEATURES, 0);
+    disk_write(DRIVER_FEATURES, (lower & FEATURE_RO) | (if sync { FEATURE_FLUSH } else { 0u64 }));
     disk_write(DRIVER_FEATURES_SEL, 1);
     disk_write(DRIVER_FEATURES, 1);
     disk_write(DEVICE_STATUS, 11);
     if (disk_read(DEVICE_STATUS) & 8) == 0 {
         return false;
     }
-    if (disk_read(CAPACITY_LOW) | disk_read(CAPACITY_HIGH)) == 0 {
+    if capacity() < end {
         return false;
     }
     disk_write(QUEUE_SEL, 0);
@@ -98,50 +130,75 @@ fn negotiate(write: bool) -> bool eff [Ffi[Virt]] {
     disk_read(DEVICE_STATUS) == 15
 }
 
-fn post(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
+// Each negotiation starts an empty queue. A volume write posts a
+// second, payload-free FLUSH after the data has completed. The same
+// chain head can be reused only after the previous used entry.
+fn post(iova: u64, write: bool, bytes: u64, sector: u64) -> u64 eff [Ffi[Virt]] {
     let base = queue_address();
+    let flush = bytes == 0;
     queue_store(0, base +% HEADER);
-    queue_store(8, block_desc_control(0, write));
-    queue_store(16, iova);
-    queue_store(24, block_desc_control(1, write));
+    queue_store(8, block_control(0, write, bytes));
+    queue_store(16, if flush { base +% STATUS } else { iova });
+    queue_store(24, block_control(1, write, bytes));
     queue_store(32, base +% STATUS);
-    queue_store(40, block_desc_control(2, write));
-    queue_store(HEADER, if write { 1 } else { 0 });
-    queue_store(HEADER +% 8, 0);
+    queue_store(40, block_control(2, write, bytes));
+    queue_store(
+        HEADER,
+        if flush {
+            4
+        } else if write {
+            1
+        } else {
+            0
+        },
+    );
+    queue_store(HEADER +% 8, sector);
     queue_store(STATUS, 255);
-    // A release precedes avail.idx = 1. The board performs an I/O fence
-    // before notifying queue 0. used.idx is polled with acquire ordering.
-    queue_store(AVAIL, 65536);
+    let prior = if flush { 1u64 } else { 0u64 };
+    let next = prior +% 1;
+    // Ring entries zero and one both name head zero. A release precedes
+    // avail.idx. The board polls used.idx with acquire ordering.
+    queue_store(AVAIL, next <<% 16);
     disk_write(QUEUE_NOTIFY, 0);
     let start = timebase();
     let mut header = queue_load(USED);
-    while ((header >>% 16) & 65535) == 0 {
+    while ((header >>% 16) & 65535) == prior {
         if timebase() -% start > COMMAND_TIMEOUT {
             return IO_ERROR;
         }
         header = queue_load(USED);
     }
-    let expected = if write { 1u64 } else { 513u64 };
-    let length = queue_load(USED +% 8) & 0xffffffff;
+    let expected = if write { 1u64 } else { bytes +% 1 };
+    let used = if flush { USED +% 8 } else { USED };
+    let head = queue_load(used) >>% 32;
+    let length = queue_load(used +% 8) & 0xffffffff;
     let status = queue_load(STATUS) & 255;
     disk_write(INTERRUPT_ACK, disk_read(INTERRUPT_STATUS) & 3);
-    if (header >>% 16) != 1 || length != expected || status != 0 {
+    if ((header >>% 16) & 65535) != next || head != 0 || length != expected || status != 0 {
         return IO_ERROR;
     }
     0
 }
 
-pub fn transfer(d: Descriptor) -> u64 eff [Ffi[Virt]] {
-    if disk_capability() == 2 {
+pub fn transfer(d: Descriptor, index: u64) -> u64 eff [Ffi[Virt]] {
+    let grant = disk_capability();
+    if grant == 2 && index == 0 && d.bytes == 512 {
         return nvme_transfer(d);
     }
-    let iova = d.iova;
     let write = d.direction == TO_DEVICE;
-    if disk_capability() != 1
-        || iova != 0x80280000
-        || d.bytes != 512
-        || (!write && d.direction != FROM_DEVICE)
-    {
+    let volume = grant == 3 || grant == 4;
+    if d.iova != 0x80280000 || (!write && d.direction != FROM_DEVICE) {
+        return DENIED;
+    }
+    if volume {
+        if d.bytes != 4096 || index >= 4096 || (write && grant != 4) {
+            return DENIED;
+        }
+        let info = volume_info();
+        if info >>% 16 != 0x4f58 || index >= (info & 8191) {
+            return DENIED;
+        }
+    } else if grant != 1 || d.bytes != 512 || index != 0 {
         return DENIED;
     }
     if disk_read(MAGIC) != 0x74726976 || disk_read(DEVICE_ID) != 2 {
@@ -151,11 +208,16 @@ pub fn transfer(d: Descriptor) -> u64 eff [Ffi[Virt]] {
     queue_store(AVAIL, 0);
     queue_store(USED, 0);
     queue_store(USED +% 8, 0);
-    let code = if negotiate(write) {
-        post(iova, write)
-    } else {
-        IO_ERROR
-    };
+    queue_store(USED +% 16, 0);
+    let sector = index <<% 3;
+    let sync = volume && write;
+    let mut code = IO_ERROR;
+    if negotiate(write, sync, sector +% (d.bytes >>% 9)) {
+        code = post(d.iova, write, d.bytes, sector);
+        if code == 0 && sync {
+            code = post(0, true, 0, 0);
+        }
+    }
     // Never hand back the loan after a timeout without reset confirmation.
     disk_reset();
     code

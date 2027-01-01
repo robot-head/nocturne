@@ -2,11 +2,16 @@ use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::trap::{
     AGAIN,
     ASID,
+    BLOCK_READ,
+    BLOCK_WRITE,
     EXIT,
     MAP,
+    PAGE_READ,
+    PAGE_WRITE,
     RETYPE,
     UNMAP,
     USER_PC,
+    VOLUME,
     WINDOW,
     dispatch,
     user_context,
@@ -80,12 +85,45 @@ fn traps() -> bool {
     dispatch(inout ctx, 0, false) == EXIT && ctx.exit_code == 14
 }
 
+fn request(op: u64, index: u64, cap: u64, mapped: bool) -> u64 {
+    let mut ctx = user_context();
+    ctx.words[34] = 8;
+    ctx.words[17] = 3;
+    ctx.words[10] = cap;
+    ctx.words[11] = op;
+    ctx.words[12] = index;
+    let action = dispatch(inout ctx, 129, mapped);
+    if action == AGAIN && ctx.words[10] == 13 {
+        return 0;
+    }
+    if ctx.words[12] == index { action } else { 255 }
+}
+
+fn requests() -> bool {
+    request(0, 0, 129, true) == BLOCK_READ
+        && request(1, 0, 129, true) == BLOCK_WRITE
+        && request(0, 1, 129, true) == 0
+        && request(1, 4095, 129, true) == 0
+        && request(2, 4095, 129, true) == PAGE_READ
+        && request(3, 0, 129, true) == PAGE_WRITE
+        && request(2, 4096, 129, true) == 0
+        && request(3, u64::MAX, 129, true) == 0
+        && request(2, 0, 129, false) == 0
+        && request(3, 0, 130, true) == 0
+        && request(4, 0, 129, true) == VOLUME
+        && request(4, 1, 129, true) == 0
+        && request(5, 0, 129, true) == 0
+}
+
 pub fn main() -> u64 {
     if !traps() {
         return 1;
     }
     if !lifecycle() {
         return 2;
+    }
+    if !requests() {
+        return 3;
     }
     42
 }

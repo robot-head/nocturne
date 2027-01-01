@@ -9,4 +9,5 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package services/vesh/console
 check_package services/vesh/worker
 python3 scripts/test_boot_abi.py
+python3 scripts/test_guest_disk.py
 bin/nocturne test

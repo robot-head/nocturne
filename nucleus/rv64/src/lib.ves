@@ -3,8 +3,8 @@ use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::arch::{Event, RV64, rv64_event};
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, rights};
-use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext};
-use self::block::transfer;
+use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, VOLUME};
+use self::block::{transfer, volume_info};
 use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user, pmp_exchange};
 
 fn run_pmp(inout ctx.{words}: UserContext, mapped: bool) eff [Ffi[Virt]] {
@@ -44,7 +44,10 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });
         }
-        if action == CONSOLE {
+        if action == VOLUME {
+            tasks.client.words[10] = volume_info();
+            action = AGAIN;
+        } else if action == CONSOLE {
             let op = tasks.client.words[10];
             let byte = tasks.client.words[11] & 255;
             tasks.client.words[10] = console(op, byte);
@@ -69,7 +72,10 @@ pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
             let action = resume_task(inout task, selector, mapped);
             k(action, sink task)
         },
-        block(d, regs, k) => k(transfer(d), sink regs),
+        block(d, regs, k) => {
+            let index = regs.client.words[12];
+            k(transfer(d, index), sink regs)
+        },
         set_leaf(pte, regs, k) => {
             board_pte(pte);
             k((), sink regs)
@@ -145,7 +151,7 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
     }
     leaf(5, 0x100000, 0x100000, READ | WRITE, false);
     leaf(6, 0x10000000, 0x10000000, READ | WRITE, false);
-    if disk_capability() == 1 {
+    if disk_capability() == 1 || disk_capability() == 3 || disk_capability() == 4 {
         leaf(6, 0x10001000, 0x10001000, READ | WRITE, false);
     } else if disk_capability() == 2 {
         leaf(6, 0x10001000, 0x30008000, READ | WRITE, false);
