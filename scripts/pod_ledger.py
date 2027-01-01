@@ -37,8 +37,18 @@ class Rejected(ValueError):
 def engine():
     return local_library.load("pod/ledger", "podledger", {
         "validate": ("words",), "reserve": ("u64", "u64"),
+        "repairs": ("words",), "horizon": ("u64", "u64", "u64"),
         "step": ("words", "words", "word_buffer"),
-    }, ("nucleus",))
+    }, ("nucleus", "services/reconcile"))
+
+
+def horizon(generation, repairs, ticks):
+    if type(ticks) is not int or not 0 <= ticks <= 65536:
+        raise Rejected("expected 0 to 65536 ticks")
+    spent = engine().call("horizon", generation, repairs, ticks)
+    if spent > min(repairs, ticks):
+        raise Rejected("repair plan exceeds the durable epoch range")
+    return spent
 
 
 def encoded(schema, fields):
@@ -93,6 +103,12 @@ class Group:
 
     def encode(self):
         return encoded(STATE, astuple(self))
+
+    def repairs(self):
+        count = engine().call("repairs", self.encode())
+        if count > 5:
+            raise Rejected("invalid retirement state")
+        return count
 
     def lease(self):
         if self.action or not self.owner:

@@ -1,0 +1,10 @@
+// A lease deferred by the controller must be consumed at most once.
+affine struct Work {
+    amount: u64,
+}
+
+fn advance[k: clock](sink prior: Later[k, Work]) -> u64 {
+    let first = force_tick[k](sink prior);
+    let second = force_tick[k](sink prior);
+    first.amount +% second.amount
+}

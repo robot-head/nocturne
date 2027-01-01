@@ -1,11 +1,12 @@
 """A local partitioned pod with crash recovery at service boundaries."""
+from dataclasses import dataclass
 from enum import Enum
 from functools import wraps
 from struct import Struct
 from threading import RLock
 
 import rendezvous
-from pod_ledger import DURABLE, RETIRED, Group, Lease, Op, Rejected, Window
+from pod_ledger import DURABLE, RETIRED, Group, Lease, Op, Rejected, Window, horizon
 from pod_storage import Entry, MAX_GROUPS, Queue, digest, require
 from pod_transport import Drop, Lost, PAGE, frame, write
 from wallet import Right
@@ -53,6 +54,14 @@ def message_id(fields):
 
 def target(g):
     return g.sequence if g.action == Op.MOVE else g.image
+
+
+@dataclass(frozen=True, slots=True)
+class Progress:
+    desired_epoch: int
+    observed_epoch: int
+    pending_repairs: int
+    serviced: tuple[int, ...]
 
 
 class Pod:
@@ -132,26 +141,56 @@ class Pod:
             capture.transition(row, packet, new)
         return new
 
-    def _retire(self, row, cut=Cut.NONE, capture=None):
-        # A software window lives only inside a synchronous native call.
-        # A completed return or a fresh exclusive mount proves no producer
-        # remains. A timeout on its own is never sufficient.
+    def _repair(self, row, capture=None):
+        # The software provider releases a window on synchronous return or
+        # exclusive remount. A timeout alone never counts as a drain.
         g = row.state
         if g.group in self._live:
             raise BlockingIOError("provider still has a live write")
         if g.phase & DURABLE:
             self._queue.read(row, g.peer, target(g))
+        extra = 0
         if g.phase & 3 == 0:
-            row = self._change(row, Op.INVALIDATE, capture=capture)
-            stop(cut, Cut.INVALIDATED)
-        if row.state.phase & 3 != RETIRED:
-            row = self._change(row, Op.DRAIN, capture=capture)
-            stop(cut, Cut.DRAINED)
-        for node, point in ((g.owner, Cut.ORIGIN_ACK), (g.peer, Cut.TARGET_ACK)):
-            if row.state.waiting & (1 << (node-1)):
-                row = self._change(row, Op.HART, extra=node, capture=capture)
+            op, point = Op.INVALIDATE, Cut.INVALIDATED
+        elif g.phase & 3 != RETIRED:
+            op, point = Op.DRAIN, Cut.DRAINED
+        elif g.waiting & (1 << (g.owner-1)):
+            op, extra, point = Op.HART, g.owner, Cut.ORIGIN_ACK
+        elif g.waiting & (1 << (g.peer-1)):
+            op, extra, point = Op.HART, g.peer, Cut.TARGET_ACK
+        else:
+            op, point = Op.FINISH, None
+        next_row = self._change(row, op, extra=extra, capture=capture)
+        if next_row.state.repairs()+1 != g.repairs():
+            raise Rejected("retirement did not decrease the pending work")
+        return next_row, point
+
+    def _retire(self, row, cut=Cut.NONE, capture=None):
+        for _ in range(row.state.repairs()):
+            row, point = self._repair(row, capture)
+            if point:
                 stop(cut, point)
-        return self._change(row, Op.FINISH, capture=capture)
+        return row
+
+    @serialized
+    def reconcile(self, ticks):
+        """One durable operation per tick. Recompute from the ledger after a crash."""
+        self._admin()
+        q = self._queue
+        work = {group: row.state.repairs() for group, row in q.entries.items()}
+        total = sum(work.values())
+        budget = horizon(q.number, total, ticks)
+        desired = q.number+total
+        serviced = []
+        for _ in range(budget):
+            # Longest remaining job first. Ties use stable group ids.
+            group = min(work, key=lambda k: (-work[k], k))
+            row, _ = self._repair(self._find(group))
+            work[group] = row.state.repairs()
+            serviced.append(group)
+        if sum(work.values()) != desired-q.number:
+            raise Rejected("ledger generation and repair horizon diverged")
+        return Progress(desired, q.number, desired-q.number, tuple(serviced))
 
     @serialized
     def recover(self, group):

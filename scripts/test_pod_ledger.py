@@ -96,7 +96,7 @@ class Ledger(unittest.TestCase):
             self.assertEqual(state.epoch, self.base.epoch+1)
             if not state.action:
                 answers.add((state.owner, state.replica, state.image))
-                self.assertFalse(state.mask | state.waiting)
+                self.assertFalse(state.mask | state.waiting | state.repairs())
                 continue
             with self.assertRaises(PermissionError):
                 state.lease()
@@ -115,6 +115,8 @@ class Ledger(unittest.TestCase):
                     continue
                 next_state = state.step(action, extra=value)
                 self.assertNotEqual(next_state, state)
+                progress = int(action not in (Op.REVOKE, Op.PERSIST))
+                self.assertEqual(next_state.repairs()+progress, state.repairs())
                 if action == Op.FINISH:
                     if state.action == Op.REVOKE:
                         self.assertFalse(next_state.owner)

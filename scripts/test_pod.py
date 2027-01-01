@@ -37,6 +37,37 @@ class Service(unittest.TestCase):
     def open(self):
         return Pod(self.path, self.admin)
 
+    def test_reconcile(self):
+        with Pod(self.path, self.user) as user, self.assertRaises(PermissionError):
+            user.reconcile(1)
+        with self.open() as pod:
+            extra = pod.create(81, 3, self.data)
+            for lease, cut in ((self.initial, Cut.PERSISTED), (extra, Cut.BEFORE_PERSIST)):
+                with self.assertRaises(Interrupted):
+                    pod.transfer(lease, 2, cut=cut)
+            begin = pod.reconcile(0)
+            self.assertEqual(begin.pending_repairs, 10)
+            self.assertEqual(begin.serviced, ())
+            for n in (True, -1, 65537, 2**64):
+                with self.assertRaises(Rejected):
+                    pod.reconcile(n)
+            self.assertEqual(begin, pod.reconcile(0))
+        for index in range(10):
+            with self.open() as pod:
+                p = pod.reconcile(1)
+                self.assertEqual(p.serviced, (42 if index % 2 == 0 else 81,))
+                self.assertEqual(p.observed_epoch, begin.observed_epoch+index+1)
+                self.assertEqual(p.desired_epoch, begin.desired_epoch)
+                self.assertEqual(p.pending_repairs, 9-index)
+                self.assertEqual(pod.inspect(42).repairs()+pod.inspect(81).repairs(),
+                                 p.pending_repairs)
+        with self.open() as pod:
+            self.assertEqual(pod.reconcile(65536), pod.reconcile(0))
+            self.assertEqual(pod.inspect(42).owner, 2)
+            self.assertEqual(pod.inspect(81).owner, 3)
+            for group in (42, 81):
+                self.assertEqual(pod.load(pod.inspect(group).lease()), self.data)
+
     def test_handoff(self):
         with Pod(self.path, self.user) as pod:
             first = self.initial

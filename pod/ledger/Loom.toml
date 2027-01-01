@@ -6,3 +6,4 @@ capability_ceiling = []
 
 [dependencies]
 "@nocturne/nucleus" = { version = "^0.1", path = "../../nucleus" }
+"@nocturne/reconcile" = { version = "^0.1", path = "../../services/reconcile" }

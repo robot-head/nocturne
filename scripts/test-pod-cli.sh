@@ -20,6 +20,15 @@ test "${recovered##*.}" = 3
 bin/pod "$pod" read "$recovered" > "$temp/read"
 cmp "$temp/pages" "$temp/read"
 bin/pod "$pod" --admin inspect 42 | python3 -c 'import json, sys; g = json.load(sys.stdin); assert g["owner"] == 2 and g["mask"] == 0'
+status=0
+bin/pod "$pod" move "$recovered" 3 --cut persisted 2>"$temp/error" || status=$?
+test "$status" = 3
+if bin/pod "$pod" reconcile --ticks 1 2>/dev/null; then exit 1; fi
+bin/pod "$pod" --admin reconcile --ticks 1 |
+    python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["pending_repairs"] == 4 and r["serviced"] == [42]'
+bin/pod "$pod" --admin reconcile --ticks 42 |
+    python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["desired_epoch"] == r["observed_epoch"] and r["serviced"] == [42]*4'
+bin/pod "$pod" --admin inspect 42 | python3 -c 'import json,sys; assert json.load(sys.stdin)["owner"] == 3'
 bin/pod "$pod" --admin revoke 42
 test "$(bin/pod "$pod" --admin recover 42)" = revoked
 bin/pod "$pod" --admin collect

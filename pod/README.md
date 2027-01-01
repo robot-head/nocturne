@@ -158,3 +158,29 @@ recorded boundary. They cannot authorize recovery or synthesize a missing
 receipt. Open the recording with Chronicle against `pod/ledger/src/lib.ves`.
 On successful delivery the DMA event places the target's private bytes at
 debug offset zero.
+
+## Bounded reconciliation
+
+After an interrupted handoff, inspect the queue, spend one write, then
+finish any remaining work. Only the pod supervisor can issue these calls.
+
+~~~sh
+bin/pod my-pod --admin reconcile --ticks 0
+bin/pod my-pod --admin reconcile --ticks 1
+bin/pod my-pod --admin reconcile --ticks 40
+~~~
+
+A zero budget is a read. Each positive tick permits one durable change.
+The result reports the observed queue generation, target generation,
+remaining work and ordered group ids serviced. The scheduler selects the
+largest remaining count and breaks ties by group id. It can safely restart
+after every tick. It takes at most five successful writes per interrupted
+group to invalidate a provider window, drain it, acknowledge both
+translations and finish. A successful persist permits promotion. A
+missing persist retains the previous image. Revocation overrides either
+decision. A live operation, unreadable image or failed barrier stops
+progress. A timeout grants no additional rights.
+
+The [Vesper clock](../services/reconcile/src/lib.ves) carries only
+copyable counts. The [ledger](ledger/src/lib.ves) computes distance from
+the durable queue and refuses overflow.

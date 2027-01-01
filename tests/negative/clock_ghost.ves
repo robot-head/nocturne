@@ -1,0 +1,5 @@
+// A ghost binding cannot force the live controller's ambient clock.
+fn reconcile[k: clock](prior: Later[k, u64]) -> u64 {
+    let ghost saved: u64 = force_tick[k](prior);
+    42
+}

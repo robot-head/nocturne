@@ -38,6 +38,8 @@ def main():
     actions = cli.add_subparsers(required=True, dest="op")
     actions.add_parser("new").add_argument("--nodes", type=int, default=2)
     actions.add_parser("collect")
+    actions.add_parser("reconcile", help="run bounded durable queue repairs").add_argument(
+        "--ticks", type=int, required=True)
     actions.add_parser("audit", help="offline replay, path names a trace").add_argument("root")
     for name in ("create", "start"):
         create = actions.add_parser(name)
@@ -105,6 +107,8 @@ def main():
             print(token(state.lease()) if state.owner else "revoked")
         elif args.op == "revoke":
             pod.revoke(args.group)
+        elif args.op == "reconcile":
+            print(json.dumps(asdict(pod.reconcile(args.ticks)), sort_keys=True))
         elif args.op == "collect":
             pod.collect()
         elif args.op == "read":

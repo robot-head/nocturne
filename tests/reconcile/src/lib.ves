@@ -1,0 +1,41 @@
+use @nocturne/reconcile::{ReconcileState, forecast, run_control_reconciler};
+
+fn at(s: ReconcileState, ticks: u64, current: u64, todo: u32) -> bool {
+    match forecast(s, ticks) {
+        Option::Some(v) =>
+            v.desired_epoch == s.desired_epoch
+                && v.observed_epoch == current
+                && v.pending_repairs == todo,
+        Option::None => false,
+    }
+}
+
+pub fn main() -> u64 {
+    let seed = ReconcileState { desired_epoch: 7, observed_epoch: 3, pending_repairs: 8 };
+    if !at(seed, 0, 3, 8)
+        || !at(seed, 3, 6, 5)
+        || !at(seed, 4, 7, 4)
+        || !at(seed, 12, 7, 0)
+        || forecast(seed, 65537).is_some()
+    {
+        return 1;
+    }
+    let end = ReconcileState {
+        desired_epoch: u64::MAX,
+        observed_epoch: u64::MAX -% 1,
+        pending_repairs: 1,
+    };
+    if !at(end, 2, u64::MAX, 0) {
+        return 2;
+    }
+    let stale = ReconcileState { desired_epoch: 1, observed_epoch: 2, pending_repairs: 3 };
+    if forecast(stale, 1).is_some() {
+        return 3;
+    }
+    let v = run_control_reconciler[u64](298, 42);
+    if v.desired_epoch == 298 && v.pending_repairs == 0 {
+        v.observed_epoch
+    } else {
+        4
+    }
+}

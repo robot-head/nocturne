@@ -1,0 +1,47 @@
+// Epochs and outstanding work are copyable observations. No execution
+// lease, device grant or sleeping job can be captured by a clock tick.
+pub copy struct ReconcileState {
+    pub desired_epoch: u64,
+    pub observed_epoch: u64,
+    pub pending_repairs: u32,
+}
+
+fn tick(cur: ReconcileState) -> ReconcileState {
+    let next_obs = if cur.observed_epoch < cur.desired_epoch {
+        cur.observed_epoch +% 1
+    } else {
+        cur.observed_epoch
+    };
+    ReconcileState {
+        desired_epoch: cur.desired_epoch,
+        observed_epoch: next_obs,
+        pending_repairs: cur.pending_repairs -| 1,
+    }
+}
+
+fn steps[k: clock](s: ReconcileState, ticks: u64) -> ReconcileState {
+    guarded_fix[k](s, ticks, |prior: Later[k, ReconcileState]| tick(force_tick[k](prior)))
+}
+
+pub fn run_control_reconciler[k: clock](desired_epoch: u64, horizon_ticks: u64) -> ReconcileState {
+    let seed = ReconcileState {
+        desired_epoch,
+        observed_epoch: 0,
+        pending_repairs: wrapping_u32(desired_epoch & 255),
+    };
+    guarded_fix[k](
+        seed,
+        horizon_ticks,
+        |prior: Later[k, ReconcileState]| tick(force_tick[k](prior)),
+    )
+}
+
+// The supervisor supplies actual pending work and the last durable epoch.
+// A zero horizon observes without spending a tick. Split large plans over
+// multiple calls to bound each scheduling turn.
+pub fn forecast(s: ReconcileState, horizon: u64) -> Option[ReconcileState] {
+    if s.observed_epoch > s.desired_epoch || horizon > 65536 {
+        return Option::None;
+    }
+    Option::Some(steps[u64](s, horizon))
+}
