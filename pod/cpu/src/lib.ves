@@ -1,0 +1,204 @@
+// Resumable RV64 word tasks. Guest code is a read-only slice. Its only
+// mutable data is a private 4 KiB page, including the architectural state.
+// No kernel pointers, host system calls or shared machine context.
+const START: u64 = 0x400080;
+const TOP: u64 = 0x800000;
+const WORDS: u64 = 512;
+const REGS: u64 = 6;
+const STACK: u64 = 38;
+const SIGN: u64 = 0x8000000000000000;
+const TRAP: u64 = 3;
+const EXIT: u64 = 2;
+const MORE: u64 = 1;
+
+fn get(in s: Slice[u64], word: u64) -> u64 {
+    s.try_get(word).unwrap_or(0)
+}
+
+fn put(inout s: Slice[u64], word: u64, value: u64) {
+    let _ok = s.try_set(word, value);
+}
+
+fn sign_extend(value: u64, top: u64) -> u64 {
+    (value ^ top) -% top
+}
+
+fn stack_index(addr: u64) -> Option[u64] {
+    if addr >= TOP || addr < TOP -% (WORDS -% STACK) *% 8 || (addr & 7) != 0 {
+        return Option::None;
+    }
+    Option::Some(WORDS -% ((TOP -% addr) >>% 3))
+}
+
+fn branch(f: u64, a: u64, b: u64) -> Option[bool] {
+    match f {
+        0 => Option::Some(a == b),
+        1 => Option::Some(a != b),
+        4 => Option::Some((a ^ SIGN) < (b ^ SIGN)),
+        5 => Option::Some((a ^ SIGN) >= (b ^ SIGN)),
+        6 => Option::Some(a < b),
+        7 => Option::Some(a >= b),
+        _ => Option::None,
+    }
+}
+
+fn shift(a: u64, b: u64, signed: bool) -> u64 {
+    let invert = if signed && a >= SIGN { u64::MAX } else { 0u64 };
+    wrapping_shr_u64(a ^ invert, wrapping_u32(b & 63)) ^ invert
+}
+
+fn arithmetic(op: u64, f: u64, high: u64, a: u64, right: u64, imm: u64) -> Option[u64] {
+    let literal = op == 0x13;
+    let b = if literal { imm } else { right };
+    // Immediate shifts use bit 25 as part of the six-bit count.
+    if literal {
+        let mode = high >>% 1;
+        if (f == 1 && mode != 0) || (f == 5 && mode != 0 && mode != 16) {
+            return Option::None;
+        }
+    } else if high != 0 && (high != 32 || (f != 0 && f != 5)) {
+        return Option::None;
+    }
+    match f {
+        0 => Option::Some(
+            if !literal && high == 32 {
+                a -% b
+            } else {
+                a +% b
+            }
+        ),
+        1 => Option::Some(wrapping_shl_u64(a, wrapping_u32(b & 63))),
+        2 => Option::Some(if (a ^ SIGN) < (b ^ SIGN) { 1 } else { 0 }),
+        3 => Option::Some(if a < b { 1 } else { 0 }),
+        4 => Option::Some(a ^ b),
+        5 => Option::Some(shift(a, b, (high & 32) != 0)),
+        6 => Option::Some(a | b),
+        _ => Option::Some(a & b),
+    }
+}
+
+fn call(inout s: Slice[u64]) -> u64 {
+    let service = get(in s, REGS +% 17);
+    let first = get(in s, REGS +% 10);
+    if service == 93 {
+        put(inout s, 3, first & 255);
+        return EXIT;
+    }
+    // Verified Vesper's closed u64 entry writes exactly one result word.
+    if service != 64 || first != 1 || get(in s, REGS +% 12) != 8 || get(in s, 4) != 0 {
+        return TRAP;
+    }
+    let Option::Some(at) = stack_index(get(in s, REGS +% 11)) else {
+        return TRAP;
+    };
+    let result = get(in s, at);
+    put(inout s, 4, 1);
+    put(inout s, 5, result);
+    put(inout s, REGS +% 10, 8);
+    MORE
+}
+
+fn execute(ins: u64, pc: u64, inout s: Slice[u64]) -> u64 {
+    let op = ins & 127;
+    let rd = (ins >>% 7) & 31;
+    let f = (ins >>% 12) & 7;
+    let a = get(in s, REGS +% ((ins >>% 15) & 31));
+    let b = get(in s, REGS +% ((ins >>% 20) & 31));
+    let high = ins >>% 25;
+    let imm = sign_extend(ins >>% 20, 0x800);
+    let mut next = pc +% 4;
+    let mut value = 0u64;
+    let mut store = true;
+    if op == 0x13 || op == 0x33 {
+        let Option::Some(v) = arithmetic(op, f, high, a, b, imm) else {
+            return TRAP;
+        };
+        value = v;
+    } else if op == 0x37 || op == 0x17 {
+        value = sign_extend(ins & 0xfffff000, 0x80000000);
+        if op == 0x17 {
+            value = pc +% value;
+        }
+    } else if op == 3 && f == 3 {
+        let Option::Some(at) = stack_index(a +% imm) else {
+            return TRAP;
+        };
+        value = get(in s, at);
+    } else if op == 0x23 && f == 3 {
+        let disp = sign_extend((high <<% 5) | rd, 0x800);
+        let Option::Some(at) = stack_index(a +% disp) else {
+            return TRAP;
+        };
+        put(inout s, at, b);
+        store = false;
+    } else if op == 0x63 {
+        let Option::Some(taken) = branch(f, a, b) else {
+            return TRAP;
+        };
+        if taken {
+            let offset = ((high & 64) <<% 6) | ((rd & 1) <<% 11) | ((high & 63) <<% 5) | (rd & 30);
+            next = pc +% sign_extend(offset, 0x1000);
+        }
+        store = false;
+    } else if op == 0x67 && f == 0 {
+        value = next;
+        next = (a +% imm) & 0xfffffffffffffffe;
+    } else if op == 0x6f {
+        let offset = ((ins >>% 31) <<% 20)
+            | (ins & 0xff000)
+            | ((ins >>% 9) & 0x800)
+            | ((ins >>% 20) & 0x7fe);
+        value = next;
+        next = pc +% sign_extend(offset, 0x100000);
+    } else if ins == 0x73 {
+        let result = call(inout s);
+        if result != MORE {
+            return result;
+        }
+        store = false;
+    } else {
+        return TRAP;
+    }
+    if (next & 3) != 0 {
+        return TRAP;
+    }
+    if store && rd != 0 {
+        put(inout s, REGS +% rd, value);
+    }
+    put(inout s, 0, next);
+    MORE
+}
+
+pub fn resume(in code: Slice[u8], inout state: Slice[u64], budget: u64) -> u64 {
+    if code.is_empty()
+        || code.len() > 61440
+        || (code.len() & 3) != 0
+        || state.len() != WORDS
+        || budget == 0
+        || budget > 65536
+        || get(in state, 2) != MORE
+        || get(in state, REGS) != 0
+        || get(in state, 4) > 1
+        || get(in state, 1) > u64::MAX -% budget
+    {
+        return 0;
+    }
+    let mut ticks = get(in state, 1);
+    for _i in 0..budget {
+        let pc = get(in state, 0);
+        let offset = pc -% START;
+        if (offset & 3) != 0 || offset >= code.len() {
+            put(inout state, 2, TRAP);
+            return TRAP;
+        }
+        let ins = code.try_read_u32_le(offset).unwrap_or(0) :> u64;
+        let result = execute(ins, pc, inout state);
+        ticks = ticks +% 1;
+        put(inout state, 1, ticks);
+        if result != MORE {
+            put(inout state, 2, result);
+            return result;
+        }
+    }
+    MORE
+}

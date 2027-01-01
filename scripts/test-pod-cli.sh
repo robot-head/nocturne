@@ -22,3 +22,20 @@ bin/pod "$pod" --admin revoke 42
 test "$(bin/pod "$pod" --admin recover 42)" = revoked
 bin/pod "$pod" --admin collect
 echo "pod loss and recovery passed"
+job=$(bin/pod "$pod" --admin start 73 1 <pod/examples/sum.ves)
+active=$(bin/pod "$pod" step "$job" --budget 24 | python3 -c 'import json, sys; print(json.load(sys.stdin)["lease"])')
+moved=$(bin/pod "$pod" move "$active" 2)
+bin/pod "$pod" record "$moved" "$temp/debug" --budget 1024 <pod/examples/sum.ves > "$temp/final"
+python3 - "$temp" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+from chronicle import Trace
+folder = Path(sys.argv[1])
+result = json.loads((folder/"final").read_bytes())
+trace = Trace.load(Path("pod/examples/sum.ves").read_bytes(), (folder/"debug").read_bytes(),
+                   bytes.fromhex(result["trace"]))
+assert not trace.assertions() and trace.events[0].capsule == 2
+assert result["frame"]["word"] == 42 and result["frame"]["status"] == 2
+print(f"migrated Vesper word task used {result['frame']['ticks']} instructions")
+PY

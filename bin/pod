@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -37,9 +38,16 @@ def main():
     actions = cli.add_subparsers(required=True, dest="op")
     actions.add_parser("new").add_argument("--nodes", type=int, default=2)
     actions.add_parser("collect")
-    create = actions.add_parser("create")
-    create.add_argument("group", type=int)
-    create.add_argument("owner", type=int)
+    for name in ("create", "start"):
+        create = actions.add_parser(name)
+        create.add_argument("group", type=int)
+        create.add_argument("owner", type=int)
+    for name in ("step", "record"):
+        step = actions.add_parser(name)
+        step.add_argument("lease", type=parse)
+        step.add_argument("--budget", type=int, default=256)
+        if name == "record":
+            step.add_argument("output", type=Path, help="new trace path, matching source from stdin")
     for name in ("inspect", "recover", "revoke"):
         actions.add_parser(name).add_argument("group", type=int)
     for name in ("read", "save", "move", "replicate"):
@@ -58,6 +66,27 @@ def main():
     with Pod(args.path, wallet) as pod:
         if args.op == "create":
             print(token(pod.create(args.group, args.owner, pages())))
+        elif args.op == "start":
+            from pod_cpu import Task
+            source = sys.stdin.buffer.read((1 << 18)+1)
+            print(token(pod.create(args.group, args.owner, Task.compile(source).encode())))
+        elif args.op in ("step", "record"):
+            from pod_cpu import Task, advance
+            root = None
+            if args.op == "step":
+                lease, frame = advance(pod, args.lease, args.budget)
+            else:
+                source = sys.stdin.buffer.read((1 << 18)+1)
+                task = Task.restore(pod.load(args.lease))
+                new, (packet, tag) = task.chronicle(source, args.lease.owner, args.budget)
+                fd = os.open(args.output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(packet)
+                    f.flush()
+                    os.fsync(f.fileno())
+                lease = pod.save(args.lease, new.encode())
+                frame, root = new.frame(), tag.hex()
+            print(json.dumps(dict(lease=token(lease), frame=asdict(frame), trace=root)))
         elif args.op == "inspect":
             print(json.dumps(asdict(pod.inspect(args.group)), sort_keys=True))
         elif args.op == "recover":

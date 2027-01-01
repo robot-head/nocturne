@@ -1,0 +1,12 @@
+fn sum(n: u64) -> u64 {
+    let mut total = 0u64;
+    for i in 0..n {
+        total = total +% i;
+    }
+    total
+}
+
+pub fn main() -> u64 {
+    let a = sum(7);
+    a +% sum(7)
+}

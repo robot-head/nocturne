@@ -19,4 +19,8 @@ native_package tests/pod-ledger
 python3 scripts/test_pod_ledger.py
 python3 scripts/test_pod_storage.py
 python3 scripts/test_pod.py
+check_package pod/cpu
+check_package tests/pod-cpu
+native_package tests/pod-cpu
+python3 scripts/test_pod_cpu.py
 sh scripts/test-pod-cli.sh

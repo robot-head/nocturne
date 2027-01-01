@@ -111,3 +111,29 @@ new exclusive mount has succeeded. A live provider error leaves the
 range quarantined. A physical fabric would need independently verified
 remote invalidation, drain and hart receipts. The suite exercises all
 ten interruption points, including abrupt process exits without cleanup.
+
+## Moving a running task
+
+The [word task interpreter](cpu/) can suspend between RV64 instructions.
+Code is read-only. Registers, execution status, the result word and
+the private stack occupy a separate 4 KiB page. The software profile
+accepts the integer operations, aligned stack loads and stores, branches
+and jumps used by the supplied Vesper program. It captures the verified
+entry point's one eight-byte output and exit locally. Other system calls,
+misaligned memory, unsupported instructions and invalid PCs trap.
+
+~~~sh
+job=$(bin/pod my-pod --admin start 73 1 <pod/examples/sum.ves)
+job=$(bin/pod my-pod step "$job" --budget 24 | python3 -c 'import json,sys; print(json.load(sys.stdin)["lease"])')
+job=$(bin/pod my-pod move "$job" 2)
+bin/pod my-pod record "$job" task.ncr --budget 1024 <pod/examples/sum.ves
+~~~
+
+`start` invokes Vesper's verified RV64 code generator on a standalone
+source. `step` takes up to 65,536 instructions. `record` takes up to
+1,024 and writes a new private Chronicle trace plus its root in the
+JSON result. Tick one is the starting context. Each following write
+contains all changes from one instruction. An assertion marks a trap.
+The test compares the result with user-mode QEMU and checks the entire
+final state against an uninterrupted run. A raw page import has no code
+provenance. Every task runs as interpreted data under the same bounds.
