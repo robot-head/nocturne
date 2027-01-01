@@ -1,0 +1,11 @@
+[package]
+name = "@nocturne/input"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Ffi[SeatPipe]"]
+
+[vsys.seatpipe]
+path = "src/seatpipe.vsys"
+
+[dependencies]
+"@nocturne/seat" = { version = "^0.1", path = "../seat" }

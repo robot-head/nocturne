@@ -1,0 +1,6 @@
+sys module seatpipe capability SeatPipe;
+
+link system "c";
+
+fn getchar() -> i32;
+fn write(fd: i32, @len_elems(size) in data: *const [u8], size: usize) -> i64;

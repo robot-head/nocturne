@@ -1,0 +1,100 @@
+// This queue is a private endpoint of the display server. Clients can
+// only supply the sender identity of a software event via their channel.
+// A document never enters this process. The driver only sees a revision.
+use @nocturne/seat::{
+    Document,
+    Focus,
+    Seat,
+    focus,
+    lock,
+    open,
+    physical,
+    redeem,
+    revoke,
+    software,
+    unlock,
+    xray,
+};
+use sys::seatpipe::{getchar, write};
+
+const FOCUS: u64 = 1;
+const REVOKE: u64 = 2;
+const INJECT: u64 = 3;
+const GESTURE: u64 = 4;
+const LOCK: u64 = 5;
+const CONFIRM: u64 = 6;
+const DISPLAY: u64 = 1;
+
+fn receive() -> Option[u64] eff [Ffi[SeatPipe]] {
+    let mut value = 0u64;
+    for i in 0..8 {
+        let byte = getchar();
+        if byte < 0 {
+            return Option::None;
+        }
+        value = value | ((byte as% u64) <<% (i *% 8));
+    }
+    Option::Some(value)
+}
+
+fn act(inout s: Seat, in packet: [u64; 10]) -> bool {
+    let operation = packet[0];
+    let target = Focus { domain: packet[1], serial: packet[2] };
+    if operation == FOCUS {
+        return focus(inout s, target);
+    }
+    if operation == REVOKE {
+        revoke(inout s, target);
+        return true;
+    }
+    if operation == INJECT {
+        return software(in s, packet[3], target);
+    }
+    if operation == LOCK {
+        lock(inout s);
+        return true;
+    }
+    if operation == CONFIRM {
+        return unlock(inout s, packet[3], packet[4]);
+    }
+    if operation != GESTURE {
+        return false;
+    }
+    let source = Focus { domain: packet[6], serial: packet[7] };
+    let doc = Document { source, version: packet[8], drag: packet[9] == 1 };
+    match physical(inout s, DISPLAY, packet[3], packet[4], packet[5]) {
+        Option::None => false,
+        Option::Some(v) => redeem(inout s, sink v, doc, target),
+    }
+}
+
+pub fn main() -> u64 eff [Ffi[SeatPipe]] {
+    let mut s = match open(1, DISPLAY) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 1;
+        },
+    };
+    for _ in 0..16777216 {
+        let mut packet = [0u64; 10];
+        for i in 0..10 {
+            packet[i] = match receive() {
+                Option::Some(v) => v,
+                Option::None => {
+                    return if i == 0 { 0 } else { 2 };
+                },
+            };
+        }
+        if packet[0] < FOCUS || packet[0] > CONFIRM || packet[9] > 1 {
+            return 3;
+        }
+        let result = act(inout s, in packet);
+        let ok = if result { 1u8 } else { 0u8 };
+        let active = if xray(in s) { 2u8 } else { 0u8 };
+        let response = [ok | active];
+        if write(1, in response[0..1]) != 1 {
+            return 4;
+        }
+    }
+    0
+}

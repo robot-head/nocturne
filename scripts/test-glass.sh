@@ -32,3 +32,5 @@ python3 scripts/test_glass_render.py
 check_package vesperglass/layout
 replay_package tests/layout
 python3 scripts/test_glass_layout.py
+check_package vesperglass/input
+python3 scripts/test_glass_input.py
