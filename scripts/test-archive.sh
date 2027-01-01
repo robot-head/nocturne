@@ -15,3 +15,4 @@ replay_package tests/digest
 python3 scripts/test_castore_hash.py
 check_package astral/index
 replay_package tests/index
+python3 scripts/test_castore.py
