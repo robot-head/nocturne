@@ -1,0 +1,136 @@
+// §7.1 and §7.3. Rights are checked against a trusted wallet supplied
+// by the host. Projection cannot mint a directory or change its identity.
+pub const LOOKUP: u64 = 1;
+pub const READ: u64 = 2;
+pub const CREATE: u64 = 4;
+pub const TRUNCATE: u64 = 8;
+pub const UNLINK: u64 = 16;
+pub const NETWORK: u64 = 32;
+pub const SYSSTAT: u64 = 64;
+pub const TRACE: u64 = 128;
+pub const STORE: u64 = 256;
+pub const ADMIN: u64 = 512;
+pub const POD: u64 = 1024;
+pub const KEY: u64 = 2048;
+pub const GRAFT: u64 = 4096;
+const DIRECTORY: u64 = 31;
+const ALL: u64 = 8191;
+
+pub ghost struct ShillRights {
+    lookup: bool,
+    read: bool,
+    write: bool,
+    unlink: bool,
+}
+
+affine + pinned struct DirCap {
+    volume: u64,
+    directory: Option[u64],
+    mask: u64,
+}
+
+affine + pinned struct CapWallet {
+    cwd: DirCap,
+    services: u64,
+}
+
+fn narrowed(in parent: CapWallet, subset: u64) -> Option[CapWallet] {
+    let want = subset & DIRECTORY;
+    let services = subset & ~DIRECTORY;
+    if (want & parent.cwd.mask) != want || (services & parent.services) != services {
+        return Option::None;
+    }
+    let cwd = if want == 0 {
+        DirCap { volume: 0, directory: Option::None, mask: 0 }
+    } else {
+        DirCap { volume: parent.cwd.volume, directory: parent.cwd.directory, mask: want }
+    };
+    Option::Some(CapWallet { cwd, services })
+}
+
+fn valid(mask: u64) -> bool {
+    mask <= ALL && ((mask & DIRECTORY) == 0 || (mask & LOOKUP) != 0)
+}
+
+fn includes(grant: u64, need: u64) -> bool {
+    (grant & need) == need
+}
+
+// Directory ID zero denotes the physical root. A service-only wallet
+// can be checked without constructing a DirCap. All masks come from the
+// invocation record, never from a flag-like directory entry.
+pub fn project(volume: u64, directory: u64, parent: u64, ask: u64, ceiling: u64, need: u64) -> u64 {
+    if !valid(parent) || !valid(ask) || !includes(ceiling, ask) || !includes(ask, need) {
+        return 0;
+    }
+    if (parent & DIRECTORY) == 0 {
+        return if includes(parent, ask) { 1 } else { 0 };
+    }
+    if volume == 0 || directory == 0 {
+        return 0;
+    }
+    // Native export ABI v2 uses the checked scalar representation.
+    // Vesh's typed caller supplies a sentinel-packed NonRootDirId.
+    let key = Option::Some(directory);
+    let grant = CapWallet {
+        cwd: DirCap { volume, directory: key, mask: parent & DIRECTORY },
+        services: parent & ~DIRECTORY,
+    };
+    match narrowed(in grant, ask) {
+        Option::Some(child) => {
+            let bound = if (ask & DIRECTORY) == 0 {
+                child.cwd.directory.is_none() && child.cwd.volume == 0
+            } else {
+                child.cwd.directory.unwrap_or(0) == directory && child.cwd.volume == volume
+            };
+            if bound && (child.cwd.mask | child.services) == ask {
+                1
+            } else {
+                0
+            }
+        },
+        Option::None => 0,
+    }
+}
+
+fn segment(in raw: Slice[u8], start: u64, end: u64) -> bool {
+    let length = end -% start;
+    if length == 0 || length > 40 {
+        return false;
+    }
+    if raw.try_get(start).unwrap_or(0) != 46 {
+        return true;
+    }
+    length != 1 && (length != 2 || raw.try_get(start +% 1).unwrap_or(0) != 46)
+}
+
+// One relative projection. Leading "./" is syntactic, and an empty
+// projection is always invalid. The directory itself is a separate type.
+pub fn path_depth(in raw: Slice[u8]) -> u64 {
+    if raw.is_empty() || raw.len() > 1272 {
+        return 0;
+    }
+    let mut start = if raw.try_get(0).unwrap_or(0) == 46 && raw.try_get(1).unwrap_or(0) == 47 {
+        2u64
+    } else {
+        0u64
+    };
+    let mut parts = 0u64;
+    for i in start..raw.len() {
+        let b = raw.try_get(i).unwrap_or(0);
+        if b == 0 {
+            return 0;
+        }
+        if b == 47 {
+            if !segment(in raw, start, i) {
+                return 0;
+            }
+            parts = parts +% 1;
+            start = i +% 1;
+        }
+    }
+    if parts >= 31 || !segment(in raw, start, raw.len()) {
+        return 0;
+    }
+    parts +% 1
+}
