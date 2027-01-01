@@ -1,0 +1,180 @@
+// The volume service owns the validated, immutable Oxbow root. The
+// consumer receives only descriptors for descendants of a granted
+// non-root directory. A descriptor is relative to this snapshot.
+const COUNT: u64 = 31;
+const WIDTH: u64 = 32;
+const DIRECTORY: u8 = 8;
+const SEARCHABLE: u8 = 13;
+
+copy struct Node {
+    inode: u64,
+    parent: u64,
+    slot: u64,
+    size: u32,
+    mode: u8,
+}
+
+struct Sorted {
+    nodes: [Node; 31],
+    count: u64,
+}
+
+wire struct DirEntryWire {
+    inode: u64le,
+    parent: u64le,
+    slot: u32le,
+    depth: u32le,
+    size: u32le,
+    mode: u32le,
+}
+
+fn row(slot: u64) -> u64 {
+    (slot +% 1) *% 128
+}
+
+fn name_before(in root: Slice[u8], x: u64, y: u64) -> bool {
+    let a = row(x);
+    let b = row(y);
+    let left = widen_u64(root.try_get(a +% 21).unwrap_or(0));
+    let right = widen_u64(root.try_get(b +% 21).unwrap_or(0));
+    for i in 0u64..40u64 {
+        if i >= left || i >= right {
+            return left < right;
+        }
+        let first = root.try_get(a +% 24 +% i).unwrap_or(0);
+        let second = root.try_get(b +% 24 +% i).unwrap_or(0);
+        if first != second {
+            return first < second;
+        }
+    }
+    false
+}
+
+fn set_node(inout data: Slice[Node], i: u64, n: Node) -> bool eff [] {
+    data.try_set(i, n)
+}
+
+fn set_index(inout data: Slice[u64], i: u64, v: u64) -> bool eff [] {
+    data.try_set(i, v)
+}
+
+fn sort_index(in root: Slice[u8], inout index: Sorted, directory: u64) -> bool eff [] {
+    let mut allowed = false;
+    for slot in 0..COUNT {
+        let at = row(slot);
+        let inode = root.try_read_u64_le(at).unwrap_or(0);
+        if inode != 0 {
+            let n = Node {
+                inode,
+                parent: root.try_read_u64_le(at +% 8).unwrap_or(0),
+                slot,
+                size: root.try_read_u32_le(at +% 16).unwrap_or(0),
+                mode: root.try_get(at +% 20).unwrap_or(0),
+            };
+            if inode == directory {
+                allowed = (n.mode & SEARCHABLE) == SEARCHABLE;
+            }
+            let mut j = index.count;
+            if j >= COUNT {
+                return false;
+            }
+            while j > 0 {
+                let prior = index.nodes[0..31].try_get(j -% 1).unwrap_or(n);
+                if prior.parent < n.parent
+                    || (prior.parent == n.parent && !name_before(in root, slot, prior.slot))
+                {
+                    break;
+                }
+                if !set_node(inout index.nodes[0..31], j, prior) {
+                    return false;
+                }
+                j = j -% 1;
+            }
+            if !set_node(inout index.nodes[0..31], j, n) {
+                return false;
+            }
+            index.count = index.count +% 1;
+        }
+    }
+    allowed
+}
+
+copy struct Visit {
+    node: Node,
+    depth: u64,
+}
+
+// A bounded DFS uses at most one cursor per directory. At most 31
+// descents and 31 ascents are possible in a checked root. No recursion,
+// per-row allocation or mutable references across a yield.
+gen fn descendants(in sorted: Sorted, directory: u64, limit: u64) -> Visit {
+    let mut path = [0u64; 32];
+    let mut next = [0u64; 32];
+    path[0] = directory;
+    let mut level = 0u64;
+    for _ in 0u64..64u64 {
+        let mut i = next[0..32].try_get(level).unwrap_or(COUNT);
+        let parent = path[0..32].try_get(level).unwrap_or(0);
+        while i < sorted.count
+            && sorted.nodes[0..31].try_get(i).unwrap_or(sorted.nodes[0]).parent < parent
+        {
+            i = i +% 1;
+        }
+        if i >= sorted.count
+            || sorted.nodes[0..31].try_get(i).unwrap_or(sorted.nodes[0]).parent != parent
+        {
+            if level == 0 {
+                break;
+            }
+            level = level -% 1;
+        } else {
+            let n = sorted.nodes[0..31].try_get(i).unwrap_or(sorted.nodes[0]);
+            let _step = set_index(inout next[0..32], level, i +% 1);
+            let depth = level +% 1;
+            yield Visit { node: n, depth };
+            if depth < limit && (n.mode & DIRECTORY) != 0 && (n.mode & SEARCHABLE) == SEARCHABLE {
+                level = depth;
+                let _descend = set_index(inout path[0..32], level, n.inode);
+                let _reset = set_index(inout next[0..32], level, 0);
+            }
+        }
+    }
+}
+
+gen fn walk(in sorted: Sorted, directory: u64, limit: u64) -> Visit {
+    yield from descendants(in sorted, directory, limit);
+}
+
+// Encoded result is 1 + length. Zero denotes a denied lookup.
+pub fn entries(in root: Slice[u8], directory: u64, limit: u64, inout outbox: Slice[u8]) -> u64
+    eff [] {
+    if root.len() != 4096
+        || directory <= 1
+        || limit == 0
+        || limit > COUNT
+        || outbox.len() < COUNT *% WIDTH
+    {
+        return 0;
+    }
+    let empty = Node { inode: 0, parent: 0, slot: 0, size: 0, mode: 0 };
+    let mut sorted = Sorted { nodes: [empty; 31], count: 0 };
+    if !sort_index(in root, inout sorted, directory) {
+        return 0;
+    }
+    let mut count = 0u64;
+    for visit in walk(in sorted, directory, limit) {
+        let at = count *% WIDTH;
+        if count >= COUNT
+            || !outbox.try_write_u64_le(at, visit.node.inode)
+            || !outbox.try_write_u64_le(at +% 8, visit.node.parent)
+            || !outbox.try_write_u32_le(at +% 16, visit.node.slot as% u32)
+            || !outbox.try_write_u32_le(at +% 20, visit.depth as% u32)
+            || !outbox.try_write_u32_le(at +% 24, visit.node.size)
+            || !outbox.try_write_u32_le(at +% 28, widen_u32(visit.node.mode))
+        {
+            return 0;
+        }
+        count = count +% 1;
+    }
+    count +% 1
+}

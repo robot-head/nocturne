@@ -46,3 +46,18 @@ Run `sh scripts/test-prism.sh` with Vesper and Lean 4. The suite checks
 the empty effect row and ThreadCap with compile failures. It compares
 every isolated parser to the shared decoder, then links all 24 targets
 into a native replay with valid and truncated messages.
+
+## Directory stages
+
+The trusted volume service runs the [directory generator](files/src/lib.ves)
+on a frozen, validated Oxbow root. A non-root grant selects the subtree.
+It uses an explicit bounded cursor for each directory and emits descriptors
+in bytewise preorder. It skips recursion into directories without search
+and list permission. Names are resolved on that same snapshot.
+
+The [file adapter](../scripts/prism_files.py) receives only the projected
+source and destination wallets. Moves and clones stay on one Oxbow mount.
+Removal requires a private layer. A glob is one typed argument. No matched
+name can become an option. Scrub clears one staging page at a time, with
+a fixed-work readback reduction. Neither a private clear nor an unlink
+can erase earlier checkpoints, other clones or physical media.

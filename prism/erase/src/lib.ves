@@ -1,0 +1,17 @@
+// Work depends on public page size only. Read back every cleared byte
+// and report a failed write only after the full reduction.
+fn accumulate(difference: u8, readback: u8) -> u8 eff [ConstTime @== 1] {
+    difference | readback
+}
+
+pub fn wipe(inout page: Slice[u8]) -> u64 {
+    if page.len() != 4096 {
+        return 0;
+    }
+    page.fill(0);
+    let mut difference = 0u8;
+    for i in 0u64..4096u64 {
+        difference = accumulate(difference, page.try_get(i).unwrap_or(255));
+    }
+    if difference == 0 { 4096 } else { 0 }
+}

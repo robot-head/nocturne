@@ -23,3 +23,9 @@ python3 scripts/test_schema.py --replay "$scratch/targets"
 check_package "$scratch/targets/replay"
 native_package "$scratch/targets/replay"
 "${VESPER_LEAN:-lean}" "$scratch/targets/Prism.lean"
+check_package prism/files
+check_package prism/erase
+check_package tests/entries
+test "$("$vesper" jit tests/entries)" = 42
+native_package tests/entries
+python3 scripts/test_files.py

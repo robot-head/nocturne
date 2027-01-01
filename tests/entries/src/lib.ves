@@ -1,0 +1,56 @@
+use @nocturne/prism-erase::wipe;
+use @nocturne/prism-files::entries;
+
+fn entry(inout root: Slice[u8], id: u64, parent: u64, name: u8, mode: u8) -> bool {
+    let at = (id -% 1) *% 128;
+    root.try_write_u64_le(at, id)
+        && root.try_write_u64_le(at +% 8, parent)
+        && root.try_set(at +% 20, mode)
+        && root.try_set(at +% 21, 1)
+        && root.try_set(at +% 24, name)
+}
+
+fn test(inout root: Slice[u8], inout slots: Slice[u8]) -> i64 {
+    // home/{b,a/{d,c},z/{private}}, other. z is not searchable.
+    if !entry(inout root, 2, 1, 104, 15)
+        || !entry(inout root, 3, 2, 98, 3)
+        || !entry(inout root, 4, 2, 97, 15)
+        || !entry(inout root, 5, 4, 100, 3)
+        || !entry(inout root, 6, 4, 99, 3)
+        || !entry(inout root, 7, 2, 122, 11)
+        || !entry(inout root, 8, 7, 112, 3)
+        || !entry(inout root, 9, 1, 111, 3)
+    {
+        return 1;
+    }
+    if entries(in root, 1, 31, inout slots) != 0
+        || entries(in root, 7, 31, inout slots) != 0
+        || entries(in root, 2, 1, inout slots) != 4
+        || slots.try_read_u64_le(0).unwrap_or(0) != 4
+        || slots.try_read_u64_le(32).unwrap_or(0) != 3
+        || slots.try_read_u64_le(64).unwrap_or(0) != 7
+    {
+        return 2;
+    }
+    if entries(in root, 2, 31, inout slots) != 6
+        || slots.try_read_u64_le(0).unwrap_or(0) != 4
+        || slots.try_read_u64_le(32).unwrap_or(0) != 6
+        || slots.try_read_u64_le(64).unwrap_or(0) != 5
+        || slots.try_read_u64_le(96).unwrap_or(0) != 3
+        || slots.try_read_u64_le(128).unwrap_or(0) != 7
+        || slots.try_read_u32_le(52).unwrap_or(0) != 2
+    {
+        return 3;
+    }
+    42
+}
+
+fn main() -> i64 {
+    let mut root = [0u8; 4096];
+    root[1022] = 255;
+    if wipe(inout root[0..4096]) != 4096 || root[1022] != 0 {
+        return 4;
+    }
+    let mut slots = [0u8; 992];
+    test(inout root[0..4096], inout slots[0..992])
+}
