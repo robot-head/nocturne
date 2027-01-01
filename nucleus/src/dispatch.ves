@@ -1,0 +1,16 @@
+// Forge output from scripts/forge.py. Edit nucleus/forge/data and regenerate.
+fn pick(word: u64, tag: u64, other: u64) -> u64 {
+    if word == tag { tag } else { other }
+}
+
+pub fn dispatch(__forge_local_0: u64) -> u64 {
+    pick(
+        __forge_local_0,
+        1,
+        pick(
+            __forge_local_0,
+            2,
+            pick(__forge_local_0, 3, pick(__forge_local_0, 4, pick(__forge_local_0, 5, 0))),
+        ),
+    )
+}

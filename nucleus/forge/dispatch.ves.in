@@ -1,0 +1,8 @@
+fn pick(word: u64, tag: u64, other: u64) -> u64 {
+    if word == tag { tag } else { other }
+}
+
+#[wasm_macro(entry = "dispatch")]
+macro syscall($word: expr) -> expr;
+
+fn dispatch(word: u64) -> u64 { syscall!(word) }

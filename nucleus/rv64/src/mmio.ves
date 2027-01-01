@@ -1,0 +1,47 @@
+// Forge output from scripts/forge.py. Edit nucleus/forge/data and regenerate.
+// read-only
+pub const MAGIC: u64 = 0;
+// read-only
+pub const VERSION: u64 = 4;
+// read-only
+pub const DEVICE_ID: u64 = 8;
+// read-only
+pub const DEVICE_FEATURES: u64 = 16;
+// write-only
+pub const DEVICE_FEATURES_SEL: u64 = 20;
+// write-only
+pub const DRIVER_FEATURES: u64 = 32;
+// write-only
+pub const DRIVER_FEATURES_SEL: u64 = 36;
+// write-only
+pub const QUEUE_SEL: u64 = 48;
+// read-only
+pub const QUEUE_NUM_MAX: u64 = 52;
+// write-only
+pub const QUEUE_NUM: u64 = 56;
+// read-write
+pub const QUEUE_READY: u64 = 68;
+// write-only
+pub const QUEUE_NOTIFY: u64 = 80;
+// read-only
+pub const INTERRUPT_STATUS: u64 = 96;
+// write-only
+pub const INTERRUPT_ACK: u64 = 100;
+// read-write
+pub const DEVICE_STATUS: u64 = 112;
+// write-only
+pub const QUEUE_DESC_LOW: u64 = 128;
+// write-only
+pub const QUEUE_DESC_HIGH: u64 = 132;
+// write-only
+pub const QUEUE_AVAIL_LOW: u64 = 144;
+// write-only
+pub const QUEUE_AVAIL_HIGH: u64 = 148;
+// write-only
+pub const QUEUE_USED_LOW: u64 = 160;
+// write-only
+pub const QUEUE_USED_HIGH: u64 = 164;
+// read-only
+pub const CAPACITY_LOW: u64 = 256;
+// read-only
+pub const CAPACITY_HIGH: u64 = 260;

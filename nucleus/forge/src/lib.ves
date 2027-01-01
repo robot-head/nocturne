@@ -1,0 +1,109 @@
+// §5.1. One prebuilt, import-free component. The only dynamic input is
+// Forge's entry name. Both tables are frozen into this component.
+fn matches(in data: Slice[u8], pos: u64, in token: Slice[u8]) -> bool {
+    if pos > data.len() || token.len() > data.len() -% pos {
+        return false;
+    }
+    let mut i = 0u64;
+    while i < token.len() {
+        if data.try_get(pos +% i) != token.try_get(i) {
+            return false;
+        }
+        i = i +% 1;
+    }
+    true
+}
+
+// Only pass bounded canonical decimal tokens across the quotation boundary.
+fn digits(in data: Slice[u8], pos: u64, end: u8) -> Option[u64] {
+    let mut p = pos;
+    while p < data.len() {
+        let b = data.try_get(p).unwrap_or(0);
+        if b == end && p != pos {
+            return Option::Some(p);
+        }
+        if b < 48 || b > 57 || p -% pos >= 5 || (p != pos && data.try_get(pos).unwrap_or(0) == 48) {
+            return Option::None;
+        }
+        p = p +% 1;
+    }
+    Option::None
+}
+
+fn lookup(in svd: Slice[u8], in entry: Slice[u8]) -> ChunkSeq[u8] {
+    let prefix = "<register><name>".as_bytes();
+    let addr = "</name><addressOffset>".as_bytes();
+    let after = "</addressOffset>".as_bytes();
+    let mut found = ChunkSeq::new[u8]();
+    let mut p = 0u64;
+    while p < svd.len() {
+        if svd.try_get(p).unwrap_or(0) == 60 && matches(in svd, p, in prefix) {
+            p = p +% prefix.len();
+            if matches(in svd, p, in entry) && matches(in svd, p +% entry.len(), in addr) {
+                if !found.is_empty() {
+                    return ChunkSeq::new[u8]();
+                }
+                p = p +% entry.len() +% addr.len();
+                let Option::Some(last) = digits(in svd, p, 60) else {
+                    return ChunkSeq::new[u8]();
+                };
+                if !matches(in svd, last, in after) {
+                    return ChunkSeq::new[u8]();
+                }
+                found.extend(in svd[p..last]);
+                p = last;
+            }
+        } else {
+            p = p +% 1;
+        }
+    }
+    found
+}
+
+fn dispatcher(in table: Slice[u8]) -> ChunkSeq[u8] {
+    let mut code = ChunkSeq::new[u8]();
+    let mut p = 0u64;
+    let mut count = 0u64;
+    while p < table.len() {
+        let start = p;
+        while p < table.len() && table.try_get(p).unwrap_or(0) != 32 {
+            let b = table.try_get(p).unwrap_or(0);
+            if !(b >= 65 && b <= 90 || b >= 97 && b <= 122) {
+                return ChunkSeq::new[u8]();
+            }
+            p = p +% 1;
+        }
+        if start == p || count == 32 {
+            return ChunkSeq::new[u8]();
+        }
+        p = p +% 1;
+        let Option::Some(stop) = digits(in table, p, 10) else {
+            return ChunkSeq::new[u8]();
+        };
+        code.extend(in "pick($word, ".as_bytes());
+        code.extend(in table[p..stop]);
+        code.extend(in ", ".as_bytes());
+        count = count +% 1;
+        p = stop +% 1;
+    }
+    if count != 0 {
+        code.push(48);
+        while count != 0 {
+            code.push(41);
+            count = count -% 1;
+        }
+    }
+    code
+}
+
+pub fn main(in entry: Slice[u8]) -> ChunkSeq[u8] {
+    if entry.is_empty() || entry.len() > 32 {
+        return ChunkSeq::new[u8]();
+    }
+    if entry.len() == 8 && matches(in entry, 0, in "dispatch".as_bytes()) {
+        let table = include_str("data/syscalls.tbl");
+        return dispatcher(in table.as_bytes());
+    }
+    let svd = include_str("data/virtio.svd");
+    lookup(in svd.as_bytes(), in entry)
+}

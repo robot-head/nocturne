@@ -306,6 +306,8 @@ fn finish_rdma_reap(
     }
 }
 
+use self::dispatch::dispatch;
+
 // §§2.1–2.2. A closed syscall vocabulary. Unknown wire words are rejected
 // before dispatch. The caller cannot pass a widened value and truncate it.
 pub copy enum SyscallOp: repr u16 {
@@ -317,10 +319,10 @@ pub copy enum SyscallOp: repr u16 {
 }
 
 pub fn decode_syscall(word: u64) -> Option[SyscallOp] {
-    if word > 65535 {
-        return Option::None;
-    }
-    SyscallOp::from_raw(word as% u16)
+    // Forge compares the full word against every admitted tag before
+    // narrowing. Zero is reserved and cannot represent a syscall.
+    let tag = dispatch(word);
+    SyscallOp::from_raw(tag as% u16)
 }
 
 // A Q32 multiplier has 32 fractional bits. Check the upper 32 bits of

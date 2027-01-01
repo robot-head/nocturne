@@ -1,0 +1,3 @@
+#[wasm_macro(entry = "REGISTER")]
+macro register() -> expr;
+fn value() -> u64 { register!() }

@@ -12,50 +12,79 @@ use self::sys::virt::{
     timebase,
 };
 
-const DEVICE_STATUS: u64 = 0x70;
+use self::mmio::{
+    CAPACITY_HIGH,
+    CAPACITY_LOW,
+    DEVICE_FEATURES,
+    DEVICE_FEATURES_SEL,
+    DEVICE_ID,
+    DEVICE_STATUS,
+    DRIVER_FEATURES,
+    DRIVER_FEATURES_SEL,
+    INTERRUPT_ACK,
+    INTERRUPT_STATUS,
+    MAGIC,
+    QUEUE_AVAIL_HIGH,
+    QUEUE_AVAIL_LOW,
+    QUEUE_DESC_HIGH,
+    QUEUE_DESC_LOW,
+    QUEUE_NOTIFY,
+    QUEUE_NUM,
+    QUEUE_NUM_MAX,
+    QUEUE_READY,
+    QUEUE_SEL,
+    QUEUE_USED_HIGH,
+    QUEUE_USED_LOW,
+    VERSION,
+};
 const COMMAND_TIMEOUT: u64 = 10000000;
 const IO_ERROR: u64 = 5;
 const DENIED: u64 = 13;
 
 // Queue 0 has a three-descriptor chain and 16 entries. Descriptor addresses
 // are split into low and high words as required by the modern MMIO ABI.
-fn register_address(offset: u64, address: u64) eff [Ffi[Virt]] {
-    disk_write(offset, address & 0xffffffff);
-    disk_write(offset +% 4, address >>% 32);
+fn register_address(low: u64, high: u64, address: u64) eff [Ffi[Virt]] {
+    disk_write(low, address & 0xffffffff);
+    disk_write(high, address >>% 32);
 }
 
 fn negotiate(write: bool) -> bool eff [Ffi[Virt]] {
     disk_write(DEVICE_STATUS, 1);
     disk_write(DEVICE_STATUS, 3);
-    disk_write(0x14, 1);
-    if !modern_block(disk_read(0), disk_read(4), disk_read(8), disk_read(0x10)) {
+    disk_write(DEVICE_FEATURES_SEL, 1);
+    if !modern_block(
+        disk_read(MAGIC),
+        disk_read(VERSION),
+        disk_read(DEVICE_ID),
+        disk_read(DEVICE_FEATURES),
+    ) {
         return false;
     }
-    disk_write(0x14, 0);
-    if write && (disk_read(0x10) & 32) != 0 {
+    disk_write(DEVICE_FEATURES_SEL, 0);
+    if write && (disk_read(DEVICE_FEATURES) & 32) != 0 {
         return false;
     }
-    disk_write(0x24, 0);
-    disk_write(0x20, 0);
-    disk_write(0x24, 1);
-    disk_write(0x20, 1);
+    disk_write(DRIVER_FEATURES_SEL, 0);
+    disk_write(DRIVER_FEATURES, 0);
+    disk_write(DRIVER_FEATURES_SEL, 1);
+    disk_write(DRIVER_FEATURES, 1);
     disk_write(DEVICE_STATUS, 11);
     if (disk_read(DEVICE_STATUS) & 8) == 0 {
         return false;
     }
-    if (disk_read(0x100) | disk_read(0x104)) == 0 {
+    if (disk_read(CAPACITY_LOW) | disk_read(CAPACITY_HIGH)) == 0 {
         return false;
     }
-    disk_write(0x30, 0);
-    if disk_read(0x34) < 16 || disk_read(0x44) != 0 {
+    disk_write(QUEUE_SEL, 0);
+    if disk_read(QUEUE_NUM_MAX) < 16 || disk_read(QUEUE_READY) != 0 {
         return false;
     }
-    disk_write(0x38, 16);
+    disk_write(QUEUE_NUM, 16);
     let base = queue_address();
-    register_address(0x80, base);
-    register_address(0x90, base +% AVAIL);
-    register_address(0xa0, base +% USED);
-    disk_write(0x44, 1);
+    register_address(QUEUE_DESC_LOW, QUEUE_DESC_HIGH, base);
+    register_address(QUEUE_AVAIL_LOW, QUEUE_AVAIL_HIGH, base +% AVAIL);
+    register_address(QUEUE_USED_LOW, QUEUE_USED_HIGH, base +% USED);
+    disk_write(QUEUE_READY, 1);
     disk_write(DEVICE_STATUS, 15);
     disk_read(DEVICE_STATUS) == 15
 }
@@ -74,7 +103,7 @@ fn post(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
     // A release precedes avail.idx = 1. The board performs an I/O fence
     // before notifying queue 0. used.idx is polled with acquire ordering.
     queue_store(AVAIL, 65536);
-    disk_write(0x50, 0);
+    disk_write(QUEUE_NOTIFY, 0);
     let start = timebase();
     let mut header = queue_load(USED);
     while ((header >>% 16) & 65535) == 0 {
@@ -86,7 +115,7 @@ fn post(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
     let expected = if write { 1u64 } else { 513u64 };
     let length = queue_load(USED +% 8) & 0xffffffff;
     let status = queue_load(STATUS) & 255;
-    disk_write(0x64, disk_read(0x60) & 3);
+    disk_write(INTERRUPT_ACK, disk_read(INTERRUPT_STATUS) & 3);
     if (header >>% 16) != 1 || length != expected || status != 0 {
         return IO_ERROR;
     }
@@ -97,7 +126,7 @@ pub fn transfer(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
     if disk_capability() == 0 || iova != 0x80220000 {
         return DENIED;
     }
-    if disk_read(0) != 0x74726976 || disk_read(8) != 2 {
+    if disk_read(MAGIC) != 0x74726976 || disk_read(DEVICE_ID) != 2 {
         return DENIED;
     }
     disk_reset();
