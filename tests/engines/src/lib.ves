@@ -1,0 +1,84 @@
+// Each selection is lexical. Identical virtual addresses should be
+// equivalent on different roots, even when mappings were added out of order.
+use @nocturne/engines::{ElasticCuckoo, FlattenedMpt, MmuEngine, Sv48Radix, VSpace, create};
+use @nocturne/nucleus::{READ, WRITE};
+use @nocturne/nucleus::mmu::{CUCKOO, FLAT, PtePerms, RADIX};
+
+fn radix(inout s: VSpace, perms: PtePerms) -> bool {
+    use model Sv48Radix;
+    let first = match s.map_leaf(0x1000, 11, perms) {
+        Option::Some(c) => c,
+        Option::None => {
+            return false;
+        },
+    };
+    s.join(3)
+        && s.family_matches()
+        && s.map_leaf(0x2000, 12, perms).is_some()
+        && s.touch(first, true)
+        && s.inspect(0x1000).is_some()
+        && s.resolve(0x10ff, WRITE, true) == Option::Some(0xb0ff)
+        && s.resident() == 8192
+        && !s.ready_to_close()
+        && s.hart_mask() == 8
+}
+
+fn cuckoo(inout s: VSpace, perms: PtePerms, in reference: VSpace) -> bool {
+    use model ElasticCuckoo;
+    if reference.family_matches()
+        || reference.inspect(0x1000).is_some()
+        || s.map_leaf(0x2000, 12, perms).is_none()
+    {
+        return false;
+    }
+    match s.map_leaf(0x1000, 11, perms) {
+        Option::Some(c) =>
+            s.touch(c, true)
+                && s.equivalent(in reference)
+                && s.resolve(0x10ff, READ, true) == Option::Some(0xb0ff)
+                && s.snapshot().pages == 2,
+        Option::None => false,
+    }
+}
+
+fn flat(inout s: VSpace, perms: PtePerms, in reference: VSpace) -> bool {
+    use model FlattenedMpt;
+    let second = s.map_leaf(0x2000, 12, perms);
+    match s.map_leaf(0x1000, 11, perms) {
+        Option::Some(c) =>
+            second.is_some()
+                && !s.equivalent(in reference)
+                && s.touch(c, true)
+                && s.snapshot().digest == reference.snapshot().digest
+                && s.equivalent(in reference)
+                && s.resolve(0x10ff, READ, true) == Option::Some(0xb0ff),
+        Option::None => false,
+    }
+}
+
+pub fn main() -> u64 {
+    let mut a = match create(1, 1, RADIX) {
+        Option::Some(s) => s,
+        Option::None => {
+            return 1;
+        },
+    };
+    let mut b = match create(2, 1, CUCKOO) {
+        Option::Some(s) => s,
+        Option::None => {
+            return 2;
+        },
+    };
+    let mut c = match create(3, 1, FLAT) {
+        Option::Some(s) => s,
+        Option::None => {
+            return 3;
+        },
+    };
+    let perms = PtePerms { rights: READ | WRITE, user: true };
+    if radix(inout a, perms) && cuckoo(inout b, perms, in a) && flat(inout c, perms, in b) {
+        42
+    } else {
+        4
+    }
+}

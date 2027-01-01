@@ -51,6 +51,22 @@ The script checks package-wide typed lint, runs an external boot-map consumer, a
 
 The runtime checks in the Nucleus complement the erased proof-only lineage definitions. Boot must supply non-overlapping ranges and unique region identities. The trusted trap path must supply the current actor. The architecture adapter must remove mappings and authenticate hardware completions. The replay does not establish a hardware or machine-code proof.
 
+### Lexical translation models
+
+The [engines package](engines/src/lib.ves) implements `MmuEngine` for
+`VSpace` with three named models, distinct cursor types and a linear
+shootdown. Each delegates to the nucleus table algorithms. These software
+cursors confer no frame authority. The RV64 board uses Sv48.
+
+Run `sh scripts/test-engines.sh` to exercise model selection, cross-brand
+rejection and delayed reuse. Vesper excludes the generated dispatch bodies
+from ordinary lint. The script matches the exact 45 excluded source ranges
+and repeats typed lint on those methods as ordinary functions with explicit
+receivers. The [quotient contract](contracts/vspace.ves) runs in the source
+evaluator and rejects an observer that leaks hidden rehash history. The
+native receipt verifier currently supports a smaller Boolean fragment.
+Mapping equality in the nucleus always compares the actual entries.
+
 ## Boot the kernel
 
 The [RV64 board](nucleus/rv64/README.md) boots a freestanding Sv48 kernel

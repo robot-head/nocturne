@@ -15,6 +15,10 @@ check_package() {
 
 replay_package() {
     check_package "$1"
+    execute_package "$1"
+}
+
+execute_package() {
     for engine in run jit; do
         actual=$("$vesper" "$engine" "$1")
         if test "$actual" != 42; then

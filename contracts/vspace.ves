@@ -1,0 +1,47 @@
+// A quotiented cache key hides physical table maintenance. Delegation,
+// revocation and reuse always check the exact mapping in mmu.ves.
+
+copy struct VSpaceRepr {
+    asid: u16,
+    pages: u64,
+    digest: u64,
+    rehashes: u64,
+}
+
+fn same_mapping_digest(in a: VSpaceRepr, in b: VSpaceRepr) -> bool {
+    a.asid == b.asid && a.pages == b.pages && a.digest == b.digest
+}
+
+pub copy quotient CanonicalVSpace = repr VSpaceRepr modulo same_mapping_digest {
+    @respects pub fn capture(asid: u16, pages: u64, digest: u64, rehashes: u64) -> CanonicalVSpace {
+        CanonicalVSpace { repr: VSpaceRepr { asid, pages, digest, rehashes } }
+    }
+
+    @respects pub fn resident_size(in self) -> u64 {
+        self.repr.pages <<% 12
+    }
+
+    @respects pub fn fingerprint(in self) -> u64 {
+        self.repr.digest
+    }
+
+    @respects pub fn tag(in self) -> u16 {
+        self.repr.asid
+    }
+}
+
+// The compiler checks these observers against two representatives
+// differing only in their rehash histories. Observer output is public.
+pub fn main() -> u64 {
+    let a = CanonicalVSpace::capture(9, 10, 0xafe, 1);
+    let b = CanonicalVSpace::capture(9, 10, 0xafe, 999);
+    if a.resident_size() == 40960
+        && a.resident_size() == b.resident_size()
+        && a.fingerprint() == b.fingerprint()
+        && a.tag() == b.tag()
+    {
+        42
+    } else {
+        1
+    }
+}

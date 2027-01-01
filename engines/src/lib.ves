@@ -1,0 +1,447 @@
+// §§3.1–3.2. Named translation models. The hardware adapter still needs
+// the private frame token in lib.ves. A software cursor alone is never
+// evidence that a PFN has been donated.
+use @nocturne/nucleus::mmu::{
+    CUCKOO,
+    FLAT,
+    RADIX,
+    MappingId,
+    PtePerms,
+    Table,
+    activate,
+    can_retire,
+    insert_leaf,
+    invalidate,
+    mapping_fingerprint,
+    mark_access,
+    new_table,
+    read_pte,
+    resident_bytes,
+    retire_row,
+    same_arch_mapping,
+    translate,
+};
+
+pub struct VSpace {
+    family: u8,
+    table: Table,
+}
+
+pub fn create(root: u64, asid: u16, family: u8) -> Option[VSpace] {
+    match new_table(root, asid, family) {
+        Option::Some(table) => Option::Some(VSpace { family, table }),
+        Option::None => Option::None,
+    }
+}
+
+// The operational representative keeps only the three observable fields
+// of contracts/vspace.ves. Rehash counts and physical row order are erased.
+pub copy struct CanonicalVSpace {
+    pub asid: u16,
+    pub pages: u64,
+    pub digest: u64,
+}
+
+pub copy struct ShootdownRequest {
+    pub id: MappingId,
+    pub address: u64,
+    pub asid: u16,
+    pub harts: u64,
+}
+
+pub linear struct Invalidation {
+    request: ShootdownRequest,
+}
+
+pub trait MmuEngine {
+    type Cursor: mod copy;
+    type Shootdown: mod linear;
+
+    fn family_matches(in self) -> bool;
+    fn join(inout self.{family, table.harts, table.retiring}, hart: u64) -> bool;
+    fn map_leaf(
+        inout self.{family, table},
+        va: u64,
+        pfn: u64,
+        perms: PtePerms,
+    ) -> Option[Self::Cursor];
+    fn inspect(in self, va: u64) -> Option[u64];
+    fn resolve(in self, va: u64, access: u8, user: bool) -> Option[u64];
+    fn touch(inout self.{family, table}, cursor: Self::Cursor, dirty: bool) -> bool;
+    fn unmap_leaf(inout self.{family, table}, cursor: Self::Cursor) -> Option[Self::Shootdown];
+    fn request(in self, in pending: Self::Shootdown) -> ShootdownRequest;
+    fn acknowledge(
+        in self,
+        inout pending: Self::Shootdown,
+        done: ShootdownRequest,
+        hart: u64,
+    ) -> bool;
+    fn flush_shootdown(
+        inout self.{family, table},
+        sink pending: Self::Shootdown,
+    ) -> Option[Self::Shootdown];
+    fn resident(in self) -> u64;
+    fn equivalent(in self, in other: VSpace) -> bool;
+    fn snapshot(in self) -> CanonicalVSpace;
+    fn ready_to_close(in self) -> bool;
+    fn hart_mask(in self) -> u64;
+}
+
+fn capture(in t: Table) -> CanonicalVSpace {
+    CanonicalVSpace {
+        asid: t.asid,
+        pages: resident_bytes(in t) >>% 12,
+        digest: mapping_fingerprint(in t),
+    }
+}
+
+fn begin(inout t: Table, id: MappingId, address: u64) -> Option[Invalidation] {
+    if !invalidate(inout t, id) {
+        return Option::None;
+    }
+    let request = ShootdownRequest { id, address, asid: t.asid, harts: t.harts };
+    Option::Some(Invalidation { request })
+}
+
+fn confirm(
+    in t: Table,
+    inout pending.{request}: Invalidation,
+    done: ShootdownRequest,
+    hart: u64,
+) -> bool {
+    let req = pending.request;
+    if hart >= 64
+        || req.address != done.address
+        || req.asid != done.asid
+        || t.asid != req.asid
+        || t.root_id != req.id.root_id
+        || req.id.root_id != done.id.root_id
+        || req.id.serial != done.id.serial
+        || req.id.slot != done.id.slot
+    {
+        return false;
+    }
+    let bit = wrapping_shl_u64(1, wrapping_u32(hart));
+    if (req.harts & done.harts & bit) == 0 {
+        return false;
+    }
+    pending.request.harts = req.harts & ~bit;
+    true
+}
+
+fn complete(inout t: Table, sink pending: Invalidation) -> Option[Invalidation] {
+    let req = pending.request;
+    if req.harts != 0 || t.asid != req.asid || !retire_row(inout t, req.id) {
+        return Option::Some(pending);
+    }
+    let Invalidation { request: _ } = pending;
+    Option::None
+}
+
+// Specialize the forwarding methods once per cursor brand. The algorithms
+// and their bounds live in mmu.ves and receive ordinary package-wide lint.
+pub copy struct RadixCursor {
+    id: MappingId,
+    va: u64,
+}
+
+pub copy struct HashCursor {
+    id: MappingId,
+    va: u64,
+}
+
+pub copy struct FlatCursor {
+    id: MappingId,
+    va: u64,
+}
+
+pub model Sv48Radix: MmuEngine for VSpace {
+    type Cursor = RadixCursor;
+    type Shootdown = Invalidation;
+    fn family_matches(in self) -> bool {
+        self.family == RADIX
+    }
+
+    fn join(inout self.{family, table.harts, table.retiring}, hart: u64) -> bool {
+        self.family == RADIX && activate(inout self.table, hart)
+    }
+
+    fn map_leaf(
+        inout self.{family, table},
+        va: u64,
+        pfn: u64,
+        perms: PtePerms,
+    ) -> Option[RadixCursor] {
+        if self.family != RADIX {
+            return Option::None;
+        }
+        match insert_leaf(inout self.table, va, pfn, perms) {
+            Option::Some(id) => Option::Some(RadixCursor { id, va }),
+            Option::None => Option::None,
+        }
+    }
+
+    fn inspect(in self, va: u64) -> Option[u64] {
+        if self.family == RADIX {
+            read_pte(in self.table, va)
+        } else {
+            Option::None
+        }
+    }
+
+    fn resolve(in self, va: u64, access: u8, user: bool) -> Option[u64] {
+        if self.family == RADIX {
+            translate(in self.table, va, access, user)
+        } else {
+            Option::None
+        }
+    }
+
+    fn touch(inout self.{family, table}, cursor: RadixCursor, dirty: bool) -> bool {
+        self.family == RADIX && mark_access(inout self.table, cursor.id, dirty)
+    }
+
+    fn unmap_leaf(inout self.{family, table}, cursor: RadixCursor) -> Option[Invalidation] {
+        if self.family != RADIX {
+            return Option::None;
+        }
+        begin(inout self.table, cursor.id, cursor.va)
+    }
+
+    fn request(in self, in pending: Invalidation) -> ShootdownRequest {
+        pending.request
+    }
+
+    fn acknowledge(
+        in self,
+        inout pending: Invalidation,
+        done: ShootdownRequest,
+        hart: u64,
+    ) -> bool {
+        self.family == RADIX && confirm(in self.table, inout pending, done, hart)
+    }
+
+    fn flush_shootdown(
+        inout self.{family, table},
+        sink pending: Invalidation,
+    ) -> Option[Invalidation] {
+        if self.family != RADIX {
+            return Option::Some(pending);
+        }
+        complete(inout self.table, sink pending)
+    }
+
+    fn resident(in self) -> u64 {
+        resident_bytes(in self.table)
+    }
+
+    fn equivalent(in self, in other: VSpace) -> bool {
+        same_arch_mapping(in self.table, in other.table)
+    }
+
+    fn snapshot(in self) -> CanonicalVSpace {
+        capture(in self.table)
+    }
+
+    fn ready_to_close(in self) -> bool {
+        can_retire(in self.table)
+    }
+
+    fn hart_mask(in self) -> u64 {
+        self.table.harts
+    }
+}
+
+pub model ElasticCuckoo: MmuEngine for VSpace {
+    type Cursor = HashCursor;
+    type Shootdown = Invalidation;
+    fn family_matches(in self) -> bool {
+        self.family == CUCKOO
+    }
+
+    fn join(inout self.{family, table.harts, table.retiring}, hart: u64) -> bool {
+        self.family == CUCKOO && activate(inout self.table, hart)
+    }
+
+    fn map_leaf(
+        inout self.{family, table},
+        va: u64,
+        pfn: u64,
+        perms: PtePerms,
+    ) -> Option[HashCursor] {
+        if self.family != CUCKOO {
+            return Option::None;
+        }
+        match insert_leaf(inout self.table, va, pfn, perms) {
+            Option::Some(id) => Option::Some(HashCursor { id, va }),
+            Option::None => Option::None,
+        }
+    }
+
+    fn inspect(in self, va: u64) -> Option[u64] {
+        if self.family == CUCKOO {
+            read_pte(in self.table, va)
+        } else {
+            Option::None
+        }
+    }
+
+    fn resolve(in self, va: u64, access: u8, user: bool) -> Option[u64] {
+        if self.family == CUCKOO {
+            translate(in self.table, va, access, user)
+        } else {
+            Option::None
+        }
+    }
+
+    fn touch(inout self.{family, table}, cursor: HashCursor, dirty: bool) -> bool {
+        self.family == CUCKOO && mark_access(inout self.table, cursor.id, dirty)
+    }
+
+    fn unmap_leaf(inout self.{family, table}, cursor: HashCursor) -> Option[Invalidation] {
+        if self.family != CUCKOO {
+            return Option::None;
+        }
+        begin(inout self.table, cursor.id, cursor.va)
+    }
+
+    fn request(in self, in pending: Invalidation) -> ShootdownRequest {
+        pending.request
+    }
+
+    fn acknowledge(
+        in self,
+        inout pending: Invalidation,
+        done: ShootdownRequest,
+        hart: u64,
+    ) -> bool {
+        self.family == CUCKOO && confirm(in self.table, inout pending, done, hart)
+    }
+
+    fn flush_shootdown(
+        inout self.{family, table},
+        sink pending: Invalidation,
+    ) -> Option[Invalidation] {
+        if self.family != CUCKOO {
+            return Option::Some(pending);
+        }
+        complete(inout self.table, sink pending)
+    }
+
+    fn resident(in self) -> u64 {
+        resident_bytes(in self.table)
+    }
+
+    fn equivalent(in self, in other: VSpace) -> bool {
+        same_arch_mapping(in self.table, in other.table)
+    }
+
+    fn snapshot(in self) -> CanonicalVSpace {
+        capture(in self.table)
+    }
+
+    fn ready_to_close(in self) -> bool {
+        can_retire(in self.table)
+    }
+
+    fn hart_mask(in self) -> u64 {
+        self.table.harts
+    }
+}
+
+pub model FlattenedMpt: MmuEngine for VSpace {
+    type Cursor = FlatCursor;
+    type Shootdown = Invalidation;
+    fn family_matches(in self) -> bool {
+        self.family == FLAT
+    }
+
+    fn join(inout self.{family, table.harts, table.retiring}, hart: u64) -> bool {
+        self.family == FLAT && activate(inout self.table, hart)
+    }
+
+    fn map_leaf(
+        inout self.{family, table},
+        va: u64,
+        pfn: u64,
+        perms: PtePerms,
+    ) -> Option[FlatCursor] {
+        if self.family != FLAT {
+            return Option::None;
+        }
+        match insert_leaf(inout self.table, va, pfn, perms) {
+            Option::Some(id) => Option::Some(FlatCursor { id, va }),
+            Option::None => Option::None,
+        }
+    }
+
+    fn inspect(in self, va: u64) -> Option[u64] {
+        if self.family == FLAT {
+            read_pte(in self.table, va)
+        } else {
+            Option::None
+        }
+    }
+
+    fn resolve(in self, va: u64, access: u8, user: bool) -> Option[u64] {
+        if self.family == FLAT {
+            translate(in self.table, va, access, user)
+        } else {
+            Option::None
+        }
+    }
+
+    fn touch(inout self.{family, table}, cursor: FlatCursor, dirty: bool) -> bool {
+        self.family == FLAT && mark_access(inout self.table, cursor.id, dirty)
+    }
+
+    fn unmap_leaf(inout self.{family, table}, cursor: FlatCursor) -> Option[Invalidation] {
+        if self.family != FLAT {
+            return Option::None;
+        }
+        begin(inout self.table, cursor.id, cursor.va)
+    }
+
+    fn request(in self, in pending: Invalidation) -> ShootdownRequest {
+        pending.request
+    }
+
+    fn acknowledge(
+        in self,
+        inout pending: Invalidation,
+        done: ShootdownRequest,
+        hart: u64,
+    ) -> bool {
+        self.family == FLAT && confirm(in self.table, inout pending, done, hart)
+    }
+
+    fn flush_shootdown(
+        inout self.{family, table},
+        sink pending: Invalidation,
+    ) -> Option[Invalidation] {
+        if self.family != FLAT {
+            return Option::Some(pending);
+        }
+        complete(inout self.table, sink pending)
+    }
+
+    fn resident(in self) -> u64 {
+        resident_bytes(in self.table)
+    }
+
+    fn equivalent(in self, in other: VSpace) -> bool {
+        same_arch_mapping(in self.table, in other.table)
+    }
+
+    fn snapshot(in self) -> CanonicalVSpace {
+        capture(in self.table)
+    }
+
+    fn ready_to_close(in self) -> bool {
+        can_retire(in self.table)
+    }
+
+    fn hart_mask(in self) -> u64 {
+        self.table.harts
+    }
+}

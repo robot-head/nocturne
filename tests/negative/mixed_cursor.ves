@@ -1,0 +1,5 @@
+
+fn invalid_brand(inout s: VSpace, c: @nocturne/engines::RadixCursor) -> bool {
+    use model ElasticCuckoo;
+    s.touch(c, true)
+}

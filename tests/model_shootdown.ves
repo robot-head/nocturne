@@ -1,0 +1,52 @@
+
+// Compiled only in a temporary copy of @nocturne/engines. Dispose an
+// unexpected obligation on the test failure path without exporting a drop.
+fn fail_pending(sink p: Invalidation) -> u64 {
+    let Invalidation { request: _ } = p;
+    12
+}
+
+pub fn main() -> u64 {
+    use model ElasticCuckoo;
+    let mut s = match create(13, 23, CUCKOO) {
+        Option::Some(v) => v,
+        Option::None => { return 1; },
+    };
+    if !s.join(63) || !s.join(4) { return 2; }
+    let p = PtePerms { rights: 3, user: true };
+    let c = match s.map_leaf(4096, 9, p) {
+        Option::Some(v) => v,
+        Option::None => { return 3; },
+    };
+    let mut pending = match s.unmap_leaf(c) {
+        Option::Some(v) => v,
+        Option::None => { return 4; },
+    };
+    let r = s.request(in pending);
+    let mut mismatch = r;
+    mismatch.asid = 22;
+    let pre = r.asid == 23 && r.address == 4096 && r.harts == 0x8000000000000010
+        && !s.acknowledge(inout pending, mismatch, 4)
+        && !s.acknowledge(inout pending, r, 64)
+        && !s.acknowledge(inout pending, r, 1)
+        && s.acknowledge(inout pending, r, 4)
+        && !s.acknowledge(inout pending, r, 4)
+        && !s.join(0)
+        && !s.ready_to_close()
+        && s.inspect(4096).is_none()
+        && s.map_leaf(4096, 10, p).is_none();
+    let mut rest = match s.flush_shootdown(sink pending) {
+        Option::Some(v) => v,
+        Option::None => { return 5; },
+    };
+    let post = s.acknowledge(inout rest, r, 63);
+    match s.flush_shootdown(sink rest) {
+        Option::Some(v) => fail_pending(sink v),
+        Option::None => {
+            if pre && post && s.ready_to_close() && s.join(0)
+                && s.map_leaf(4096, 10, p).is_some() && !s.touch(c, false) {
+                42
+            } else { 6 }
+        },
+    }
+}
