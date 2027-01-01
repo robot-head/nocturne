@@ -8,6 +8,7 @@ code point. Vesper orders both hidden and visible parts of the same tree.
 from dataclasses import dataclass
 
 from fugue import RIGHT, traverse
+from sumtree import SumTree
 
 EVENTS = 8192
 FAN_IN = 128
@@ -211,24 +212,34 @@ class Walker:
 
     def project(self, stop):
         _, live = self.sequence((1 << stop)-1)
-        return "".join(self.runs[p.birth][p.lo:p.hi] for p in live)
+        # Only the fragments born during a conflict have string backing.
+        # Share untouched ranges of the common ancestor across replicas.
+        result = SumTree(clock=self.graph.edits[stop-1].time)
+        for p in live:
+            run = self.runs[p.birth]
+            fragment = (SumTree.from_text(run[p.lo:p.hi], self.graph.edits[p.birth-1].time)
+                        if p.birth else run.slice(p.lo, p.hi))
+            result = result.concat(fragment)
+        return result
 
 
-def splice(text, op):
-    stop = op.at+op.erase
-    valid(stop <= len(text), "edit exceeds document")
-    return text[:op.at]+op.text+text[stop:]
+def splice(tree, op):
+    valid(op.at+op.erase <= len(tree), "edit exceeds document")
+    return tree.splice(op.at, op.erase, op.text, tick=op.time)
+
+
+def replay_tree(tree, graph):
+    for op in graph.edits[:graph.prefix]:
+        tree = splice(tree, op)
+    if graph.prefix < graph.suffix:
+        walk = Walker(tree, graph)
+        for i in range(graph.prefix, graph.suffix):
+            walk.apply(i)
+        tree = walk.project(graph.suffix)
+    for op in graph.edits[graph.suffix:]:
+        tree = splice(tree, op)
+    return tree
 
 
 def replay(base, graph):
-    text = base
-    for op in graph.edits[:graph.prefix]:
-        text = splice(text, op)
-    if graph.prefix < graph.suffix:
-        walk = Walker(text, graph)
-        for i in range(graph.prefix, graph.suffix):
-            walk.apply(i)
-        text = walk.project(graph.suffix)
-    for op in graph.edits[graph.suffix:]:
-        text = splice(text, op)
-    return text
+    return replay_tree(SumTree.from_text(base), graph).text()

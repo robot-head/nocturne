@@ -240,6 +240,13 @@ class SumTree:
         end = len(self) if number == self.summary.lines else self.position(number+1, LINES).scalar-1
         return self.text(start, end)
 
+    def slice(self, start, end):
+        if type(start) is not int or type(end) is not int or not 0 <= start <= end <= len(self):
+            raise IndexError("range outside rope")
+        _, right = _split(self.root, start)
+        part, _ = _split(right, end-start)
+        return SumTree(part, self.clock)
+
     def concat(self, other):
         if not isinstance(other, SumTree):
             raise TypeError("expected another SumTree")

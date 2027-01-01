@@ -5,7 +5,8 @@ import struct
 
 from blake3 import blake3
 
-from event_graph import Dot, Edit, EVENTS, FAN_IN, MAX_BYTES, natural, plan, replay, splice, valid
+from event_graph import Dot, Edit, EVENTS, FAN_IN, MAX_BYTES, natural, plan, replay_tree, splice, valid
+from sumtree import SumTree
 
 MAGIC = b"NWDOC\x01\r\n"
 HEADER = struct.Struct("<8s16sQ32sII")
@@ -84,7 +85,8 @@ class Document:
         self._heads = ()
         self._number = self._clock = 0
         self._revision = 1
-        self._text, self._size = text, len(text.encode())
+        self._start = self._tree = SumTree.from_text(text)
+        self._size = self._tree.summary.size
 
     @property
     def identity(self):
@@ -104,7 +106,12 @@ class Document:
 
     @property
     def text(self):
-        return self._text
+        return self._tree.text()
+
+    @property
+    def tree(self):
+        """An immutable view pinned at the current revision."""
+        return self._tree
 
     @property
     def revision(self):
@@ -120,30 +127,45 @@ class Document:
         return same(self.text.encode(), peer.text.encode())
 
     def fork(self, *, actor=None):
-        peer = Document(self._base.text, actor=actor, identity=self.identity)
+        peer = Document(actor=actor, identity=self.identity)
         valid(peer.actor != self.actor, "replicas require separate writer IDs")
         peer._base = self._base
         peer._events = self._events.copy()
         peer._heads = self._heads
         peer._clock = self._clock
         peer._number = self._counter(peer.actor)
-        peer._text, peer._size = self._text, self._size
+        peer._start, peer._tree = self._start, self._tree
+        peer._size = self._size
         return peer
 
     def _counter(self, actor):
         return max((d.number for d in self._events if d.actor == actor), default=0)
 
     def edit(self, at, erase, text):
-        op = Edit(Dot(self.actor, self._number+1), self._clock+1, self._heads, at, erase, text)
-        size = self._size+len(text.encode())
-        valid(size <= MAX_BYTES and len(self._events) < EVENTS, "checkpoint required")
-        result = splice(self._text, op)
-        self._events[op.dot] = op
-        self._heads = (op.dot,)
-        self._number, self._clock = op.dot.number, op.time
-        self._text, self._size = result, size
+        return self.edit_many([(at, erase, text)])[0]
+
+    def edit_many(self, edits):
+        """Commit disjoint ranges as a chain with one local revision."""
+        points = sorted(edits, key=lambda e: e[0], reverse=True)
+        if not points:
+            return ()
+        valid(len(self._events)+len(points) <= EVENTS, "checkpoint required")
+        size, tree, heads = self._size, self._tree, self._heads
+        ops, bound = [], len(tree)+1
+        for n, (at, erase, text) in enumerate(points, 1):
+            op = Edit(Dot(self.actor, self._number+n), self._clock+n, heads, at, erase, text)
+            valid(at < bound and at+erase <= bound, "overlapping document edits")
+            size += len(text.encode())
+            valid(size <= MAX_BYTES, "checkpoint required")
+            tree = splice(tree, op)
+            ops.append(op)
+            bound, heads = at, (op.dot,)
+        self._events.update((op.dot, op) for op in ops)
+        self._heads = heads
+        self._number, self._clock = heads[0].number, tree.clock
+        self._tree, self._size = tree, size
         self._revision += 1
-        return op
+        return tuple(ops)
 
     def _union(self, base, edits):
         valid(base == self._base, "unrelated document or checkpoint")
@@ -153,10 +175,19 @@ class Document:
         if len(merged) == len(self._events):
             return False
         graph = plan(base.text, merged.values())
-        result = replay(base.text, graph)
+        result, heads = self._tree, self._heads
+        for op in graph.edits:
+            if op.dot in self._events:
+                continue
+            if op.parents != heads:
+                # A concurrent branch requires the causal view at each
+                # missing edit. Recreate it against the shared checkpoint.
+                result = replay_tree(self._start, graph)
+                break
+            result, heads = splice(result, op), (op.dot,)
         self._events, self._heads = merged, graph.frontier
         self._number, self._clock = self._counter(self.actor), graph.edits[-1].time
-        self._text, self._size = result, graph.size
+        self._tree, self._size = result, graph.size
         self._revision += 1
         return True
 
@@ -192,7 +223,7 @@ class Document:
                 op = self._events[dot]
                 selected[dot] = op
                 remaining.extend(op.parents)
-        return replay(self._base.text, plan(self._base.text, selected.values()))
+        return replay_tree(self._start, plan(self._base.text, selected.values())).text()
 
     def acknowledgement(self):
         return self.actor, blake3(self.export()).digest()
@@ -206,9 +237,11 @@ class Document:
             valid(actor in cohort and root == digest, "missing or stale checkpoint agreement")
             cohort.remove(actor)
         valid(not cohort, "missing checkpoint agreement")
-        self._base = Base(self.identity, self.epoch+1, digest, self.text)
+        base = Base(self.identity, self.epoch+1, digest, self.text)
+        self._tree = self._start = SumTree.from_text(base.text)
+        self._base = base
         self._events.clear()
         self._heads = ()
         self._number = self._clock = 0
-        self._size = len(self.text.encode())
+        self._size = self._tree.summary.size
         self._revision += 1

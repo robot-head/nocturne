@@ -90,6 +90,49 @@ class Replicas(unittest.TestCase):
         b.receive(a.export())
         self.assertEqual(a.export(), b.export())
 
+    def test_batch(self):
+        doc = Document("0123456789", actor=1)
+        peer = doc.fork(actor=2)
+        view = peer.tree
+        self.assertIs(view, doc.tree)
+        self.assertFalse(doc.edit_many([]))
+        changes = doc.edit_many([(1, 3, "🌒"), (7, 0, "λ")])
+        self.assertEqual(changes[1].parents, (changes[0].dot,))
+        self.assertEqual((doc.text, doc.tree.clock, doc.clock, doc.revision), ("0🌒456λ789", 2, 2, 2))
+        self.assertTrue(peer.receive(doc.export()))
+        self.assertEqual(peer.tree.summary, doc.tree.summary)
+        self.assertEqual(view.text(), "0123456789")
+        for bad in ([(2, 2, ""), (3, 1, "f")], [(1, 0, "x"), (1, 0, "y")],
+                    [(-1, 0, "z"), (7, 0, "y")]):
+            before = doc.tree
+            with self.assertRaises(ValueError):
+                doc.edit_many(bad)
+            self.assertEqual(doc.export(), peer.export())
+            self.assertIs(doc.tree, before)
+            self.assertEqual(doc.revision, 2)
+
+    def test_shared_paths(self):
+        def ids(node):
+            if node.height:
+                return set().union(*(ids(c) for c in node.children))
+            return {id(node)}
+
+        doc = Document("abc "*(1024*80), actor=1)
+        base = ids(doc.tree.root)
+        a, b = doc.fork(actor=2), doc.fork(actor=3)
+        a.edit(90, 3, "γ")
+        b.edit(len(b.tree)-33, 0, "⭐")
+        self.assertTrue(doc.merge(a))
+        self.assertGreaterEqual(len(base & ids(doc.tree.root)), 77)
+        self.assertTrue(doc.merge(b))
+        self.assertGreaterEqual(len(base & ids(doc.tree.root)), 74)
+        self.assertEqual(doc.tree.clock, 1)
+        self.assertEqual(doc.text[90], "γ")
+        self.assertEqual(doc.text[-34], "⭐")
+        c = Document.restore(doc.export())
+        self.assertEqual(c.tree.summary, doc.tree.summary)
+        self.assertEqual(c.text, doc.text)
+
     def test_agreement(self):
         a = Document("hello", actor=1)
         b = a.fork(actor=2)
