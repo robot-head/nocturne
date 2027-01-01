@@ -60,6 +60,24 @@ class Input(unittest.TestCase):
                     self.assertIsNone(granted)
                     self.assertIsNone(s.physical(receive, current=3))
 
+    def test_action(self):
+        with Seat() as s:
+            s.select(self.a)
+            self.assertFalse(s.physical_action(self.a, 1, 1))
+            s.physical(Gesture.ATTENTION)
+            self.assertFalse(s.inject(2, self.a))
+            self.assertFalse(s.physical_action(self.b, 9, 9))
+            self.assertFalse(s.physical_action(self.a, 0, 0))
+            self.assertFalse(s.physical_action(self.a, 9, 10))
+            self.assertTrue(s.xray)
+            s.physical(Gesture.COPY, revision=9)
+            self.assertFalse(s.physical_action(self.a, 9, 9))
+            s.physical(Gesture.CANCEL)
+            s.physical(Gesture.ATTENTION)
+            self.assertTrue(s.physical_action(self.a, 9, 9))
+            self.assertFalse(s.xray)
+            self.assertFalse(s.physical_action(self.a, 9, 9))
+
     def test_pipe(self):
         for data, expected in ((b"", 0), (pack("<Q", 1), 2), (bytes(80), 3)):
             p = subprocess.run([worker()], input=data, capture_output=True, timeout=10)

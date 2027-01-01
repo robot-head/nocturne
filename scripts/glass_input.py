@@ -126,6 +126,13 @@ class Seat:
             return previous
         return None
 
+    def physical_action(self, target, shown, request):
+        """Display-side confirmation of a command in the focused X-Ray surface."""
+        self.advance()
+        if self._offer is not None:
+            return False
+        return self._dispatch(7, target, self._serial, shown, request)
+
     def lock(self):
         if not self._dispatch(5, NONE):
             raise PermissionError("seat did not lock")

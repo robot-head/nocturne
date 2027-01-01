@@ -196,3 +196,62 @@ pub fn unlock(inout s.{locked, attention}: Seat, expected: u64, received: u64) -
     s.attention = false;
     true
 }
+
+// Only the display port can pair a physical confirmation with a command
+// already visible in X-Ray. This path cannot spend a clipboard offer.
+pub linear struct UserActionIntent {
+    seat: u64,
+    target: Focus,
+    shown: u64,
+    nonce: u64,
+}
+
+pub fn physical_action(
+    inout s.{attention, last, offered, pending, focus, id, input, locked}: Seat,
+    port: u64,
+    sequence: u64,
+    target: Focus,
+    shown: u64,
+) -> Option[UserActionIntent] {
+    if port != s.input || sequence <= s.last {
+        return Option::None;
+    }
+    s.last = sequence;
+    if s.pending != 0 {
+        s.offered = vacant();
+        s.pending = 0;
+        return Option::None;
+    }
+    if !s.attention
+        || s.locked
+        || shown == 0
+        || target.domain == 0
+        || !same(s.focus, target)
+        || s.offered.version != 0
+    {
+        return Option::None;
+    }
+    s.pending = sequence;
+    Option::Some(UserActionIntent { seat: s.id, target, shown, nonce: sequence })
+}
+
+pub fn approve_action(
+    inout s.{id, pending, last, locked, attention, focus}: Seat,
+    sink action: UserActionIntent,
+    request: u64,
+) -> bool {
+    let UserActionIntent { seat, target, shown, nonce } = action;
+    if seat != s.id || s.pending != nonce {
+        return false;
+    }
+    s.pending = 0;
+    let ok = s.last == nonce
+        && s.attention
+        && !s.locked
+        && same(s.focus, target)
+        && confirmed(shown, request);
+    if ok {
+        s.attention = false;
+    }
+    ok
+}

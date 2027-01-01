@@ -8,10 +8,12 @@ use @nocturne/seat::{
     Document,
     Focus,
     Seat,
+    approve_action,
     focus,
     lock,
     open,
     physical,
+    physical_action,
     redeem,
     revoke,
     software,
@@ -110,5 +112,25 @@ pub fn main() -> u64 {
     {
         return 12;
     }
-    42
+    if !focus(inout s, who) || !event(inout s, 19, 402, ATTENTION) {
+        return 13;
+    }
+    let intent = match physical_action(inout s, 19, 403, who, 29) {
+        Option::None => {
+            return 14;
+        },
+        Option::Some(v) => v,
+    };
+    revoke(inout s, who);
+    if approve_action(inout s, sink intent, 29) || !focus(inout s, who) {
+        return 15;
+    }
+    match physical_action(inout s, 19, 404, who, 29) {
+        Option::None => 16,
+        Option::Some(v) => if approve_action(inout s, sink v, 29) && !xray(in s) {
+            42
+        } else {
+            17
+        },
+    }
 }

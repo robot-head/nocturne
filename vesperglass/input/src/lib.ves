@@ -9,6 +9,8 @@ use @nocturne/seat::{
     lock,
     open,
     physical,
+    physical_action,
+    approve_action,
     redeem,
     revoke,
     software,
@@ -23,6 +25,7 @@ const INJECT: u64 = 3;
 const GESTURE: u64 = 4;
 const LOCK: u64 = 5;
 const CONFIRM: u64 = 6;
+const ACTION: u64 = 7;
 const DISPLAY: u64 = 1;
 
 fn receive() -> Option[u64] eff [Ffi[SeatPipe]] {
@@ -57,6 +60,12 @@ fn act(inout s: Seat, in packet: [u64; 10]) -> bool {
     if operation == CONFIRM {
         return unlock(inout s, packet[3], packet[4]);
     }
+    if operation == ACTION {
+        return match physical_action(inout s, DISPLAY, packet[3], target, packet[4]) {
+            Option::Some(ticket) => approve_action(inout s, sink ticket, packet[5]),
+            Option::None => false,
+        };
+    }
     if operation != GESTURE {
         return false;
     }
@@ -85,7 +94,7 @@ pub fn main() -> u64 eff [Ffi[SeatPipe]] {
                 },
             };
         }
-        if packet[0] < FOCUS || packet[0] > CONFIRM || packet[9] > 1 {
+        if packet[0] < FOCUS || packet[0] > ACTION || packet[9] > 1 {
             return 3;
         }
         let result = act(inout s, in packet);
