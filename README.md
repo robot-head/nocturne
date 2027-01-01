@@ -78,6 +78,22 @@ Mapping equality in the nucleus always compares the actual entries.
 
 ## Boot the kernel
 
+Run the [serial shell](services/vesh/console/) with Python 3, Zig 0.14.1,
+QEMU and the Vesper compiler above. The Prism card reads the running
+guest's ISA, timer, selector and frame permissions. Type `help` or `exit`.
+
+```sh
+bin/nocturne run riscv64 --harts 2
+printf 'frame put "evening star"\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
+bin/nocturne build
+sh build/console/x86_64/boot.sh
+```
+
+`build` boots and tests each image before exporting it. Each directory
+under `build/console` is portable to another host with the corresponding
+QEMU system emulator. The separate acceptance images below exercise
+fault paths and record architectural traces.
+
 The [RV64 board](nucleus/rv64/README.md) boots a freestanding Sv48 kernel
 and unprivileged acceptance task in QEMU. It exercises real traps, timer
 interrupts, per-hart invalidation, PMP, capability-backed mappings and fault

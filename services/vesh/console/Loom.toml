@@ -1,0 +1,11 @@
+[package]
+name = "@nocturne/boot-console"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Ffi[InitialTask]"]
+
+[dependencies]
+"@nocturne/vesh-syntax" = { version = "^0.1", path = "../../syntax" }
+
+[vsys.initial]
+path = "sys/initial.vsys"

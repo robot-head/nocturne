@@ -1,0 +1,340 @@
+// A freestanding Vesh profile. There is no host shell, heap, filesystem
+// or network grant here. The only storage is the task's one frame loan.
+use @nocturne/vesh-syntax::scan;
+use sys::initial::{frame_byte, invoke, set_frame_byte};
+
+const WINDOW: u64 = 0x420000;
+const INPUT: u64 = 160;
+const WORD: u64 = 2;
+const STRING: u64 = 3;
+
+struct State {
+    isa: u64,
+    selector: u64,
+    mapped: bool,
+    length: u64,
+}
+
+fn put(byte: u64) eff [Ffi[InitialTask]] {
+    let _sent = invoke(4, 1, byte, 0);
+}
+
+fn print_bytes(in raw: Slice[u8]) eff [Ffi[InitialTask]] {
+    for i in 0..raw.len() {
+        put(widen_u64(raw.try_get(i).unwrap_or(63)));
+    }
+}
+
+fn say(in text: Str) eff [Ffi[InitialTask]] {
+    print_bytes(in text.as_bytes());
+}
+
+fn number(n: u64) eff [Ffi[InitialTask]] {
+    let mut value = n;
+    let mut digits: [u8; 20] = [0; 20];
+    let mut left = 20u64;
+    while left == 20 || value != 0 {
+        left = left -% 1;
+        digits[left % 20] = wrapping_u8(48 +% value % 10);
+        value = value / 10;
+    }
+    print_bytes(in digits[left..20]);
+}
+
+fn wallet(in s: State) eff [Ffi[InitialTask]] {
+    say(in "[console:rw | frame:");
+    if s.mapped {
+        say(in "rw");
+    } else {
+        say(in "unmapped");
+    }
+    put(93);
+}
+
+fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
+    match index {
+        0 => say(in "init@nocturne-virt"),
+        1 => say(in "=================="),
+        2 => say(in "OS:       Nocturne 0.1.0 (Modal Framekernel)"),
+        3 => {
+            say(in "ISA:      ");
+            if s.isa == 1 {
+                say(in "RV64  Sv48  U-mode");
+            } else if s.isa == 2 {
+                say(in "AArch64  EL0");
+            } else {
+                say(in "x86_64  PML4  CPL3");
+            }
+        },
+        4 => say(in "Nucleus:  Vesper  4 KiB frames"),
+        5 => say(in "Proofs:   no live attestation"),
+        6 => say(in "Shell:    vesh  serial profile"),
+        7 => say(in "CoreCLI:  Prism sysinfo / ps-cap / pulse-top"),
+        8 => say(in "Image:    Astral static capsule"),
+        9 => {
+            say(in "Ticks:    ");
+            number(invoke(4, 0, 0, 0));
+        },
+        10 => {
+            say(in "Selector: ");
+            number(s.selector);
+        },
+        11 => {
+            say(in "Note:     ");
+            number(s.length);
+            say(in " bytes");
+        },
+        _ => {
+            say(in "Wallet:   ");
+            wallet(in s);
+        },
+    }
+}
+
+fn card(in s: State, in mark: Str, login: bool) eff [Ffi[InitialTask]] {
+    let raw = mark.as_bytes();
+    let mut row = 0u64;
+    let mut start = 0u64;
+    for i in 0..raw.len() {
+        if raw.try_get(i).unwrap_or(0) == 10 {
+            print_bytes(in raw[start..i]);
+            if !login || row == 1 || row == 2 {
+                let width = if login { 19u64 } else { 39u64 };
+                for _col in i -% start..width {
+                    put(32);
+                }
+                if !login {
+                    info(in s, row);
+                } else if row == 1 {
+                    say(in "Nocturne 0.1.0 [serial]");
+                } else {
+                    say(in "vesh @ virt  wallet ");
+                    wallet(in s);
+                }
+            }
+            put(10);
+            row = row +% 1;
+            start = i +% 1;
+        }
+    }
+}
+
+// The shared scanner produces 12-byte kind/start/end records. A command
+// identifier must be a word. A quoted string can never become a verb.
+copy struct Token {
+    kind: u64,
+    lo: u64,
+    hi: u64,
+}
+
+fn token(in records: Slice[u8], i: u64) -> Token {
+    let at = i *% 12;
+    Token {
+        kind: widen_u64(records.try_read_u32_le(at).unwrap_or(0)),
+        lo: widen_u64(records.try_read_u32_le(at +% 4).unwrap_or(0)),
+        hi: widen_u64(records.try_read_u32_le(at +% 8).unwrap_or(0)),
+    }
+}
+
+fn is_word(in raw: Slice[u8], part: Token, in name: Str) -> bool {
+    let text = name.as_bytes();
+    if part.kind != WORD || part.hi -% part.lo != text.len() {
+        return false;
+    }
+    for j in 0..text.len() {
+        if raw.try_get(part.lo +% j) != text.try_get(j) {
+            return false;
+        }
+    }
+    true
+}
+
+// Copy only bytes in a token. No variable substitution, path conversion,
+// shell interpretation or control-sequence channel is available here.
+fn emit(in raw: Slice[u8], value: Token, save: bool) -> u64 eff [Ffi[InitialTask]] {
+    let quoted = value.kind == STRING;
+    let offset = if quoted { 1u64 } else { 0u64 };
+    let mut at = value.lo +% offset;
+    let end = value.hi -% offset;
+    let double = quoted && raw.try_get(value.lo).unwrap_or(0) == 34;
+    let mut count = 0u64;
+    while at < end {
+        let mut b = raw.try_get(at).unwrap_or(63);
+        at = at +% 1;
+        if double && b == 92 {
+            b = raw.try_get(at).unwrap_or(63);
+            at = at +% 1;
+            if b == 110 {
+                b = 10;
+            } else if b == 116 {
+                b = 9;
+            }
+        }
+        if save {
+            set_frame_byte(count, widen_u64(b));
+        } else {
+            put(widen_u64(b));
+        }
+        count = count +% 1;
+    }
+    count
+}
+
+fn erase(inout s.{length}: State) eff [Ffi[InitialTask]] {
+    for i in 0..4096 {
+        set_frame_byte(i, 0);
+    }
+    s.length = 0;
+}
+
+fn frame(inout s: State, in raw: Slice[u8], op: Token, n: u64, value: Token)
+    eff [Ffi[InitialTask]] {
+    let map = is_word(in raw, op, in "map");
+    if n == 2 && (map || is_word(in raw, op, in "unmap")) {
+        if s.mapped == map {
+            say(in "unchanged\n");
+            return;
+        }
+        let rights = if map { 3u64 } else { 0u64 };
+        if invoke(2, s.selector, WINDOW, rights) != 0 {
+            say(in "mapping denied\n");
+            return;
+        }
+        s.mapped = map;
+        wallet(in s);
+        put(10);
+        return;
+    }
+    if !s.mapped {
+        say(in "frame unavailable\n");
+    } else if n == 2 && is_word(in raw, op, in "show") {
+        for i in 0..s.length {
+            put(frame_byte(i));
+        }
+        put(10);
+    } else if n == 2 && is_word(in raw, op, in "scrub") {
+        erase(inout s);
+        say(in "4096 bytes cleared\n");
+    } else if n == 3
+        && is_word(in raw, op, in "put")
+        && (value.kind == WORD || value.kind == STRING)
+    {
+        erase(inout s);
+        s.length = emit(in raw, value, true);
+        number(s.length);
+        say(in " bytes written\n");
+    } else {
+        say(in "usage: frame put TEXT | show | scrub | unmap | map\n");
+    }
+}
+
+fn dispatch(inout s: State, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
+    let mut records: [u8; 96] = [0; 96];
+    let n = scan(in raw, inout records[0..96]);
+    if n == 0 {
+        return true;
+    }
+    let cmd = token(in records[0..96], 0);
+    let op = token(in records[0..96], 1);
+    let value = token(in records[0..96], 2);
+    if n > 8 {
+        say(in "syntax error\n");
+    } else if n == 1 && is_word(in raw, cmd, in "exit") {
+        return false;
+    } else if n == 1 && is_word(in raw, cmd, in "help") {
+        say(in "prism sysinfo | ps-cap | pulse-top\n");
+        say(in "frame put TEXT | show | scrub | unmap | map\n");
+        say(in "echo TEXT | exit\n");
+    } else if n == 2 && is_word(in raw, cmd, in "echo") && (op.kind == WORD || op.kind == STRING) {
+        let _bytes = emit(in raw, op, false);
+        put(10);
+    } else if n == 2 && is_word(in raw, cmd, in "prism") {
+        if is_word(in raw, op, in "sysinfo") {
+            let mark = include_str("data/sysinfo.txt");
+            card(in s, in mark, false);
+        } else if is_word(in raw, op, in "ps-cap") {
+            say(in "init  selector=");
+            number(s.selector);
+            put(32);
+            wallet(in s);
+            put(10);
+        } else if is_word(in raw, op, in "pulse-top") {
+            say(in "init  ticks=");
+            number(invoke(4, 0, 0, 0));
+            put(10);
+        } else {
+            say(in "unavailable in serial profile\n");
+        }
+    } else if is_word(in raw, cmd, in "frame") {
+        frame(inout s, in raw, op, n, value);
+    } else {
+        say(in "unknown command or arguments\n");
+    }
+    true
+}
+
+// A damaged or oversized line is drained, never executed as a prefix.
+fn interact(inout s: State) eff [Ffi[InitialTask]] {
+    let mut line: [u8; 160] = [0; 160];
+    let mut count = 0u64;
+    let mut bad = false;
+    let mut cr = false;
+    say(in "vesh> ");
+    loop {
+        let key = invoke(4, 2, 0, 0);
+        if key == u64::MAX {
+            continue;
+        }
+        if cr && key == 10 {
+            cr = false;
+            continue;
+        }
+        cr = key == 13;
+        if key == 4 && count == 0 && !bad {
+            put(10);
+            return;
+        }
+        if cr || key == 10 || key == 3 {
+            put(10);
+            if key == 3 {
+                say(in "cancelled\n");
+            } else if bad {
+                say(in "line rejected\n");
+            } else if !dispatch(inout s, in line[0..count]) {
+                return;
+            }
+            count = 0;
+            bad = false;
+            say(in "vesh> ");
+        } else if !bad && (key == 8 || key == 127) {
+            if count > 0 {
+                count = count -% 1;
+                put(8);
+                put(32);
+                put(8);
+            }
+        } else if !bad && key >= 32 && key <= 126 && count < INPUT {
+            line[count % INPUT] = wrapping_u8(key);
+            count = count +% 1;
+            put(key);
+        } else {
+            bad = true;
+        }
+    }
+}
+
+pub fn session(isa: u64) -> u64 eff [Ffi[InitialTask]] {
+    let grant = invoke(1, 0, 3, 0);
+    if grant < 64 || invoke(2, grant, WINDOW, 3) != 0 {
+        return 23;
+    }
+    let mut s = State { isa, selector: grant, mapped: true, length: 0 };
+    let mark = include_str("data/login.txt");
+    card(in s, in mark, true);
+    interact(inout s);
+    if !s.mapped && invoke(2, grant, WINDOW, 3) != 0 {
+        return 24;
+    }
+    erase(inout s);
+    invoke(2, grant, WINDOW, 0)
+}
