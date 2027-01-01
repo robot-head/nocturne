@@ -250,20 +250,22 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
     return [*files, folder/"SHA256SUMS"]
 
 
-def selected(store, arch, harts, commands=None, *, volume=None, writable=False):
+def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
+             display=False, capture=None, show=False):
     """Hold the profile stable through launch and retire the private boot copy on exit."""
     from astral_machine import Plan, active
     access = (2 if writable else 1) if volume is not None else 0
     require(not writable or volume is not None, "write access needs an explicit image")
     with store._lock, TemporaryDirectory() as tmp:
-        request = Plan(store.arch, harts, access)
+        request = Plan(store.arch, harts, access, display or capture is not None)
         require(arch is None or arch == request.target, "machine target differs from the store")
         data = active(store, request)
         image = Path(tmp)/request.loader.decode()
         image.write_bytes(data)
         print(f"Astral  generation={store.profiles['system'].current}  "
               f"root={store.package('current').manifest.root.hex()}", file=sys.stderr)
-        return boot(request.target, image, harts, commands, volume=volume, writable=writable)
+        return boot(request.target, image, harts, commands, volume=volume, writable=writable,
+                    display=request.display, capture=capture, show=show)
 
 
 def main():
@@ -284,8 +286,6 @@ def main():
     args = parser.parse_args()
     if args.capture and (args.mode != "run" or args.capture.suffix.lower() != ".png"):
         parser.error("--capture requires run and a new .png path")
-    if args.store and (args.display or args.capture):
-        parser.error("a serial machine profile has no display grant")
     if args.store and args.mode != "run":
         parser.error("--store requires run")
     if args.archive and (args.mode == "run" or args.archive.suffix.lower() != ".zip"):
@@ -302,7 +302,8 @@ def main():
         from astral_store import Store
         try:
             with Store(args.store) as store:
-                result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume)
+                result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume,
+                                  display=args.display, capture=args.capture, show=args.display)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         if result:
@@ -311,13 +312,15 @@ def main():
     targets = [args.arch] if args.arch else (["riscv64"] if args.mode == "run" else TARGETS)
     with TemporaryDirectory() as tmp:
         base = Path(tmp)
-        loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]})
+        loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]},
+                         quiet=args.mode == "run")
         images = {}
         for arch in targets:
             work = base/arch
             disk = ("volume-rw" if args.write_volume else "volume-ro") if args.volume is not None else False
             display = args.display or args.capture is not None
-            image = build(work, arch, args.harts, loader, disk=disk, display=display and args.mode != "test")
+            image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
+                          display=display and args.mode != "test")
             if args.mode == "run":
                 try:
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,

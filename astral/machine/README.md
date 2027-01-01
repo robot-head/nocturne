@@ -1,4 +1,4 @@
-# Serial machine admission
+# Machine admission
 
 [The Vesper checker](src/lib.ves) has an empty capability ceiling.
 `text` accepts the three user segments already checked by the
@@ -25,6 +25,22 @@ grant further requires file write authority. All three targets accept
 the diskless, read-only and writable profiles. Only RV64 accepts more
 than one hart. The x86-64 signature covers the flat Multiboot image
 corresponding to the same grant as the ELF.
+
+`profile` checks the same parameters and one display bit. A display
+requires `Display` (bit 26) and `Dma` (bit 9) even on a diskless board.
+AArch64 and x86-64 also require `Isa` (bit 2) for the user vector state.
+The grant confers no input, GPU, or filesystem permission. Both the
+publisher and the store must cover every required bit. The
+[Lean model](../../proofs/Machine.lean) also proves that switching the
+display flag invalidates a live decision.
+
+Byte 11 of the 32-byte `NSERIAL1` recipe is zero for serial or one for
+the [guest display](../../vesperglass/terminal/). The rest of the
+recipe and its VPKG model identifier retain their original encoding.
+A display package includes the two additional ABI manifests and font
+notice. The verifier checks the complete set of names and modes, then
+compares the packaged boards and tasks with a fresh local build.
+Regenerate old packages after changing the compiler, model, ABI or code.
 
 Run `sh scripts/test-console.sh` to check the [linked
 images](../../scripts/test_machine_image.py), including altered headers,

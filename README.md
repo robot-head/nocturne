@@ -125,7 +125,7 @@ sh build/display/x86_64/boot.sh
 
 For a signed deployment, [package and boot a machine through
 Astral](astral/#booting-a-signed-machine). Its system profile pins the
-board, user programs, hart count and volume access.
+board, user programs, hart count, display and volume access.
 
 All three serial boards can mount the same Oxbow image one at a time.
 The guest gets read-only access by default. Adding `--write-volume` grants write access to the whole image.

@@ -15,7 +15,7 @@ def driver(work, arch):
     from capsule import TARGETS
     abi = TARGETS[arch][1]+"-unknown-linux-gnu"
     checker = compile_object(ROOT/"nucleus/display", work, "screen",
-                             {"selector": ["bytes"], "prepare": ["buffer"] + ["u64"] * 4}, abi)
+                             {"selector": ["bytes"], "prepare": ["buffer"] + ["u64"] * 4}, abi, quiet=True)
     check_manifests(work, arch, ("screen",))
     return [obj, checker]
 

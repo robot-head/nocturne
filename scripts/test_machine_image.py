@@ -34,6 +34,25 @@ class Machine(unittest.TestCase):
                     with self.subTest(arch=arch, harts=harts, access=access):
                         self.assertEqual(verifier().call("authority", isa, harts, access),
                                          0 if invalid else mask(keys+grants))
+                        for display in (0, 1, 2, 2**64-1):
+                            extra = ["Display", "Dma"] if display else []
+                            if display and isa != 1:
+                                extra.append("Isa")
+                            expected = 0 if invalid or display > 1 else mask(sorted(set(keys+grants+extra)))
+                            self.assertEqual(verifier().call("profile", isa, harts, access, display), expected)
+        for isa in (0, 4, 2**64-1):
+            self.assertEqual(verifier().call("profile", isa, 1, 0, 1), 0)
+
+    def test_recipe(self):
+        from astral_machine import Plan
+        for arch in ("rv64", "aarch64", "x86_64"):
+            for access in range(3):
+                serial = Plan(arch, 1, access).encode()
+                self.assertEqual(len(serial), 32)
+                self.assertEqual(serial[11], 0)
+                self.assertEqual(Plan(arch, 1, access, True).encode(), edited(serial, 11))
+        for bad in (0, 1, 2, b"1", None):
+            self.assertRaises(ValueError, Plan("rv64", 1, 1, bad).encode)
 
     @unittest.skipUnless(ARTIFACT, "supply the console image directory")
     def test_binding(self):

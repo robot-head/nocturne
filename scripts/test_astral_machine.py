@@ -1,7 +1,9 @@
-"""Exercise signed serial generations against the released board images."""
+"""Exercise signed serial and display generations against the released board images."""
 from io import BytesIO
+import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -19,13 +21,17 @@ from vpkg import write
 
 
 IMAGES = None
+DISPLAY = False
+if __name__ == "__main__" and "--display" in sys.argv:
+    DISPLAY = True
+    sys.argv.remove("--display")
 if __name__ == "__main__" and len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
     IMAGES = Path(sys.argv.pop(1))
 
 
 @unittest.skipUnless(IMAGES, "supply a tested console export")
 class System(unittest.TestCase):
-    plan = Plan("rv64", 1, 2)
+    plan = Plan("rv64", 1, 2, DISPLAY)
 
     @classmethod
     def setUpClass(cls):
@@ -48,7 +54,10 @@ class System(unittest.TestCase):
 
     def test_ceilings(self):
         original = self.plan.mask
-        for i, bit in enumerate(["Dma", "FsRead", "FsWrite", "SystemBoot", "Ffi[Worker]"]):
+        requirements = ["Dma", "FsRead", "FsWrite", "SystemBoot", "Ffi[Worker]"]
+        if DISPLAY:
+            requirements.append("Display")
+        for i, bit in enumerate(requirements):
             reduced = original ^ BITS[bit]
             for j, (owner, publisher) in enumerate(((original, reduced), (reduced, original))):
                 path = self.path/f"store-{i}-{j}"
@@ -80,17 +89,21 @@ class System(unittest.TestCase):
         for target in ("aarch64", "x86_64"):
             for access, board in enumerate(("board", "volume-ro", "volume-rw")):
                 with self.subTest(target=target, access=access):
-                    plan = Plan(target, 1, access)
+                    plan = Plan(target, 1, access, DISPLAY)
                     folder = IMAGES/target
                     with subdirectory(folder) as src:
                         package = self.sign(build(src, plan))
-                        self.assertRaises(ValueError, build, src, Plan(target, 2, access))
+                        self.assertRaises(ValueError, build, src, Plan(target, 2, access, DISPLAY))
+                        with self.assertRaisesRegex(ValueError, "client display"):
+                            build(src, Plan(target, 1, access, not DISPLAY))
                     path = self.path/f"{target}-{access}"
                     initialize(path, [Publisher(self.public, plan.mask)], policy=plan.mask, arch=target)
                     with Store(path) as store:
                         item, _ = store.stage(package)
                         verified, images = verify_inputs(item, target, plan.mask)
                         self.assertEqual(plan, verified)
+                        for name in (b"screen.json", b"monitor.json", b"FONT.txt"):
+                            self.assertEqual(name in item.tree.index.entries, DISPLAY)
                         self.assertEqual(images.text_id(plan), item.manifest.text)
                         self.assertEqual(images.board, (folder/(board+".elf")).read_bytes())
                         data = (folder/(board+".bin")).read_bytes() if target == "x86_64" else b""
@@ -102,15 +115,31 @@ class System(unittest.TestCase):
             shutil.copyfile(IMAGES/"x86_64"/name, other/name)
         shutil.copyfile(IMAGES/"x86_64"/"volume-rw.bin", other/"volume-ro.bin")
         with subdirectory(other) as src:
-            self.assertRaises(ValueError, build, src, Plan("x86_64", 1, 1))
+            self.assertRaises(ValueError, build, src, Plan("x86_64", 1, 1, DISPLAY))
         root = self.path/"source"
         root.mkdir()
         (root/"volume-rw.elf").symlink_to((IMAGES/"riscv64"/"volume-rw.elf").resolve())
         with subdirectory(root) as directory:
             self.assertRaises(OSError, build, directory, self.plan)
 
+    def test_prism_switch(self):
+        # Success is a single JSON document, including on a cold driver build.
+        plan = Plan("x86_64", 1, 1, DISPLAY)
+        path = self.path/"prism"
+        initialize(path, [Publisher(self.public, plan.mask)], policy=plan.mask, arch=plan.arch)
+        with subdirectory(IMAGES/plan.target) as src:
+            data = self.sign(build(src, plan))
+        with Store(path) as store:
+            package, _ = store.stage(data)
+        tool = Path(__file__).resolve().parents[1]/"bin/prism"
+        output = subprocess.check_output([tool, "--store", path, "astral", "switch", str(package.number)])
+        result = json.loads(output)
+        self.assertEqual(result["current"], package.number)
+        self.assertEqual(result["root"], package.manifest.root.hex())
+        self.assertIs(result["proof"]["machine"]["display"], DISPLAY)
+
     def test_switch_and_boot(self):
-        for plan in (self.plan, Plan("aarch64", 1, 1), Plan("x86_64", 1, 2)):
+        for plan in (self.plan, Plan("aarch64", 1, 1, DISPLAY), Plan("x86_64", 1, 2, DISPLAY)):
             with self.subTest(arch=plan.arch):
                 with subdirectory(IMAGES/plan.target) as src:
                     data = self.sign(build(src, plan))
@@ -128,15 +157,22 @@ class System(unittest.TestCase):
             proof = result["proof"]["machine"]
             self.assertEqual(proof["root"], package.manifest.root.hex())
             self.assertEqual(proof["text"], package.manifest.text.hex())
-            self.assertEqual((len(proof["theorems"]), proof["controls"]), (16, 42))
-            self.assertRaises(ValueError, active, store, Plan(plan.arch, 1, 3-plan.access))
-            self.assertRaises(ValueError, active, store, Plan(plan.arch, 2, plan.access))
+            self.assertEqual((len(proof["theorems"]), proof["controls"]), (21, 42))
+            self.assertIs(proof["display"], DISPLAY)
+            self.assertRaises(ValueError, active, store, Plan(plan.arch, 1, 3-plan.access, DISPLAY))
+            self.assertRaises(ValueError, active, store, Plan(plan.arch, 2, plan.access, DISPLAY))
             other = "aarch64" if plan.arch == "rv64" else "riscv64"
             self.assertRaises(ValueError, selected, store, other, 1, b"")
             self.assertRaises(ValueError, selected, store, plan.target, 1, b"", volume=disk,
-                              writable=plan.access != 2)
+                              writable=plan.access != 2, display=DISPLAY)
+            self.assertRaises(ValueError, selected, store, plan.target, 1, b"", volume=disk,
+                              writable=plan.access == 2, display=not DISPLAY)
+            capture = self.path/(plan.arch+".png") if DISPLAY else None
             out = selected(store, plan.target, 1, b"oxbow load greeting\nprism vscan e\noxbow save clone",
-                           volume=disk, writable=plan.access == 2)
+                           volume=disk, writable=plan.access == 2, capture=capture)
+            self.assertEqual(b"display:rw" in out, DISPLAY)
+            if DISPLAY:
+                self.assertEqual(capture.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
             self.assertIn(b"matches=2 0 2\n", out)
             if plan.access == 2:
                 self.assertIn(b"committed generation=", out)

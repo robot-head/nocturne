@@ -131,7 +131,7 @@ drops all stored records and mappings.
 
 ### Booting a signed machine
 
-A serial machine is a closed `kernel` package. Its signed Castore tree
+A bootable machine is a closed `kernel` package. Its signed Castore tree
 contains the board, both user ELFs, a flat Multiboot image on x86-64,
 the native ABI descriptions, a fixed machine record, and the local
 permission and placement model with its rewrite receipt. Its `Loom.lock`
@@ -169,6 +169,13 @@ volume. The store and disk are distinct resources.
   privileges. `--access` at signing chooses `diskless` (default), `read`
   or `write`. The invocation must match that choice exactly. A read-only
   generation cannot be promoted with `--write-volume`.
+* Add `--display` to `bin/nocturne build` and `bin/astral machine` for
+  a graphical profile. Use `build/display/riscv64` as the image directory
+  and include `--allow-display` alongside `--allow-boot` when creating
+  the store. Then pass `--display` or `--capture FILE.png` to
+  `bin/nocturne run`. A display profile must receive a display even
+  with no host window. A serial profile cannot acquire a framebuffer
+  at launch. Disk grants remain independent.
 * For RV64 with multiple harts pass the same `--harts N` to the build,
   the machine signer and the run command. For AArch64 or x86-64, use
   the target name on `bin/nocturne`, supply `--arch aarch64` or
@@ -180,7 +187,7 @@ volume. The store and disk are distinct resources.
   directory. It checks the [boot layout](machine/) before signing.
   A publisher could still supply an inconsistent grant description.
   At switch time the local compiler rebuilds the board with the exact
-  signed hart count and volume grant. The checker compares all bytes
+  signed hart count, volume and display grants. The checker compares all bytes
   and ABIs, including code outside the kernel text range. No script,
   linker argument or proof policy is loaded from a package.
 * The [admission gate](../scripts/astral_machine.py) replays the
@@ -209,7 +216,7 @@ ceilings, architecture, exact file set, modes, signed inputs, projection
 receipt, instruction image and a fresh rebuild. The generation switch waits
 for the dependency calculus, policy witnesses and external model check.
 The guest path below admits closed integer modules. The gate also
-accepts the serial machine recipe above. Other native executables
+accepts the machine recipe above. Other native executables
 remain ineligible for activation.
 
 Set up the checker from the same Vesper checkout as the compiler. Follow

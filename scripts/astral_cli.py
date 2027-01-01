@@ -55,7 +55,8 @@ def capture(fd, remaining, prefix=b""):
 
 def pack(args):
     if args.command == "machine":
-        plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access))
+        plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access),
+                                   args.display)
         with subdirectory(args.images) as directory:
             archive = astral_machine.build(directory, plan)
     elif args.command == "policy":
@@ -82,8 +83,10 @@ def pack(args):
 
 def provision(args):
     policy = mask(args.allow)
+    check(not args.allow_display or args.allow_boot, "--allow-display requires --allow-boot")
     if args.allow_boot:
-        policy |= astral_machine.Plan(args.arch, 1, astral_machine.GRANTS.index(args.allow_boot)).mask
+        policy |= astral_machine.Plan(args.arch, 1, astral_machine.GRANTS.index(args.allow_boot),
+                                      args.allow_display).mask
     publishers = []
     for source in args.publisher:
         with Path(source).open("rb") as stream:
@@ -103,12 +106,15 @@ def main(argv):
     init.add_argument("--arch", choices=sorted(ISA), default="rv64")
     init.add_argument("--allow-boot", choices=astral_machine.GRANTS,
                       help="authorize the serial machine and its maximum volume access")
-    machine = commands.add_parser("machine", help="sign a serial machine from a Nocturne image directory",
+    init.add_argument("--allow-display", action="store_true",
+                      help="allow an explicit display grant for boot profiles")
+    machine = commands.add_parser("machine", help="sign a machine from a Nocturne image directory",
                                   allow_abbrev=False)
     machine.add_argument("--images", required=True, help="directory for one architecture")
     machine.add_argument("--arch", choices=sorted(ISA), default="rv64")
     machine.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     machine.add_argument("--access", choices=astral_machine.GRANTS, default="diskless")
+    machine.add_argument("--display", action="store_true", help="require the guest display at boot")
     build = commands.add_parser("pack", help="sign a Castore stream or an explicit directory")
     build.add_argument("--source", help="read an explicit host directory instead of Castore stdin")
     policy = commands.add_parser("policy", help="build and sign a fixed Vesper policy model")

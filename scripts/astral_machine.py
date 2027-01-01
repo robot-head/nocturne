@@ -1,4 +1,4 @@
-"""Closed serial machine generations. No package-supplied code runs at build time."""
+"""Closed machine generations. No package-supplied code runs at build time."""
 from dataclasses import dataclass
 import json
 import os
@@ -19,7 +19,9 @@ MODEL = "serial-machine-v1"
 TARGET = {"rv64": "riscv64", "aarch64": "aarch64", "x86_64": "x86_64"}
 GRANTS = ("diskless", "read", "write")
 BOARD = ("board.elf", "volume-ro.elf", "volume-rw.elf")
-RECIPE = struct.Struct("<8sBBBx20s")
+# Byte 11 was reserved as zero in the original serial recipe.
+RECIPE = struct.Struct("<8sBBBB20s")
+ASSETS = ROOT/"vesperglass/terminal/data"
 MAX_IMAGE = 4 << 20
 
 
@@ -28,12 +30,15 @@ class Plan:
     arch: str
     harts: int
     access: int
+    display: bool = False
 
     @property
     def mask(self):
         check(self.arch in TARGET and type(self.harts) is int and 1 <= self.harts <= 4
-              and type(self.access) is int and self.access in range(3))
-        required = machine_image.verifier().call("authority", ARCH[self.arch], self.harts, self.access)
+              and type(self.access) is int and self.access in range(3)
+              and type(self.display) is bool)
+        required = machine_image.verifier().call("profile", ARCH[self.arch], self.harts,
+                                                 self.access, int(self.display))
         check(required, "unsupported machine configuration")
         return required
 
@@ -48,7 +53,7 @@ class Plan:
     def encode(self):
         revision = bytes.fromhex((ROOT/"tools/vesper.rev").read_text().strip())
         check(len(revision) == 20 and self.mask)
-        return RECIPE.pack(b"NSERIAL1", ARCH[self.arch], self.harts, self.access, revision)
+        return RECIPE.pack(b"NSERIAL1", ARCH[self.arch], self.harts, self.access, int(self.display), revision)
 
 
 @dataclass(frozen=True)
@@ -104,6 +109,15 @@ model = "{MODEL}"
 text = "{images.text_id(plan).hex()}"
 """
     board = "rv64" if plan.arch == "rv64" else "board"
+    # Fail early on a mismatched export. Only rebuilding the complete machine
+    # can establish that the signed grant is the one compiled into the board.
+    check(images.client.count((ASSETS/"atlas.bin").read_bytes()) == int(plan.display),
+          "client display setting differs from the requested profile")
+    names = (board, "bootsh", "worker")
+    art = ()
+    if plan.display:
+        names += ("screen", "monitor")
+        art = ((b"FONT.txt", 1, (ASSETS/"FONT.txt").read_bytes()),)
     return (
         (b"Loom.toml", 1, manifest.encode()),
         (b"Loom.lock", 1, pinned.encode()),
@@ -112,7 +126,8 @@ text = "{images.text_id(plan).hex()}"
         (b"machine.ves", 1, (ROOT/"astral/machine/src/lib.ves").read_bytes()),
         (b"projection.vrwc", 1, astral_receipt.issue()),
         *((f"{name}.json".encode(), 1, (ROOT/"nucleus/abi"/f"{name}.json").read_bytes())
-          for name in (board, "bootsh", "worker")),
+          for name in names),
+        *art,
         *((path, 5, raw) for path, raw in images.files()),
     )
 
@@ -136,8 +151,9 @@ def read_plan(package, arch):
           and package.tree.index.root == item.root, "not a closed serial machine")
     data = package.tree.read(b"machine.v1", limit=RECIPE.size)
     check(len(data) == RECIPE.size)
-    _, _, harts, access, _ = RECIPE.unpack(data)
-    plan = Plan(arch, harts, access)
+    _, _, harts, access, display, _ = RECIPE.unpack(data)
+    check(display in (0, 1), "unknown display grant")
+    plan = Plan(arch, harts, access, bool(display))
     check(plan.encode() == data and plan.mask == item.identity.cbom,
           "machine target, toolchain or authority mismatch")
     return plan
@@ -155,7 +171,8 @@ def _rebuild(plan):
         loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]},
                          quiet=True)
         grant = (False, "volume-ro", "volume-rw")[plan.access]
-        boot = compile_machine(work, plan.target, plan.harts, loader, disk=grant, quiet=True)
+        boot = compile_machine(work, plan.target, plan.harts, loader, disk=grant, quiet=True,
+                               display=plan.display)
         verify(work, plan.target, quiet=True)
         return Images((work/"board.elf").read_bytes(), (work/"user.elf").read_bytes(),
                       (work/"worker.elf").read_bytes(), boot.read_bytes() if plan.arch == "x86_64" else b"")
@@ -171,7 +188,7 @@ class Machine:
 
     def summary(self):
         return dict(root=self.root.hex(), arch=self.plan.arch, harts=self.plan.harts,
-                    access=GRANTS[self.plan.access], text=self.text.hex(),
+                    access=GRANTS[self.plan.access], display=self.plan.display, text=self.text.hex(),
                     theorems=self.proof.audit.theorems, kernel=self.proof.closure.kernel,
                     checked=self.proof.closure.checked, controls=self.proof.closure.controls)
 
@@ -181,7 +198,6 @@ def verify_inputs(package, arch, ceiling, checkpoint=lambda: None):
     plan = read_plan(package, arch)
     tree = package.tree
     item = package.manifest
-    check(len(tree.index.entries) == (13 if arch == "x86_64" else 12))
     proof = tree.read(b"projection.vrwc", limit=astral_receipt.MAX_CERT)
     astral_receipt.replay(proof, item.identity.cbom, ceiling)
 
@@ -190,7 +206,9 @@ def verify_inputs(package, arch, ceiling, checkpoint=lambda: None):
 
     images = Images(read(b"board.elf"), read(b"user.elf"), read(b"worker.elf"),
                     read(b"board.bin") if arch == "x86_64" else b"")
-    for name, mode, data in files(plan, images):
+    expected = files(plan, images)
+    check(len(tree.index.entries) == len(expected), "unexpected machine inputs")
+    for name, mode, data in expected:
         checkpoint()
         row = tree.index.entries.get(name)
         check(row and row.mode == mode and row.size == len(data))
@@ -217,7 +235,7 @@ def active(store, requested, checkpoint=lambda: None):
     with store._lock:
         package = store.package("current")
         plan = read_plan(package, store.arch)
-        check(plan == requested, "requested machine or volume rights differ from the selected profile")
+        check(plan == requested, "requested machine, display or volume rights differ from the selected profile")
         current = store.profiles["system"]
         prior, evidence = store._admissions.get("system", (None, None))
         if prior != current or not evidence or not evidence.machine:

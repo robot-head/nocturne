@@ -1,11 +1,22 @@
-use @nocturne/machine::{authority, text};
+use @nocturne/machine::{authority, profile, text};
 
 fn grants() -> bool {
     let rv = authority(1, 1, 0);
     let arm = authority(2, 1, 0);
     let disk = authority(1, 2, 1);
     let write = authority(1, 4, 2);
+    let screen = (1u64 <<% 26) | (1u64 <<% 9);
+    let vector = screen | (1u64 <<% 2);
     rv != 0
+        && profile(1, 1, 0, 0) == rv
+        && profile(1, 4, 0, 1) == (rv | screen)
+        && profile(1, 1, 1, 1) == (disk | screen)
+        && profile(2, 1, 0, 1) == (arm | vector)
+        && profile(3, 1, 2, 1) == (authority(3, 1, 2) | vector)
+        && profile(1, 1, 0, 2) == 0
+        && profile(0, 1, 0, 1) == 0
+        && profile(3, 2, 0, 1) == 0
+        && profile(1, 4, 3, 1) == 0
         && rv == authority(1, 4, 0)
         && (rv & (7u64 <<% 44)) == (7u64 <<% 44)
         && arm == authority(3, 1, 0)

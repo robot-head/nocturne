@@ -34,6 +34,9 @@ printf 'oxbow load greeting\nprism vscan e\nprism sysinfo\n' |
 NOCTURNE_HEADLESS=1 sh build/display/riscv64/boot.sh
 ```
 
+For [signed profiles](../../../astral/#booting-a-signed-machine),
+the selected machine must already grant display access.
+
 The graphical launcher enables a display by default. Both `boot.sh` and
 `volume.py` honor `NOCTURNE_HEADLESS=1` to suppress the window while
 keeping the guest's display grant. The ZIP includes the font notice.

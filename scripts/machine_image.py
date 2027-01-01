@@ -1,4 +1,4 @@
-"""Verify the complete serial board, including both embedded task images."""
+"""Verify the complete boot image, including both embedded task images."""
 from functools import lru_cache
 from pathlib import Path
 
@@ -12,6 +12,7 @@ def verifier():
     return local_library.load("astral/machine", "machine", {
         "text": ("u64", "bytes", "bytes", "bytes", "bytes"),
         "authority": ("u64", "u64", "u64"),
+        "profile": ("u64", "u64", "u64", "u64"),
     }, ("astral/loader", "astral", "nucleus"))
 
 
@@ -30,6 +31,7 @@ def inspect(work, arch, image):
 
 THEOREMS = tuple("Machine."+name for name in (
     "parameters", "bothPrincipals", "explicitBoot", "diskDma", "diskless",
+    "screenAccess", "displayGrant", "displayDma", "vectorState", "screenChange",
     "boardInterface", "noExtraHarts",
     "diskRead", "diskWrite", "noImplicitWrite", "privateClient", "clearedGap",
     "privateWorker", "taskEquality", "currentOnly", "rollbackRechecks",
