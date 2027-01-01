@@ -23,6 +23,7 @@ sh scripts/test-vesh.sh
 sh scripts/test-syntax.sh
 sh scripts/test-prism.sh
 sh scripts/test-workspace.sh
+sh scripts/test-observer.sh
 sh scripts/test-pipeline.sh
 sh scripts/test-rv64.sh
 sh scripts/test-ports.sh

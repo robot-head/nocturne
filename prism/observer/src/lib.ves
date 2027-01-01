@@ -1,0 +1,178 @@
+// §8.2. One owner and a bounded, exclusive, in-memory trace ring.
+// The charge for reserving a slot is private until the final cursor
+// advance. A full sequence space closes admission, even on wrap.
+const CAPACITY: u64 = 256;
+const RECORD: u64 = 6;
+const HEADER: u64 = 2;
+const RUNNING: u64 = 1;
+const ADOPTED: u64 = 5;
+
+linear struct Reservation {
+    sequence: u64,
+    base: u64,
+}
+
+fn read(in data: Slice[u64], index: u64) -> u64 eff [] {
+    data.try_get(index).unwrap_or(0)
+}
+
+fn row(sequence: u64) -> u64 eff [] {
+    HEADER +% ((sequence -% 1) & 255) *% RECORD
+}
+
+fn valid(in ring: Slice[u64], owner: u64) -> bool eff [] {
+    owner != 0 && ring.len() == HEADER +% RECORD *% CAPACITY && read(in ring, 0) == owner
+}
+
+fn reserve(in ring: Slice[u64], owner: u64) -> Option[Reservation] eff [] {
+    let published = read(in ring, 1);
+    if !valid(in ring, owner) || published == u64::MAX {
+        return Option::None;
+    }
+    let next = published +% 1;
+    Option::Some(Reservation { sequence: next, base: row(next) })
+}
+
+fn discard(sink slot: Reservation) -> u64 eff [] {
+    let Reservation { sequence: _, base: _ } = slot;
+    0
+}
+
+fn submit(
+    inout ring: Slice[u64],
+    sink slot: Reservation,
+    job: u64,
+    code: u64,
+    start: u64,
+    duration: u64,
+    outcome: u64,
+) -> u64 eff [] {
+    let Reservation { sequence, base } = slot;
+    let _job = ring.try_set(base +% 1, job);
+    let _stage = ring.try_set(base +% 2, code);
+    let _time = ring.try_set(base +% 3, start);
+    let _elapsed = ring.try_set(base +% 4, duration);
+    let _status = ring.try_set(base +% 5, outcome);
+    let _record = ring.try_set(base, sequence);
+    let _published = ring.try_set(1, sequence);
+    sequence
+}
+
+// Only closed numeric discriminants enter the page. Command arguments,
+// grants and actual data are absent from the ABI.
+pub fn publish(
+    inout ring: Slice[u64],
+    owner: u64,
+    job: u64,
+    code: u64,
+    start: u64,
+    duration: u64,
+    outcome: u64,
+) -> u64 eff [] {
+    match reserve(in ring, owner) {
+        Option::None => 0,
+        Option::Some(slot) => {
+            if code == 0 || code > 255 || duration > u64::MAX -% start || outcome > 2 {
+                discard(sink slot)
+            } else {
+                submit(inout ring, sink slot, job, code, start, duration, outcome)
+            }
+        },
+    }
+}
+
+struct Window {
+    first: u64,
+    count: u64,
+}
+
+gen fn recent(in window: Window) -> u64 {
+    for i in 0u64..256u64 {
+        if i >= window.count {
+            break;
+        }
+        let next_seq = window.first +% i;
+        yield next_seq;
+    }
+}
+
+fn extract(in ring: Slice[u64], inout output: Slice[u64], cursor: u64, seq: u64) -> bool eff [] {
+    let base = row(seq);
+    if read(in ring, base) != seq
+        || read(in ring, base +% 2) == 0
+        || read(in ring, base +% 2) > 255
+        || read(in ring, base +% 3) > u64::MAX -% read(in ring, base +% 4)
+        || read(in ring, base +% 5) > 2
+    {
+        return false;
+    }
+    for i in 0..RECORD {
+        let _ok = output.try_set(cursor +% i, read(in ring, base +% i));
+    }
+    true
+}
+
+// 'since' is the last observed sequence. A consumer can detect loss
+// by looking for a gap before the first returned row.
+pub fn collect(
+    in ring: Slice[u64],
+    owner: u64,
+    since: u64,
+    limit: u64,
+    inout output: Slice[u64],
+) -> u64 eff [] {
+    if !valid(in ring, owner) || limit > 65536 || limit == 0 {
+        return 0;
+    }
+    let last = read(in ring, 1);
+    if since >= last {
+        return 1;
+    }
+    let unseen = last -% since;
+    let held = if unseen > CAPACITY { CAPACITY } else { unseen };
+    let n = if held > limit { limit } else { held };
+    if output.len() < n *% RECORD {
+        return 0;
+    }
+    let span = Window { first: last -% held +% 1, count: n };
+    let mut cursor = 0u64;
+    for seq in recent(in span) {
+        if !extract(in ring, inout output, cursor, seq) {
+            return 0;
+        }
+        cursor = cursor +% RECORD;
+    }
+    n +% 1
+}
+
+// The supervisor lends a snapshot of (domain, job, state, fuel, stack,
+// escrow bytes, cache bytes). The domain discriminator stays private.
+pub fn tasks(in snapshot: Slice[u64], owner: u64, active: u64, inout output: Slice[u64]) -> u64
+    eff [] {
+    if snapshot.len() % 7 != 0 || snapshot.len() > 7 *% 1024 || owner == 0 || active > 1 {
+        return 0;
+    }
+    let mut used = 0u64;
+    for i in 0..(snapshot.len() / 7) {
+        let base = i *% 7;
+        if read(in snapshot, base) != owner {
+            continue;
+        }
+        let state = read(in snapshot, base +% 2);
+        if state == 0 || state > ADOPTED {
+            return 0;
+        }
+        if active == 1 && state != RUNNING && state != ADOPTED {
+            continue;
+        }
+        if output.len() < RECORD *% (used +% 1) {
+            return 0;
+        }
+        for k in 0..RECORD {
+            let value = read(in snapshot, base +% 1 +% k);
+            let _ok = output.try_set(used *% RECORD +% k, value);
+        }
+        used = used +% 1;
+    }
+    used +% 1
+}
