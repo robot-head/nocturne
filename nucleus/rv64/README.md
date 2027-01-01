@@ -27,19 +27,27 @@ this negative control. `QEMU_RV64` overrides the emulator path.
 ## Boot and custody
 
 1. `arch/start.S` configures PMP for the first 4 MiB of DRAM, the UART
-   and the SiFive test finisher. It delegates exceptions, enters S-mode,
-   clears BSS and the two user data frames, and calls `prepare`.
+   and the SiFive test finisher. It clears the three user data frames before
+   entering S-mode. Higher-priority TOR entries deny physical access to
+   both the donation and its neighbor. The supervisor clears BSS and calls
+   `prepare`.
 2. Vesper builds four levels of Sv48 tables, excluding the stack guard,
    supervisor aliases of the user frames and unused DRAM. One task starts
    in U-mode at `0x400000` with a single 4 KiB RX code page, RW stack below
-   `0x420000` and an initially absent loan window at `0x420000`.
+   `0x420000` and an initially absent loan window at `0x420000`. The
+   adjacent domain at `0x421000` has a present PTE. Its read must cause a
+   PMP load access fault (5), distinct from a missing mapping (13).
 3. `arch/trap.S` switches via `sscratch`. The supervisor owns the register
    image, saved PC, cause, status and trap value. It initializes status on
    every return, keeping FP and vector state disabled. Sstc interrupts
    increment the task's tick count. Additional harts service fence requests.
 4. The `Machine` linear effect holds the register image in handler state.
    The initial task can derive one read/write capability. Mapping retains
-   the linear backing frame across user execution. Unmapping clears the
+   the linear backing frame across user execution. A linear guard grants
+   the PMP window only across one user entry. The machine-mode call accepts
+   fixed data permissions at a single supervisor call site and fences each
+   change. The trace must show exactly one U-mode trap per pair of calls.
+   Unmapping clears the
    hardware leaf and requires an address- and ASID-specific `sfence.vma`
    on every joined hart before frame reuse. A missing peer stalls reclamation.
 5. Task exit tears down any remaining mapping, revokes the child and
@@ -63,7 +71,7 @@ the grant epoch above them. It is local to this one task.
 | 4 | 1, byte | Write one byte to the console |
 | 4 | 2 | Read a byte or return all ones if empty |
 | 4 | 3, status | Exit with the low byte of status |
-| 4 | 4, aligned user code address | Register a one-shot load/store page-fault upcall |
+| 4 | 4, aligned user code address | Register a one-shot load/store fault upcall |
 
 An upcall receives cause, fault address and saved PC in `a0..a2`.
 The normal image grants no ring or pod authority. Status 13 denotes

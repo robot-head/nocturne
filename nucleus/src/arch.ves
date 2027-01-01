@@ -50,7 +50,13 @@ pub copy struct Event {
 }
 
 pub fn rv64_event(pc: u64, status: u64, reason: u64, address: u64) -> Event {
-    let cause = if reason == CALL
+    // PMP denies are physical access faults (5/7). Preserve the faulting
+    // virtual address and deliver the same one-shot load/store upcall.
+    let cause = if reason == 5 {
+        LOAD_FAULT
+    } else if reason == 7 {
+        STORE_FAULT
+    } else if reason == CALL
         || reason == TICK
         || reason == LOAD_FAULT
         || reason == STORE_FAULT

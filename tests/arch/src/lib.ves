@@ -54,6 +54,8 @@ fn traps() -> bool {
     transitions(rv, USER_PC +% 4, USER_PC +% 6)
         && transitions(arm, USER_PC +% 4, USER_PC +% 8)
         && transitions(x, USER_PC +% 3, USER_PC +% 11)
+        && rv64_event(USER_PC, 0, 5, WINDOW).cause == LOAD_FAULT
+        && rv64_event(USER_PC, 0, 7, WINDOW).cause == STORE_FAULT
         && arm_event(USER_PC, 0, 0x92000047, WINDOW, false).cause == STORE_FAULT
         && arm_event(USER_PC, 0, 0x92000407, WINDOW, false).cause == UNHANDLED
         && arm_event(USER_PC, 0, 0, WINDOW, true).cause == TICK

@@ -10,3 +10,6 @@ fn put_byte(value: u64);
 fn install(index: u64, slot: u64, bits: u64);
 fn invalidate(operand: u64);
 fn stop_bad_mapping();
+fn overlay_supported() -> u64;
+fn read_overlay() -> u64;
+fn write_overlay(value: u64);

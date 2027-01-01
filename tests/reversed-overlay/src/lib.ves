@@ -1,0 +1,9 @@
+use @nocturne/nucleus::arch::X64;
+use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay};
+
+pub fn main() -> u64 {
+    let outer = enter_overlay(X64, 1, 3, 0);
+    let inner = enter_overlay(X64, 2, 3, 0);
+    let wrong = leave_overlay(sink outer);
+    leave_overlay(sink inner) | wrong
+}

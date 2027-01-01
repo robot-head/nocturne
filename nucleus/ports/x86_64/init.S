@@ -81,6 +81,23 @@ protected:
     cmpq %rax, %rdx
     jne bad
 
+    movl $4, %eax
+    leaq denied(%rip), %rbx
+    int $0x80
+    testq %rax, %rax
+    jne bad
+other:
+    movq 4096(%r12), %rax
+    jmp bad
+denied:
+    cmpq $13, %rax
+    jne bad
+    cmpq $0x421000, %rbx
+    jne bad
+    leaq other(%rip), %rax
+    cmpq %rax, %rdx
+    jne bad
+
     xorl %eax, %eax
     int $0x80
     movq %rax, %r14

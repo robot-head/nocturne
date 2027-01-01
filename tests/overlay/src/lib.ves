@@ -1,0 +1,78 @@
+use @nocturne/nucleus::{EXECUTE, READ, WRITE};
+use @nocturne/nucleus::arch::{ARM64, RV64, X64};
+use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, restricted, selected};
+
+fn all_keys(isa: u8, slots: u8) -> bool {
+    let mut n = 1u8;
+    while n <= slots {
+        let r = restricted(isa, n, READ).unwrap_or(0);
+        let rw = restricted(isa, n, READ | WRITE).unwrap_or(0);
+        if r == 0
+            || r == rw
+            || restricted(isa, n, EXECUTE).is_some()
+            || restricted(isa, n, WRITE).is_some()
+            || restricted(isa, n, 7).is_some()
+        {
+            return false;
+        }
+        let mut k = 0u8;
+        while k <= slots {
+            if isa == X64 {
+                let shift = (k :> u64) *% 2;
+                let permitted = if k == 0 {
+                    0u64
+                } else if k == n {
+                    2u64
+                } else {
+                    3u64
+                };
+                if ((r >>% shift) & 3) != permitted
+                    || ((rw >>% shift) & 3) != (if k == n { 0 } else { permitted })
+                {
+                    return false;
+                }
+            } else {
+                let shift = (k :> u64) *% 4;
+                let permitted = if k == 0 {
+                    7u64
+                } else if k == n {
+                    1u64
+                } else {
+                    0u64
+                };
+                if ((r >>% shift) & 15) != permitted
+                    || ((rw >>% shift) & 15) != (if k == n { 5 } else { permitted })
+                {
+                    return false;
+                }
+            }
+            k = k +% 1;
+        }
+        n = n +% 1;
+    }
+    restricted(isa, n, READ).is_none() && restricted(isa, 0, READ).is_none()
+}
+
+fn scope() -> bool {
+    let outer = enter_overlay(ARM64, 1, READ, 7);
+    let saved = selected(in outer).unwrap_or(0);
+    let inner = enter_overlay(ARM64, 7, READ | WRITE, saved);
+    let access = selected(in inner);
+    let prior = leave_overlay(sink inner);
+    let final_mask = leave_overlay(sink outer);
+    access == Option::Some(0x50000007) && prior == 0x17 && final_mask == 7
+}
+
+pub fn main() -> u64 {
+    if !all_keys(ARM64, 7) || !all_keys(X64, 15) || !scope() {
+        return 1;
+    }
+    if restricted(RV64, 1, READ) != Option::Some(9)
+        || restricted(RV64, 1, READ | WRITE) != Option::Some(11)
+        || restricted(RV64, 2, READ).is_some()
+        || restricted(255, 1, READ).is_some()
+    {
+        return 2;
+    }
+    42
+}

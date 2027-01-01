@@ -23,7 +23,7 @@ enter32:
     subl %edi, %ecx
     rep stosb
     movl $user_stack, %edi
-    movl $2048, %ecx
+    movl $3072, %ecx
     rep stosl
     // Temporary supervisor-only 2 MiB identity mapping. The Vesper
     // adapter replaces this root before any unprivileged instruction.
@@ -85,6 +85,23 @@ long_mode:
     call gate
     lidt idtr(%rip)
     call serial_init
+    // OS-managed PKU is optional on the IDT path. Query hardware before
+    // setting CR4.PKE. Reset to deny all nonzero keys before enabling users.
+    xorl %eax, %eax
+    cpuid
+    cmpl $7, %eax
+    jb 1f
+    movl $7, %eax
+    xorl %ecx, %ecx
+    cpuid
+    testl $8, %ecx
+    jz 1f
+    movq %cr4, %rax
+    orq $0x400000, %rax
+    movq %rax, %cr4
+    movl $0xfffffffc, %edi
+    call write_overlay
+1:
 
     movl $tables, %edi
     movl $kernel_base, %esi
@@ -99,6 +116,12 @@ long_mode:
     movq %rax, %cr3
     leaq greeting(%rip), %rsi
     call puts
+    call overlay_supported
+    testl %eax, %eax
+    jz 2f
+    leaq active(%rip), %rsi
+    call puts
+2:
     call start_clock
     movl $window_frame, %edi
     shrq $12, %rdi
@@ -119,6 +142,28 @@ gate:
     movb %dl, 5(%rdi)
     shrl $16, %eax
     movw %ax, 6(%rdi)
+    ret
+
+.globl overlay_supported
+overlay_supported:
+    movq %cr4, %rax
+    shrq $22, %rax
+    andl $1, %eax
+    ret
+
+.globl read_overlay
+read_overlay:
+    xorl %ecx, %ecx
+    rdpkru
+    ret
+
+.globl write_overlay
+write_overlay:
+    xorl %ecx, %ecx
+    xorl %edx, %edx
+    movl %edi, %eax
+    wrpkru
+    lfence
     ret
 
 .globl architecture
@@ -329,6 +374,7 @@ save:
 greeting:
     .incbin NOCTURNE_SPLASH
     .asciz "Nocturne  x86-64  IDT  PML4\n"
+active: .asciz "Isolation  PKRU\n"
 passed: .asciz "Nucleus  donation retired\n"
 .balign 8
 gdtr:

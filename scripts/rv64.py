@@ -115,13 +115,28 @@ def boot(image, harts, negative=False, disk=None):
         normal = normal.replace("Init  unmap", "Init  VirtIO sector read and write passed\nInit  unmap")
     require(output == greeting + ("!" if negative else normal), "incomplete console transcript")
     faults = []
-    timer = ecalls = 0
+    timer = ecalls = gates = 0
+    call_pc = None
+    in_window = False
+    returned = False
     for line in trace.read_text().splitlines():
         match = re.search(r"hart:(\d+), async:(\d), cause:([0-9a-f]+), "
                           r"epc:0x([0-9a-f]+), tval:0x([0-9a-f]+)", line)
         require(match, f"unexpected QEMU event {line}")
         hart, asynchronous, cause, pc, addr = (int(field, 16) for field in match.groups())
-        require(hart == 0 and 0x400000 <= pc < 0x401000, "trap outside init")
+        require(hart == 0, "unexpected secondary trap")
+        if not asynchronous and cause == 9:
+            if call_pc is None:
+                call_pc = pc
+            require(pc == call_pc and RAM <= pc < RAM + PAGE and addr == 0,
+                    "wrong supervisor call site")
+            require(in_window == returned, "unpaired PMP exchange")
+            in_window = not in_window
+            returned = False
+            gates += 1
+            continue
+        require(0x400000 <= pc < 0x401000 and not returned, "trap outside init or leaked PMP")
+        returned = in_window
         if asynchronous:
             require(cause == 5, "unexpected interrupt")
             timer += 1
@@ -129,7 +144,9 @@ def boot(image, harts, negative=False, disk=None):
             ecalls += 1
         else:
             faults.append((cause, addr))
-    expected = [(13, 0x10000000)] if negative else [(13, 0x420000), (15, RAM)]
+    require(not in_window and (gates == 0 if negative else gates >= 4),
+            "missing PMP transitions or failure to restore previous mode")
+    expected = [(13, 0x10000000)] if negative else [(13, 0x420000), (15, RAM), (5, 0x421000)]
     require(faults == expected, f"unexpected faults {faults}")
     require(ecalls == 0 if negative else timer > 0 and ecalls > 10, "missing trap coverage")
 

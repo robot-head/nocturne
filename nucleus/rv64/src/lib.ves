@@ -1,12 +1,33 @@
 use @nocturne/nucleus::{Machine, run_initial_task};
+use @nocturne/nucleus::arch::RV64;
+use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, dispatch, user_context};
 use self::block::transfer;
-use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user};
+use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user, pmp_exchange};
+
+fn run_pmp(inout ctx.{words}: UserContext, mapped: bool) eff [Ffi[Virt]] {
+    if !mapped {
+        let _saved = enter_user(inout ctx.words[0..36]);
+        return;
+    }
+    // Slot one is denied (TOR, no R/W/X) whenever the supervisor runs.
+    let guard = enter_overlay(RV64, 1, READ | WRITE, 8);
+    let access = selected(in guard).unwrap_or(0);
+    let old = pmp_exchange(access);
+    if old == 8 {
+        let _saved = enter_user(inout ctx.words[0..36]);
+    }
+    let previous = pmp_exchange(leave_overlay(sink guard));
+    if old != 8 || previous != access {
+        // The M-mode adapter rejects this reserved request and halts.
+        let _bad = pmp_exchange(0);
+    }
+}
 
 fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [Ffi[Virt]] {
     let mut action = AGAIN;
     while action == AGAIN {
-        let _saved = enter_user(inout ctx.words[0..36]);
+        run_pmp(inout ctx, mapped);
         action = dispatch(inout ctx, selector, mapped);
         if action == CONSOLE {
             ctx.words[10] = console(ctx.words[10], ctx.words[11] & 255);
@@ -108,5 +129,8 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
     }
     leaf(7, USER_PC, USER_FRAME, READ | EXECUTE, true);
     leaf(7, STACK_TOP -% SIZE, USER_FRAME +% SIZE, READ | WRITE, true);
+    // Deliberately present read-only page. The adjacent TOR slot must
+    // deny this physical access independently of Sv48 permissions.
+    leaf(7, WINDOW +% SIZE, USER_FRAME +% 3 *% SIZE, READ, true);
     (9 <<% 60) | ((ASID :> u64) <<% 44) | (tables >>% 12)
 }

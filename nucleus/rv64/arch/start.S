@@ -14,20 +14,40 @@ _start:
     csrw mtvec, t0
     csrw stvec, t0
     csrw sscratch, zero
-    // PMP NAPOT entries for 4 MiB of RAM, UART and the test finisher.
-    // No matching PMP region exists for any other S/U access.
-    li t0, (0x80000000 >> 2) | (0x400000 / 8 - 1)
+    // Higher priority TOR entries deny both the donation and an adjacent
+    // domain, even when a translation exists. Only the primary hart may
+    // loan the donation. Bounds are constant for the lifetime of the hart.
+    bnez a0, 1f
+    lla t0, user_stack
+    lla t1, window_frame
+    li t2, 8192
+    add t1, t1, t2
+    call .Lclear
+1:
+    lla t0, window_frame
+    srli t0, t0, 2
     csrw pmpaddr0, t0
+    addi t0, t0, 1024
+    csrw pmpaddr1, t0
+    addi t0, t0, 1024
+    csrw pmpaddr2, t0
+    // Lower-priority NAPOT entries for RAM, UART and the test finisher.
+    li t0, (0x80000000 >> 2) | (0x400000 / 8 - 1)
+    csrw pmpaddr3, t0
 #ifdef DISK_TEST
     li t0, (0x10000000 >> 2) | (8192 / 8 - 1)
 #else
     li t0, (0x10000000 >> 2) | (4096 / 8 - 1)
 #endif
-    csrw pmpaddr1, t0
+    csrw pmpaddr4, t0
     li t0, (0x100000 >> 2) | (4096 / 8 - 1)
-    csrw pmpaddr2, t0
-    li t0, 0x1b1b1f
+    csrw pmpaddr5, t0
+    li t0, 0x1b1b1f080800
     csrw pmpcfg0, t0
+    csrr t1, pmpcfg0
+    bne t0, t1, fatal
+    lla t0, machine_call
+    csrw mtvec, t0
     li t0, 0xb1ff
     csrw medeleg, t0
     li t0, 32
@@ -47,16 +67,52 @@ _start:
     wfi
     j .Lpark
 
+// This is the only M-mode service. The caller is a fixed supervisor
+// ECALL site. A request cannot change the bounds, other PMP entries,
+// execute bit, or lock bit. Trap handlers can clobber only ABI temporaries.
+.balign 4
+machine_call:
+    csrr t0, mcause
+    li t1, 9
+    bne t0, t1, fatal
+    csrr t0, mhartid
+    bnez t0, fatal
+    csrr t0, mepc
+    lla t1, .Lexchange
+    bne t0, t1, fatal
+    addi t0, t0, 4
+    csrw mepc, t0
+    li t0, 8
+    beq a0, t0, 1f
+    li t0, 9
+    beq a0, t0, 1f
+    li t0, 11
+    bne a0, t0, fatal
+1:
+    csrr t1, pmpcfg0
+    li t2, ~0xff00
+    and t0, t1, t2
+    slli a0, a0, 8
+    or t0, t0, a0
+    csrw pmpcfg0, t0
+    sfence.vma
+    csrr t2, pmpcfg0
+    bne t2, t0, fatal
+    srli a0, t1, 8
+    andi a0, a0, 255
+    mret
+
+.globl pmp_exchange
+pmp_exchange:
+.Lexchange:
+    ecall
+    ret
+
 supervisor:
     bnez a0, .Lsecondary
     lla sp, stack_top
     lla t0, bss_begin
     lla t1, bss_end
-    call .Lclear
-    lla t0, user_stack
-    lla t1, window_frame
-    li t2, 4096
-    add t1, t1, t2
     call .Lclear
     lla a0, tables
     lla a1, text_end

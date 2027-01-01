@@ -5,6 +5,7 @@ use @nocturne/engines::hal::{AArch64Armv9Hal, Port, X86_64FredHal};
 use @nocturne/nucleus::{EXECUTE, Machine, PAGE_BYTES, READ, WRITE, run_initial_task};
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
 use @nocturne/nucleus::mmu::PtePerms;
+use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::trap::{
     AGAIN,
     ASID,
@@ -18,7 +19,17 @@ use @nocturne/nucleus::trap::{
     deliver,
     user_context,
 };
-use sys::board::{architecture, install, invalidate, put_byte, run_user, stop_bad_mapping};
+use sys::board::{
+    architecture,
+    install,
+    invalidate,
+    overlay_supported,
+    put_byte,
+    read_overlay,
+    run_user,
+    stop_bad_mapping,
+    write_overlay,
+};
 
 const LEAF_TABLE: u64 = 6;
 const SERIAL: u64 = 0x9000000;
@@ -27,14 +38,14 @@ const X86_BASE: u64 = 0x100000;
 const ARM_IMAGE: u64 = 0x40200000;
 const X86_IMAGE: u64 = 0x300000;
 
-fn native_leaf(arm: bool, pfn: u64, perms: PtePerms) -> Option[u64] {
-    let p = Port { levels: 4, tag: ASID, overlay: false };
+fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
+    let p = Port { levels: 4, tag: ASID, overlay: key != 0 };
     if arm {
         use model AArch64Armv9Hal;
-        p.leaf(pfn, perms, 0)
+        p.leaf(pfn, perms, key)
     } else {
         use model X86_64FredHal;
-        p.leaf(pfn, perms, 0)
+        p.leaf(pfn, perms, key)
     }
 }
 
@@ -58,7 +69,7 @@ fn child(arm: bool, tables: u64, index: u64, slot: u64, link: u64) eff [Ffi[Boar
 
 fn map_page(arm: bool, table: u64, va: u64, pa: u64, rights: u8, user: bool) -> bool
     eff [Ffi[Board]] {
-    match native_leaf(arm, pa >>% 12, PtePerms { rights, user }) {
+    match native_leaf(arm, pa >>% 12, PtePerms { rights, user }, 0) {
         Option::None => false,
         Option::Some(bits) => {
             install(table, (va >>% 12) & 511, bits);
@@ -131,6 +142,16 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
     {
         return 3;
     }
+    if overlay_supported() == 1 {
+        // The neighbouring domain owns a present data page under key 2.
+        // Without overlay hardware it stays absent from this address space.
+        let perms = PtePerms { rights: READ | WRITE, user: true };
+        let bits = native_leaf(arm, (image >>% 12) +% 3, perms, 2).unwrap_or(0);
+        if bits == 0 {
+            return 4;
+        }
+        install(LEAF_TABLE, ((WINDOW >>% 12) +% 1) & 511, bits);
+    }
     0
 }
 
@@ -152,11 +173,37 @@ fn incoming(in ctx: UserContext, detail: u64, arm: bool) -> Event {
     }
 }
 
+// Keep the overlay live only during one user entry. A timer, fault or
+// service call restores the interrupted mask before dispatching anything.
+fn run_domain(inout ctx.{words}: UserContext, arm: bool) -> u64 eff [Ffi[Board]] {
+    if overlay_supported() == 0 {
+        return run_user(inout ctx.words[0..36]);
+    }
+    let isa = if arm { ARM64 } else { X64 };
+    let guard = enter_overlay(isa, 1, READ | WRITE, read_overlay());
+    let value = selected(in guard).unwrap_or(0);
+    let mut detail = 0u64;
+    let mut ok = false;
+    if value != 0 {
+        write_overlay(value);
+        if read_overlay() == value {
+            detail = run_user(inout ctx.words[0..36]);
+            ok = read_overlay() == value;
+        }
+    }
+    let prior = leave_overlay(sink guard);
+    write_overlay(prior);
+    if !ok || read_overlay() != prior {
+        stop_bad_mapping();
+    }
+    detail
+}
+
 fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [Ffi[Board]] {
     let arm = architecture() == (ARM64 :> u64);
     let mut action = AGAIN;
     while action == AGAIN {
-        let detail = run_user(inout ctx.words[0..36]);
+        let detail = run_domain(inout ctx, arm);
         let event = incoming(in ctx, detail, arm);
         action = deliver(inout ctx, event, selector, mapped);
         if action == CONSOLE {
@@ -185,7 +232,8 @@ fn window(logical: u64) eff [Ffi[Board]] {
     let mut value = 0u64;
     if logical != 0 {
         let perms = PtePerms { rights: READ | WRITE, user: true };
-        value = native_leaf(arm, pfn, perms).unwrap_or(0);
+        let key = if overlay_supported() == 1 { 1u8 } else { 0u8 };
+        value = native_leaf(arm, pfn, perms, key).unwrap_or(0);
         if value == 0 || (logical & 1023) != 23 || pfn != (expected >>% 12) +% 2 {
             stop_bad_mapping();
             return;

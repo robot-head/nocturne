@@ -107,6 +107,21 @@ init:
     bne a0, t0, .Lbad
     li t0, 0x80000000
     bne a1, t0, .Lbad
+    li a0, 4
+    lla a1, .Ldenied
+    ecall
+    bnez a0, .Lbad
+    li t0, 0x421000
+.Lforeign:
+    ld t1, 0(t0)
+    j .Lbad
+.Ldenied:
+    li t0, 13
+    bne a0, t0, .Lbad
+    li t0, 0x421000
+    bne a1, t0, .Lbad
+    lla t0, .Lforeign
+    bne a2, t0, .Lbad
     lla a1, fault_ok
     call .Lputs
     call .Lmap

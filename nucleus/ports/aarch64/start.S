@@ -31,8 +31,18 @@ _start:
     ldr x1, =stack_top
     bl zero
     ldr x0, =user_stack
-    add x1, x0, #8192
+    add x1, x0, #12288
     bl zero
+    bl overlay_supported
+    cbz x0, 2f
+    // TCR2_EL1.E0POE enables overlay indices for EL0 only. Leave key 0
+    // unrestricted by POR_EL0, subject to normal AP and UXN checks.
+    mov x0, #4
+    msr S3_0_C2_C0_3, x0
+    isb
+    mov x0, #7
+    bl write_overlay
+2:
     ldr x0, =tables
     ldr x1, =kernel_base
     ldr x2, =text_end
@@ -76,6 +86,11 @@ _start:
     dsb sy
     ldr x0, =greeting
     bl puts
+    bl overlay_supported
+    cbz x0, 3f
+    ldr x0, =active
+    bl puts
+3:
     bl clock_start
     ldr x0, =window_frame
     lsr x0, x0, #12
@@ -89,6 +104,25 @@ zero:
     stp xzr, xzr, [x0], #16
     cmp x0, x1
     b.lo zero
+    ret
+
+.globl overlay_supported
+overlay_supported:
+    mrs x0, S3_0_C0_C7_3        // ID_AA64MMFR3_EL1.S1POE
+    ubfx x0, x0, #16, #4
+    cmp x0, #1
+    cset x0, eq
+    ret
+
+.globl read_overlay
+read_overlay:
+    mrs x0, S3_3_C10_C2_4       // POR_EL0
+    ret
+
+.globl write_overlay
+write_overlay:
+    msr S3_3_C10_C2_4, x0
+    isb
     ret
 
 .globl architecture
@@ -296,4 +330,5 @@ saved:
 greeting:
     .incbin NOCTURNE_SPLASH
     .asciz "Nocturne  AArch64 EL1  GICv3\n"
+active: .asciz "Isolation  POR_EL0\n"
 passed: .asciz "Nucleus  donation retired\n"

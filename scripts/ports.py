@@ -111,6 +111,10 @@ def boot_arm(image, cpu, negative):
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, check=True)
     prefix = SPLASH.read_bytes() + b"Nocturne  AArch64 EL1  GICv3\n"
+    poe = b"Isolation  POR_EL0\n"
+    active = result.stdout.startswith(prefix + poe)
+    if active:
+        prefix += poe
     expected = (b"!" if negative else
                 b"Init  EL0 capability, unmap, RX and timer checks passed\n"
                 b"Nucleus  donation retired\n")
@@ -126,12 +130,14 @@ def boot_arm(image, cpu, negative):
     faults = [(int(esr, 16), int(far, 16)) for esr, far in re.findall(
         r"with ESR 0x24/0x(\w+)\n\.\.\.with FAR 0x(\w+)", events)]
     wanted = ([(0x9200000f, 0x9000000)] if negative else
-              [(0x92000007, 0x420000), (0x9200004f, 0x400000)])
+              [(0x92000007, 0x420000), (0x9200004f, 0x400000),
+               (0x9200000f if active else 0x92000007, 0x421000)])
     require(faults == wanted and traps.count("Data Abort") == len(wanted),
             f"unexpected data aborts {faults!r}")
     if not negative:
         require(traps.count("IRQ") > 0 and traps.count("SVC") > 50, "missing IRQ or syscall")
-    print(f"AArch64 {cpu} passed, {traps.count('IRQ')} timer IRQs, {len(faults)} expected faults")
+    mode = "POR_EL0" if active else "separate mapping"
+    print(f"AArch64 {cpu} ({mode}) passed, {traps.count('IRQ')} timer IRQs, {len(faults)} expected faults")
 
 
 def boot_x86(image, cpu, negative):
@@ -144,6 +150,9 @@ def boot_x86(image, cpu, negative):
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE)
     prefix = SPLASH.read_bytes() + b"Nocturne  x86-64  IDT  PML4\n"
+    pku = cpu == "max"
+    if pku:
+        prefix += b"Isolation  PKRU\n"
     expected = (b"!" if negative else
                 b"Init  CPL3 capability, unmap, RX and timer checks passed\n"
                 b"Nucleus  donation retired\n")
@@ -155,14 +164,16 @@ def boot_x86(image, cpu, negative):
                 " SP=001b:0000000000420000" in line for line in traps), "non-CPL3 trap")
     faults = [(int(code, 16), int(cr2, 16)) for code, cr2 in re.findall(
         r"v=0e e=(\w+) i=0 .*? CR2=(\w+)", events)]
-    wanted = [(5, 0x100000)] if negative else [(4, 0x420000), (7, 0x400000)]
+    wanted = [(5, 0x100000)] if negative else [(4, 0x420000), (7, 0x400000),
+                                                   (37 if pku else 4, 0x421000)]
     irq = events.count("v=20 e=0000 i=0")
     calls = events.count("v=80 e=0000 i=1")
     require(faults == wanted and len(traps) == irq + calls + len(wanted),
             f"unexpected IDT traps, page faults {faults!r}")
     if not negative:
         require(irq > 0 and calls > 50, "missing IRQ or syscall")
-    print(f"x86_64 {cpu} passed, {irq} timer IRQs, {len(faults)} expected faults")
+    mode = "PKRU" if pku else "separate mapping"
+    print(f"x86_64 {cpu} ({mode}) passed, {irq} timer IRQs, {len(faults)} expected faults")
 
 
 def main():

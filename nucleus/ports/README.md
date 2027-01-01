@@ -37,3 +37,45 @@ as well as the complete serial transcript and PSCI poweroff.
 
 These are boot and trap tests. They do not exercise SMMUv3, overlay
 permissions or the optional 52-bit LPA2 layout on physical hardware.
+
+## x86-64
+
+Use a QEMU PC machine with SeaBIOS and the debug-exit device. The build
+writes an ELF for debugging and a zero-filled Multiboot v1 binary from
+its four checked load ranges. QEMU exits with status 33 on success and
+65 on the expected unhandled fault. The script checks both results.
+
+```sh
+python3 scripts/ports.py test x86_64
+python3 scripts/ports.py build x86_64
+qemu-system-x86_64 -machine pc -cpu max -m 128M -display none -nic none \
+    -monitor none -no-reboot -serial stdio -kernel build/nocturne-x86_64.bin \
+    -device isa-debug-exit,iobase=0xf4,iosize=0x04
+```
+
+The legacy IDT path enters long mode with NX and CR0.WP, installs a fresh
+PML4 and uses a TSS for the privilege stack. Hardware interrupt 32 is
+PIT IRQ0. The only DPL3 gate is INT 0x80, with RDI for the operation,
+RAX, RBX and RDX for arguments, and RAX for the result. CR4.PCIDE is
+clear and INVLPG retires the current translation. The trace must show
+CPL3 events from user CS and SS. The negative image reads supervisor-only
+text. The FRED decoder has a separate wire test. QEMU 10.0.13 TCG lacks
+FRED event delivery.
+
+## Permission overlays
+
+The [linear, pinned guard](../src/overlay.ves) selects only key one during
+each user entry and restores the prior mask before servicing the trap. The
+task accesses the loan under key one, then expects a fault on another page
+at 0x421000. On a CPU with PKU or stage-one permission overlays the second
+page is present under key two. Without these features, the second page
+stays outside the address space. QEMU 10.0.13 max on x86 exercises PKRU
+and requires error 0x25. The qemu64 model requires error 4 instead.
+Both Arm models used in local testing follow the unmapped path. Hardware
+enablement uses ID_AA64MMFR3_EL1.S1POE and TCR2_EL1.E0POE. The architectural
+POR_EL0 is S3_3_C10_C2_4.
+
+The boot images use fixed, linked acceptance tasks. Unprivileged writes to
+permission registers require additional executable admission and control
+flow protections for running foreign code. A post-trap check alone cannot
+prevent a task from changing and restoring its mask within one time slice.

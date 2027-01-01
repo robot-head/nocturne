@@ -1,0 +1,47 @@
+// §4.3. Switch an entire data domain. Key zero is reserved for the
+// current task's ordinary executable, private stack, and shared ABI.
+// No access is inherited from unselected keys, including on nested entry.
+use self::{READ, WRITE};
+use self::arch::{ARM64, RV64, X64};
+
+pub linear + pinned + lifo struct SandboxOverlayGuard {
+    saved: u64,
+    next: Option[u64],
+}
+
+pub fn restricted(isa: u8, slot: u8, rights: u8) -> Option[u64] {
+    if slot == 0 || (rights != READ && rights != (READ | WRITE)) {
+        return Option::None;
+    }
+    let write = (rights & WRITE) != 0;
+    if isa == X64 && slot <= 15 {
+        // PKRU.AD denies data access and WD additionally denies writes.
+        let shift = (slot :> u64) *% 2;
+        let allow = if write { 3u64 } else { 1u64 };
+        return Option::Some(0xfffffffc & ~(allow <<% shift));
+    }
+    if isa == ARM64 && slot <= 7 {
+        // POR_EL0 has four bits per index, ordered R, X, W, reserved.
+        let allow = if write { 5u64 } else { 1u64 };
+        return Option::Some(7 | (allow <<% ((slot :> u64) *% 4)));
+    }
+    if isa == RV64 && slot == 1 {
+        // The M-mode adapter owns a single TOR window. The two physical
+        // bounds are fixed at reset and no user input selects a PMP entry.
+        return Option::Some(8 | (rights :> u64));
+    }
+    Option::None
+}
+
+pub fn enter_overlay(isa: u8, slot: u8, rights: u8, prior: u64) -> SandboxOverlayGuard {
+    SandboxOverlayGuard { saved: prior, next: restricted(isa, slot, rights) }
+}
+
+pub fn selected(in guard: SandboxOverlayGuard) -> Option[u64] {
+    guard.next
+}
+
+pub fn leave_overlay(sink guard: SandboxOverlayGuard) -> u64 {
+    let SandboxOverlayGuard { saved, next: _ } = guard;
+    saved
+}

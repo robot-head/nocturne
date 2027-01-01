@@ -80,6 +80,23 @@ protected:
     cmp x12, x0
     b.ne bad
 
+    mov x10, #4
+    adr x11, denied
+    svc #0
+    cbnz x10, bad
+    add x0, x19, #4096
+other:
+    ldr x1, [x0]
+    b bad
+denied:
+    cmp x10, #13
+    b.ne bad
+    cmp x11, x0
+    b.ne bad
+    adr x0, other
+    cmp x12, x0
+    b.ne bad
+
     mov x10, #0
     svc #0
     mov x22, x10

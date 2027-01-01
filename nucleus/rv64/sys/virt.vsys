@@ -17,3 +17,4 @@ fn queue_address() -> u64;
 fn queue_load(offset: u64) -> u64;
 fn queue_store(offset: u64, value: u64);
 fn timebase() -> u64;
+fn pmp_exchange(mode: u64) -> u64;

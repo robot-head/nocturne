@@ -72,7 +72,7 @@ Mapping equality in the nucleus always compares the actual entries.
 
 The [RV64 board](nucleus/rv64/README.md) boots a freestanding Sv48 kernel
 and unprivileged acceptance task in QEMU. It exercises real traps, timer
-interrupts, per-hart invalidation, capability-backed mappings and fault
+interrupts, per-hart invalidation, PMP, capability-backed mappings and fault
 upcalls. The board guide covers the ABI, tool dependencies and trust boundary.
 
 ```sh
@@ -80,13 +80,14 @@ sh scripts/test-rv64.sh
 python3 scripts/rv64.py build --harts 2
 ```
 
-The [AArch64 port](nucleus/ports/README.md) shares the Vesper task loop,
-boots at EL1 and exercises EL0 traps, GICv3 interrupts and translation
-barriers under two QEMU CPU models.
+The [Arm and x86 ports](nucleus/ports/README.md) share Vesper paging,
+trap delivery and a linear domain guard. Four QEMU CPU models exercise
+EL0 and CPL3, GICv3 and PIT timers, PKRU and fallback page isolation.
 
 ```sh
 sh scripts/test-ports.sh
 python3 scripts/ports.py build aarch64
+python3 scripts/ports.py build x86_64
 ```
 
 ## Memory services
