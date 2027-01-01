@@ -38,6 +38,7 @@ def main():
     actions = cli.add_subparsers(required=True, dest="op")
     actions.add_parser("new").add_argument("--nodes", type=int, default=2)
     actions.add_parser("collect")
+    actions.add_parser("audit", help="offline replay, path names a trace").add_argument("root")
     for name in ("create", "start"):
         create = actions.add_parser(name)
         create.add_argument("group", type=int)
@@ -56,10 +57,20 @@ def main():
         if name in ("move", "replicate"):
             cmd.add_argument("peer", type=int)
             cmd.add_argument("--window", choices=("type2", "hdm"), default="type2")
+            cmd.add_argument("--trace", type=Path, help="capture private transfer bytes in a new file")
             cmd.add_argument("--cut", choices=[c.value for c in Cut], default="none",
                              help="inject a failure at this provider boundary")
     args = cli.parse_args()
-    wallet = Wallet(Right.POD | (Right.ADMIN if args.admin else Right(0)))
+    if args.op == "audit":
+        from chronicle import MAX_BYTES
+        from pod_trace import audit
+        with args.path.open("rb") as f:
+            evidence = audit(f.read(MAX_BYTES+1), bytes.fromhex(args.root))
+        print(json.dumps(asdict(evidence), sort_keys=True))
+        return
+    trace = getattr(args, "trace", None)
+    wallet = Wallet(Right.POD | (Right.ADMIN if args.admin else Right(0)) |
+                    (Right.TRACE if trace else Right(0)))
     if args.op == "new":
         print(format_pod(args.path, wallet, nodes=args.nodes))
         return
@@ -102,8 +113,24 @@ def main():
             print(token(pod.save(args.lease, pages())))
         else:
             op = Op.MOVE if args.op == "move" else Op.COPY
-            print(token(pod.transfer(args.lease, args.peer, action=op,
-                                     kind=Window[args.window.upper()], cut=Cut(args.cut))))
+            kw = dict(action=op, kind=Window[args.window.upper()], cut=Cut(args.cut))
+            if not trace:
+                print(token(pod.transfer(args.lease, args.peer, **kw)))
+                return
+            from pod_trace import Capture
+            log = Capture()
+            fd = os.open(trace, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                try:
+                    result = pod.transfer(args.lease, args.peer, capture=log, **kw)
+                finally:
+                    if log.record.count and not log.record.busy:
+                        data, root = log.seal()
+                        f.write(data)
+                        f.flush()
+                        os.fsync(f.fileno())
+                        print(root.hex(), file=sys.stderr)
+            print(token(result))
 
 
 if __name__ == "__main__":

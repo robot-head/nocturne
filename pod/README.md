@@ -137,3 +137,24 @@ contains all changes from one instruction. An assertion marks a trap.
 The test compares the result with user-mode QEMU and checks the entire
 final state against an uninterrupted run. A raw page import has no code
 provenance. Every task runs as interpreted data under the same bounds.
+
+## Inspecting the handoff
+
+For an explicit recording, supply `--trace` to `move` or `replicate`.
+It creates a private file exclusively and prints the BLAKE3 root to
+stderr. Protect both the trace and its independently retained root.
+A trace **contains private pages**, including on a failed transfer.
+The service requires the trace capability in addition to pod access.
+
+~~~sh
+bin/pod my-pod move "$lease" 2 --trace send.ncr
+bin/pod send.ncr audit "$root"
+~~~
+
+[Replay](../scripts/pod_trace.py) checks sender, receiver, full sequence,
+page bytes and each state transition through the Vesper ledger. Replay
+has no reference to a live pod. Interrupted logs describe the last
+recorded boundary. They cannot authorize recovery or synthesize a missing
+receipt. Open the recording with Chronicle against `pod/ledger/src/lib.ves`.
+On successful delivery the DMA event places the target's private bytes at
+debug offset zero.

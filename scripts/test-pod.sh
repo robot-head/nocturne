@@ -24,3 +24,4 @@ check_package tests/pod-cpu
 native_package tests/pod-cpu
 python3 scripts/test_pod_cpu.py
 sh scripts/test-pod-cli.sh
+python3 scripts/test_pod_trace.py

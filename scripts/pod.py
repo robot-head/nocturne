@@ -122,14 +122,17 @@ class Pod:
         self._queue.commit(row)
         return updated.lease()
 
-    def _change(self, row, op, **kw):
+    def _change(self, row, op, *, capture=None, **kw):
         if self._find(row.state.group) != row:
             raise Rejected("stale queue entry")
-        new = Entry(row.state.step(op, **kw), row.digest)
+        packet = row.state.request(op, **kw)
+        new = Entry(row.state.apply(packet), row.digest)
         self._queue.commit(new)
+        if capture is not None:
+            capture.transition(row, packet, new)
         return new
 
-    def _retire(self, row, cut=Cut.NONE):
+    def _retire(self, row, cut=Cut.NONE, capture=None):
         # A software window lives only inside a synchronous native call.
         # A completed return or a fresh exclusive mount proves no producer
         # remains. A timeout on its own is never sufficient.
@@ -139,16 +142,16 @@ class Pod:
         if g.phase & DURABLE:
             self._queue.read(row, g.peer, target(g))
         if g.phase & 3 == 0:
-            row = self._change(row, Op.INVALIDATE)
+            row = self._change(row, Op.INVALIDATE, capture=capture)
             stop(cut, Cut.INVALIDATED)
         if row.state.phase & 3 != RETIRED:
-            row = self._change(row, Op.DRAIN)
+            row = self._change(row, Op.DRAIN, capture=capture)
             stop(cut, Cut.DRAINED)
         for node, point in ((g.owner, Cut.ORIGIN_ACK), (g.peer, Cut.TARGET_ACK)):
             if row.state.waiting & (1 << (node-1)):
-                row = self._change(row, Op.HART, extra=node)
+                row = self._change(row, Op.HART, extra=node, capture=capture)
                 stop(cut, point)
-        return self._change(row, Op.FINISH)
+        return self._change(row, Op.FINISH, capture=capture)
 
     @serialized
     def recover(self, group):
@@ -177,18 +180,24 @@ class Pod:
             self._queue.collect(node)
 
     @serialized
-    def transfer(self, lease, peer, *, action=Op.MOVE, kind=Window.TYPE2, cut=Cut.NONE):
+    def transfer(self, lease, peer, *, action=Op.MOVE, kind=Window.TYPE2, cut=Cut.NONE,
+                 capture=None):
         current = self._authorize(lease)
         if (not isinstance(action, Op) or action not in (Op.MOVE, Op.COPY)
                 or not isinstance(kind, Window) or not isinstance(cut, Cut)):
             raise Rejected("invalid transfer")
+        if capture is not None:
+            from pod_trace import Capture
+            require(self._wallet, Right.POD | Right.TRACE)
+            if type(capture) is not Capture or capture.record.count or capture.record.busy:
+                raise Rejected("expected an unused transfer recorder")
         rendezvous.project(rendezvous.Protocol.POD)
         pages = self.load(lease)
         # The provider can reuse a short key. Every receipt also carries
         # the fabric, group, epoch and full-width committed write sequence.
         key = (current.state.sequence % 0xffffffff)+1
         row = self._change(current, action, peer=peer, key=key, kind=kind,
-                           extra=self._queue.used())
+                           extra=self._queue.used(), capture=capture)
         stop(cut, Cut.PREPARED)
         g = row.state
         drop = {Cut.BEFORE_WRITE: Drop.BEFORE_WRITE,
@@ -199,13 +208,17 @@ class Pod:
         except Lost as error:
             # The RNIC reported an exact retirement even on this drop.
             self._live.remove(g.group)
+            if capture is not None:
+                capture.transport(row, pages, error.cut)
             raise Interrupted(cut) from error
         self._live.remove(g.group)
+        if capture is not None:
+            capture.transport(row, pages, Drop.NONE, received)
         self._queue.persist(row, peer, target(g), received)
         stop(cut, Cut.SYNCED)
-        row = self._change(row, Op.PERSIST)
+        row = self._change(row, Op.PERSIST, capture=capture)
         stop(cut, Cut.PERSISTED)
-        final = self._retire(row, cut)
+        final = self._retire(row, cut, capture)
         stop(cut, Cut.LOST_REPLY)
         request = message_id(current.encode()+row.encode())
         acknowledgement = ACK.pack(g.sequence, peer)

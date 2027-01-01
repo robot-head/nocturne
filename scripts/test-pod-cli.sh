@@ -7,7 +7,9 @@ pod="$temp/pod"
 python3 -c 'import sys; sys.stdout.buffer.write(bytes(range(256))*32)' > "$temp/pages"
 bin/pod "$pod" --admin new --nodes 3 >/dev/null
 initial=$(bin/pod "$pod" --admin create 42 1 < "$temp/pages")
-next=$(bin/pod "$pod" replicate "$initial" 3 --window hdm)
+next=$(bin/pod "$pod" replicate "$initial" 3 --window hdm --trace "$temp/exchange" 2>"$temp/root")
+bin/pod "$temp/exchange" audit "$(cat "$temp/root")" |
+    python3 -c 'import json, sys; g = json.load(sys.stdin); assert g["state"]["replica"] == 3 and g["outcome"] == 0'
 if bin/pod "$pod" read "$initial" > "$temp/stale" 2>/dev/null; then exit 1; fi
 test ! -s "$temp/stale"
 status=0
