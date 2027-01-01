@@ -1,0 +1,271 @@
+// Closed integer Wasm operations for the verified Vesper emitter.
+// Trap results are independent of the caller's register values.
+const WORD: u64 = 4294967295;
+const WIDE: u64 = 18446744073709551615;
+
+fn bit(condition: bool) -> u64 {
+    if condition { 1 } else { 0 }
+}
+
+fn power(exponent: u64) -> u64 {
+    let mut value = 1u64;
+    let mut i = 0u64;
+    while i < exponent && i < 63 {
+        value = value *% 2;
+        i = i +% 1;
+    }
+    value
+}
+
+fn extend(value: u64, sign: u64, mask: u64) -> u64 {
+    let low = value & (sign *% 2 -% 1);
+    ((low ^ sign) -% sign) & mask
+}
+
+fn predicate(op: u64, a: u64, b: u64, sign: u64) -> u64 {
+    if op == 0 {
+        return bit(a == 0);
+    }
+    if op == 1 {
+        return bit(a == b);
+    }
+    if op == 2 {
+        return bit(a != b);
+    }
+    let flip = if (op & 1) == 1 { sign } else { 0 };
+    let left = a ^ flip;
+    let right = b ^ flip;
+    if op <= 4 {
+        return bit(left < right);
+    }
+    if op <= 6 {
+        return bit(left > right);
+    }
+    if op <= 8 {
+        return bit(left <= right);
+    }
+    bit(left >= right)
+}
+
+fn counting(op: u64, a: u64, width: u64) -> u64 {
+    let mut count = 0u64;
+    let mut i = 0u64;
+    let mut x = a;
+    while i < width {
+        if op == 0 {
+            count = if (x & 1) == 0 { count +% 1 } else { 0 };
+        } else if op == 1 {
+            if (x & 1) != 0 {
+                return count;
+            }
+            count = count +% 1;
+        } else {
+            count = count +% (x & 1);
+        }
+        x = x / 2;
+        i = i +% 1;
+    }
+    count
+}
+
+fn quotient(op: u64, a: u64, b: u64, sign: u64, mask: u64) -> u64 eff [Fail[u64]] {
+    if b == 0 {
+        return Fail::raise(4);
+    }
+    if op == 6 && a == sign && b == mask {
+        return Fail::raise(5);
+    }
+    let signed = op == 6 || op == 8;
+    let left = signed && a >= sign;
+    let right = signed && b >= sign;
+    let x = if left { (0u64 -% a) & mask } else { a };
+    let y = if right { (0u64 -% b) & mask } else { b };
+    if y == 0 {
+        return Fail::raise(4);
+    }
+    let result = if op <= 7 { x / y } else { x % y };
+    let negative = if op <= 7 { left != right } else { left };
+    if negative {
+        (0u64 -% result) & mask
+    } else {
+        result
+    }
+}
+
+fn shift(op: u64, a: u64, b: u64, width: u64, mask: u64) -> u64 {
+    let distance = b & (width -% 1);
+    if distance == 0 {
+        return a;
+    }
+    let factor = power(distance);
+    let reverse = power(width -% distance);
+    if factor == 0 || reverse == 0 {
+        return 0;
+    }
+    if op == 13 {
+        return (a *% factor) & mask;
+    }
+    if op == 14 {
+        let fill = if a > mask / 2 {
+            mask ^ (mask / factor)
+        } else {
+            0
+        };
+        return (a / factor) | fill;
+    }
+    if op == 15 {
+        return a / factor;
+    }
+    if op == 16 {
+        return ((a *% factor) & mask) | (a / reverse);
+    }
+    (a / factor) | ((a *% reverse) & mask)
+}
+
+fn arithmetic(op: u64, a: u64, b: u64, width: u64, mask: u64) -> u64 eff [Fail[u64]] {
+    if op < 3 {
+        return counting(op, a, width);
+    }
+    if op == 3 {
+        return (a +% b) & mask;
+    }
+    if op == 4 {
+        return (a -% b) & mask;
+    }
+    if op == 5 {
+        return (a *% b) & mask;
+    }
+    if op < 10 {
+        return quotient(op, a, b, mask / 2 +% 1, mask);
+    }
+    if op == 10 {
+        return a & b;
+    }
+    if op == 11 {
+        return a | b;
+    }
+    if op == 12 {
+        return a ^ b;
+    }
+    shift(op, a, b, width, mask)
+}
+
+pub fn calculate(code: u64, a: u64, b: u64) -> u64 eff [Fail[u64]] {
+    if code >= 69 && code <= 79 {
+        return predicate(code -% 69, a & WORD, b & WORD, 2147483648);
+    }
+    if code >= 80 && code <= 90 {
+        return predicate(code -% 80, a, b, 9223372036854775808);
+    }
+    if code >= 103 && code <= 120 {
+        return arithmetic(code -% 103, a & WORD, b & WORD, 32, WORD);
+    }
+    if code >= 121 && code <= 138 {
+        return arithmetic(code -% 121, a, b, 64, WIDE);
+    }
+    if code == 167 || code == 173 {
+        return a & WORD;
+    }
+    if code == 172 || code == 196 {
+        return extend(a, 2147483648, WIDE);
+    }
+    if code == 192 {
+        return extend(a, 128, WORD);
+    }
+    if code == 193 {
+        return extend(a, 32768, WORD);
+    }
+    if code == 194 {
+        return extend(a, 128, WIDE);
+    }
+    if code == 195 {
+        return extend(a, 32768, WIDE);
+    }
+    Fail::raise(2)
+}
+
+// Sparse byte memory, zero by default. Every write appends its address
+// and low byte. Only the latest covering write can contribute to a load.
+pub struct LinearMemory {
+    data: ChunkSeq[u64],
+}
+
+pub fn create_memory() -> LinearMemory {
+    LinearMemory { data: ChunkSeq::new[u64]() }
+}
+
+fn lookup(in mem: LinearMemory, index: u64, inout budget: u64) -> u64 eff [Fail[u64]] {
+    let mut i = mem.data.len();
+    while i > 0 {
+        if budget == 0 {
+            return Fail::raise(1);
+        }
+        budget = budget -% 1;
+        i = i -% 1;
+        let item: u64 = mem.data.try_get(i).unwrap_or(0u64);
+        if (item / 256u64) == index {
+            return item & 255u64;
+        }
+    }
+    0
+}
+
+fn address(pages: u64, base: u64, offset: u64, size: u64) -> u64 eff [Fail[u64]] {
+    if pages > 1024
+        || base > WORD
+        || offset > WORD
+        || (size != 1 && size != 2 && size != 4 && size != 8)
+    {
+        return Fail::raise(3);
+    }
+    let pos = base +% offset;
+    if (pos +% size) > pages *% 65536 {
+        return Fail::raise(3);
+    }
+    pos
+}
+
+pub fn store_bytes(
+    inout mem.{data}: LinearMemory,
+    pages: u64,
+    base: u64,
+    offset: u64,
+    size: u64,
+    value: u64,
+) eff [Fail[u64]] {
+    let pos = address(pages, base, offset, size);
+    if mem.data.len() > 131072u64 -% size {
+        return Fail::raise(6);
+    }
+    let mut v = value;
+    let mut i = 0u64;
+    while i < size {
+        mem.data.push((pos +% i) *% 256u64 +% (v & 255u64));
+        v = v / 256;
+        i = i +% 1;
+    }
+}
+
+pub fn load_bytes(
+    in mem: LinearMemory,
+    inout budget: u64,
+    pages: u64,
+    base: u64,
+    offset: u64,
+    size: u64,
+    signed_width: u64,
+) -> u64 eff [Fail[u64]] {
+    let pos = address(pages, base, offset, size);
+    let mut i = size;
+    let mut x = 0u64;
+    while i > 0 {
+        i = i -% 1;
+        let value = lookup(in mem, pos +% i, inout budget);
+        x = x *% 256 +% value;
+    }
+    if signed_width == 0 {
+        return x;
+    }
+    let mask = if signed_width == 32 { WORD } else { WIDE };
+    extend(x, power(size *% 8 -% 1), mask)
+}

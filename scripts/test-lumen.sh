@@ -52,3 +52,5 @@ python3 scripts/test_lumen_crypto.py
 check_package lumen/sandbox
 replay_package tests/sandbox
 python3 scripts/test_wasm_plan.py
+check_package lumen/integer
+replay_package tests/integer
