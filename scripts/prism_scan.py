@@ -19,7 +19,7 @@ WINDOW = 65536
 
 @lru_cache(maxsize=1)
 def engine():
-    return local_library.load("prism/scan", "scanner", EXPORTS)
+    return local_library.load("prism/scan", "scanner", EXPORTS, ("prism/literal",))
 
 
 def ordered(work, source, threads, checkpoint=None):

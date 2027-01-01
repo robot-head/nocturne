@@ -1,0 +1,34 @@
+use @nocturne/prism-literal::{advance, scan};
+
+fn main() -> u64 {
+    let word = "ababa bababa".as_bytes();
+    let needle = "aba".as_bytes();
+    let mut hits = [255u8; 160];
+    if scan(in word, in needle, inout hits[0..160]) != 4
+        || hits[0] != 0
+        || hits[1] != 2
+        || hits[2] != 7
+        || hits[3] != 9
+        || hits[4] != 255
+    {
+        return 1;
+    }
+    let text = [65u8; 161];
+    if scan(in text[0..160], in text[0..1], inout hits[0..160]) != 160
+        || hits[159] != 159
+        || scan(in text[0..160], in text[0..160], inout hits[0..1]) != 1
+        || hits[0] != 0
+        || scan(in text[0..160], in text[0..2], inout hits[0..1]) != 159
+        || scan(in text[0..0], in needle, inout hits[0..1]) != 0
+        || scan(in text[0..161], in needle, inout hits[0..1]) != u64::MAX
+        || scan(in word, in text[0..0], inout hits[0..1]) != u64::MAX
+        || scan(in word, in text[0..161], inout hits[0..1]) != u64::MAX
+    {
+        return 2;
+    }
+    let cycle: [u16; 3] = [1, 2, 3];
+    if advance(in needle, in cycle[0..3], 1, 0) != 0 {
+        return 3;
+    }
+    42
+}

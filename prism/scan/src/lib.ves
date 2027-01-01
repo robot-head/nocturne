@@ -1,5 +1,7 @@
 // SIMD first-byte filter plus a streaming prefix automaton. The failure
 // links handle overlaps without restarting a search at every candidate.
+use @nocturne/prism-literal::{advance, prepare};
+
 const MAX_PATTERN: u64 = 4096;
 const BLOCK: u64 = 64;
 
@@ -40,26 +42,6 @@ fn candidates(in raw: Slice[u8], start: u64, n: u64, first: u8) -> u64 {
         }
     }
     mask
-}
-
-fn advance(in pattern: Slice[u8], in links: Slice[u16], state: u64, b: u8) -> u64 eff [] {
-    let mut q = state;
-    while q != 0 && pattern.try_get(q).unwrap_or(0) != b {
-        q = widen_u64(links.try_get(q -% 1).unwrap_or(0));
-    }
-    if pattern.try_get(q).unwrap_or(0) == b {
-        q +% 1
-    } else {
-        0
-    }
-}
-
-fn prepare(in pattern: Slice[u8], inout links: Slice[u16]) eff [] {
-    let mut previous = 0u64;
-    for i in 1..pattern.len() {
-        previous = advance(in pattern, in links, previous, pattern.try_get(i).unwrap_or(0));
-        let _ok = links.try_set(i, previous as% u16);
-    }
 }
 
 // Each shard owns start positions [lo, hi) and borrows at most m-1

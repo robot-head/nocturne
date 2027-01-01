@@ -1,0 +1,47 @@
+// Knuth-Morris-Pratt prefix links shared by the SIMD and serial scanners.
+// Only a strictly smaller state can be a fallback, even if a caller
+// supplies malformed links. The pattern length must fit in a u16.
+pub fn advance(in pattern: Slice[u8], in links: Slice[u16], state: u64, b: u8) -> u64 eff [] {
+    let mut q = state;
+    while q != 0 && pattern.try_get(q).unwrap_or(0) != b {
+        let previous = widen_u64(links.try_get(q -% 1).unwrap_or(0));
+        if previous >= q {
+            return 0;
+        }
+        q = previous;
+    }
+    if pattern.try_get(q).unwrap_or(0) == b {
+        q +% 1
+    } else {
+        0
+    }
+}
+
+pub fn prepare(in pattern: Slice[u8], inout links: Slice[u16]) eff [] {
+    let mut previous = 0u64;
+    for i in 1..pattern.len() {
+        previous = advance(in pattern, in links, previous, pattern.try_get(i).unwrap_or(0));
+        let _ok = links.try_set(i, previous as% u16);
+    }
+}
+
+// A freestanding worker has at most one serial command's worth of
+// mutable bytes. Count overlapping matches and return their start offsets.
+pub fn scan(in text: Slice[u8], in pattern: Slice[u8], inout indices: Slice[u8]) -> u64 {
+    if text.len() > 160 || pattern.is_empty() || pattern.len() > 160 {
+        return u64::MAX;
+    }
+    let mut links = [0u16; 160];
+    prepare(in pattern, inout links[0..160]);
+    let mut count = 0u64;
+    let mut state = 0u64;
+    for i in 0..text.len() {
+        state = advance(in pattern, in links[0..160], state, text.try_get(i).unwrap_or(0));
+        if state == pattern.len() {
+            let _stored = indices.try_set(count, wrapping_u8(i +% 1 -% state));
+            count = count +% 1;
+            state = widen_u64(links[0..160].try_get(state -% 1).unwrap_or(0));
+        }
+    }
+    count
+}

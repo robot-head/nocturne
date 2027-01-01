@@ -194,6 +194,8 @@
 {"blake3":"1ce2b9b999103c791284da0314ccf26c0da7cc5e9bbbfd5a701baea1c89514f7","path":"nocturne/prism/erase/src/lib.ves"}
 {"blake3":"efd0b685a5f83c055bd0fc9e4d3394d112cfc04c014c2d12f510bc5d71837367","ceiling":["FsRead"],"package":"@nocturne/prism-files","path":"nocturne/prism/files/Loom.toml"}
 {"blake3":"6b51c42d1eddc2783d855ab5b2bccbca8fb5af4e3f6643d77b94504227423e62","path":"nocturne/prism/files/src/lib.ves"}
+{"blake3":"ac9ddda3ac818c9753062b9766208d4d29d0487c2d7e881aa35c8ae6785b9abe","ceiling":[],"package":"@nocturne/prism-literal","path":"nocturne/prism/literal/Loom.toml"}
+{"blake3":"d52c7c5eb8507031127c559f3d82c83968fe7e66324e4d078d8d2bda91f65af3","path":"nocturne/prism/literal/src/lib.ves"}
 {"blake3":"70d8c844a8f8c5b718c0186e0c6478f88ecfa691168d5e7a4b2a949b84bc2ce1","ceiling":[],"package":"@nocturne/prism-observer","path":"nocturne/prism/observer/Loom.toml"}
 {"blake3":"e1680e1c79bf46aea74c8206be86acb7ded6bb85889a46d58982e3fa9ea88ba5","path":"nocturne/prism/observer/src/lib.ves"}
 {"blake3":"7823a9a1b103e27f8ac4dc5a104f900de0fb6631a1dc4bf15a1c160b1341fb42","ceiling":["Isa","Region"],"package":"@nocturne/prism-order","path":"nocturne/prism/order/Loom.toml"}
@@ -206,8 +208,8 @@
 {"blake3":"ceef2836e3ddfa13fa2389b7e060cc47f4050831dd437112c7b0862847e9f45b","path":"nocturne/prism/pulse-top/src/lib.ves"}
 {"blake3":"ad2e95993af9526ee1dfcea31b6a177a836db91f4c484e96c41b244b125bd343","ceiling":["DetFloat","Isa","Pulse"],"package":"@nocturne/prism-relation","path":"nocturne/prism/relation/Loom.toml"}
 {"blake3":"0b7b116f8d8a7845c885ddcf50fac60a8b555d89c82c7a896c12ee3239ed1cd0","path":"nocturne/prism/relation/src/lib.ves"}
-{"blake3":"35a900a7a9a2c91870de06281220037bcc81a082884d226ee8d9e0dbbda2a01e","ceiling":["Isa","Pulse"],"package":"@nocturne/prism-scan","path":"nocturne/prism/scan/Loom.toml"}
-{"blake3":"0aedb8c42c30e71ead8c8df9214ec4adc0a0c857a143eff74e4230baddafdf5e","path":"nocturne/prism/scan/src/lib.ves"}
+{"blake3":"05ee4b9c1a45232222a229d3f14acd710180671e4e947bd4e21c802ec33937ee","ceiling":["Isa","Pulse"],"package":"@nocturne/prism-scan","path":"nocturne/prism/scan/Loom.toml"}
+{"blake3":"78dfd954226bd2aae00f2cf7ef946d2cc8056fa919fad833d7613b8c8347e49a","path":"nocturne/prism/scan/src/lib.ves"}
 {"blake3":"b9c7505fb50cbe75bc28c08af5d18809e7cead05f1a5d00ce932fffebb239ccc","path":"nocturne/prism/src/args.ves"}
 {"blake3":"e6fe4d94a7f3fdad23e19721d7522ea950c7d67cd0f0c1729074e9727911f233","path":"nocturne/prism/src/lib.ves"}
 {"blake3":"342cc76c9bcd8def2aa318abba5ace40c65abc21330f6db083c3c2adf8d654f6","path":"nocturne/prism/src/rows.ves"}
@@ -373,6 +375,8 @@
 {"blake3":"caf70a233da718e54d843a5d90685dc47b902475a7d600ae40fa96199e36ac23","path":"nocturne/tests/layout-box/src/lib.ves"}
 {"blake3":"5f24ba08c996183b2228fab920eb66b0dee6afd9d268890b74cce1a0105c9db7","ceiling":[],"package":"@nocturne/layout-check","path":"nocturne/tests/layout/Loom.toml"}
 {"blake3":"6913336dbd3f452ac27d45f7093c55ead8521941ab4831275ba1ef09147323a4","path":"nocturne/tests/layout/src/lib.ves"}
+{"blake3":"a5aec5d31331a51ed13cfb127a688b4ea22d5fa8789bef544e5c00c8cc4c47e3","ceiling":[],"package":"@nocturne/literal-check","path":"nocturne/tests/literal/Loom.toml"}
+{"blake3":"e3fc366d070399ea4315ed9e4b900057266553f4af241e731dfd07d7a72658f0","path":"nocturne/tests/literal/src/lib.ves"}
 {"blake3":"ef400e09e4b6ca0725568dfdd707b892ef7f3c3102f683b3c19a92a3ef578f86","ceiling":[],"package":"@nocturne/media-check","path":"nocturne/tests/media/Loom.toml"}
 {"blake3":"6b04000dcc418d97db4cf286604810d7ac30f58833148d808ff63adb24b74a24","path":"nocturne/tests/media/src/main.ves"}
 {"blake3":"1e5ee8e42b49ba6e80726106302c27223213cc778050c57eb4b4167c027c9b80","ceiling":["Alloc","Region"],"package":"@nocturne/prism-mixed-order-tests","path":"nocturne/tests/mixed-run/Loom.toml"}
