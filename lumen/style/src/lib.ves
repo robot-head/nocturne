@@ -1,0 +1,166 @@
+// Each 16-lane tile holds one exact symbol per tag and ID, followed by
+// eight class columns. Zero is absent in the DOM, wildcard in a rule.
+use @nocturne/prism-columns::select;
+
+const WIDTH: u64 = 16;
+const TILE: u64 = 160;
+const EQ: u64 = 1;
+
+tiled(16) copy struct StyleCascadeTile {
+    hot tag: u64,
+    hot id: u64,
+    hot first_class: u64,
+    hot second_class: u64,
+}
+
+fn word(in data: Slice[u64], i: u64) -> u64 {
+    data.try_get(i).unwrap_or(0)
+}
+
+fn classes(in nodes: Slice[u64], at: u64, count: u64, value: u64) -> u64 {
+    let mut bits = 0u64;
+    for c in 2..10 {
+        bits = bits | select(in nodes, at +% c *% WIDTH, count, EQ, value);
+    }
+    bits
+}
+
+fn matches(in nodes: Slice[u64], at: u64, count: u64, rule: StyleCascadeTile) -> u64 {
+    let mut bits = (1u64 <<% count) -% 1;
+    if rule.tag != 0 {
+        bits = select(in nodes, at, count, EQ, rule.tag);
+    }
+    if bits != 0 && rule.id != 0 {
+        bits = bits & select(in nodes, at +% WIDTH, count, EQ, rule.id);
+    }
+    if bits != 0 && rule.first_class != 0 {
+        bits = bits & classes(in nodes, at, count, rule.first_class);
+    }
+    if bits != 0 && rule.second_class != 0 {
+        bits = bits & classes(in nodes, at, count, rule.second_class);
+    }
+    bits
+}
+
+// Results are tile-major. A partial final tile cannot select padding,
+// even for a wildcard selector. All lengths are in elements.
+pub fn cascade(
+    in nodes: Slice[u64],
+    n: u64,
+    in selectors: Slice[u64],
+    inout hits: Slice[u64],
+) -> u64 {
+    let tiles = (n +% 15) >> 4;
+    let rules = selectors.len() >> 2;
+    if n == 0
+        || n > 16384
+        || rules == 0
+        || rules > 256
+        || selectors.len() != rules *% 4
+        || nodes.len() != tiles *% TILE
+        || hits.len() != tiles *% rules
+    {
+        return 0;
+    }
+    for i in 0..tiles {
+        let start = i *% WIDTH;
+        let count = if n -% start >= WIDTH {
+            WIDTH
+        } else {
+            n -% start
+        };
+        for j in 0..rules {
+            let head = j *% 4;
+            let rule = StyleCascadeTile {
+                tag: word(in selectors, head),
+                id: word(in selectors, head +% 1),
+                first_class: word(in selectors, head +% 2),
+                second_class: word(in selectors, head +% 3),
+            };
+            let bits = matches(in nodes, i *% TILE, count, rule);
+            let _set = hits.try_set(i *% rules +% j, bits);
+        }
+    }
+    n
+}
+
+// Resolve an equal-track grid, or a flex line of (base, grow, min)
+// records when columns is zero. The cumulative quotient assigns every
+// leftover pixel exactly once. If the minima cannot fit, retain them and
+// report overflow to the clipping parent in the final coordinate.
+pub fn tracks(
+    in items: Slice[u64],
+    width: u64,
+    gap: u64,
+    columns: u64,
+    inout positions: Slice[u64],
+) -> u64 {
+    let n = items.len() / 3;
+    if n == 0
+        || n > 16384
+        || n *% 3 != items.len()
+        || positions.len() != n *% 2
+        || width > 65535
+        || gap > 65535
+        || columns > 1024
+    {
+        return 0;
+    }
+    let mut bases = 0u64;
+    let mut minima = 0u64;
+    let mut weights = 0u64;
+    for i in 0..n {
+        let base = word(in items, i *% 3);
+        let grow = word(in items, i *% 3 +% 1);
+        let floor = word(in items, i *% 3 +% 2);
+        if base > 65535 || grow > 65535 || floor > base {
+            return 0;
+        }
+        bases = bases +% base;
+        minima = minima +% floor;
+        weights = weights +% grow;
+    }
+    let count = if columns == 0 { n } else { columns };
+    let gutter = (count -% 1) *% gap;
+    let available = if width > gutter {
+        width -% gutter
+    } else {
+        0u64
+    };
+    let mut prior = 0u64;
+    let mut total = 0u64;
+    let mut x = 0u64;
+    for i in 0..n {
+        let base = word(in items, i *% 3);
+        let floor = word(in items, i *% 3 +% 2);
+        let mut w = base;
+        if columns != 0 {
+            let col = i % columns;
+            let left = available *% col / columns;
+            x = left +% col *% gap;
+            w = available *% (col +% 1) / columns -% left;
+        } else if available < bases {
+            if available <= minima {
+                w = floor;
+            } else {
+                total = total +% (base -% floor);
+                let room = bases -% minima;
+                if room == 0 {
+                    return 0;
+                }
+                let part = (available -% minima) *% total / room;
+                w = floor +% (part -% prior);
+                prior = part;
+            }
+        } else if weights != 0 {
+            total = total +% word(in items, i *% 3 +% 1);
+            let part = (available -% bases) *% total / weights;
+            w = base +% (part -% prior);
+            prior = part;
+        }
+        let _x = positions.try_set(i *% 2, x);
+        let _w = positions.try_set(i *% 2 +% 1, w);
+        x = x +% w +% gap;
+    }
+    n
+}

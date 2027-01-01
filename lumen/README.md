@@ -97,3 +97,20 @@ a snapshot and decodes character references. It accepts at most 4 MiB and
 parsing. Malformed nesting, duplicate attributes and nested iframe markup
 are refused. This is a strict document subset. It lacks HTML5 error recovery,
 legacy encodings and JavaScript.
+
+## Style matching and sizing
+
+[Lumen style](style/) matches exact tag, ID and class symbols in sixteen
+lanes using Prism's profile-polymorphic Vesper selector. The adapter packs
+tag, ID and eight distinct class columns. A page can submit up to 256
+selector atoms with up to two class requirements each. Large pages run
+the same matcher in the [Pulse worker](cascade/) with disjoint output
+ranges. The explicit work and span grade covers parallel initialization.
+The two matching jobs join before the worker publishes any masks.
+
+The track solver distributes whole pixels by cumulative shares, including
+the last pixel of each equal-track grid row. Flex shrinkage respects each
+item's minimum. When the minimum widths and gutters exceed the container
+the parent must clip overflow. The test suite compares serial and parallel
+matching with an independent scalar implementation and exercises 500
+deterministic grid and flex configurations.

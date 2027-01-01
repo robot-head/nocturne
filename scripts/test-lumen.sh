@@ -25,3 +25,10 @@ python3 scripts/test_lumen_dom.py
 check_package lumen/html
 replay_package tests/html
 python3 scripts/test_lumen_html.py
+check_package lumen/style
+check_package tests/style
+native_package tests/style
+check_package lumen/cascade
+check_package tests/cascade
+native_package tests/cascade
+python3 scripts/test_lumen_style.py

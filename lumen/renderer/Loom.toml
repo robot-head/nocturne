@@ -2,10 +2,12 @@
 name = "@nocturne/lumen-renderer"
 version = "0.1.0"
 edition = "2026"
-capability_ceiling = ["Ffi[RenderPipe]", "Alloc", "Isa", "DetFloat"]
+capability_ceiling = ["Ffi[RenderPipe]", "Alloc", "Pulse", "Isa", "DetFloat"]
 
 [vsys.renderpipe]
 path = "src/renderpipe.vsys"
 
 [dependencies]
 "@nocturne/lumen-dom" = { version = "^0.1", path = "../dom" }
+
+"@nocturne/lumen-cascade" = { version = "^0.1", path = "../cascade" }

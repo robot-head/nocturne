@@ -1,0 +1,48 @@
+use @nocturne/lumen-style::{cascade, tracks};
+
+pub fn main() -> u64 {
+    let mut tile = [0u64; 320];
+    tile[0] = 8;
+    tile[10] = 8;
+    tile[32] = 4;
+    tile[154] = 4;
+    tile[160] = 8;
+    tile[192] = 4;
+    let rules = [8u64, 0, 4, 0, 0, 0, 0, 0];
+    let mut hits = [0u64; 4];
+    if cascade(in tile[0..320], 17, in rules[0..8], inout hits[0..4]) != 17
+        || hits[0] != 1025
+        || hits[1] != 65535
+        || hits[2] != 1
+        || hits[3] != 1
+    {
+        return 1;
+    }
+    let sizes = [40u64, 1, 20, 40, 2, 10, 30, 2, 20];
+    let mut output = [0u64; 6];
+    if tracks(in sizes[0..9], 125, 5, 0, inout output[0..6]) != 3
+        || output[1] != 41
+        || output[2] != 46
+        || output[3] != 42
+        || output[4] != 93
+        || output[5] != 32
+    {
+        return 2;
+    }
+    if tracks(in sizes[0..9], 90, 5, 0, inout output[0..6]) != 3
+        || output[1] != 30
+        || output[3] != 25
+        || output[5] != 25
+    {
+        return 3;
+    }
+    if tracks(in sizes[0..9], 90, 5, 3, inout output[0..6]) != 3
+        || output[1] != 26
+        || output[3] != 27
+        || output[4] != 63
+        || output[5] != 27
+    {
+        return 4;
+    }
+    42
+}

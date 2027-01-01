@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/lumen-cascade"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Isa", "DetFloat", "Pulse"]
+
+[dependencies]
+"@nocturne/lumen-style" = { version = "^0.1", path = "../style" }
+"@vesper-std/core" = { version = "^0.1", path = "../../build/vesper/packages/vesper-std/core" }

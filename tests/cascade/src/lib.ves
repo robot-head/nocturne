@@ -1,0 +1,29 @@
+use @nocturne/lumen-cascade::parallel;
+
+pub fn main() -> u64 {
+    let mut tiles = [0u64; 512];
+    tiles[12] = 7;
+    tiles[160] = 7;
+    tiles[176] = 5;
+    tiles[320] = 7;
+    tiles[336] = 5;
+    tiles[337] = 5;
+    let rules = [7u64, 0, 0, 0, 7, 5, 0, 0, 0, 0, 0, 0];
+    let mut hits = [u64::MAX; 9];
+    if parallel(in tiles[0..480], 33, in rules[0..12], inout hits[0..9]) != 33
+        || hits[0] != 4096
+        || hits[1] != 0
+        || hits[2] != 65535
+        || hits[3] != 1
+        || hits[4] != 1
+        || hits[6] != 1
+        || hits[7] != 1
+        || hits[8] != 1
+    {
+        return 1;
+    }
+    if parallel(in tiles[0..480], 33, in rules[0..11], inout hits[0..9]) != 0 {
+        return 2;
+    }
+    42
+}

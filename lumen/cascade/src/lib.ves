@@ -1,0 +1,48 @@
+// Each child receives whole tiles and an exclusive range of masks.
+use @nocturne/lumen-style::cascade;
+use @vesper-std/core::pulse::Pulse;
+
+fn clear(out masks: Slice[u64]) eff [Pulse @<= (masks.len(), masks.len())] {
+    masks.fill(0);
+}
+
+fn initialize(out masks: Slice[u64], cut: u64)
+    eff [Pulse @<= (2 * masks.len() + 4, masks.len() + 4)] {
+    let _join = Pulse::scope(|| clear(out masks[0..cut]), || clear(out masks[cut..]));
+}
+
+pub fn parallel(
+    in nodes: Slice[u64],
+    n: u64,
+    in rules: Slice[u64],
+    inout masks: Slice[u64],
+) -> u64 {
+    let tiles = (n +% 15) >> 4;
+    let count = rules.len() >> 2;
+    if n == 0
+        || n > 16384
+        || count == 0
+        || count > 256
+        || rules.len() != count *% 4
+        || nodes.len() != tiles *% 160
+        || masks.len() != tiles *% count
+    {
+        return 0;
+    }
+    if tiles == 1 {
+        return cascade(in nodes, n, in rules, inout masks);
+    }
+    let split = tiles >> 1;
+    let begin = split *% 160;
+    let end = nodes.len();
+    let k = split *% count;
+    let last = masks.len();
+    let left = split *% 16;
+    let right = n -% left;
+    initialize(out masks[0..last], k);
+    let (a, b) = Pulse::scope(
+        || cascade(in nodes[0..begin], left, in rules, inout masks[0..k]),
+        || cascade(in nodes[begin..end], right, in rules, inout masks[k..last]),
+    );
+    if a == left && b == right { n } else { 0 }
+}
