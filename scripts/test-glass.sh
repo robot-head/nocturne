@@ -48,3 +48,4 @@ check_package vesperglass/scan
 check_package tests/tile-scan
 native_package tests/tile-scan
 check_package vesperglass/tiler
+python3 scripts/test_glass_art.py
