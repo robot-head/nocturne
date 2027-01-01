@@ -1,0 +1,12 @@
+[package]
+name = "@nocturne/ports"
+edition = "2026"
+version = "0.1.0"
+capability_ceiling = ["Ffi[Board]"]
+
+[dependencies]
+"@nocturne/nucleus" = { version = "^0.1", path = ".." }
+"@nocturne/engines" = { version = "^0.1", path = "../../engines" }
+
+[vsys.board]
+path = "sys/board.vsys"

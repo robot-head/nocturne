@@ -80,6 +80,15 @@ sh scripts/test-rv64.sh
 python3 scripts/rv64.py build --harts 2
 ```
 
+The [AArch64 port](nucleus/ports/README.md) shares the Vesper task loop,
+boots at EL1 and exercises EL0 traps, GICv3 interrupts and translation
+barriers under two QEMU CPU models.
+
+```sh
+sh scripts/test-ports.sh
+python3 scripts/ports.py build aarch64
+```
+
 ## Memory services
 
 The [Strata services guide](services/README.md) covers mount lookup,

@@ -10,3 +10,4 @@ sh scripts/test-engines.sh
 sh scripts/test-services.sh
 sh scripts/test-drivers.sh
 sh scripts/test-rv64.sh
+sh scripts/test-ports.sh

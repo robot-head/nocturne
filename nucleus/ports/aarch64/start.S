@@ -1,0 +1,299 @@
+// QEMU virt, one PE, GICv3 and a physical EL1 timer. Enter with the MMU
+// off. The final TTBR0 uses 4 KiB granules, a 48-bit VA and ASID 1.
+.section .boot,"ax"
+.globl _start
+_start:
+    msr daifset, #15
+    mrs x0, CurrentEL
+    cmp x0, #8
+    b.ne 1f
+    mov x0, #(1 << 31)
+    msr hcr_el2, x0
+    mov x0, #3
+    msr cnthctl_el2, x0
+    msr cntvoff_el2, xzr
+    msr cptr_el2, xzr
+    mov x0, #0x3c5
+    msr spsr_el2, x0
+    adr x0, 1f
+    msr elr_el2, x0
+    eret
+1:
+    msr spsel, #1
+    ldr x0, =stack_top
+    mov sp, x0
+    ldr x0, =vectors
+    msr vbar_el1, x0
+    mov x0, #(1 << 20)
+    msr cpacr_el1, x0          // FP/SIMD allowed only at EL1
+    isb
+    ldr x0, =bss_begin
+    ldr x1, =stack_top
+    bl zero
+    ldr x0, =user_stack
+    add x1, x0, #8192
+    bl zero
+    ldr x0, =tables
+    ldr x1, =kernel_base
+    ldr x2, =text_end
+    ldr x3, =ro_end
+    ldr x4, =stack_guard
+    ldr x5, =stack_top
+    bl vesper_hal_prepare
+    cbnz x0, stop_bad_mapping
+
+    ldr x0, =tables
+    mov x1, #(1 << 48)
+    orr x0, x0, x1
+    msr ttbr0_el1, x0
+    mov x0, #0x4ff             // 0=WBWA, 1=Device-nGnRE
+    msr mair_el1, x0
+    ldr x0, =0x80903510        // EPD1, T0SZ=16, inner-shareable WBWA
+    msr tcr_el1, x0
+    isb
+    dsb ishst
+    tlbi vmalle1is
+    dsb ish
+    isb
+    mrs x0, sctlr_el1
+    orr x0, x0, #1
+    orr x0, x0, #4
+    orr x0, x0, #0x1000
+    orr x0, x0, #(1 << 19)    // WXN
+    msr sctlr_el1, x0
+    isb
+    // PL011 reference clock 24 MHz, 115200 8N1, no UART interrupts.
+    mov x0, #0x09000000
+    str wzr, [x0, #0x30]
+    mov w1, #13
+    str w1, [x0, #0x24]
+    mov w1, #1
+    str w1, [x0, #0x28]
+    mov w1, #0x60
+    str w1, [x0, #0x2c]
+    mov w1, #0x301
+    str w1, [x0, #0x30]
+    dsb sy
+    ldr x0, =greeting
+    bl puts
+    bl clock_start
+    ldr x0, =window_frame
+    lsr x0, x0, #12
+    bl vesper_hal_boot_entry
+    cbnz x0, stop_bad_mapping
+    ldr x0, =passed
+    bl puts
+    b off
+
+zero:
+    stp xzr, xzr, [x0], #16
+    cmp x0, x1
+    b.lo zero
+    ret
+
+.globl architecture
+architecture:
+    mov x0, #2
+    ret
+
+.globl install
+install:
+    cmp x0, #8
+    b.hs stop_bad_mapping
+    cmp x1, #512
+    b.hs stop_bad_mapping
+    ldr x3, =tables
+    add x3, x3, x0, lsl #12
+    str x2, [x3, x1, lsl #3]
+    ret
+
+.globl invalidate
+invalidate:
+    dsb ishst
+    tlbi vae1is, x0
+    dsb ish
+    isb
+    ret
+
+.globl put_byte
+put_byte:
+    mov x1, #0x09000000
+1:
+    ldr w2, [x1, #24]
+    tbnz w2, #5, 1b
+    str w0, [x1]
+    ret
+
+puts:
+    mov x3, x30
+    mov x4, x0
+1:
+    ldrb w0, [x4], #1
+    cbz w0, 2f
+    bl put_byte
+    b 1b
+2:
+    br x3
+
+.globl stop_bad_mapping
+stop_bad_mapping:
+    msr daifset, #15
+    mov x0, #'!'
+    bl put_byte
+off:
+    dsb sy
+    ldr x0, =0x84000008
+    hvc #0                     // PSCI SYSTEM_OFF
+1:
+    wfi
+    b 1b
+
+clock_start:
+    mov x0, #1
+    msr ICC_SRE_EL1, x0
+    isb
+    ldr x0, =0x08000000
+    mov w1, #0x13
+    str w1, [x0]               // distributor, single security state
+    ldr x0, =0x080a0000
+    ldr w1, [x0, #20]
+    bic w1, w1, #2
+    str w1, [x0, #20]
+1:
+    ldr w1, [x0, #20]
+    tbnz w1, #2, 1b
+    add x0, x0, #65536
+    mov w1, #(1 << 30)         // nonsecure physical timer, PPI 30
+    str w1, [x0, #0x80]
+    mov w2, #128
+    strb w2, [x0, #0x41e]
+    str w1, [x0, #0x100]
+    dsb sy
+    mov x0, #255
+    msr ICC_PMR_EL1, x0
+    mov x0, #1
+    msr ICC_IGRPEN1_EL1, x0
+    isb
+    b arm_timer
+
+arm_timer:
+    mrs x0, cntfrq_el0
+    lsr x0, x0, #8
+    msr cntp_tval_el0, x0
+    mov x0, #1
+    msr cntp_ctl_el0, x0
+    isb
+    ret
+
+// Preserve the EL1 callee saves and the context pointer on the privileged
+// stack. User x2 occupies slot 31 because slot 2 is the cross-port SP.
+.globl run_user
+run_user:
+    cmp x1, #36
+    b.ne stop_bad_mapping
+    stp x19, x20, [sp, #-112]!
+    stp x21, x22, [sp, #16]
+    stp x23, x24, [sp, #32]
+    stp x25, x26, [sp, #48]
+    stp x27, x28, [sp, #64]
+    stp x29, x30, [sp, #80]
+    str x0, [sp, #96]
+    mov x30, x0
+    ldr x0, [x30, #16]
+    msr sp_el0, x0
+    ldp x0, x1, [x30, #256]
+    msr elr_el1, x0
+    and x1, x1, #0xf0000000   // only NZCV survives, always EL0t
+    mov x0, #0x340
+    orr x1, x1, x0
+    msr spsr_el1, x1
+    ldp x0, x1, [x30]
+    ldr x2, [x30, #248]
+    ldp x3, x4, [x30, #24]
+    ldp x5, x6, [x30, #40]
+    ldp x7, x8, [x30, #56]
+    ldp x9, x10, [x30, #72]
+    ldp x11, x12, [x30, #88]
+    ldp x13, x14, [x30, #104]
+    ldp x15, x16, [x30, #120]
+    ldp x17, x18, [x30, #136]
+    ldp x19, x20, [x30, #152]
+    ldp x21, x22, [x30, #168]
+    ldp x23, x24, [x30, #184]
+    ldp x25, x26, [x30, #200]
+    ldp x27, x28, [x30, #216]
+    ldp x29, x30, [x30, #232]
+    eret
+
+.ltorg
+.balign 2048
+vectors:
+    .rept 8
+        b stop_bad_mapping
+        .space 124
+    .endr
+    b el0_sync
+    .space 124
+    b el0_irq
+    .space 124
+    .rept 6
+        b stop_bad_mapping
+        .space 124
+    .endr
+
+el0_sync:
+    stp x0, x1, [sp, #-16]!
+    mov x1, #0
+    b saved
+el0_irq:
+    stp x0, x1, [sp, #-16]!
+    mov x1, #1
+saved:
+    ldr x0, [sp, #112]
+    str x2, [x0, #248]
+    stp x3, x4, [x0, #24]
+    stp x5, x6, [x0, #40]
+    stp x7, x8, [x0, #56]
+    stp x9, x10, [x0, #72]
+    stp x11, x12, [x0, #88]
+    stp x13, x14, [x0, #104]
+    stp x15, x16, [x0, #120]
+    stp x17, x18, [x0, #136]
+    stp x19, x20, [x0, #152]
+    stp x21, x22, [x0, #168]
+    stp x23, x24, [x0, #184]
+    stp x25, x26, [x0, #200]
+    stp x27, x28, [x0, #216]
+    stp x29, x30, [x0, #232]
+    ldp x2, x3, [sp], #16
+    stp x2, x3, [x0]
+    mrs x2, sp_el0
+    str x2, [x0, #16]
+    mrs x2, elr_el1
+    mrs x3, spsr_el1
+    stp x2, x3, [x0, #256]
+    mrs x2, esr_el1
+    mrs x3, far_el1
+    stp x2, x3, [x0, #272]
+    cbz x1, 1f
+    mrs x2, ICC_IAR1_EL1
+    cmp x2, #30
+    b.ne stop_bad_mapping
+    bl arm_timer
+    msr ICC_EOIR1_EL1, x2
+    isb
+1:
+    mov x0, x1
+    ldp x29, x30, [sp, #80]
+    ldp x27, x28, [sp, #64]
+    ldp x25, x26, [sp, #48]
+    ldp x23, x24, [sp, #32]
+    ldp x21, x22, [sp, #16]
+    ldp x19, x20, [sp], #112
+    ret
+
+.section .rodata,"a"
+greeting:
+    .incbin NOCTURNE_SPLASH
+    .asciz "Nocturne  AArch64 EL1  GICv3\n"
+passed: .asciz "Nucleus  donation retired\n"
