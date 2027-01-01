@@ -32,3 +32,6 @@ python3 scripts/test_astral_manifest.py
 python3 scripts/test_shards.py
 python3 scripts/test_astral_store.py
 python3 scripts/test_astral_cli.py
+check_package astral/fault
+replay_package tests/fault
+python3 scripts/test_astral_fault.py

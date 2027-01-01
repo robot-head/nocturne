@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/test-fault"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc", "Isa", "Pulse"]
+
+[dependencies]
+"@nocturne/fault" = { version = "^0.1", path = "../../astral/fault" }
