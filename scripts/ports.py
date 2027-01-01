@@ -20,12 +20,13 @@ LAYOUTS = {
 }
 
 
-def compile_board(work, arch):
+def compile_board(work, arch, *, quiet=False):
     interface = work / "board.json"
     obj = work / "board.o"
     subprocess.run([VESPER, "build", PORTS, "--lib", "--lib-name", "hal",
                     "--interface", interface, "--target", f"{arch}-unknown-linux-gnu",
-                    "--simple", "-o", obj], check=True)
+                    "--simple", "-o", obj], check=True,
+                   stdout=subprocess.DEVNULL if quiet else None)
     abi = json.loads(interface.read_bytes())
     expected = {"vesper_hal_boot_entry": 1, "vesper_hal_prepare": 6}
     scalar = {"kind": "scalar", "name": "u64"}

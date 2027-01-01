@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 from types import MappingProxyType
 
 from astral_manifest import NATIVE, check
+import astral_machine
 import astral_policy
 from astral_profile import satisfies
 import logos
@@ -20,10 +21,12 @@ class Admission:
     solver: proof_closure.Certificate
     guests: object
     contracts: object
+    machine: astral_machine.Machine | None = None
 
     def summary(self):
         from astral_wasm import describe
         return dict(external=asdict(self.external) if self.external else None,
+                    machine=self.machine.summary() if self.machine else None,
                     solver=asdict(self.solver.audit), solver_closure=asdict(self.solver.closure),
                     guests=[describe(root, ready) for root, ready in self.guests.items()],
                     contracts={k: asdict(v) for k, v in self.contracts.items()},
@@ -37,6 +40,7 @@ def admit(packages, policy, arch, checkpoint):
     # principals before invoking the more expensive external checkers.
     from astral_wasm import prepare, request
     grafts, tasks = {}, {}
+    machine = None
     for package in packages:
         checkpoint()
         item = package.manifest
@@ -51,9 +55,12 @@ def admit(packages, policy, arch, checkpoint):
         elif item.kind == "wasm":
             check(item.root not in tasks and len(tasks) < 32)
             tasks[item.root] = request(package.tree, item, arch, checkpoint)
+        elif item.kind == "kernel" and item.model == astral_machine.MODEL:
+            check(len(packages) == 1, "a machine must be the sole root of a system profile")
+            machine = astral_machine.reproduce(package, arch, ceiling, checkpoint)
         elif item.kind in NATIVE:
             raise PermissionError("no local model for this executable")
-    if not grafts and not tasks:
+    if not grafts and not tasks and machine is None:
         return None
     checkpoint()
     guests = prepare(tasks, checkpoint)
@@ -65,4 +72,4 @@ def admit(packages, policy, arch, checkpoint):
     checkpoint()
     checked = logos.replay(checkpoint) if grafts else None
     checkpoint()
-    return Admission(MappingProxyType(grafts), checked, calculus, guests, MappingProxyType(contracts))
+    return Admission(MappingProxyType(grafts), checked, calculus, guests, MappingProxyType(contracts), machine)

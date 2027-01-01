@@ -111,7 +111,11 @@ sh build/console/x86_64/boot.sh
 python3 build/console/riscv64/volume.py build/console/riscv64/evening.oxbow
 ```
 
-Only RV64 supports an Oxbow volume. The guest gets read-only access by
+For a signed deployment, [package and boot a machine through
+Astral](astral/#booting-a-signed-machine). Its system profile pins the
+board, user programs, hart count and volume access.
+
+Only RV64 supports a guest Oxbow volume. The guest gets read-only access by
 default. Adding `--write-volume` grants write access to the whole image.
 The [guest commands](services/vesh/console/) include journaled writes,
 reflinks, moves and checkpoints.

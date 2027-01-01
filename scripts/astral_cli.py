@@ -8,8 +8,9 @@ import stat
 import subprocess
 import sys
 
+import astral_machine
 import astral_policy
-from astral_manifest import ISA, SLOTS, check, load, mask
+from astral_manifest import ISA, SLOTS, caps, check, load, mask
 from astral_store import Publisher, Store, initialize
 from castore import Archive, MAX_READ, encode
 from key_service import BUNDLE
@@ -53,7 +54,11 @@ def capture(fd, remaining, prefix=b""):
 
 
 def pack(args):
-    if args.command == "policy":
+    if args.command == "machine":
+        plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access))
+        with subdirectory(args.images) as directory:
+            archive = astral_machine.build(directory, plan)
+    elif args.command == "policy":
         archive = astral_policy.build(args.slot, "policy-"+args.preference+"-v1", args.arch)
     elif args.command == "wasm":
         from astral_wasm import build
@@ -77,23 +82,33 @@ def pack(args):
 
 def provision(args):
     policy = mask(args.allow)
+    if args.allow_boot:
+        policy |= astral_machine.Plan(args.arch, 1, astral_machine.GRANTS.index(args.allow_boot)).mask
     publishers = []
     for source in args.publisher:
         with Path(source).open("rb") as stream:
             public = stream.read(BUNDLE+1)
         publishers.append(Publisher(public, policy))
     initialize(args.store, publishers, policy=policy, arch=args.arch)
-    print(json.dumps(dict(arch=args.arch, ceiling=args.allow, publishers=len(publishers))))
+    print(json.dumps(dict(arch=args.arch, ceiling=caps(policy), publishers=len(publishers))))
 
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="astral", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    init = commands.add_parser("init", help="create a new owner-only generation store")
+    init = commands.add_parser("init", allow_abbrev=False, help="create a new owner-only generation store")
     init.add_argument("store")
     init.add_argument("--publisher", action="append", required=True, metavar="PUBLIC")
     init.add_argument("--allow", action="append", default=[], metavar="CAPABILITY")
     init.add_argument("--arch", choices=sorted(ISA), default="rv64")
+    init.add_argument("--allow-boot", choices=astral_machine.GRANTS,
+                      help="authorize the serial machine and its maximum volume access")
+    machine = commands.add_parser("machine", help="sign a serial machine from a Nocturne image directory",
+                                  allow_abbrev=False)
+    machine.add_argument("--images", required=True, help="directory for one architecture")
+    machine.add_argument("--arch", choices=sorted(ISA), default="rv64")
+    machine.add_argument("--harts", type=int, choices=range(1, 5), default=1)
+    machine.add_argument("--access", choices=astral_machine.GRANTS, default="diskless")
     build = commands.add_parser("pack", help="sign a Castore stream or an explicit directory")
     build.add_argument("--source", help="read an explicit host directory instead of Castore stdin")
     policy = commands.add_parser("policy", help="build and sign a fixed Vesper policy model")
@@ -108,7 +123,7 @@ def main(argv):
     guest.add_argument("--fuel", type=int, default=1 << 20)
     run = commands.add_parser("run", help="recheck and run the active Wasm package")
     run.add_argument("store")
-    for child in (build, policy, guest):
+    for child in (build, policy, guest, machine):
         child.add_argument("--vault", required=True)
         child.add_argument("--key", required=True)
         child.add_argument("--stamp", type=int, default=0, help="unsigned provenance timestamp")

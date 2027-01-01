@@ -34,13 +34,14 @@ def zig():
     return ["zig"] if shutil.which("zig") else [sys.executable, "-m", "ziglang"]
 
 
-def compile_nucleus(work):
+def compile_nucleus(work, *, quiet=False):
     interface = work / "rv64.json"
     # The C-ABI library target selects LP64D. There is no CRT, libc or OS
     # interface in the final link. The ELF checks below reject a dynamic link.
     subprocess.run([VESPER, "build", BOARD, "--lib", "--lib-name", "rv",
                     "--interface", interface, "--target", "riscv64gc-unknown-linux-gnu",
-                    "--simple", "-o", work / "rv64.o"], check=True)
+                    "--simple", "-o", work / "rv64.o"], check=True,
+                   stdout=subprocess.DEVNULL if quiet else None)
     functions = json.loads(interface.read_text())["functions"]
     expected = {"vesper_rv_boot_entry": 2, "vesper_rv_prepare": 5}
     require(len(functions) == len(expected), "unexpected board exports")

@@ -129,6 +129,75 @@ mapping is allowed. A successful software translation does not grant access
 to physical machine frames. Closing the address space joins the worker and
 drops all stored records and mappings.
 
+### Booting a signed machine
+
+A serial machine is a closed `kernel` package. Its signed Castore tree
+contains the board, both user ELFs, a flat Multiboot image on x86-64,
+the native ABI descriptions, a fixed machine record, and the local
+permission and placement model with its rewrite receipt. Its `Loom.lock`
+pins every executable and the kernel text digest. Import stores the
+signed package as data. Switching the system profile requires a fresh
+trusted rebuild and proof replay.
+
+First prepare the Logos tools as described under
+[proof-carrying grafts](#proof-carrying-grafts). Use a private host key
+directory. The following example builds a one-hart writable RV64 system
+and boots a copy of the example disk.
+
+```sh
+bin/nocturne build riscv64
+mkdir -m 700 boot-demo boot-demo/keys
+bin/prism --vault boot-demo/keys vault --action=create --key=builder
+bin/prism --vault boot-demo/keys vault --action=public --key=builder > boot-demo/builder.npb
+bin/astral init boot-demo/store --publisher boot-demo/builder.npb --allow-boot write
+bin/astral machine --images build/console/riscv64 --access write \
+  --vault boot-demo/keys --key builder > boot-demo/serial.vpkg
+bin/prism --store boot-demo/store astral import < boot-demo/serial.vpkg
+bin/prism --store boot-demo/store astral switch 1
+cp build/console/riscv64/evening.oxbow boot-demo/notes.oxbow
+bin/nocturne run riscv64 --store boot-demo/store \
+  --volume boot-demo/notes.oxbow --write-volume
+```
+
+At the prompt, try `oxbow load greeting`, `prism vscan e` and
+`oxbow save copy`. After exiting, `bin/oxbow boot-demo/notes.oxbow get copy`
+reads the saved file. No path from the signed archive selects a host
+volume. The store and disk are distinct resources.
+
+* `--allow-boot` at provisioning sets the maximum grant for both the
+  store and its configured publishers. Omit it to withhold machine
+  privileges. `--access` at signing chooses `diskless` (default), `read`
+  or `write`. The invocation must match that choice exactly. A read-only
+  generation cannot be promoted with `--write-volume`.
+* For RV64 with multiple harts pass the same `--harts N` to the build,
+  the machine signer and the run command. For AArch64 or x86-64, use
+  the target name on `bin/nocturne`, supply `--arch aarch64` or
+  `--arch x86_64` at provisioning and signing, and use `diskless`.
+* The signer reads only fixed regular file names in the selected
+  directory. It checks the [boot layout](machine/) before signing.
+  A publisher could still supply an inconsistent grant description.
+  At switch time the local compiler rebuilds the board with the exact
+  signed hart count and volume grant. The checker compares all bytes
+  and ABIs, including code outside the kernel text range. No script,
+  linker argument or proof policy is loaded from a package.
+* The [admission gate](../scripts/astral_machine.py) replays the
+  authority projection with Sundance, the rewrite chain and the
+  [machine and dependency proofs](../proofs/README.md) with Lean and
+  Logos. The profile pointer changes only after these checks. Boot in
+  a new process repeats admission and pins the selected epoch and
+  authenticated bytes for the session. A mismatch fails the boot.
+  Switch and launch can each take several minutes.
+
+This profile trusts the local checkout, compiler, proof tools and QEMU.
+It establishes reproduction and model-level obligations. It provides
+neither hardware secure boot nor refinement of the entire instruction
+stream. Store a separate deployment for each trusted toolchain. Rebuild
+a generation to move it to another toolchain.
+
+Run `NOCTURNE_MACHINE_REPLAY=1 sh scripts/test-console.sh` for the
+end-to-end test, including independent publisher and owner denials and a
+failed rollback. The full local suite enables that replay.
+
 ## Proof-carrying grafts
 
 The [local admission gate](../scripts/astral_pcc.py) accepts the closed
@@ -136,8 +205,9 @@ baseline and ranked policy recipes. It checks the publisher and deployment
 ceilings, architecture, exact file set, modes, signed inputs, projection
 receipt, instruction image and a fresh rebuild. The generation switch waits
 for the dependency calculus, policy witnesses and external model check.
-The guest path below admits closed integer modules. The gate rejects
-other executable kinds.
+The guest path below admits closed integer modules. The gate also
+accepts the serial machine recipe above. Other native executables
+remain ineligible for activation.
 
 Set up the checker from the same Vesper checkout as the compiler. Follow
 the setup section of [Vesper's Logos guide](https://github.com/robot-head/vesper/blob/main/tools/logos42/README.md)

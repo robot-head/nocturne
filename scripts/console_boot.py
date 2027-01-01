@@ -172,25 +172,26 @@ def session_test(arch, image, harts):
     return output
 
 
-def build(work, arch, harts, loader, *, disk=False):
+def build(work, arch, harts, loader, *, disk=False, quiet=False):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     require(not disk or arch == "riscv64", "volume requires RV64")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
-    module = compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"])
+    module = compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"], quiet=quiet)
     _, size = capsule(work, arch, module, loader, [ABI/"runtime.c", USER/"task.c"], name="user")
-    search = compile_object(WORKER, work, "worker", {"run": []}, target, ["Worker"])
+    search = compile_object(WORKER, work, "worker", {"run": []}, target, ["Worker"], quiet=quiet)
     _, peer = capsule(work, arch, search, loader, [ABI/"runtime.c", WORKER/"task.c"], name="worker")
     init = pair(work)
     image = work/"board.elf"
     if arch == "riscv64":
-        rv64.compile_nucleus(work)
+        rv64.compile_nucleus(work, quiet=quiet)
         rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer)
     else:
-        board = ports.compile_board(work, arch)
+        board = ports.compile_board(work, arch, quiet=quiet)
         image = ports.link(work, arch, image, board, False, init, size, peer)
     kernel = machine_image.inspect(work, arch, image)
-    print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
+    if not quiet:
+        print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
 
 
@@ -227,6 +228,22 @@ def export(work, folder, arch, image, harts, transcript, loader):
     return [*files, folder/"SHA256SUMS"]
 
 
+def selected(store, arch, harts, commands=None, *, volume=None, writable=False):
+    """Hold the profile stable through launch and retire the private boot copy on exit."""
+    from astral_machine import Plan, active
+    access = (2 if writable else 1) if volume is not None else 0
+    require(not writable or volume is not None, "write access needs an explicit image")
+    with store._lock, TemporaryDirectory() as tmp:
+        request = Plan(store.arch, harts, access)
+        require(arch is None or arch == request.target, "machine target differs from the store")
+        data = active(store, request)
+        image = Path(tmp)/request.loader.decode()
+        image.write_bytes(data)
+        print(f"Astral  generation={store.profiles['system'].current}  "
+              f"root={store.package('current').manifest.root.hex()}", file=sys.stderr)
+        return boot(request.target, image, harts, commands, volume=volume, writable=writable)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("mode", choices=("build", "run", "test"))
@@ -234,10 +251,13 @@ def main():
     parser.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
+    parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
     parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run on RV64")
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the RV64 shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.store and args.mode != "run":
+        parser.error("--store requires run")
     if args.archive and (args.mode == "run" or args.archive.suffix.lower() != ".zip"):
         parser.error("--archive requires build or test and a .zip path")
     if args.write_volume and args.volume is None:
@@ -248,6 +268,16 @@ def main():
         parser.error("select riscv64 for multiple harts")
     if args.mode == "run" and args.output:
         parser.error("use build to export a boot image")
+    if args.store:
+        from astral_store import Store
+        try:
+            with Store(args.store) as store:
+                result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+        if result:
+            sys.stdout.buffer.write(result)
+        return
     targets = [args.arch] if args.arch else (["riscv64"] if args.mode == "run" else TARGETS)
     with TemporaryDirectory() as tmp:
         base = Path(tmp)

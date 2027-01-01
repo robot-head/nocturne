@@ -1,0 +1,234 @@
+"""Closed serial machine generations. No package-supplied code runs at build time."""
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+from tempfile import TemporaryDirectory
+
+from astral_fault import ARCH
+from astral_manifest import caps, check, load
+import astral_receipt
+from castore import Archive, encode
+from castore_hash import digest
+import machine_image
+from rv64 import ROOT
+
+MODEL = "serial-machine-v1"
+TARGET = {"rv64": "riscv64", "aarch64": "aarch64", "x86_64": "x86_64"}
+GRANTS = ("diskless", "read", "write")
+BOARD = ("board.elf", "volume-ro.elf", "volume-rw.elf")
+RECIPE = struct.Struct("<8sBBBx20s")
+MAX_IMAGE = 4 << 20
+
+
+@dataclass(frozen=True)
+class Plan:
+    arch: str
+    harts: int
+    access: int
+
+    @property
+    def mask(self):
+        check(self.arch in TARGET and type(self.harts) is int and 1 <= self.harts <= 4
+              and type(self.access) is int and self.access in range(3))
+        required = machine_image.verifier().call("authority", ARCH[self.arch], self.harts, self.access)
+        check(required, "unsupported machine configuration")
+        return required
+
+    @property
+    def target(self):
+        return TARGET[self.arch]
+
+    @property
+    def loader(self):
+        return b"board.bin" if self.arch == "x86_64" else b"board.elf"
+
+    def encode(self):
+        revision = bytes.fromhex((ROOT/"tools/vesper.rev").read_text().strip())
+        check(len(revision) == 20 and self.mask)
+        return RECIPE.pack(b"NSERIAL1", ARCH[self.arch], self.harts, self.access, revision)
+
+
+@dataclass(frozen=True)
+class Images:
+    board: bytes
+    client: bytes
+    worker: bytes
+    flat: bytes = b""
+
+    def files(self):
+        images = [(b"board.elf", self.board), (b"user.elf", self.client), (b"worker.elf", self.worker)]
+        if self.flat:
+            images.append((b"board.bin", self.flat))
+        return tuple(images)
+
+    def text_id(self, plan):
+        size = machine_image.validate(plan.target, self.board, self.client, self.worker, self.flat)
+        return digest(self.board[4096:4096+size])
+
+
+def _read(directory, name):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, "rb") as src:
+        info = os.fstat(fd)
+        check(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= MAX_IMAGE)
+        data = src.read(MAX_IMAGE+1)
+        check(len(data) == info.st_size)
+        return data
+
+
+def files(plan, images):
+    """Canonical inputs. Neither file paths nor build arguments come from the archive."""
+    requested = plan.mask
+    lock = "".join(f'"{path.decode()}" = "{digest(data).hex()}"\n' for path, data in images.files())
+    manifest = f"""[package]
+name = "@nocturne/serial"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = {json.dumps(caps(requested))}
+
+[astral]
+kind = "kernel"
+arch = "{plan.arch}"
+entry = "board.elf"
+startup = [0]
+"""
+    pinned = f"""format = 1
+
+[files]
+{lock}
+[proof]
+model = "{MODEL}"
+text = "{images.text_id(plan).hex()}"
+"""
+    board = "rv64" if plan.arch == "rv64" else "board"
+    return (
+        (b"Loom.toml", 1, manifest.encode()),
+        (b"Loom.lock", 1, pinned.encode()),
+        (b"machine.v1", 1, plan.encode()),
+        (b"Machine.lean", 1, (ROOT/"proofs/Machine.lean").read_bytes()),
+        (b"machine.ves", 1, (ROOT/"astral/machine/src/lib.ves").read_bytes()),
+        (b"projection.vrwc", 1, astral_receipt.issue()),
+        *((f"{name}.json".encode(), 1, (ROOT/"nucleus/abi"/f"{name}.json").read_bytes())
+          for name in (board, "bootsh", "worker")),
+        *((path, 5, raw) for path, raw in images.files()),
+    )
+
+
+def build(directory, plan):
+    """Sign only the fixed set of board and task files from a console export."""
+    check(plan.mask)
+    images = Images(_read(directory, BOARD[plan.access]), _read(directory, "user.elf"),
+                    _read(directory, "worker.elf"),
+                    _read(directory, "board.bin") if plan.arch == "x86_64" else b"")
+    archive = Archive(encode(files(plan, images)))
+    load(archive).verify_files(archive)
+    return archive
+
+
+def read_plan(package, arch):
+    item = package.manifest
+    check(item.kind == "kernel" and item.model == MODEL and item.arch == arch
+          and item.entry == b"board.elf" and not item.edges and not item.stubs
+          and package.tree.index.root == item.root, "not a closed serial machine")
+    data = package.tree.read(b"machine.v1", limit=RECIPE.size)
+    check(len(data) == RECIPE.size)
+    _, _, harts, access, _ = RECIPE.unpack(data)
+    plan = Plan(arch, harts, access)
+    check(plan.encode() == data and plan.mask == item.identity.cbom,
+          "machine target, toolchain or authority mismatch")
+    return plan
+
+
+def _rebuild(plan):
+    # Use the local checkout, compiler and foreign interfaces. No package
+    # file is put in a source directory or interpreted as a link option.
+    from boot_abi import verify
+    from console_boot import build as compile_machine
+    from native import Library
+    with TemporaryDirectory() as temp:
+        base = Path(temp)
+        work = base/"board"
+        loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]},
+                         quiet=True)
+        grant = (False, "volume-ro", "volume-rw")[plan.access]
+        boot = compile_machine(work, plan.target, plan.harts, loader, disk=grant, quiet=True)
+        verify(work, plan.target, quiet=True)
+        return Images((work/"board.elf").read_bytes(), (work/"user.elf").read_bytes(),
+                      (work/"worker.elf").read_bytes(), boot.read_bytes() if plan.arch == "x86_64" else b"")
+
+
+@dataclass(frozen=True)
+class Machine:
+    root: bytes
+    plan: Plan
+    image: bytes
+    text: bytes
+    proof: object
+
+    def summary(self):
+        return dict(root=self.root.hex(), arch=self.plan.arch, harts=self.plan.harts,
+                    access=GRANTS[self.plan.access], text=self.text.hex(),
+                    theorems=self.proof.audit.theorems, kernel=self.proof.closure.kernel,
+                    checked=self.proof.closure.checked, controls=self.proof.closure.controls)
+
+
+def verify_inputs(package, arch, ceiling, checkpoint=lambda: None):
+    """Check the full signed input set before invoking the compiler or prover."""
+    plan = read_plan(package, arch)
+    tree = package.tree
+    item = package.manifest
+    check(len(tree.index.entries) == (13 if arch == "x86_64" else 12))
+    proof = tree.read(b"projection.vrwc", limit=astral_receipt.MAX_CERT)
+    astral_receipt.replay(proof, item.identity.cbom, ceiling)
+
+    def read(name):
+        return tree.read(name, limit=MAX_IMAGE, checkpoint=checkpoint)
+
+    images = Images(read(b"board.elf"), read(b"user.elf"), read(b"worker.elf"),
+                    read(b"board.bin") if arch == "x86_64" else b"")
+    for name, mode, data in files(plan, images):
+        checkpoint()
+        row = tree.index.entries.get(name)
+        check(row and row.mode == mode and row.size == len(data))
+        if mode == 5:
+            check(digest(data) == item.files.get(name))
+        else:
+            check(read(name) == data, "machine derivation changed")
+    return plan, images
+
+
+def reproduce(package, arch, ceiling, checkpoint):
+    plan, signed = verify_inputs(package, arch, ceiling, checkpoint)
+    checkpoint()
+    check(_rebuild(plan) == signed, "local machine build differs from the signed images")
+    checkpoint()
+    proof = machine_image.certify()
+    checkpoint()
+    image = signed.flat if arch == "x86_64" else signed.board
+    return Machine(package.manifest.root, plan, image, package.manifest.text, proof)
+
+
+def active(store, requested, checkpoint=lambda: None):
+    """Only a fresh decision for this exact root, epoch and grant permits boot."""
+    with store._lock:
+        package = store.package("current")
+        plan = read_plan(package, store.arch)
+        check(plan == requested, "requested machine or volume rights differ from the selected profile")
+        current = store.profiles["system"]
+        prior, evidence = store._admissions.get("system", (None, None))
+        if prior != current or not evidence or not evidence.machine:
+            store.activate(current.current, expected=current.epoch, checkpoint=checkpoint)
+            prior, evidence = store._admissions["system"]
+        machine = evidence.machine
+        check(machine and prior == current and machine.plan == requested
+              and machine.root == package.manifest.root)
+        # Read through the immutable VPKG page index once more at launch.
+        # The temporary boot file will contain exactly this checked byte string.
+        image = package.tree.read(plan.loader, limit=MAX_IMAGE, checkpoint=checkpoint)
+        check(machine.image == image, "changed active boot image")
+        checkpoint()
+        check(store.profiles["system"] == current, "selection changed before boot")
+        return image
