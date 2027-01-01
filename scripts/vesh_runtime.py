@@ -20,7 +20,7 @@ from prism_stream import LIMIT, Stream, concat, diagnostic, encode
 from prism_wire import patch
 from semisolate import Layer
 from vesh_plan import (BYTES, DISPOSITION, LAYER_COMMANDS,
-                       WRITE, Compiler, Pair, Pipeline, Spawn, Transaction, gate)
+                       WRITE, Compiler, Pair, Pipeline, Spawn, Transaction, gate, narrow)
 from vesh_syntax import Kind
 from wallet import Right
 
@@ -188,6 +188,8 @@ class Runtime:
 
     def execute(self, program):
         program.verify()
+        if program.authority != self.wallet:
+            raise CliDiag("E_CAP_DENIED", 0, "program belongs to a different wallet")
         self.foreground = Task(0)
         try:
             self._block(program.body, self.mount, self.send)
@@ -486,6 +488,20 @@ class Runtime:
         name, args = stage.name, stage.args
         check = run.task.check
         wallet = project(stage.wallet, run.mount)
+        if name == "cap":
+            if self.layers or self.jobs or self.daemons:
+                raise CliDiag("E_EFFECT", stage.offset, "settle outstanding layers and jobs first")
+            if not self.wallet.rights & Right.ADMIN:
+                raise PermissionError()
+            self.wallet = narrow(self.wallet, self.bindings, args["rights"], stage.offset)
+            if not self.wallet._cwd:
+                self.mount = None
+            mask = self.wallet.rights & (Right.SYSSTAT | Right.TRACE)
+            if not mask:
+                self.observer = None
+            elif self.observer and not mask & Right.TRACE:
+                self.observer.ring = None
+            return Stream.raw(encode(dict(rights=int(self.wallet.rights), wallet=self.wallet.badge())))
         if name == "fork":
             return self._fork(stage, source, run)
         if name in DISPOSITION:

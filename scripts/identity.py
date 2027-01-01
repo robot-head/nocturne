@@ -73,6 +73,7 @@ def sysinfo(wallet, *, machine=False, **context):
 
 
 def add_grants(parser):
+    parser.add_argument("--admin", action="store_true", help="allow narrowing the session wallet")
     parser.add_argument("--sys", action="store_true", help="inspect this session's task ledger")
     parser.add_argument("--trace", action="store_true", help="record and read this session's span ring")
     parser.add_argument("--image", help="Oxbow image containing the granted directory")
@@ -84,6 +85,8 @@ def add_grants(parser):
 @contextmanager
 def open_wallet(args):
     services = Right(0)
+    if getattr(args, "admin", False):
+        services |= Right.ADMIN
     if getattr(args, "sys", False):
         services |= Right.SYSSTAT
     if getattr(args, "trace", False):

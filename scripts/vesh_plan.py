@@ -115,6 +115,7 @@ class Transaction:
 class Program:
     body: tuple
     evidence: bytes
+    authority: Wallet
 
     def verify(self):
         error = gate().call("validate", self.evidence)
@@ -131,6 +132,22 @@ class Bindings:
 
     def copy(self):
         return Bindings(self.values.copy(), self.caps.copy())
+
+
+def narrow(wallet, bindings, rights, at):
+    """Narrow the prompt and every previously derived lexical directory."""
+    mask = Right(rights)
+    try:
+        limited = wallet.project(mask, wallet.rights)
+        if bindings:
+            fresh = {"cwd": limited}
+            for name, directory in bindings.caps.items():
+                if name != "cwd" and mask & DIRECTORY:
+                    fresh[name] = directory.project(directory.rights & mask, mask)
+            bindings.caps = fresh
+        return limited
+    except PermissionError:
+        raise CliDiag("E_CAP_DENIED", at, "cannot add rights or omit lookup") from None
 
 
 def literal(token, env):
@@ -231,7 +248,7 @@ def tool_shape(name, args, source, at):
 
 class Compiler:
     def __init__(self, wallet, bindings=None):
-        self.wallet = wallet
+        self.authority = self.wallet = wallet
         self.bindings = bindings.copy() if bindings else Bindings(caps={"cwd": wallet})
         self.trace = bytearray()
         self.jobs = {}
@@ -245,7 +262,7 @@ class Compiler:
             tree = parse(text)
         except SyntaxFault as exc:
             raise CliDiag("E_SYNTAX", exc.offset, ERRORS[exc.code]) from None
-        return Program(self.script(tree, self.bindings), bytes(self.trace)).verify()
+        return Program(self.script(tree, self.bindings), bytes(self.trace), self.authority).verify()
 
     def script(self, tree, env):
         body = []
@@ -370,6 +387,10 @@ class Compiler:
                 effects = EMIT
             if name in ("cap", "try", "astral", "graft", "vault"):
                 effects = AUTHORITY
+            if name == "cap":
+                if nested or self.jobs:
+                    raise CliDiag("E_EFFECT", at, "settle jobs before reducing session rights")
+                self.wallet = narrow(self.wallet, env, args["rights"], at)
             if name == "archive" and args.get("unpack") and "name" in args:
                 raise CliDiag("E_FLAG", at, "a name is only needed when packing")
             if name == "vault" and args["action"] not in ("sign", "check", "seal", "open"):
@@ -512,6 +533,8 @@ class Compiler:
             raise CliDiag("E_SCHEMA", node.offset, "paired tables require a join")
         if write:
             self.emit(LINK, node.offset, shape(previous), ANY, 0, WRITE)
+        if any(s.name == "cap" for s in stages) and (read or write or len(stages) > 1):
+            raise CliDiag("E_EFFECT", node.offset, "cap must stand alone")
         if any(s.name == "exit" for s in stages) and (write or len(stages) > 1):
             raise CliDiag("E_EFFECT", node.offset, "exit must stand alone")
         return Pipeline(tuple(stages), BYTES if write else previous, effects, node.offset,
@@ -537,4 +560,4 @@ class Compiler:
         stage, expected = self._command(name, params, {}, self.bindings, 0, None, 0, direct=True)
         self.emit(LINK, 0, shape(stage.source), expected, 0, stage.effects)
         pipe = Pipeline((stage,), stage.output, stage.effects, 0)
-        return Program((pipe,), bytes(self.trace)).verify()
+        return Program((pipe,), bytes(self.trace), self.authority).verify()

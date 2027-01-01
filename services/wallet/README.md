@@ -20,3 +20,15 @@ Run `sh scripts/test-wallet.sh` to exercise the host binding, all 4096
 pairs of the six low authority bits, and the allocation-free Vesper
 policy in the evaluator, JIT and native executable. The Python adapter
 is trusted host code. It does not sandbox arbitrary Python extensions.
+
+## Reducing a live grant
+
+`bin/vesh --admin --sys -c 'cap [@admin=wallet] --rights=64; ps-cap [@sys=supervisor]'`
+retains only the task view. Each bit is defined by the Vesper wallet
+and its host [Right](../../scripts/wallet.py) counterpart. A directory
+mask must retain lookup. The shell narrows its prompt and all previously
+bound directories, even if a later operation fails. It invalidates any
+plans checked with the old wallet. A grant reduction stands alone and
+requires settled jobs and layers. Nothing can restore dropped rights
+within that shell. The direct Prism form reports the reduced wallet
+for the lifetime of its process. Its output contains no usable handle.
