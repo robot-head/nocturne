@@ -11,6 +11,7 @@ from astral_pager import Pager, PolicyPager
 from astral_policy import build
 from astral_store import Publisher, Store, initialize
 from castore import Archive, PAGE, encode
+from graft_service import Tenant
 from prism_vault import Vault
 from vpkg import write
 
@@ -60,12 +61,19 @@ class Activation(unittest.TestCase):
 
     def test_checked(self):
         with Store(self.path) as store:
-            pkg, _ = store.stage(self.packet(self.archive))
-            receipt = store.activate(pkg.number, slot=self.slot, expected=0)
+            tenant = Tenant(store)
+            receipt = tenant.install(self.slot, self.packet(self.archive))
+            pkg = store.package(1)
+            self.assertEqual(tenant.live(), {self.slot: 1})
+            self.assertEqual(tenant.choose(self.slot, 3, 0, 1).index, 1)
+            exhausted = tenant.choose_live(self.slot, 3, 0, 1, fuel=0)
+            self.assertTrue(exhausted.fallback)
+            self.assertEqual(exhausted.index, 0)
             self.assertEqual(receipt["current"], pkg.number)
             self.assertEqual(receipt["root"], pkg.manifest.root.hex())
             audit = receipt["proof"]
             self.assertEqual(audit["external"]["controls"], 42)
+            self.assertEqual(audit["solver_closure"]["controls"], 42)
             self.assertEqual(len(audit["external"]["declarations"]), 3)
             model, = audit["contracts"].values()
             self.assertEqual(len(model["theorems"]), 9)
@@ -85,6 +93,7 @@ class Activation(unittest.TestCase):
                 self.assertEqual(store.policy_for(self.slot), active)
         with Store(self.path) as store:
             self.assertEqual(store.profiles[self.slot].epoch, 1)
+            self.assertFalse(Tenant(store).live())
             with self.assertRaises(PermissionError):
                 PolicyPager(store, self.slot)
 

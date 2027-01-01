@@ -136,8 +136,8 @@ baseline and ranked policy recipes. It checks the publisher and deployment
 ceilings, architecture, exact file set, modes, signed inputs, projection
 receipt, instruction image and a fresh rebuild. The generation switch waits
 for the dependency calculus, policy witnesses and external model check.
-Other executable kinds remain ineligible for activation until a corresponding
-local checker is available.
+The guest path below admits closed integer modules. The gate rejects
+other executable kinds.
 
 Set up the checker from the same Vesper checkout as the compiler. Follow
 the setup section of [Vesper's Logos guide](https://github.com/robot-head/vesper/blob/main/tools/logos42/README.md)
@@ -155,8 +155,8 @@ sh scripts/test-certified.sh
 The build uses the upstream oracle's public configuration with its extended
 wall-clock budgets. The external checker covers all eligible declarations
 in Vesper's rewrite witness, arithmetic oracle and ResourceModel42 snapshot.
-The separate Lean kernel audits cover the local dependency and policy
-models. A successful check does not establish a machine-code refinement
+Lean and Logos also recheck the local dependency calculus. The
+policy model has a separate Lean kernel audit. A successful check does not establish a machine-code refinement
 proof for the whole OS.
 
 The ledger retains the selected root. The authority to map that policy RX
@@ -192,3 +192,30 @@ are excluded from eviction. Polymorph learns from cache hits and the
 maximum fault latency during a mapping. A busy controller declines a second
 trial. Vesh offers its scheduler a serial or speculative pair only after
 the directory independence test has succeeded.
+
+## Signed Wasm guests
+
+The [guest packer](../scripts/astral_wasm.py) accepts the closed
+[integer profile](../lumen/README.md), up to 256 KiB per module. It locks
+the module digest and signs the launch parameters along with the code.
+The defaults select an argument-free export named `main`. Neither native
+code nor a publisher's success report can replace the local build.
+
+After preparing the checker and vault above, use an empty system store.
+This example needs the RV64 Linux user emulator on a non-RV64 host.
+
+```sh
+bin/astral init demo/guests --publisher demo/builder.npb --arch rv64
+python3 -c 'import wasmtime as w,sys;sys.stdout.buffer.write(w.wat2wasm(open("examples/lumen/count.wat").read()))' >demo/count.wasm
+bin/astral wasm --vault demo/keys --key builder --name @local/count \
+  --arg 7 <demo/count.wasm >demo/count.vpkg
+bin/prism --store demo/guests astral import <demo/count.vpkg
+bin/prism --store demo/guests astral switch 1
+bin/astral run demo/guests
+```
+
+The result includes the value 42, remaining fuel and a binding to the
+rebuilt image. Reopening the store repeats admission before the pager
+compares the signed module with the checked input. A missing checker,
+a nonempty ceiling or a changed digest stops admission. The generation
+switch commits only after all members of the closure pass.

@@ -10,7 +10,7 @@ import sys
 
 import astral_policy
 from astral_manifest import ISA, SLOTS, check, load, mask
-from astral_store import Publisher, initialize
+from astral_store import Publisher, Store, initialize
 from castore import Archive, MAX_READ, encode
 from key_service import BUNDLE
 from prism_schema import CliDiag
@@ -55,6 +55,13 @@ def capture(fd, remaining, prefix=b""):
 def pack(args):
     if args.command == "policy":
         archive = astral_policy.build(args.slot, "policy-"+args.preference+"-v1", args.arch)
+    elif args.command == "wasm":
+        from astral_wasm import build
+        from wasm_integer import MAX_BYTES
+        from wasm_plan import Limits
+        binary = sys.stdin.buffer.read(MAX_BYTES+1)
+        archive = build(binary, args.name, args.release, export=args.export, args=tuple(args.arg),
+                        limits=Limits(fuel=args.fuel))
     elif args.source is not None:
         with subdirectory(args.source) as root:
             archive = Archive(encode(capture(root, [MAX_READ])))
@@ -93,7 +100,15 @@ def main(argv):
     policy.add_argument("--slot", choices=sorted(SLOTS), required=True)
     policy.add_argument("--preference", choices=("baseline", "ranked"), required=True)
     policy.add_argument("--arch", choices=sorted(ISA), default="rv64")
-    for child in (build, policy):
+    guest = commands.add_parser("wasm", help="sign a closed integer core module from standard input")
+    guest.add_argument("--name", required=True)
+    guest.add_argument("--release", default="0.1.0")
+    guest.add_argument("--export", default="main")
+    guest.add_argument("--arg", action="append", default=[], type=int)
+    guest.add_argument("--fuel", type=int, default=1 << 20)
+    run = commands.add_parser("run", help="recheck and run the active Wasm package")
+    run.add_argument("store")
+    for child in (build, policy, guest):
         child.add_argument("--vault", required=True)
         child.add_argument("--key", required=True)
         child.add_argument("--stamp", type=int, default=0, help="unsigned provenance timestamp")
@@ -101,6 +116,15 @@ def main(argv):
     try:
         if args.command == "init":
             provision(args)
+        elif args.command == "run":
+            from astral_wasm import launch
+            with Store(args.store) as store:
+                result = launch(store)
+                print(json.dumps(dict(status=result.status, arch=result.arch, value=result.value,
+                                      remaining=result.remaining, module=result.module,
+                                      binding=result.receipt.binding)))
+                if result.status != "ok":
+                    return 3
         else:
             pack(args)
         return 0

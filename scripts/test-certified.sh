@@ -1,5 +1,5 @@
 #!/bin/sh
-# One positive activation with genuine external replay, plus denials.
+# Exercise successful and rejected graft and Wasm switches with external replay.
 set -eu
 cd "$(dirname "$0")/.."
 sh scripts/vesper-source.sh
@@ -11,4 +11,5 @@ fi
 python3 scripts/test_proof_closure.py
 python3 scripts/test_wasm_proof.py
 python3 scripts/test_wasm_native.py
+python3 scripts/test_astral_wasm.py
 python3 scripts/test_astral_pcc.py

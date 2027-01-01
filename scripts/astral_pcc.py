@@ -8,6 +8,7 @@ from astral_profile import satisfies
 import logos
 import policy_model
 import proof_gate
+import proof_closure
 
 
 @dataclass(frozen=True)
@@ -15,12 +16,16 @@ class Admission:
     # A live, local result. Reopening the ledger never rehydrates this object
     # from an installer's metadata or a user-provided serialized report.
     policies: object
-    external: logos.Coverage
-    solver: proof_gate.Audit
+    external: logos.Coverage | None
+    solver: proof_closure.Certificate
+    guests: object
     contracts: object
 
     def summary(self):
-        return dict(external=asdict(self.external), solver=asdict(self.solver),
+        from astral_wasm import describe
+        return dict(external=asdict(self.external) if self.external else None,
+                    solver=asdict(self.solver.audit), solver_closure=asdict(self.solver.closure),
+                    guests=[describe(root, ready) for root, ready in self.guests.items()],
                     contracts={k: asdict(v) for k, v in self.contracts.items()},
                     policies=[dict(root=p.root.hex(), model=p.model, slot=p.slot,
                                    arch=p.arch, text=p.text.hex(), preference=p.preference)
@@ -30,7 +35,8 @@ class Admission:
 def admit(packages, policy, arch, checkpoint):
     # Check every signed file and repeat the ceiling check against both
     # principals before invoking the more expensive external checkers.
-    grafts = {}
+    from astral_wasm import prepare, request
+    grafts, tasks = {}, {}
     for package in packages:
         checkpoint()
         item = package.manifest
@@ -40,17 +46,21 @@ def admit(packages, policy, arch, checkpoint):
         if item.kind == "graft":
             check(item.root not in grafts)
             grafts[item.root] = astral_policy.reproduce(package.tree, item, arch, ceiling, checkpoint)
-        elif item.kind in NATIVE or item.kind == "wasm":
+        elif item.kind == "wasm":
+            check(item.root not in tasks and len(tasks) < 32)
+            tasks[item.root] = request(package.tree, item, arch, checkpoint)
+        elif item.kind in NATIVE:
             raise PermissionError("no local model for this executable")
-    if not grafts:
+    if not grafts and not tasks:
         return None
     checkpoint()
-    calculus = proof_gate.replay_calculus()
+    guests = prepare(tasks, checkpoint)
+    calculus = proof_closure.certify("Astral", proof_gate.ASTRAL)
     contracts = {}
     for model in sorted({p.model for p in grafts.values()}):
         checkpoint()
         contracts[model] = policy_model.replay(model)
     checkpoint()
-    checked = logos.replay(checkpoint)
+    checked = logos.replay(checkpoint) if grafts else None
     checkpoint()
-    return Admission(MappingProxyType(grafts), checked, calculus, MappingProxyType(contracts))
+    return Admission(MappingProxyType(grafts), checked, calculus, guests, MappingProxyType(contracts))
