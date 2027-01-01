@@ -112,6 +112,8 @@ class ConsoleApp:
             self.chosen = self.drag = self.state = None
             self.grid.show(not self.grid.visible)
             return True
+        if ctrl and not shift and key == "p" and self.grid and self.grid.visible:
+            return self.grid.toggle_plot()
         if self.grid and self.grid.visible and not ctrl:
             if self.grid.key(key):
                 return True

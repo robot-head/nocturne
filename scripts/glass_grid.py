@@ -24,12 +24,16 @@ class Grid:
         self.rows = self.cols = 1
         self.width = len(table.layout.names)
         self.geometry = None
+        self.plotting = False
+        self.plot_bounds = None
         self.selected = self.failed = False
         self.visible = True
         self.version = 1
 
     def show(self, visible):
         self.visible = visible
+        self.plotting = False
+        self.plot_bounds = self.geometry = None
         self.selected = False
         self.version += 1
 
@@ -45,6 +49,9 @@ class Grid:
                                max(self.left, self.col-self.cols+1)))
 
     def _move(self, row, col, *, select=True):
+        if self.col != col:
+            self.plotting = False
+            self.plot_bounds = None
         self.row = min(max(row, 0), self.table.count-1)
         self.col = min(max(col, 0), self.width-1)
         self.selected = select
@@ -53,19 +60,38 @@ class Grid:
 
     def _sort(self, col):
         if self.table.sort(self.worker, col):
+            self.plotting = False
+            self.plot_bounds = None
             self.failed = False
             self._move(0, col, select=False)
 
+    def toggle_plot(self):
+        if not self.plotting and not self.table.plot(self.worker, self.col):
+            return False
+        self.plotting = not self.plotting
+        self.geometry = self.plot_bounds = None
+        self.selected = self.failed = False
+        self.version += 1
+        return True
+
     def poll(self):
+        drawing = self.table.pending and self.table.pending[0] is None
         try:
             if not self.table.poll():
                 return False
         except (ValueError, OSError, RuntimeError, SubprocessError):
-            self.failed = True
+            self.failed = "Plot unavailable" if drawing else "Sort unavailable"
+            self.plotting = False
+        if drawing:
+            self.geometry = None
+            self.version += 1
+            return True
         self._move(0, self.col, select=False)
         return True
 
     def key(self, key):
+        if key == "escape" and self.plotting:
+            return self.toggle_plot()
         if key == "escape":
             self.show(False)
         elif key == "return":
@@ -75,7 +101,11 @@ class Grid:
         elif key == "end":
             self._move(self.table.count-1, self.col)
         elif key in ("left", "right"):
-            self._move(self.row, self.col+(1 if key == "right" else -1))
+            step = 1 if key == "right" else -1
+            if self.plotting:
+                self._move(self.row+step, self.col)
+            else:
+                self._move(self.row, self.col+step)
         elif key in ("up", "down", "pageup", "pagedown"):
             step = {"up": -1, "down": 1, "pageup": -self.rows, "pagedown": self.rows}
             self._move(self.row+step[key], self.col)
@@ -87,6 +117,13 @@ class Grid:
         self._move(self.row+amount, self.col)
 
     def pointer(self, phase, x, y):
+        if phase == "down" and self.plot_bounds:
+            area = self.plot_bounds
+            if area.back(x, y):
+                self.toggle_plot()
+            elif (row := area.pick(x, y)) is not None:
+                self._move(row, self.col)
+            return
         if phase != "down" or self.geometry is None:
             return
         box, start, stride = self.geometry
@@ -109,8 +146,12 @@ class Grid:
     def paint(self, scene, box, active):
         x, y, w, h = box.x, box.y, box.w, box.h
         scene.rect(x, y, w, h, "0c1520")
+        self.geometry = self.plot_bounds = None
+        if self.plotting and self.table.chart is not None:
+            from glass_plot import paint
+            self.plot_bounds = paint(scene, box, self.table, self.row, active)
+            return
         if w < 210 or h < HEAD+ROW+FOOT:
-            self.geometry = None
             label(scene, x+12, y+22, "Esc  ·  Transcript", TEAL, 12)
             return
         t = self.table
@@ -170,10 +211,15 @@ class Grid:
             scene.rect(x+w-7, y+HEAD+pos, 3, bar, "486377", 1.5)
         scene.rect(x, foot, w, FOOT, "121f2d")
         scene.rect(x, foot, w, 1, RULE)
-        hint = "Sorting…" if t.pending else "Sort unavailable" if self.failed else "Enter   Sort"
+        hint = self.failed or "Enter   Sort"
+        if t.pending:
+            hint = "Plotting…" if t.pending[0] is None else "Sorting…"
         label(scene, x+w-110, foot+22, hint, VIOLET if t.pending or self.failed else TEAL, 12, 1)
+        offer = w >= 455 and names[self.col] not in t.layout.text and not t.pending
+        if offer:
+            label(scene, x+w-209, foot+22, "Ctrl+P   Plot", TEAL, 12, 1)
         mono(scene, x+14, foot+22, fit(names[self.col], min(14, (w-137)//8)), MUTED, 12)
         if w >= 355:
             value = str(t.value(self.row, self.col))
-            chars = int((w-260)//cell(12))
+            chars = int((w-(359 if offer else 260))//cell(12))
             mono(scene, x+132, foot+22, fit(printable(value[:chars+1]), chars), MOON, 12)

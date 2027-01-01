@@ -165,6 +165,118 @@ class Grids(unittest.TestCase):
         with self.assertRaises(ValueError):
             bytes(view)
 
+    def plot(self):
+        self.key("p", True)
+        table = self.term.table
+        if table.pending:
+            table.pending[1].result(timeout=300)
+            self.assertTrue(self.app.poll())
+        self.assertTrue(self.app.grid.plotting)
+        self.assertIsNotNone(table.chart)
+        return table.chart
+
+    def test_plot_order(self):
+        from glass_plot import render
+        table = self.load()
+        self.key("right")
+        self.assertFalse(self.app.key("p", True, False))
+        self.assertIsNone(table.pending)
+        self.key("left")
+        before = self.plot()
+        self.assertEqual(before, render(0, [7, 1, 5, 3, 4, 5]))
+        for w, h in ((180, 105), (210, 155), (460, 244), (900, 420)):
+            self.display(w, h)
+        self.key("end")
+        self.assertEqual(self.app.selection(self.app.version()), "5")
+        # The footer and cursor reflect the selected row, independently of
+        # which axis tick happened to be painted last.
+        scene = Scene(460, 244)
+        with patch.object(scene, "label", wraps=scene.label) as labels:
+            self.app.paint(scene, Rect(0, 0, 460, 244), True, True)
+            self.assertEqual([call.args[2] for call in labels.call_args_list if call.args[1] == 231],
+                             ["Row 6", "5"])
+        self.assertGreater(scene.finish().submitted, 2)
+        self.key("escape")
+        self.assertTrue(self.app.grid.visible)
+        self.assertFalse(self.app.grid.plotting)
+        self.assertIs(self.plot(), before)
+        self.key("p", True)
+        self.sort()
+        self.assertIsNone(table.chart)
+        after = self.plot()
+        self.assertNotEqual(before, after)
+        self.assertEqual(after, render(0, [1, 3, 4, 5, 5, 7]))
+        self.key("return")
+        table.pending[1].result(timeout=300)
+        self.app.poll()
+        self.assertFalse(self.app.grid.plotting)
+        self.assertEqual(self.plot(), render(0, [7, 5, 5, 4, 3, 1]))
+        self.key("g", True)
+        self.assertFalse(self.app.grid.visible)
+        self.assertFalse(self.app.grid.plotting)
+        self.key("g", True)
+        self.assertFalse(self.app.grid.plotting)
+
+    def test_dense(self):
+        values = [2**64-1 if i == 41 else i for i in range(777)]
+        self.term.terminal(Stream.table(Layout(("latency_us",)), [dict(latency_us=v) for v in values]))
+        self.term.table = self.term.terminal.take()
+        self.app.poll()
+        chart = self.plot()
+        self.assertEqual(chart.extent.high, 2**64-1)
+        self.assertEqual(len(chart.marks), 319)
+        self.display(760, 395)
+        area = self.app.grid.plot_bounds
+        field = area.field
+        self.app.pointer("down", field.x, field.y)
+        self.assertEqual(self.app.grid.row, 3)
+        self.key("left")
+        self.assertEqual(self.app.grid.row, 2)
+        self.app.pointer("down", field.x+field.w-1, field.y)
+        self.assertEqual(self.app.grid.row, 776)
+        self.assertEqual(self.app.selection(self.app.version()), "776")
+        self.app.pointer("down", 740, 16)
+        self.assertFalse(self.app.grid.plotting)
+        self.assertFalse(self.app.has_selection())
+        self.assertIsNone(self.app.grid.geometry)
+
+    def test_plot_retirement(self):
+        table = self.load()
+        view = table.pages[0].data
+        go, started = Event(), Event()
+
+        def reader(_, values):
+            started.set()
+            go.wait(5)
+            return tuple(values)
+
+        with patch("glass_plot.render", side_effect=reader):
+            self.key("p", True)
+            self.assertTrue(started.wait(5))
+            self.assertFalse(table.sort(self.term.worker, 0))
+            self.assertFalse(table.plot(self.term.worker, 0))
+            self.key("escape")
+            self.assertFalse(self.app.grid.plotting)
+            task = table.pending[1]
+            table.close()
+            go.set()
+            self.assertEqual(task.result(timeout=5), (7, 1, 5, 3, 4, 5))
+            self.term.worker.submit(lambda: None).result(timeout=5)
+        self.assertRaises(ValueError, bytes, view)
+        self.assertIsNone(table.chart)
+
+    def test_plot_error(self):
+        table = self.load()
+        with patch("glass_plot.render", side_effect=ValueError("bad frame")):
+            self.key("p", True)
+            self.assertRaises(ValueError, table.pending[1].result, timeout=5)
+            self.app.poll()
+        self.assertFalse(self.app.grid.plotting)
+        self.assertEqual(self.app.grid.failed, "Plot unavailable")
+        self.assertIsNone(table.pending)
+        self.assertEqual(table.value(0, 0), 7)
+        self.display()
+
     def test_printable(self):
         layout = Layout(("event",), frozenset({"event"}))
         self.term.terminal(Stream.table(layout, [dict(event="a\nb\x1b\u202ec")]))

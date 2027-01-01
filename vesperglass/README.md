@@ -42,6 +42,26 @@ retain source order in either direction. The viewer holds up to 64 pages,
 131,072 rows and 8 MiB of tiles and dictionaries. Larger results use
 the ordinary text scrollback. No partial grid is presented.
 
+### Plotting numeric columns
+
+Move to a numeric column and press **Ctrl+P**. For instance, run
+`vscan fn < evening.ves` in the mounted example below and select
+`length`. GlassTerm plots the values in the current row order.
+The horizontal axis is the row number. Click a point or use the
+arrow keys, Home and End to inspect individual values. The amber
+cursor marks the selected sample. Esc or Ctrl+P returns to the grid.
+Enter orders the column and returns to the grid. Text columns cannot
+be plotted as numeric dictionary identifiers.
+
+For more than 160 rows, the shaded ranges preserve the smallest and
+largest values in each interval and the line connects its final sample.
+Clicking selects that final sample. Arrow keys can still inspect every
+value within the range. The [TIL1 producer](../services/conduit/#vector-plots)
+and the sorter run one at a time on the background worker. Both borrow
+the same sealed result pages, including through cancellation. The UI
+draws the checked line, rectangle and ellipse records inside a fixed
+clip. Plotting never reruns the command or changes the table.
+
 ## Working with files
 
 Folio starts with an editable copy of [evening.ves](../examples/evening/src/lib.ves).

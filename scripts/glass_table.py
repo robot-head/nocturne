@@ -25,6 +25,7 @@ class Table:
         self.size = self.count = 0
         self.order = range(0)
         self.sorted_by = self.pending = None
+        self.chart = None
         self.closed = False
 
     def append(self, lane, frame, batch):
@@ -49,6 +50,9 @@ class Table:
     def value(self, row, column):
         if self.closed or not 0 <= row < self.count or not 0 <= column < len(self.layout.names):
             raise IndexError("cell outside retained table")
+        return self._read(row, column)
+
+    def _read(self, row, column):
         ordinal = self.order[row]
         page = bisect_right(self.ends, ordinal)
         start = self.ends[page-1] if page else 0
@@ -76,6 +80,7 @@ class Table:
     def sort(self, worker, column):
         if self.closed or self.pending or not 0 <= column < len(self.layout.names):
             return False
+        self.chart = None
         if self.sorted_by == (column, True):
             self.order = range(self.count)
             self.sorted_by = None
@@ -84,19 +89,36 @@ class Table:
             self.pending = (target, worker.submit(self._rank, *target))
         return True
 
+    def plot(self, worker, column):
+        if (self.closed or self.pending or not 0 <= column < len(self.layout.names)
+                or self.layout.names[column] in self.layout.text):
+            return False
+        if self.chart is None or self.chart.column != column:
+            from glass_plot import render
+            # Sorting and plotting take the same exclusive job slot. Both
+            # the ordinal vector and the borrowed pages stay stable.
+            values = (self._read(i, column) for i in range(self.count))
+            self.chart = None
+            self.pending = (None, worker.submit(render, column, values))
+        return True
+
     def poll(self):
         if not self.pending or not self.pending[1].done():
             return False
         (target, ready), self.pending = self.pending, None
-        self.order = ready.result()
-        self.sorted_by = target
+        if target is None:
+            self.chart = ready.result()
+        else:
+            self.order = ready.result()
+            self.sorted_by = target
         return True
 
     def close(self):
         if self.closed:
             return
         self.closed = True
-        # A hidden table can be retired while its last sort is in flight.
+        self.chart = None
+        # A hidden table can be retired while a sort or plot is in flight.
         # Keep every page mapped until the worker has stopped borrowing it.
         if self.pending:
             task = self.pending[1]
