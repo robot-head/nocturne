@@ -1,0 +1,66 @@
+# What runs in Nocturne
+
+**Bootable in QEMU** — RV64, AArch64 and x86-64 run the Nucleus, an
+unprivileged Vesh console and an isolated Prism worker. Each board can
+display the terminal, attach an Oxbow volume and use a broker restricted
+to a single origin. RV64 also supports multiple harts.
+
+**Hosted on Linux** — The larger Vesh and Prism toolsets, Astral deployment
+tools, VesperGlass desktop, Lumen, Atelier, Folio and pod processes use
+host services. Running these tools on a Linux workstation exercises more
+features than booting the current images.
+
+## Try the system
+
+Follow the [setup and boot guide](README.md#boot-the-kernel). To build a
+single board locally, export `VESPER` and run `bin/nocturne run riscv64`.
+At the guest prompt, try the following commands.
+
+~~~text
+prism sysinfo
+frame put "evening star"
+prism vscan e
+frame unmap
+prism vscan e
+frame map
+prism pulse-top
+exit
+~~~
+
+The first scan should report offsets 0 and 2. After unmapping, the
+second scan should report that the frame is unavailable. Reaching
+`Nucleus  donation retired` checks that the session returned its resources.
+
+## Coverage by chapter
+
+The linked checks are reproduction entry points. A passing model,
+interpreter or emulator test establishes the behavior it exercises.
+Several chapters also make timing or hardware claims that require
+separate measurements.
+
+| Chapter | Implemented path | Scope and remaining work | Local checks |
+| --- | --- | --- | --- |
+| 1 · Architecture | [Boot and dispatch](nucleus/dispatcher/) between two isolated tasks with explicit resource donations | Bounded boot configuration. The manuscript's comparative performance numbers require separate experiments | [Console](scripts/test-console.sh) |
+| 2 · Ownership | [Frame custody](nucleus/), four modal axes, delegation, revocation, generation checks and linear transfer | Boot must provide disjoint ranges. The lineage proof covers the modeled history and operations | [Nucleus](scripts/test-nucleus.sh), [lineage](scripts/test_lineage.py) |
+| 3 · Translation and regions | Three translation indices, exact canonical exports and shootdown quarantine. [Strata](services/) manages scoped allocation, copy-on-write, tiled metadata and reclamation | Software translation blocks have 16 leaves. Region services and page clearing also use hosted adapters | [Models](scripts/test-engines.sh), [services](scripts/test-services.sh), [Pulse](scripts/test-pulse.sh) |
+| 4 · Architecture ports | [RV64](nucleus/rv64/) Sv48, [Arm and x86](nucleus/ports/) user isolation, traps, timers, fault upcalls and vector state | QEMU exercises available features and fallbacks. Physical hardware, FRED and Arm permission overlays need hardware evidence | [RV64](scripts/test-rv64.sh), [ports](scripts/test-ports.sh) |
+| 5 · Execution and policy | Syscall dispatch, [graded policies](grafts/), budgets, realtime checks, policy feedback and XDP programs | Source cost bounds do not establish interrupt latency or real-time deadlines | [Grafts](scripts/test-grafts.sh), [tuner](scripts/test-tuner.sh), [XDP](scripts/test-xdp.sh) |
+| 6 · I/O and storage | DMA escrow and reaping, [driver envelopes](drivers/), VirtIO, RV64 NVMe tests, [Oxbow](services/oxbow/) recovery and shared disk format | QEMU devices and explicit drain evidence. Physical IOMMU and device fault containment remain unvalidated | [Drivers](scripts/test-drivers.sh), [copying](scripts/test-copier.sh), [Oxbow](scripts/test-oxbow.sh) |
+| 7 · Vesh and Conduit | [Shell](services/vesh/), jobs, wallets, speculative edits, history, [typed pages](services/conduit/) and remote reduction checkpoints | The [guest console](services/vesh/console/) supports a smaller language and one compiled worker. The hosted data channel uses Linux facilities | [Vesh](scripts/test-vesh.sh), [Conduit](scripts/test-conduit.sh), [wallets](scripts/test-wallet.sh) |
+| 8 · Prism | [24 command schemas](prism/), typed arguments, stream operations, scanning, aggregation and bounded sorting | The hosted dispatcher and file adapters rely on Linux. Only a subset of commands runs on the boot images | [Prism](scripts/test-prism.sh), [pipelines](scripts/test-pipeline.sh) |
+| 9 · Astral | [Package admission](astral/), signed generations, policy and Wasm gates, rebuild checks, activation and rollback | Signing, admission and launch run on the host. Local key storage requires a protected directory. Use disposable test keys | [Astral](scripts/test-astral.sh), [machine](scripts/test_astral_machine.py) |
+| 10 · VesperGlass | [Hosted desktop](vesperglass/), Vello rendering, session controls and [guest framebuffer](vesperglass/terminal/) | The QEMU display has one surface and no VBlank fence. A trusted physical input path and sustained 120 Hz need validation | [Glass](scripts/test-glass.sh), [terminal](scripts/test_ramfb_terminal.py) |
+| 11 · Lumen | [Origin isolation](lumen/), broker, layout, Wasm admission, media, HTML parsing and a restricted script host | The compatibility lane covers a subset of the web platform. Fixture projections cannot establish general WPT conformance | [Lumen](scripts/test-lumen.sh), [media](scripts/test-codecs.sh), [legacy HTML](scripts/test-servo.sh) |
+| 12 · Atelier and Folio | [Editor](atelier/), shared sequences, diagnostics, typed holes, proof views, extension checks and recorded replay | Hosted development environment. Workspace mounting depends on host FUSE access. Replay covers recorded events | [Atelier](scripts/test-atelier.sh), [Folio](scripts/test-folio.sh), [workspace](scripts/test-workspace.sh) |
+| 13 · Pods | [Capsule handoff](pod/), state transfer, software nodes, checkpoints, failover, RV64 task migration and reconciliation | Software transport and bounded tasks. Physical CXL coherence and RDMA ordering need device tests | [Pod](scripts/test-pod.sh), [CLI](scripts/test-pod-cli.sh) |
+| 14 · Verification | [Lean and Logos](proofs/), Sundance source receipts, code generation checks, Loom inventory and ABI gates | Evidence covers the listed theorem roots, expressions and target paths. The entire kernel and all three binaries do not yet have end-to-end proofs | [Proofs](scripts/test-certified.sh), [code generation](scripts/test-codegen.sh), [Loom](scripts/test-loom.sh) |
+| 15 · References | [Buildable monograph](nocturne-vesper-os-manuscript.typ), [PDF](nocturne.pdf), mark, cards and bibliography | Document checks cover rendering and internal references. Performance claims require their own evidence | [Manuscript](scripts/manuscript.py) |
+
+## Reproducing checks
+
+Use the [build instructions](README.md#build-and-test-from-vesper-main)
+and the [proof prerequisites](proofs/README.md). Run the linked scripts
+from the repository root with `sh` or `python3`. Some Python checks need
+artifacts prepared by the enclosing shell suite. The complete local
+sequence is in [test-all.sh](scripts/test-all.sh). For an exact replay use
+the [pinned Vesper revision](tools/vesper.rev) and matching sources.

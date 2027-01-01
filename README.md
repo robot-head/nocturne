@@ -2,7 +2,7 @@
 
 **A Certificate-Checked Modal Framekernel in Vesper**
 
-Experimental implementation and December 2026 architecture monograph. The manuscript describes the target system. The local tests below establish the scope of the implementation.
+Experimental implementation and December 2026 architecture monograph. See the [implementation status by chapter](STATUS.md) for what runs in the guest, what runs on a Linux host and how to reproduce the checks.
 
 - **[Read the manuscript website](https://robot-head.github.io/nocturne/)**
 - **[Compiled PDF](nocturne.pdf)** — 62 pages, 15 chapters, 89 reference entries
