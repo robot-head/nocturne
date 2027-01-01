@@ -631,7 +631,7 @@ linear struct ReturnedDma {
 }
 
 fn lend_dma(
-    inout ring.{entries, live, serial, base, key, stopping}: Ring,
+    inout ring.{entries, live, serial, base, key, stopping, bell}: Ring,
     sink frame: PhysFrame4K,
     bytes: u64,
     direction: u8,

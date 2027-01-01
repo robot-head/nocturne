@@ -1,0 +1,35 @@
+// The queue holds only its software publication state. MMIO remains at
+// the device boundary. A reservation that rolls back must never ring it.
+pub struct ArmedQueue {
+    state_tag: u64,
+    sq_tail: u32,
+}
+
+pub fn disarmed() -> ArmedQueue {
+    ArmedQueue { state_tag: 0, sq_tail: 0 }
+}
+
+pub fn tail(in q: ArmedQueue) -> u32 {
+    q.sq_tail
+}
+
+// The same body is checked under the strong signature in contracts/doorbell.ves.
+@must_inspect
+pub fn arm_hardware_queue(inout q: ArmedQueue, next_tail: u32) -> bool eff [] {
+    if q.state_tag != 0 || next_tail >= 4096 {
+        return false;
+    }
+    q.sq_tail = next_tail;
+    q.state_tag = 1;
+    true
+}
+
+// Consume the pending notification once. The retained tail identifies
+// the prefix made visible to the transport with this notification.
+pub fn take_tail(inout q.{state_tag, sq_tail}: ArmedQueue) -> Option[u32] {
+    if q.state_tag != 1 {
+        return Option::None;
+    }
+    q.state_tag = 0;
+    Option::Some(q.sq_tail)
+}

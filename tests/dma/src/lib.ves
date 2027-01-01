@@ -20,10 +20,12 @@ use @nocturne/nucleus::dma::{
     outstanding,
     quiescent,
     revoke_iova,
+    sq_tail,
     stop_queue,
     submit,
     submit_copy,
 };
+use @nocturne/nucleus::doorbell::{arm_hardware_queue, disarmed, tail, take_tail};
 
 fn key(epoch: u64) -> QueueKey {
     QueueKey { domain: 1, epoch, sqid: 7 }
@@ -205,6 +207,19 @@ fn notification(status: u16, stopped: bool, want: u64) -> bool
     deliver(inout ring, id) == Option::Some(want)
 }
 
+fn single_arm() -> bool {
+    let mut bell = disarmed();
+    take_tail(inout bell).is_none()
+        && !arm_hardware_queue(inout bell, 4096)
+        && tail(in bell) == 0
+        && arm_hardware_queue(inout bell, 4095)
+        && !arm_hardware_queue(inout bell, 0)
+        && take_tail(inout bell) == Option::Some(4095)
+        && take_tail(inout bell).is_none()
+        && arm_hardware_queue(inout bell, 0)
+        && take_tail(inout bell) == Option::Some(0)
+}
+
 fn copy_reservations() -> bool {
     let mut ring = match new_ring(key(9), 4096) {
         Option::Some(q) => q,
@@ -214,6 +229,7 @@ fn copy_reservations() -> bool {
     };
     if submit_copy(inout ring, 9, 9, 4).is_some()
         || submit_copy(inout ring, 9, u64::MAX, 4).is_some()
+        || sq_tail(in ring) != 0
         || outstanding(in ring) != 0
     {
         return false;
@@ -229,6 +245,7 @@ fn copy_reservations() -> bool {
         || a.direction != TO_DEVICE
         || b.direction != FROM_DEVICE
         || submit_copy(inout ring, 11, 10, 4096).is_some()
+        || sq_tail(in ring) != 2
         || outstanding(in ring) != 2
         || quiescent(in ring, b.id)
     {
@@ -240,8 +257,10 @@ fn copy_reservations() -> bool {
         }
     }
     if submit_copy(inout ring, 40, 41, 64).is_some()
+        || sq_tail(in ring) != 15
         || outstanding(in ring) != 15
         || submit(inout ring, 40, 1, FROM_DEVICE).is_none()
+        || sq_tail(in ring) != 0
     {
         return false;
     }
@@ -270,7 +289,7 @@ pub fn main() -> u64 eff [IoReap @<= 3, EscrowMem @<= 24] {
     {
         return 1;
     }
-    if !copy_reservations() {
+    if !single_arm() || !copy_reservations() {
         return 5;
     }
     if !abort_barrier() {

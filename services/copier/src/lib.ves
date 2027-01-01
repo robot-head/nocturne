@@ -108,6 +108,7 @@ fn current(in c: Channel, ticket: Ticket) -> Option[Job] {
 pub fn submit(
     inout c.{
         ring.base,
+        ring.bell,
         ring.entries,
         ring.key,
         ring.live,

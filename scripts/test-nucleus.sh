@@ -19,6 +19,7 @@ replay_package tests/arch
 replay_package tests/overlay
 reject tests/reversed-overlay E0315
 replay_package tests/dma
+python3 scripts/test_doorbell.py
 
 # Use the real package manifest and sibling modules. A loose .ves file can
 # miss the capability ceiling and only get syntax lint for pinned guards.

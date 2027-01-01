@@ -28,6 +28,7 @@ fn pages() -> Buffers {
 fn start(
     inout c.{
         ring.base,
+        ring.bell,
         ring.entries,
         ring.key,
         ring.live,

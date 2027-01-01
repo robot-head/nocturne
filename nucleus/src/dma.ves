@@ -1,5 +1,7 @@
 // §6.1. Fixed IOMMU and command-queue metadata. This module never mints a
 // frame. The Nucleus pairs each live entry with a private linear transfer.
+use self::doorbell::{ArmedQueue, arm_hardware_queue, disarmed, tail, take_tail};
+
 pub const TO_DEVICE: u8 = 1;
 pub const FROM_DEVICE: u8 = 2;
 pub const DEPTH: u64 = 16;
@@ -56,6 +58,7 @@ pub struct Ring {
     base: u64,
     entries: [Entry; 16],
     serial: u16,
+    bell: ArmedQueue,
     live: u64,
     cancelled: u64,
     terminal: u64,
@@ -86,6 +89,7 @@ pub fn new_ring(key: QueueKey, base: u64) -> Option[Ring] {
         base,
         entries: [first; 16],
         serial: 0,
+        bell: disarmed(),
         live: 0,
         cancelled: 0,
         terminal: 0,
@@ -126,7 +130,7 @@ pub fn cq_head(in q: Ring) -> u64 {
 
 // Command identifiers never wrap. Retire the queue under a device drain
 // and supply a fresh epoch before allocating identifiers again.
-pub fn submit(
+fn reserve(
     inout q.{entries, live, serial, base, key, stopping}: Ring,
     pfn: u64,
     bytes: u64,
@@ -154,6 +158,38 @@ pub fn submit(
     q.live = q.live | bit(slot);
     let id = LoanId { queue: q.key, slot, cid };
     Option::Some(Descriptor { id, iova: q.base +% (slot <<% 12), bytes, direction })
+}
+
+fn withdraw(inout q.{entries, live, serial}: Ring, d: Descriptor) {
+    q.live = q.live & ~bit(d.id.slot);
+    q.entries[d.id.slot & 15] = empty();
+    q.serial = q.serial -% 1;
+}
+
+pub fn sq_tail(in q: Ring) -> u32 {
+    tail(in q.bell)
+}
+
+fn publish(inout q.{bell, serial}: Ring) -> bool {
+    let next_tail = widen_u32(q.serial) & 15;
+    arm_hardware_queue(inout q.bell, next_tail)
+        && take_tail(inout q.bell) == Option::Some(next_tail)
+}
+
+pub fn submit(
+    inout q.{entries, live, serial, base, key, stopping, bell}: Ring,
+    pfn: u64,
+    bytes: u64,
+    direction: u8,
+) -> Option[Descriptor] {
+    let Option::Some(d) = reserve(inout q, pfn, bytes, direction) else {
+        return Option::None;
+    };
+    if !publish(inout q) {
+        withdraw(inout q, d);
+        return Option::None;
+    }
+    Option::Some(d)
 }
 
 // Validate a device access against the bound domain and descriptor range.
@@ -275,27 +311,24 @@ pub fn can_destroy(in q: Ring) -> bool {
 // not see either descriptor until both reservations have succeeded.
 // Failure restores the original command serial as well as slot liveness.
 pub fn submit_copy(
-    inout q.{entries, live, serial, base, key, stopping}: Ring,
+    inout q.{entries, live, serial, base, key, stopping, bell}: Ring,
     source: u64,
     target: u64,
     bytes: u64,
 ) -> Option[(Descriptor, Descriptor)] {
-    let serial = q.serial;
-    let read = match submit(inout q, source, bytes, TO_DEVICE) {
-        Option::Some(d) => d,
-        Option::None => {
-            return Option::None;
-        },
+    let Option::Some(read) = reserve(inout q, source, bytes, TO_DEVICE) else {
+        return Option::None;
     };
-    match submit(inout q, target, bytes, FROM_DEVICE) {
-        Option::Some(write) => Option::Some((read, write)),
-        Option::None => {
-            q.live = q.live & ~bit(read.id.slot);
-            q.entries[read.id.slot & 15] = empty();
-            q.serial = serial;
-            Option::None
-        },
+    let Option::Some(write) = reserve(inout q, target, bytes, FROM_DEVICE) else {
+        withdraw(inout q, read);
+        return Option::None;
+    };
+    if !publish(inout q) {
+        withdraw(inout q, write);
+        withdraw(inout q, read);
+        return Option::None;
     }
+    Option::Some((read, write))
 }
 
 pub fn quiescent(in q: Ring, id: LoanId) -> bool {

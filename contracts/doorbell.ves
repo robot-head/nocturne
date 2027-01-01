@@ -1,0 +1,35 @@
+// The production body under the disarmed / armed strong update.
+// scripts/test_doorbell.py checks body identity and both rejected exits.
+pub struct ArmedQueue {
+    state_tag: u64,
+    sq_tail: u32,
+}
+
+@must_inspect
+pub fn arm_hardware_queue(
+    inout q: {
+        s: ArmedQueue | s.state_tag == 0
+    } ~> {
+        s: ArmedQueue | s.state_tag == 1 && s.sq_tail == next_tail
+    },
+    next_tail: {
+        t: u32 | t < 4096
+    },
+) -> {
+    v: bool | v
+} eff [] {
+    if q.state_tag != 0 || next_tail >= 4096 {
+        return false;
+    }
+    q.sq_tail = next_tail;
+    q.state_tag = 1;
+    true
+}
+
+pub fn main() -> u64 {
+    let mut q = ArmedQueue { state_tag: 0, sq_tail: 0 };
+    if !arm_hardware_queue(inout q, 42) || q.state_tag != 1 {
+        return 0;
+    }
+    widen_u64(q.sq_tail)
+}
