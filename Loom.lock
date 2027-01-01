@@ -1382,7 +1382,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.81f12305d88007e80e809ef6ef2aee0985930413070c6e8969e8d7f63eb578b3",
+          "version": "0.1.0+blake3.04ef2e24bb5c6a4c0d9b8712c4737d987f74754aaf92c60fe2e465b8f60ed4fb",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2406,6 +2406,12 @@
             "features": []
           },
           "@nocturne/vesh-plan-tests": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/vesh-stream-tests": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -7827,6 +7833,58 @@
             "optional": false,
             "features": [],
             "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/vesh-stream",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/prism-literal": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../../prism/literal"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/vesh-stream-tests",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesh-stream": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/vesh/stream"
           }
         },
         "build-sandbox": null,

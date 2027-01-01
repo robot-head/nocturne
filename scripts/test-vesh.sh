@@ -7,6 +7,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package services/vesh
+check_package services/vesh/stream
+replay_package tests/vesh-stream
 replay_package tests/vesh
 # The evaluator cannot scope the temporary and persistent region types.
 check_package services/vesh/scope

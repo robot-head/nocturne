@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.81f12305d88007e80e809ef6ef2aee0985930413070c6e8969e8d7f63eb578b3"
+version = "0.1.0+blake3.04ef2e24bb5c6a4c0d9b8712c4737d987f74754aaf92c60fe2e465b8f60ed4fb"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -142,6 +142,7 @@ forbid_unsafe_ffi = false
 "@nocturne/vendor-phy" = { version = "=0.1.0", effects = ["Ffi[VendorPhy]"] }
 "@nocturne/vesh-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/vesh-plan-tests" = { version = "=0.1.0", effects = [] }
+"@nocturne/vesh-stream-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/vesh-syntax-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/vesperglass-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/views-check" = { version = "=0.1.0", effects = ["Alloc"] }

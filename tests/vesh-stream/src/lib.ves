@@ -1,0 +1,141 @@
+use @nocturne/vesh-stream::{
+    accumulate,
+    append,
+    decimal,
+    line_step,
+    literal_step,
+    metric_step,
+    open_page,
+    prefix_table,
+    seal,
+    tile_row,
+};
+
+fn test_lines(inout state: Slice[u64]) -> bool eff [] {
+    if !open_page(in state, 4096, 0) || open_page(in state, 4097, 0) || open_page(in state, 1, 2) {
+        return false;
+    }
+    if line_step(inout state, 65) != 0
+        || line_step(inout state, 13) != 0
+        || line_step(inout state, 10) != 1
+    {
+        return false;
+    }
+    if state.try_get(7).unwrap_or(0) != 1
+        || line_step(inout state, 10) != 1
+        || state.try_get(6).unwrap_or(0) != 3
+        || state.try_get(7).unwrap_or(1) != 0
+    {
+        return false;
+    }
+    if line_step(inout state, 13) != 0
+        || line_step(inout state, 256) != 1
+        || state.try_get(8).unwrap_or(0) != 3
+        || state.try_get(7).unwrap_or(0) != 1
+    {
+        return false;
+    }
+    seal(inout state);
+    !open_page(in state, 0, 1)
+}
+
+fn test_matches(inout state: Slice[u64]) -> bool eff [] {
+    let mut links = [7u16; 3];
+    let pattern = "a\na".as_bytes();
+    if !prefix_table(in pattern, inout links[0..3]) || prefix_table(in pattern, inout links[0..2]) {
+        return false;
+    }
+    let input = "a\na\na".as_bytes();
+    for i in 0..input.len() {
+        let b = widen_u64(input.try_get(i).unwrap_or(0));
+        let event = literal_step(inout state, b, in pattern, in links[0..3], 1);
+        if i == 2 || i == 4 {
+            if event != 1
+                || state.try_get(6).unwrap_or(5) != i -% 2
+                || state.try_get(8).unwrap_or(0) != i / 2
+            {
+                return false;
+            }
+        } else if event != 0 {
+            return false;
+        }
+    }
+    literal_step(inout state, 256, in pattern, in links[0..3], 1) == 0
+}
+
+fn parse(in raw: Slice[u8], inout tile: Slice[u64]) -> u64 eff [] {
+    let mut state = [0u64; 16];
+    let mut lane = 0u64;
+    for i in 0..(raw.len() +% 1) {
+        let symbol = if i == raw.len() {
+            256u64
+        } else {
+            widen_u64(raw.try_get(i).unwrap_or(0))
+        };
+        let event = metric_step(inout state [0..16], symbol);
+        if event == 2 {
+            return 99;
+        }
+        if event == 1 {
+            if !tile_row(in state [0..16], 6, lane, inout tile) {
+                return 98;
+            }
+            lane = lane +% 1;
+        }
+    }
+    lane
+}
+
+fn metrics(inout tile: Slice[u64]) -> bool eff [] {
+    if parse(in "0,42,18446744073709551615,4,5,6\r\n7,8,9,10,11,12".as_bytes(), inout tile) != 2
+        || tile.try_get(16).unwrap_or(0) != 42
+        || tile.try_get(32).unwrap_or(0) != u64::MAX
+        || tile.try_get(81).unwrap_or(0) != 12
+    {
+        return false;
+    }
+    parse(in "".as_bytes(), inout tile) == 0
+        && parse(in "1,2,3,4,5,18446744073709551616".as_bytes(), inout tile) == 99
+        && parse(in "1,2,3,4,5,6\r".as_bytes(), inout tile) == 99
+        && parse(in "0,1,2,3,4,".as_bytes(), inout tile) == 99
+        && parse(in "0,1,2,3,4,5,".as_bytes(), inout tile) == 99
+        && parse(in "\n".as_bytes(), inout tile) == 99
+}
+
+fn render(inout dst: Slice[u8], inout state: Slice[u64]) -> bool eff [] {
+    accumulate(inout state, u64::MAX);
+    accumulate(inout state, 3);
+    let n = decimal(inout dst, 0, state.try_get(12).unwrap_or(0));
+    let m = append(inout dst, n, in ":".as_bytes());
+    let end = decimal(inout dst, m, state.try_get(13).unwrap_or(0));
+    if end != 22 || decimal(inout dst, end, 0) != u64::MAX {
+        return false;
+    }
+    let expected = "2:18446744073709551615".as_bytes();
+    for i in 0..end {
+        if dst.try_get(i) != expected.try_get(i) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn main() -> u64 eff [] {
+    let mut lines = [0u64; 16];
+    let mut hits = [0u64; 16];
+    let mut tile = [0u64; 96];
+    let mut dst = [0u8; 22];
+    if !test_lines(inout lines[0..16]) {
+        return 1;
+    }
+    if !test_matches(inout hits[0..16]) {
+        return 2;
+    }
+    if !metrics(inout tile[0..96]) {
+        return 3;
+    }
+    if !render(inout dst[0..22], inout hits[0..16]) {
+        return 4;
+    }
+    42
+}

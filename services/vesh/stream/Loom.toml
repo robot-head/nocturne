@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/vesh-stream"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/prism-literal" = { version = "^0.1", path = "../../../prism/literal" }
