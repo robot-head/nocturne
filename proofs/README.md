@@ -1,0 +1,31 @@
+# Local proof checks
+
+Set up the pinned [Vesper Logos tools](../astral/#proof-carrying-grafts),
+Lean and a native Vesper compiler first. From the checkout root run
+
+~~~sh
+python3 scripts/proof_closure.py
+python3 scripts/test_proof_closure.py
+~~~
+
+These commands rebuild the Astral dependency model and Workspace merge
+model, then request the exact public theorem lists maintained beside each
+model. The Vesper auditor replays each fresh artifact through the Lean
+kernel, checks the axiom policy and identifies the artifact inventory.
+
+[ProofClosure.lean](../tools/ProofClosure.lean) is a second, local adapter
+to the external Logos kernel bundled with the upstream `logos42` setup.
+It loads that same artifact with trust level zero, verifies theorem ownership
+and feeds the named roots and required primitive implementations to the
+pinned Lean exporter. The checker receives the complete exported dependency
+closure with a typed declaration inventory. It must check every entry and
+validate the required primitives. Each run verifies the tool bindings and
+repeats all 42 raw controls. The local report records separate BLAKE3 IDs
+for the model, artifact, adapter, exporter, kernel, inventory and terms.
+
+The external checks cover the requested roots and their dependencies.
+Vesper's own full-import check remains separate and uses the unmodified
+upstream adapter. Neither route establishes that all host code refines
+the Lean models. Both trust the configured tool installation, the exporter,
+the OS and the local sources. The adapter never elaborates an archive's
+Lean payload. Only the host may supply models and theorem names.

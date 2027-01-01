@@ -8,4 +8,5 @@ if test -z "${VESPER_LOGOS42:-}"; then
     VESPER_LOGOS42=$(python3 scripts/build-logos.py)
     export VESPER_LOGOS42
 fi
+python3 scripts/test_proof_closure.py
 python3 scripts/test_astral_pcc.py
