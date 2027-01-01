@@ -1,0 +1,85 @@
+use @nocturne/services::{
+    DIRECTORY,
+    Dentry,
+    Namespace,
+    Path,
+    READ_FILE,
+    SEARCH,
+    WRITE_FILE,
+    Walk,
+    attach,
+    mount_root,
+    revision,
+    walk,
+};
+
+fn target(mount: u64, inode: u64, epoch: u64, flags: u8) -> Dentry {
+    Dentry { mount, inode, epoch, flags }
+}
+
+fn denied(in s: Namespace, in path: Path, q: Walk) -> bool {
+    walk(in s, in path, q).is_none()
+}
+
+fn traversal(in s: Namespace) -> bool {
+    let mut p = Path { names: [0; 16], count: 2 };
+    p.names[0] = 24;
+    p.names[1] = 88;
+    let mut q = Walk { start: 0, epoch: 3, rights: READ_FILE, crossing: false };
+    if !denied(in s, in p, q) {
+        return false;
+    }
+    q.crossing = true;
+    let ok = match walk(in s, in p, q) {
+        Option::Some(d) => d.mount == 2 && d.inode == 19 && d.epoch == 3,
+        Option::None => false,
+    };
+    q.rights = WRITE_FILE;
+    if !ok || !denied(in s, in p, q) {
+        return false;
+    }
+    q.rights = READ_FILE;
+    q.epoch = 2;
+    if !denied(in s, in p, q) {
+        return false;
+    }
+    q.epoch = 3;
+    q.start = 1;
+    p.count = 1;
+    p.names[0] = 88;
+    q.crossing = false;
+    if denied(in s, in p, q) {
+        return false;
+    }
+    p.names[0] = 1;
+    if !denied(in s, in p, q) {
+        return false;
+    }
+    p.count = 17;
+    denied(in s, in p, q)
+}
+
+fn paths() -> bool {
+    let directory = DIRECTORY | SEARCH;
+    let mut s = match mount_root(target(1, 1, 1, directory)) {
+        Option::Some(ns) => ns,
+        Option::None => {
+            return false;
+        },
+    };
+    let dir = target(2, 11, 1, directory);
+    let file = target(2, 19, 2, READ_FILE);
+    attach(inout s, 0, 1, dir).is_none()
+        && attach(inout s, 1, 24, dir).is_none()
+        && attach(inout s, 0, 24, dir) == Option::Some(1)
+        && attach(inout s, 0, 24, file).is_none()
+        && attach(inout s, 1, 88, dir).is_none()
+        && attach(inout s, 1, 88, file) == Option::Some(2)
+        && attach(inout s, 2, 89, target(2, 20, 3, READ_FILE)).is_none()
+        && revision(in s) == 3
+        && traversal(in s)
+}
+
+pub fn main() -> u64 {
+    if paths() { 42 } else { 1 }
+}

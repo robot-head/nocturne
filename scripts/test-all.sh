@@ -7,5 +7,6 @@ export VESPER=${VESPER:-vesper}
 "$VESPER" --version
 sh scripts/test-nucleus.sh
 sh scripts/test-engines.sh
+sh scripts/test-services.sh
 sh scripts/test-drivers.sh
 sh scripts/test-rv64.sh

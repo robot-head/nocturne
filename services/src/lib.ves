@@ -1,0 +1,137 @@
+// Bounded mount namespace. Each component is a collision-free name ID from
+// the directory service. Zero and one are reserved for dot and dot-dot.
+// A Dentry is a snapshot, never an open-file capability.
+pub const SEARCH: u8 = 8;
+pub const DIRECTORY: u8 = 16;
+pub const READ_FILE: u8 = 1;
+pub const WRITE_FILE: u8 = 2;
+pub const EXEC_FILE: u8 = 4;
+const ACCESS: u8 = 15;
+
+pub copy struct Dentry {
+    pub mount: u64,
+    pub inode: u64,
+    pub epoch: u64,
+    pub flags: u8,
+}
+
+pub copy struct Path {
+    pub names: [u64; 16],
+    pub count: u64,
+}
+
+copy struct Edge {
+    parent: u64,
+    name: u64,
+    target: Dentry,
+}
+
+pub struct Namespace {
+    entries: [Edge; 32],
+    size: u64,
+    epoch: u64,
+}
+
+fn valid(d: Dentry) -> bool {
+    d.mount != 0
+        && d.inode != 0
+        && (d.flags & ~(DIRECTORY | ACCESS)) == 0
+        && ((d.flags & DIRECTORY) != 0 || (d.flags & SEARCH) == 0)
+}
+
+pub fn mount_root(root: Dentry) -> Option[Namespace] {
+    if !valid(root) || root.epoch == 0 || (root.flags & DIRECTORY) == 0 {
+        return Option::None;
+    }
+    let entry = Edge { parent: 0, name: 0, target: root };
+    Option::Some(Namespace { entries: [entry; 32], size: 1, epoch: root.epoch })
+}
+
+pub fn revision(in space: Namespace) -> u64 {
+    space.epoch
+}
+
+// Entries refer only to older parents. The root is never reached by
+// lexical parent traversal, including through an aliased mount point.
+pub fn attach(inout space: Namespace, parent: u64, name: u64, target: Dentry) -> Option[u64] {
+    if !valid(target)
+        || parent >= space.size
+        || space.size >= 32
+        || name <= 1
+        || space.epoch == u64::MAX
+        || target.epoch != space.epoch
+        || (space.entries[parent & 31].target.flags & DIRECTORY) == 0
+    {
+        return Option::None;
+    }
+    for i in 1..32 {
+        if i < space.size {
+            let e = space.entries[i];
+            if e.parent == parent && e.name == name {
+                return Option::None;
+            }
+        }
+    }
+    let slot = space.size;
+    space.entries[slot & 31] = Edge { parent, name, target };
+    space.size = slot +% 1;
+    space.epoch = space.epoch +% 1;
+    Option::Some(slot)
+}
+
+fn step(in space: Namespace, parent: u64, name: u64) -> Option[u64] {
+    if name <= 1 {
+        return Option::None;
+    }
+    for i in 1..32 {
+        if i < space.size {
+            let e = space.entries[i];
+            if e.parent == parent && e.name == name {
+                return Option::Some(i);
+            }
+        }
+    }
+    Option::None
+}
+
+pub copy struct Walk {
+    pub start: u64,
+    pub epoch: u64,
+    pub rights: u8,
+    pub crossing: bool,
+}
+
+pub fn walk(in space: Namespace, in path: Path, query: Walk) -> Option[Dentry] {
+    if path.count > 16
+        || query.start >= space.size
+        || query.epoch != space.epoch
+        || (query.rights & ~ACCESS) != 0
+    {
+        return Option::None;
+    }
+    let mut pos = query.start;
+    let mut node = space.entries[pos & 31].target;
+    for i in 0..16 {
+        if i < path.count {
+            if (node.flags & (DIRECTORY | SEARCH)) != (DIRECTORY | SEARCH) {
+                return Option::None;
+            }
+            let old_mount = node.mount;
+            pos = match step(in space, pos, path.names[i]) {
+                Option::Some(slot) => slot,
+                Option::None => {
+                    return Option::None;
+                },
+            };
+            node = space.entries[pos & 31].target;
+            if node.mount != old_mount && !query.crossing {
+                return Option::None;
+            }
+        }
+    }
+    if (node.flags & query.rights) != query.rights {
+        return Option::None;
+    }
+    node.epoch = space.epoch;
+    Option::Some(node)
+}

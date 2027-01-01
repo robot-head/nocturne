@@ -1,0 +1,8 @@
+fn main() -> u64 {
+    region scratch(1024) {
+        let mark = scratch.checkpoint();
+        let dentry = scratch.box(42u64);
+        scratch.rewind(sink mark);
+        scratch.get(dentry)
+    }
+}

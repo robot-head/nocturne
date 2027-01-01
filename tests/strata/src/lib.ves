@@ -1,0 +1,46 @@
+use @nocturne/services::{DIRECTORY, Dentry, Path, SEARCH, Walk, mount_root};
+use @nocturne/strata::transactional_lookup;
+
+pub fn main() -> u64 {
+    let root = Dentry { mount: 1, inode: 42, epoch: 2, flags: DIRECTORY | SEARCH };
+    let space = match mount_root(root) {
+        Option::Some(s) => s,
+        Option::None => {
+            return 1;
+        },
+    };
+    let path = Path { names: [0; 16], count: 0 };
+    let q = Walk { start: 0, epoch: 2, rights: SEARCH, crossing: false };
+    region cache(1024) {
+        let before = cache.used();
+        let mut available: u64 = 0;
+        let denied = transactional_lookup[cache: Region](in space, in path, q, inout available);
+        let stable = denied.is_none() && available == 0 && cache.used() == before;
+        available = 2;
+        let ok = transactional_lookup[cache: Region](in space, in path, q, inout available);
+        match ok {
+            Option::Some(entry) => {
+                let after = cache.used();
+                let mut stale = q;
+                stale.epoch = 1;
+                let rejected = transactional_lookup[cache: Region](
+                    in space,
+                    in path,
+                    stale,
+                    inout available,
+                );
+                if stable
+                    && available == 1
+                    && after > before
+                    && cache.used() == after
+                    && rejected.is_none()
+                {
+                    cache.get(entry).inode
+                } else {
+                    3
+                }
+            },
+            Option::None => 2,
+        }
+    }
+}

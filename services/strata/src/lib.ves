@@ -1,0 +1,37 @@
+// One ephemeral candidate, at most one persistent dentry per success.
+// The two marks are consumed in their own lexical blocks (E0796).
+use @nocturne/services::{Dentry, Namespace, Path, Walk, walk};
+
+fn promote[src: Region, dst: Region](cell: RegionBox[src, Dentry]) -> RegionBox[dst, Dentry]
+    eff [src: Region, dst: Region] {
+    dst.box(src.get(cell))
+}
+
+pub fn transactional_lookup[dst: Region](
+    in space: Namespace,
+    in path: Path,
+    query: Walk,
+    inout available: u64,
+) -> Option[RegionBox[dst, Dentry]] eff [dst: Region] {
+    region scratch(65536) {
+        let mark = scratch.checkpoint();
+        let found = walk(in space, in path, query);
+        let result = match found {
+            Option::None => Option::None,
+            Option::Some(candidate) => {
+                let cell = scratch.box(candidate);
+                if available == 0 {
+                    Option::None
+                } else {
+                    let save = dst.checkpoint();
+                    let winner = promote[scratch: Region, dst: Region](cell);
+                    dst.commit(sink save);
+                    available = available -% 1;
+                    Option::Some(winner)
+                }
+            },
+        };
+        scratch.rewind(sink mark);
+        result
+    }
+}

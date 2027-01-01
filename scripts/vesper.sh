@@ -26,6 +26,11 @@ execute_package() {
             return 1
         fi
     done
+    native_package "$1"
+    echo "replayed $1 in evaluator, JIT and native executable"
+}
+
+native_package() {
     "$vesper" build "$1" --simple -o "$scratch/replay-native"
     status=0
     "$scratch/replay-native" || status=$?
@@ -33,7 +38,6 @@ execute_package() {
         echo "native replay failed for $1, expected 42, got $status" >&2
         return 1
     fi
-    echo "replayed $1 in evaluator, JIT and native executable"
 }
 
 reject() {

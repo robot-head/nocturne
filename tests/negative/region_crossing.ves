@@ -1,0 +1,8 @@
+fn main() -> u64 {
+    region a(1024) {
+        region b(1024) {
+            let x = a.box(42u64);
+            b.get(x)
+        }
+    }
+}
