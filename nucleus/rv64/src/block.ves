@@ -1,6 +1,13 @@
 // Single-flight, identity-DMA VirtIO block transport. Only the test image
 // has a disk capability. The board never accepts a guest-selected address.
-use @nocturne/drivers::virtio::{AVAIL, HEADER, STATUS, USED, block_desc_control, modern_block};
+use @nocturne/block-transport::virtio::{
+    AVAIL,
+    HEADER,
+    STATUS,
+    USED,
+    block_desc_control,
+    modern_block,
+};
 use @nocturne/nucleus::dma::{Descriptor, FROM_DEVICE, TO_DEVICE};
 use self::nvme::nvme_transfer;
 use self::sys::virt::{

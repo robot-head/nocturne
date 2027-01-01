@@ -23,6 +23,12 @@ _start:
     li t2, 8192
     add t1, t1, t2
     call .Lclear
+#ifdef WORKER_TEXT
+    lla t0, worker_stack
+    li t1, 32768
+    add t1, t0, t1
+    call .Lclear
+#endif
 1:
     lla t0, window_frame
     srli t0, t0, 2
@@ -233,7 +239,7 @@ board_flush:
 install_pte:
     csrr t0, satp
     bnez t0, fatal
-    li t0, 8
+    li t0, 12
     bgeu a0, t0, fatal
     li t0, 512
     bgeu a1, t0, fatal
@@ -289,3 +295,39 @@ success: .asciz "Nucleus  donation retired\n"
 capsule_text:
     li a0, CAPSULE_TEXT
     ret
+
+// Only hart zero enters U-mode. Other harts remain on the primary root
+// to acknowledge invalidations of the client's dynamic window.
+.text
+.globl worker_text
+worker_text:
+#ifdef WORKER_TEXT
+    li a0, WORKER_TEXT
+#else
+    li a0, 0
+#endif
+    ret
+
+.globl select_space
+select_space:
+#ifdef WORKER_TEXT
+    li t0, 2
+    bgeu a0, t0, fatal
+    lla t0, tables
+    srli t0, t0, 12
+    slli t1, a0, 3
+    add t0, t0, t1
+    addi t1, a0, 1
+    slli t1, t1, 44
+    or t0, t0, t1
+    li t1, (9 << 60)
+    or t0, t0, t1
+    fence rw, rw
+    csrw satp, t0
+    sfence.vma
+    csrr t1, satp
+    bne t0, t1, fatal
+    ret
+#else
+    j fatal
+#endif

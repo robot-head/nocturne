@@ -5,6 +5,7 @@ version = "0.1.0"
 capability_ceiling = ["Ffi[Board]"]
 
 [dependencies]
+"@nocturne/dispatcher" = { version = "^0.1", path = "../dispatcher" }
 "@nocturne/nucleus" = { version = "^0.1", path = ".." }
 "@nocturne/engines" = { version = "^0.1", path = "../../engines" }
 

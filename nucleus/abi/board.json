@@ -118,7 +118,9 @@
         "put_byte",
         "read_overlay",
         "run_user",
+        "select_space",
         "stop_bad_mapping",
+        "worker_text",
         "write_overlay"
       ]
     }

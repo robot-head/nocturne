@@ -51,7 +51,7 @@ def compile_nucleus(work):
                 "an exported function no longer matches the assembly call site")
 
 
-def audit(image, capsule=False):
+def audit(image, capsule=False, peer=False):
     raw = image.read_bytes()
     ident, kind, isa, version, pc, phoff, _, flags, _, size, count = struct.unpack_from(
         "<16sHHIQQQIHHH", raw)
@@ -71,13 +71,16 @@ def audit(image, capsule=False):
         if index < 3:
             require(last <= USER, "kernel overlaps user image")
         else:
-            require(pa == USER and (memsz == 0x12000 if capsule else memsz <= PAGE),
+            require(pa == USER and filesz == memsz and (memsz == (0x52000 if peer else 0x12000) if capsule else memsz <= PAGE),
                     "user image outside its slot")
 
 
-def link(work, harts, init, image, disk=False, text=0):
+def link(work, harts, init, image, disk=False, text=0, peer=0):
     objects = [work / "rv64.o"]
     options = [f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}"]
+    if peer:
+        require(0 < text <= 65536 and 0 < peer <= 65536, "invalid capsule pair")
+        options.append(f"-DWORKER_TEXT={peer}")
     if text:
         options.append(f"-DCAPSULE_TEXT={text}")
     if disk:
@@ -87,15 +90,15 @@ def link(work, harts, init, image, disk=False, text=0):
         if disk == "nvme-4k":
             options.append("-DNVME_DENY")
     for path in [ARCH / "start.S", ARCH / "trap.S", ARCH / "disk.S", init]:
-        target = work / f"{path.stem}-{harts}-{disk}-{text}.o"
-        if not target.exists():
+        target = work / f"{path.stem}-{harts}-{disk}-{text}-{peer}.o"
+        if (path == init and text) or not target.exists():
             subprocess.run([*zig(), "cc", "-target", "riscv64-linux-gnu", "-ffreestanding",
                             "-nostdlib", "-g0", *options, f"-DHARTS={harts}", "-c", path, "-o", target],
                            check=True)
         objects.append(target)
     subprocess.run([*zig(), "ld.lld", "-m", "elf64lriscv", "-static", "--gc-sections",
                     "--no-relax", "-T", ARCH / "virt.ld", *objects, "-o", image], check=True)
-    audit(image, bool(text))
+    audit(image, bool(text), bool(peer))
 
 
 NVME_EVENTS = ("mmio_start_success", "admin_cmd", "io_cmd", "read", "write", "mmio_stopped")

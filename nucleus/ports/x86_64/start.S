@@ -25,6 +25,11 @@ enter32:
     movl $user_stack, %edi
     movl $10240, %ecx
     rep stosl
+#ifdef WORKER_TEXT
+    movl $worker_stack, %edi
+    movl $8192, %ecx
+    rep stosl
+#endif
     // Temporary supervisor-only 2 MiB identity mapping. The Vesper
     // adapter replaces this root before any unprivileged instruction.
     movl $0x70000, %edi
@@ -173,7 +178,7 @@ architecture:
 
 .globl install
 install:
-    cmpq $8, %rdi
+    cmpq $12, %rdi
     jae stop_bad_mapping
     cmpq $512, %rsi
     jae stop_bad_mapping
@@ -421,3 +426,28 @@ idt: .space 4096
 capsule_text:
     movl $CAPSULE_TEXT, %eax
     ret
+
+.text
+.code64
+.globl worker_text
+worker_text:
+#ifdef WORKER_TEXT
+    movl $WORKER_TEXT, %eax
+#else
+    xorl %eax, %eax
+#endif
+    ret
+
+// PCID and PGE are clear. Reloading CR3 retires previous translations.
+.globl select_space
+select_space:
+#ifdef WORKER_TEXT
+    cmpq $2, %rdi
+    jae stop_bad_mapping
+    shlq $15, %rdi
+    leaq tables(%rdi), %rax
+    movq %rax, %cr3
+    ret
+#else
+    jmp stop_bad_mapping
+#endif

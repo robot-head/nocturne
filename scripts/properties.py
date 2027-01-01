@@ -18,7 +18,7 @@ def source(name):
     if name == "tree":
         prefix = (ROOT/"nucleus/src/cdt.ves").read_text()
     else:
-        driver = (ROOT/"drivers/src/lib.ves").read_text()
+        driver = (ROOT/"drivers/transport/src/lib.ves").read_text()
         wire, = re.findall(r"^pub wire struct NvmeCqeWire \{[^{}]*^\}$", driver, re.M)
         prefix = wire+"\n\n"+(BASE/"packet.ves.in").read_text()
     body = (BASE/(name+".ves.in")).read_text()

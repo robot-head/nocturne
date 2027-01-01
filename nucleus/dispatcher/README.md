@@ -32,7 +32,33 @@ receiver consumes no ticks. A future call on a closed endpoint returns 32.
 Operation 4, method 5 yields to the other runnable task.
 
 At each timer or yield the dispatcher submits an eligibility mask and
-round-robin order to the [scheduling handler](../../grafts/src/policy.ves).
+round-robin order to the [scheduling rule](../../grafts/src/policy.ves).
+The board calls the total decision function while the linear Machine
+continuation is live. The tenant handler uses the same validator and
+translates refusals into its local Fail effect.
 A pending client and a receiver waiting for a request stay off the run
 list. The tests cover both rendezvous orders, role checks, register
 preservation, preemption, worker failure, timeout and single-task behavior.
+
+## On the boards
+
+Each image carries either one linked program or an independently
+admitted pair. The two tasks use the same virtual addresses. In a
+paired image the worker's physical slot starts 256 KiB after the
+client's. Both have their own code, read-only data, writable data
+and 32 KiB stack. Tables 8–11 form a second root and private path
+to the user leaves. Only supervisor mappings are shared.
+
+RV64 switches Sv48 roots on hart zero and fences translations.
+Other harts service client invalidations. Arm uses separate TTBR0
+roots with ASIDs 1 and 2. x86 switches CR3 with PCID and PGE clear.
+The secondary address space has no mapping for the loan or its
+neighbour, even when hardware overlays are supported.
+
+Run `bin/nocturne test` from the repository root. In addition to the
+shell session, [two test capsules](../../tests/paired/) exchange
+four words and store different cookies at the same virtual address.
+Each round checks the worker's one-shot fault upcall while the client
+holds a live mapping. A second fault must close the channel. A
+separate run stalls the worker until timer interrupts exhaust its
+budget. Both runs must retire the client's donation.

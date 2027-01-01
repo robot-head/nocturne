@@ -29,7 +29,7 @@ def capsule(work, arch, module, loader, sources, *, name, defines=()):
     elf = work / (name + ".elf")
     subprocess.run([*zig(), "ld.lld", "-m", machine, "-static", "--gc-sections",
                     "--no-relax", "-z", "max-page-size=4096", "-T", ABI / "user.ld",
-                    *objects, module, "-o", elf], check=True)
+                    *objects, *([module] if module else []), "-o", elf], check=True)
     raw = elf.read_bytes()
     text = loader.call("capsule", isa, raw)
     require(0 < text <= 65536, f"{arch} capsule denied by Astral")
@@ -49,3 +49,15 @@ def capsule(work, arch, module, loader, sources, *, name, defines=()):
     init.write_text('.section .user,"ax"\n.globl init\ninit:\n.incbin ' +
                     json.dumps(str(flat)) + '\n.globl image_end\nimage_end:\n')
     return init, text
+
+
+def pair(work, client="user", worker="worker"):
+    """Embed two Astral-checked capsules at disjoint physical offsets."""
+    files = [work / (name + ".bin") for name in (client, worker)]
+    require(files[0] != files[1] and all(p.stat().st_size == 0x12000 for p in files),
+            "invalid capsule pair")
+    init = work / "paired.S"
+    init.write_text('.section .user,"ax"\n.globl init\ninit:\n.incbin ' +
+                    json.dumps(str(files[0])) + '\n.org 0x40000, 0\n.incbin ' +
+                    json.dumps(str(files[1])) + '\n.globl image_end\nimage_end:\n')
+    return init

@@ -1,0 +1,87 @@
+// A transport consumes the minimum projection of a live DMA descriptor.
+// The kernel retains the queue incarnation, loan token and terminal state.
+pub copy struct Command {
+    pub cid: u16,
+    pub iova: u64,
+    pub bytes: u64,
+    pub write: bool,
+}
+
+pub wire struct NvmeCqeWire {
+    pub result: u32le,
+    pub const reserved: u32le = 0,
+    pub sq_head: u16le,
+    pub sq_id: u16le,
+    pub cid: u16le,
+    pub status_phase: u16le,
+}
+
+pub wire struct NvmeSqeWire {
+    pub opcode: u8,
+    pub flags: u8,
+    pub cid: u16le,
+    pub nsid: u32le,
+    pub command: u64le,
+    pub metadata: u64le,
+    pub prp1: u64le,
+    pub prp2: u64le,
+    pub lba: u64le,
+    pub count_flags: u32le,
+    pub hints: u32le,
+    pub tags: u64le,
+}
+
+// During single-flight controller setup the SQ head is known exactly.
+// Require the completion of that command before using its result or PRP.
+pub fn nvme_received(in bytes: Slice[u8], queue: u16, cid: u16, head: u16, depth: u64) -> bool {
+    if bytes.len() != 16 || cid == 0 || widen_u64(head) >= depth {
+        return false;
+    }
+    match bytes.view_wire_checked[NvmeCqeWire]() {
+        Result::Ok(v) =>
+            v.sq_id == queue && v.sq_head == head && v.cid == cid && v.status_phase == 1,
+        Result::Err(_) => false,
+    }
+}
+
+pub fn valid_block_io(d: Command, sector: u64, capacity: u64) -> bool {
+    if d.cid == 0
+        || d.iova == 0
+        || (d.iova & 4095) != 0
+        || d.bytes == 0
+        || d.bytes > 4096
+        || (d.bytes & 511) != 0
+        || sector >= capacity
+    {
+        return false;
+    }
+    (d.bytes >>% 9) <= capacity -% sector
+}
+
+// One PRP per request, no implicit PRP list or metadata. Namespace
+// capacity and LBA are in 512-byte logical sectors.
+pub fn nvme_command(
+    inout bytes: Slice[u8],
+    d: Command,
+    nsid: u32,
+    sector: u64,
+    capacity: u64,
+) -> Result[bool, WireLayoutError] {
+    if nsid == 0 || nsid == u32::MAX || !valid_block_io(d, sector, capacity) {
+        return Result::Ok(false);
+    }
+    let (inout sqe, in _rest) = bytes.split_wire_mut[NvmeSqeWire]()?;
+    sqe.opcode = if d.write { 1 } else { 2 };
+    sqe.flags = 0;
+    sqe.cid = d.cid;
+    sqe.nsid = nsid;
+    sqe.command = 0;
+    sqe.metadata = 0;
+    sqe.prp1 = d.iova;
+    sqe.prp2 = 0;
+    sqe.lba = sector;
+    sqe.count_flags = ((d.bytes >>% 9) -% 1) as% u32;
+    sqe.hints = 0;
+    sqe.tags = 0;
+    Result::Ok(true)
+}

@@ -1,4 +1,14 @@
-use @nocturne/grafts::policy::{BASELINE, EXTERNAL, Graft, Offer, RANKED, REFUSE, resolve, schedule};
+use @nocturne/grafts::policy::{
+    BASELINE,
+    EXTERNAL,
+    Graft,
+    Offer,
+    RANKED,
+    REFUSE,
+    decide,
+    resolve,
+    schedule,
+};
 use @nocturne/grafts::scheduler::{Job, dispatch, eligible, enqueue, epoch, queue, suspend};
 
 fn grant(mode: u8, epoch: u64) -> Graft {
@@ -56,13 +66,25 @@ fn failures() -> bool {
                 return false;
             },
         };
+        let admitted = match decide(g, o) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        if !admitted.fallback
+            || admitted.index != fallback.index
+            || admitted.error != fallback.error
+        {
+            return false;
+        }
         if !fallback.fallback || fallback.index != 0 || fallback.error != expected {
             return false;
         }
     }
     let mut none = o;
     none.eligible = 0;
-    schedule(g, none).is_none() && resolve(g, o, none).is_none()
+    decide(g, none).is_none() && schedule(g, none).is_none() && resolve(g, o, none).is_none()
 }
 
 fn run_queue() -> bool {

@@ -1,8 +1,9 @@
+use @nocturne/dispatcher::{Tasks, serving, start, step};
 use @nocturne/nucleus::{Machine, run_initial_task};
-use @nocturne/nucleus::arch::RV64;
+use @nocturne/nucleus::arch::{Event, RV64, rv64_event};
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, rights};
-use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, dispatch_task, user_context};
+use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext};
 use self::block::transfer;
 use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user, pmp_exchange};
 
@@ -25,13 +26,28 @@ fn run_pmp(inout ctx.{words}: UserContext, mapped: bool) eff [Ffi[Virt]] {
     }
 }
 
-fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [Ffi[Virt]] {
+fn enter(inout ctx.{words}: UserContext, mapped: bool) -> Event eff [Ffi[Virt]] {
+    run_pmp(inout ctx, mapped);
+    rv64_event(ctx.words[32], ctx.words[33], ctx.words[34], ctx.words[35])
+}
+
+fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[Virt]] {
     let mut action = AGAIN;
     while action == AGAIN {
-        run_pmp(inout ctx, mapped);
-        action = dispatch_task(inout ctx, selector, mapped, capsule_text());
+        let worker = serving(in tasks);
+        let event = if worker {
+            enter(inout tasks.service, false)
+        } else {
+            enter(inout tasks.client, mapped)
+        };
+        action = step(inout tasks, event, selector, mapped);
+        if worker != serving(in tasks) {
+            select_space(if worker { 0 } else { 1 });
+        }
         if action == CONSOLE {
-            ctx.words[10] = console(ctx.words[10], ctx.words[11] & 255);
+            let op = tasks.client.words[10];
+            let byte = tasks.client.words[11] & 255;
+            tasks.client.words[10] = console(op, byte);
             action = AGAIN;
         }
     }
@@ -39,13 +55,17 @@ fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [
 }
 
 pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
-    handle Machine state regs = user_context() in {
+    handle Machine state regs = start(capsule_text(), worker_text()) in {
         run_initial_task(pfn, harts)
     } with {
-        return (status, regs) => if status == 0 { regs.exit_code } else { status },
+        return (status, regs) => if status == 0 {
+            regs.client.exit_code
+        } else {
+            status
+        },
         resume(reply, selector, mapped, regs, k) => {
             let mut task = regs;
-            task.words[10] = reply;
+            task.client.words[10] = reply;
             let action = resume_task(inout task, selector, mapped);
             k(action, sink task)
         },
@@ -64,7 +84,7 @@ pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
 use @nocturne/nucleus::{EXECUTE, READ, WRITE};
 use @nocturne/nucleus::mmu::{PtePerms, leaf_pte, page_aligned};
 use @nocturne/nucleus::trap::{ASID, USER_PC, WINDOW};
-use sys::virt::{capsule_text, install_pte};
+use sys::virt::{capsule_text, install_pte, select_space, worker_text};
 
 const RAM: u64 = 0x80000000;
 const USER_FRAME: u64 = 0x80200000;
@@ -93,7 +113,7 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         || ro_end < text_end
         || tables < ro_end
         || tables >= USER_FRAME
-        || guard < tables +% 32768
+        || guard < tables +% 49152
         || guard >= USER_FRAME
         || end <= guard +% SIZE
         || end > USER_FRAME
@@ -141,6 +161,27 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         let off = i *% SIZE;
         if flags != 0 {
             leaf(7, USER_PC +% off, USER_FRAME +% off, flags, true);
+        }
+    }
+    // Root 8 shares the supervisor mappings, but has private user
+    // tables, text, data and stack. No window or neighbour is installed.
+    let peer = worker_text();
+    if peer != 0 {
+        if text == 0 || peer > MAX_TEXT {
+            return 0;
+        }
+        link(8, 0, tables, 9);
+        link(9, 0, tables, 10);
+        link(9, 2, tables, 3);
+        link(10, 0, tables, 5);
+        link(10, 128, tables, 6);
+        link(10, 2, tables, 11);
+        for i in 0..32 {
+            let flags = rights(peer, i);
+            if flags != 0 {
+                let off = i *% SIZE;
+                leaf(11, USER_PC +% off, USER_FRAME +% 0x40000 +% off, flags, true);
+            }
         }
     }
     // Deliberately present read-only page. The adjacent TOR slot must

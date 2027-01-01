@@ -14,3 +14,9 @@ decoded JSON exactly. A compatible addition still requires review of
 the linked assembly and the capability boundary. There is no automatic
 baseline refresh. A deliberate change should be accompanied by the
 updated manifest, matching stubs and new compatibility tests.
+
+The current development snapshot includes the board imports
+`worker_text` and `select_space`. The former returns zero for a single-task
+image. The latter accepts exactly the client and service slots in a
+paired image. All three assembly adapters must be linked with the new
+manifests. Mixing the old stubs with the new kernel is incompatible.

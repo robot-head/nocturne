@@ -39,7 +39,7 @@ def compile_board(work, arch):
     return obj
 
 
-def audit(image, arch, capsule=False):
+def audit(image, arch, capsule=False, peer=False):
     machine, base, user = LAYOUTS[arch]
     data = image.read_bytes()
     magic, kind, isa, version, pc, phoff, _, _, _, size, count = struct.unpack_from(
@@ -61,7 +61,7 @@ def audit(image, arch, capsule=False):
         if i == 0:
             require(pa == base, "entry must start in text")
         if i == 3:
-            require(pa == user and (mem_size == 0x12000 if capsule else mem_size <= PAGE),
+            require(pa == user and (mem_size == (0x52000 if peer else 0x12000) if capsule else mem_size <= PAGE),
                     "invalid user load range")
         segments.append((pa, data[offset:offset + file_size]))
         previous = pa + mem_size
@@ -84,13 +84,16 @@ def audit(image, arch, capsule=False):
     return image
 
 
-def link(work, arch, image, board, negative, init=None, text=0):
+def link(work, arch, image, board, negative, init=None, text=0, peer=0):
     _, base, user = LAYOUTS[arch]
     objects = []
     for name in ("start", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
         source = PORTS / arch / (name + ".S")
+        if peer:
+            require(init is not None and 0 < peer <= 65536, "invalid capsule pair")
+            args.append(f"-DWORKER_TEXT={peer}")
         if init is not None:
             require(0 < text <= 65536 and not negative, "invalid capsule parameters")
             args.append(f"-DCAPSULE_TEXT={text}")
@@ -106,7 +109,7 @@ def link(work, arch, image, board, negative, init=None, text=0):
                     "--no-relax", "-z", "max-page-size=4096", f"--defsym=KERNEL={base}",
                     f"--defsym=USER_IMAGE={user}", "-T", PORTS / "kernel.ld",
                     *objects, board, "-o", image], check=True)
-    return audit(image, arch, bool(text))
+    return audit(image, arch, bool(text), bool(peer))
 
 
 def boot_arm(image, cpu, negative):

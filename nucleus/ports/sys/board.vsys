@@ -15,3 +15,7 @@ fn overlay_supported() -> u64;
 fn read_overlay() -> u64;
 fn write_overlay(value: u64);
 fn capsule_text() -> u64;
+
+// A second, disjoint address space is present only in a paired image.
+fn worker_text() -> u64;
+fn select_space(slot: u64);

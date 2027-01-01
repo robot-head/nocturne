@@ -331,6 +331,24 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/block-transport",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/boot-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -1221,7 +1239,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.eea26e50a1f63a1356ea862b04809e03bac82082365a325e269f11911acf2970",
+          "version": "0.1.0+blake3.aa914860a8505804e15d4b653ea9e15a51f883585502c5d6b35a20e6d727f78e",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2510,6 +2528,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/block-transport": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "transport"
+          },
           "@nocturne/nucleus": {
             "version": "^0.1",
             "effects": [],
@@ -4585,6 +4610,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/dispatcher": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../dispatcher"
+          },
           "@nocturne/engines": {
             "version": "^0.1",
             "effects": [],
@@ -6048,12 +6080,19 @@
         },
         "features": {},
         "dependencies": {
-          "@nocturne/drivers": {
+          "@nocturne/block-transport": {
             "version": "^0.1",
             "effects": [],
             "optional": false,
             "features": [],
-            "path": "../../drivers"
+            "path": "../../drivers/transport"
+          },
+          "@nocturne/dispatcher": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../dispatcher"
           },
           "@nocturne/nucleus": {
             "version": "^0.1",

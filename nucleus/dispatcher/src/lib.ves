@@ -1,7 +1,7 @@
 // A two-party rendezvous. A client can lend one scalar at a time.
 // Callers never choose a destination, page, register bank or grant.
 // The private scheduling state stays on the privileged kernel stack.
-use @nocturne/grafts::policy::{BASELINE, Graft, Offer, schedule};
+use @nocturne/grafts::policy::{BASELINE, Graft, Offer, decide};
 use @nocturne/nucleus::arch::{Event, TICK};
 use @nocturne/nucleus::task::MAX_TEXT;
 use @nocturne/nucleus::trap::{
@@ -80,7 +80,7 @@ fn choose(inout state.{live, pending, waiting, worker, switches, preemptions}: T
     let epoch = state.switches +| 1;
     let offer = Offer { domain: 1, epoch, eligible, baseline: slot, ranked: slot };
     let policy = Graft { domain: 1, epoch, mode: BASELINE, proposed: 0, fuel: 1 };
-    let next = match schedule(policy, offer) {
+    let next = match decide(policy, offer) {
         Option::Some(decision) => decision.index,
         Option::None => slot,
     };

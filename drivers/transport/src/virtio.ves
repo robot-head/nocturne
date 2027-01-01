@@ -1,0 +1,146 @@
+// Virtio 1.2 split queues. The board negotiates VERSION_1 and does not
+// negotiate INDIRECT_DESC, EVENT_IDX, packed rings or notification data.
+pub const NEXT: u16 = 1;
+pub const DEVICE_WRITE: u16 = 2;
+pub const QUEUE_SIZE: u64 = 16;
+pub const DEVICE_BLOCK: u64 = 2;
+pub const MAGIC: u64 = 0x74726976;
+
+pub wire struct VirtqDesc {
+    pub addr: u64le,
+    pub length: u32le,
+    pub flags: u16le,
+    pub next: u16le,
+}
+
+pub wire struct VirtqUsed {
+    pub id: u32le,
+    pub length: u32le,
+}
+
+pub wire struct BlockHeader {
+    pub opcode: u32le,
+    pub const reserved: u32le = 0,
+    pub sector: u64le,
+}
+
+pub copy struct Chain {
+    pub reads: u64,
+    pub writes: u64,
+    pub count: u64,
+}
+
+pub fn descriptor(
+    inout dest: Slice[u8],
+    addr: u64,
+    length: u32,
+    flags: u16,
+    next: u16,
+) -> Result[bool, WireLayoutError] {
+    if length == 0
+        || flags > 3
+        || ((flags & NEXT) != 0 && next >= 16)
+        || addr > u64::MAX -% ((length :> u64) -% 1)
+    {
+        return Result::Ok(false);
+    }
+    let (inout desc, in _rest) = dest.split_wire_mut[VirtqDesc]()?;
+    desc.addr = addr;
+    desc.length = length;
+    desc.flags = flags;
+    desc.next = next;
+    Result::Ok(true)
+}
+
+// Check the complete chain before handing it to a device. Never follow
+// an index outside the posted table or a byte range outside the loan.
+pub fn inspect(in table: Slice[u8], head: u64, base: u64, size: u64) -> Option[Chain] {
+    if head >= QUEUE_SIZE
+        || table.len() != 256
+        || size == 0
+        || size > 65536
+        || base > u64::MAX -% (size -% 1)
+    {
+        return Option::None;
+    }
+    let mut index = head;
+    let mut seen: u64 = 0;
+    let mut reads: u64 = 0;
+    let mut writes: u64 = 0;
+    for _hop in 0..16 {
+        let bit = wrapping_shl_u64(1, wrapping_u32(index));
+        if index >= QUEUE_SIZE || (seen & bit) != 0 {
+            return Option::None;
+        }
+        seen = seen | bit;
+        let start = index <<% 4;
+        let item = match table[start..256].view_wire[VirtqDesc]() {
+            Result::Ok(d) => d,
+            Result::Err(_) => {
+                return Option::None;
+            },
+        };
+        let len = item.length :> u64;
+        let offset = item.addr -% base;
+        if item.flags > 3
+            || len == 0
+            || item.addr < base
+            || offset >= size
+            || len > size -% offset
+        {
+            return Option::None;
+        }
+        if (item.flags & DEVICE_WRITE) != 0 {
+            writes = writes +% len;
+        } else {
+            if writes != 0 {
+                return Option::None;
+            }
+            reads = reads +% len;
+        }
+        if (item.flags & NEXT) == 0 {
+            return Option::Some(Chain { reads, writes, count: count_ones_u64(seen) :> u64 });
+        }
+        index = item.next :> u64;
+    }
+    Option::None
+}
+
+// Unsigned 16-bit subtraction handles the specified index wrap. A larger
+// delta would consume postings that have never been made.
+pub fn ready(used: u16, consumed: u16, posted: u16) -> Option[u16] {
+    let available = used -% consumed;
+    let limit = posted -% consumed;
+    if available > limit || limit > 16 {
+        Option::None
+    } else {
+        Option::Some(available)
+    }
+}
+
+pub fn modern_block(magic: u64, version: u64, device: u64, upper_features: u64) -> bool {
+    magic == MAGIC && version == 2 && device == DEVICE_BLOCK && (upper_features & 1) != 0
+}
+
+// Descriptor fields for a three-element, one-sector request placed in
+// one coherent page. The status is only visible after used.idx advances.
+pub const AVAIL: u64 = 256;
+pub const USED: u64 = 512;
+pub const HEADER: u64 = 1024;
+pub const STATUS: u64 = 1040;
+pub const PAYLOAD: u64 = 1536;
+
+pub fn block_desc_control(index: u64, write: bool) -> u64 {
+    if index == 0 {
+        // len = 16, flags = NEXT, next = 1
+        0x1000100000010
+    } else if index == 1 {
+        // A block read writes into the payload buffer.
+        let flags: u64 = if write { 1 } else { 3 };
+        (2 <<% 48) | (flags <<% 32) | 512
+    } else if index == 2 {
+        (2 <<% 32) | 1
+    } else {
+        0
+    }
+}

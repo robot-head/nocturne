@@ -23,7 +23,7 @@ SECTIONS {
         *(.bss .bss.* COMMON)
         . = ALIGN(4096);
         tables = .;
-        . += 8 * 4096;
+        . += 12 * 4096;
         stack_guard = .;
         . += 4096;
         . += 256 * 1024;
@@ -32,8 +32,9 @@ SECTIONS {
     ASSERT(stack_top <= ((KERNEL & ~0x1fffff) + 0x200000), "kernel overflows L3 table")
     . = USER_IMAGE;
     .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
-    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x12000), "invalid task layout")
+    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x12000 || SIZEOF(.init_task) == 0x52000), "invalid task layout")
     user_stack = USER_IMAGE + 0x18000;
+    worker_stack = USER_IMAGE + 0x58000;
     window_frame = USER_IMAGE + 0x20000;
     /DISCARD/ : { *(.eh_frame* .comment .note* .llvm_addrsig .ARM.attributes) }
 }

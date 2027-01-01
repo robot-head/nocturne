@@ -6,6 +6,7 @@ vesper=${VESPER:-vesper}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
+check_package drivers/transport
 check_package drivers
 replay_package tests/drivers
 check_package astral/loader

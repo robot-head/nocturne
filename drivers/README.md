@@ -4,6 +4,13 @@ Run `sh scripts/test-drivers.sh` with `VESPER` set to the compiler path.
 This package has an empty capability ceiling. A board supplies ordered
 access to device memory. Wire routines receive already-bounded byte slices.
 
+The [block transport](transport/) depends on no kernel package. The
+NVMe encoder sees only a command ID, IOVA, byte length and direction.
+The [host adapter](src/lib.ves) and the [RV64 adapter](../nucleus/rv64/src/nvme.ves)
+validate the DMA descriptor before making that projection. Only the
+kernel handles the loan. The transport shares the VirtIO codecs with
+the public driver API.
+
 - NVMe uses one PRP for 1–8 logical sectors. The interrupt path takes an
   exact 16-byte CQE. It checks reserved bits, SQID and head, then submits
   the CID, controller incarnation, phase and status to the Nucleus ring.

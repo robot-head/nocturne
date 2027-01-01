@@ -43,15 +43,17 @@ fn member(mask: u64, slot: u64) -> bool {
     slot < 64 && (mask & (1u64 <<% slot)) != 0
 }
 
-fn proposal(g: Graft, o: Offer) -> u64 eff [Fail[u32]] {
+// Static board scheduling runs inside an unconsumed Machine continuation.
+// Evaluate exactly the same admission rule without raising a nested Fail.
+fn validate(g: Graft, o: Offer) -> Decision {
     if g.domain != o.domain {
-        return Fail::raise(13u32);
+        return Decision { index: o.baseline, fallback: true, error: 13u32 };
     }
     if g.epoch != o.epoch {
-        return Fail::raise(116u32);
+        return Decision { index: o.baseline, fallback: true, error: 116u32 };
     }
     if g.fuel == 0 {
-        return Fail::raise(11u32);
+        return Decision { index: o.baseline, fallback: true, error: 11u32 };
     }
     let choice = if g.mode == BASELINE {
         o.baseline
@@ -60,12 +62,28 @@ fn proposal(g: Graft, o: Offer) -> u64 eff [Fail[u32]] {
     } else if g.mode == EXTERNAL {
         g.proposed
     } else {
-        return Fail::raise(5u32);
+        return Decision { index: o.baseline, fallback: true, error: 5u32 };
     };
     if !member(o.eligible, choice) {
-        return Fail::raise(22u32);
+        return Decision { index: o.baseline, fallback: true, error: 22u32 };
     }
-    choice
+    Decision { index: choice, fallback: false, error: 0 }
+}
+
+pub fn decide(g: Graft, o: Offer) -> Option[Decision] {
+    if ready(o) {
+        Option::Some(validate(g, o))
+    } else {
+        Option::None
+    }
+}
+
+fn proposal(g: Graft, o: Offer) -> u64 eff [Fail[u32]] {
+    let Decision { index, fallback, error } = validate(g, o);
+    if fallback {
+        return Fail::raise(error);
+    }
+    index
 }
 
 fn invoke(g: Graft, o: Offer) -> Decision {

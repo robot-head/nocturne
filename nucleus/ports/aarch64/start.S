@@ -33,6 +33,11 @@ _start:
     ldr x0, =user_stack
     add x1, x0, #40960
     bl zero
+#ifdef WORKER_TEXT
+    ldr x0, =worker_stack
+    add x1, x0, #32768
+    bl zero
+#endif
     bl overlay_supported
     cbz x0, 2f
     // TCR2_EL1.E0POE enables overlay indices for EL0 only. Leave key 0
@@ -132,7 +137,7 @@ architecture:
 
 .globl install
 install:
-    cmp x0, #8
+    cmp x0, #12
     b.hs stop_bad_mapping
     cmp x1, #512
     b.hs stop_bad_mapping
@@ -355,3 +360,34 @@ passed: .asciz "Nucleus  donation retired\n"
 capsule_text:
     ldr x0, =CAPSULE_TEXT
     ret
+
+.text
+.globl worker_text
+worker_text:
+#ifdef WORKER_TEXT
+    ldr x0, =WORKER_TEXT
+#else
+    mov x0, #0
+#endif
+    ret
+
+// Slots 0 and 1 use ASIDs 1 and 2. The supervisor mappings are identical.
+.globl select_space
+select_space:
+#ifdef WORKER_TEXT
+    cmp x0, #2
+    b.hs stop_bad_mapping
+    ldr x1, =tables
+    add x1, x1, x0, lsl #15
+    add x0, x0, #1
+    orr x1, x1, x0, lsl #48
+    dsb ishst
+    msr ttbr0_el1, x1
+    isb
+    mrs x0, ttbr0_el1
+    cmp x0, x1
+    b.ne stop_bad_mapping
+    ret
+#else
+    b stop_bad_mapping
+#endif

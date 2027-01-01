@@ -19,3 +19,7 @@ fn queue_store(offset: u64, value: u64);
 fn timebase() -> u64;
 fn pmp_exchange(mode: u64) -> u64;
 fn capsule_text() -> u64;
+
+// A second, disjoint address space is present only in a paired image.
+fn worker_text() -> u64;
+fn select_space(slot: u64);
