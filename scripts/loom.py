@@ -110,6 +110,11 @@ class Workspace:
         check(len(set(item.ceiling)) == len(item.ceiling), f"duplicate capability {name}")
         if name == "@nocturne/nucleus":
             check(not item.ceiling and not item.dependencies, "Nucleus must have an empty ceiling")
+            suite = folder/"tests/Anvil.toml"
+            if suite.exists():
+                check(tomllib.loads(suite.read_text()) == {
+                    "test-sandbox": {"test_capability_ceiling": []}},
+                    "Nucleus consumer tests require an empty sandbox")
         self.packages[name] = item
         self.files.add(path)
         for sub in ("src", "data"):

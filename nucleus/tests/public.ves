@@ -1,0 +1,26 @@
+use @nocturne/nucleus::{READ, WRITE, cycles_to_deadline_ns, decode_syscall, validate_boot_extent};
+
+test {
+    fn test_capability_boundary() -> bool {
+        validate_boot_extent(0, 64, 1, READ | WRITE)
+            && !validate_boot_extent(0, 0, 1, READ)
+            && !validate_boot_extent(0xfffffffffffff, 2, 1, READ)
+            && !validate_boot_extent(42, 1, 0, READ)
+            && !validate_boot_extent(42, 1, 1, 8)
+            && !validate_boot_extent(42, 1, 1, 0)
+    }
+
+    fn test_no_tag_alias() -> bool {
+        decode_syscall(1).is_some()
+            && decode_syscall(0).is_none()
+            && decode_syscall(0x10001).is_none()
+            && decode_syscall(0x8000000000000004).is_none()
+    }
+
+    fn test_deadline_conversion() -> bool {
+        cycles_to_deadline_ns(5, 0x180000000, 2) == 9
+            && cycles_to_deadline_ns(u64::MAX, 0, 7) == 7
+            && cycles_to_deadline_ns(u64::MAX, 0x100000001, 0) == u64::MAX
+            && cycles_to_deadline_ns(u64::MAX -% 1, 0x100000000, 2) == u64::MAX
+    }
+}

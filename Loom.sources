@@ -172,6 +172,8 @@
 {"blake3":"0608caddd0748de39ec7aa7ae0aadad0f071605469130be026f21b79a11c4757","path":"nocturne/nucleus/src/quarantine.ves"}
 {"blake3":"ad0c939360bf286a99e61df6818c305c04597a0dd11fab0854e77c52a1fbef2d","path":"nocturne/nucleus/src/task.ves"}
 {"blake3":"5069dedb6c8174d47b15acdbb0babeea4134dd2a68b2cbf3f28bce859a0232b2","path":"nocturne/nucleus/src/trap.ves"}
+{"blake3":"24f989d87d6bd010aa5f612e0a30d89b790d3e93793d260456f2faae40f01ca0","path":"nocturne/nucleus/tests/Anvil.toml"}
+{"blake3":"fe2c205a6955d8aa04d5e7149180e448005bb46cf5138d54703d262912b7888f","path":"nocturne/nucleus/tests/public.ves"}
 {"blake3":"76863962ef84b23f1c1eb3315c30bf5168e130eb5f5b7f1633cac9e3151c6011","path":"nocturne/nucleus/user/entry.S"}
 {"blake3":"6f7aacd457fdd88ba9e802791862905747ec9502823d98c955075ce79ce391b5","path":"nocturne/nucleus/user/user.ld"}
 {"blake3":"d8ea1c740934639d57113e0506609bf0f843d9453eb3b9bc7f1f27a1aba44cf9","ceiling":[],"package":"@nocturne/pod-cpu","path":"nocturne/pod/cpu/Loom.toml"}

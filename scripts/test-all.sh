@@ -9,6 +9,7 @@ python3 scripts/test_library_cache.py
 sh scripts/test-loom.sh
 sh scripts/test-forge.sh
 sh scripts/test-nucleus.sh
+sh scripts/test-anvil.sh
 python3 scripts/properties.py
 sh scripts/test-engines.sh
 sh scripts/test-grafts.sh

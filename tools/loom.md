@@ -59,3 +59,13 @@ artifacts have separate build and verification paths. For example,
 the declared graph and makes no claim about the software installed on a
 machine. The root project and its lock are separate from a Crucible
 workspace's own signed sysroot.
+
+## Consumer suites
+
+Run `sh scripts/test-anvil.sh` to build a separate consumer of the public
+Nucleus API. Its [Anvil sandbox](../nucleus/tests/Anvil.toml) has an
+empty capability ceiling. The wrapper requests all required capabilities
+and checks the JUnit suite list against the source files, rejecting skipped
+or missing suites. These evaluator checks cover boot extents, syscall tags
+and fixed-point deadline conversion. The separate QEMU tests exercise
+privileged code.

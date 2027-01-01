@@ -59,6 +59,14 @@ class Catalog(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ungranted"):
             Workspace(self.root)
 
+    def test_consumer_ceiling(self):
+        create(self.root/"nucleus")
+        sandbox = self.root/"nucleus/tests"
+        sandbox.mkdir()
+        (sandbox/"Anvil.toml").write_text('[test-sandbox]\ntest_capability_ceiling = ["Alloc"]\n')
+        with self.assertRaisesRegex(ValueError, "empty sandbox"):
+            Workspace(self.root)
+
     def test_bindings(self):
         data = self.base/"src"
         paths = [data/"lib.ves", data/"local.vpkg", data/"lib.a", data/"input.vsys"]
