@@ -14,6 +14,7 @@ const SCRIPT: u64 = 0x736372697074;
 const STYLE: u64 = 0x7374796c65;
 const TITLE: u64 = 0x7469746c65;
 const TEXTAREA: u64 = 0x7465787461726561;
+const PLAINTEX: u64 = 0x706c61696e746578;
 const DOCTYPE: u64 = 0x646f6374797065;
 
 copy struct Cursor {
@@ -190,6 +191,18 @@ fn tag(in data: Slice[u8], current: Cursor, inout events: Slice[u64]) -> Cursor 
     }
     next.at = next.at +% 1;
     let code = name(in data, start, end);
+    // HTML's plaintext state consumes all remaining bytes, including an
+    // apparent closing tag. Entity references and embedded tags stay inert.
+    if op == OPEN
+        && end -% start == 9
+        && name(in data, start, end -% 1) == PLAINTEX
+        && (byte(in data, end -% 1) | 32) == 116
+    {
+        if !emit(inout events, next.used, RAW, next.at, data.len(), 0, 0) {
+            return stop();
+        }
+        return Cursor { at: data.len(), used: next.used +% 1 };
+    }
     if op == OPEN && (code == SCRIPT || code == STYLE || code == TITLE || code == TEXTAREA) {
         let last = raw_end(in data, next.at, code);
         let mode = if code == SCRIPT || code == STYLE {
@@ -209,6 +222,9 @@ fn tag(in data: Slice[u8], current: Cursor, inout events: Slice[u64]) -> Cursor 
 fn declaration(in data: Slice[u8], pos: u64) -> u64 {
     if byte(in data, pos) == 45 && byte(in data, pos +% 1) == 45 {
         let mut i = pos +% 2;
+        if byte(in data, i) == 62 || (byte(in data, i) == 45 && byte(in data, i +% 1) == 62) {
+            return 0;
+        }
         while i < data.len() {
             if byte(in data, i) == 45
                 && byte(in data, i +% 1) == 45

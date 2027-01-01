@@ -40,5 +40,17 @@ pub fn main() -> u64 {
     {
         return 3;
     }
+    let plain = "<PlainText><b>&amp;</plaintext>";
+    if tokenize(in plain.as_bytes(), inout events[0..10]) != 3
+        || events[5] != 6
+        || events[6] != 11
+        || events[7] != plain.as_bytes().len()
+    {
+        return 4;
+    }
+    let broken = "<!--><div>--<!-->";
+    if tokenize(in broken.as_bytes(), inout events[0..10]) != 0 {
+        return 5;
+    }
     42
 }

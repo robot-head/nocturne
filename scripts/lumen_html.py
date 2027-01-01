@@ -42,8 +42,37 @@ def tokens(data):
             raise Invalid()
 
 
+PARAGRAPH_END = frozenset(("address article aside blockquote details div dl fieldset figcaption "
+                           "figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol "
+                           "p pre search section table ul").split())
+OMIT = {
+    "p": PARAGRAPH_END, "li": {"li"}, "dt": {"dt", "dd"}, "dd": {"dt", "dd"},
+    "rt": {"rt", "rp"}, "rp": {"rt", "rp"}, "option": {"option", "optgroup", "hr"},
+    "optgroup": {"optgroup"}, "thead": {"tbody", "tfoot"}, "tbody": {"tbody", "tfoot"},
+    "tr": {"tr", "tbody", "tfoot"}, "td": {"td", "th", "tr", "tbody", "tfoot"},
+    "th": {"td", "th", "tr", "tbody", "tfoot"}, "head": {"body"},
+}
+# The end tag may be omitted when no content remains in the parent.
+FINAL = frozenset("li dd rt rp option optgroup tbody tfoot tr td th head body html plaintext".split())
+TABLE_GROUP = frozenset("table thead tbody tfoot tr colgroup".split())
+
+
+def finish(rows, stack, closing=""):
+    while len(stack) > 1:
+        top = rows[stack[-1]-1].tag
+        if top == closing:
+            break
+        if top == "p":
+            parent = rows[stack[-2]-1].tag
+            if parent in ("a", "audio", "del", "ins", "map", "noscript", "video") or "-" in parent:
+                break
+        elif top not in FINAL:
+            break
+        stack.pop()
+
+
 def parse(data):
-    """Balanced markup. No recovery of malformed HTML and no script execution."""
+    """Balanced markup, common optional end tags, no script execution."""
     if type(data) is not bytes:
         raise Invalid()
     rows = [Row(0, "document")]
@@ -67,13 +96,20 @@ def parse(data):
                 raise Invalid()
             continue
         if op == CLOSE:
+            finish(rows, stack, name)
             if len(stack) <= 1 or rows[stack[-1]-1].tag != name:
                 raise Invalid()
             stack.pop()
             continue
+        if op in (OPEN, SINGLE):
+            while len(stack) > 1 and name in OMIT.get(rows[stack[-1]-1].tag, ()):
+                stack.pop()
         if len(rows) >= MAX_NODES or len(stack) >= 64:
             raise Invalid()
         if op in (TEXT, RAW):
+            if rows[stack[-1]-1].tag in TABLE_GROUP and value.strip(" \t\r\n\f"):
+                # Foster parenting is performed only by the HTML5 guest.
+                raise Invalid()
             if value:
                 rows.append(Row(stack[-1], "#text", text=value))
             continue
@@ -84,6 +120,7 @@ def parse(data):
                 opaque = True
             else:
                 stack.append(owner)
+    finish(rows, stack)
     if len(stack) != 1 or opaque:
         raise Invalid()
     return tuple(rows)

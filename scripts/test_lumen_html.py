@@ -27,6 +27,18 @@ class Markup(unittest.TestCase):
         plain = document(9, b"<script>literal", "text/plain").head
         self.assertEqual(plain.rows[-1].text, "<script>literal")
 
+    def test_optional_ends(self):
+        page = parse(b"<p>Alpha<p>Beta<ul><li>One<li>Two</ul>")
+        self.assertEqual([row.parent for row in page], [0, 1, 2, 1, 4, 1, 6, 7, 6, 9])
+        page = parse(b"<table><tbody><tr><td>One<td>Two<tr><td>Three</table>")
+        self.assertEqual([r.tag for r in page].count("tr"), 2)
+        for bad in (b"<table>A<td>B</td>C</table>", b"<!--><div>--<!-->", b"<a><p></a>"):
+            with self.assertRaises(Invalid):
+                parse(bad)
+        plain = parse(b"<PLAINTEXT></plaintext>&amp;<a href=x>link")
+        self.assertEqual(plain[-1].text, "</plaintext>&amp;<a href=x>link")
+        self.assertFalse(any(row.tag == "a" for row in plain))
+
     def test_strict(self):
         for payload in (b"<!ENTITY name>", b"<!--", b"<div><a></div>", b"</x>",
                         b"<x a=1 a=2/>", b"<x a=1 A='v'/>", b"<style>a", b"<s",

@@ -91,11 +91,13 @@ separation here does not provide a kernel-enforced syscall sandbox.
 
 The core [HTML tokenizer](html/) accepts balanced UTF-8 markup, quoted and
 unquoted attributes, void elements, comments, a doctype, raw style/script
-data and title/textarea text. The host assembles the event ranges into
+data, plaintext and title/textarea text. It handles common optional end tags
+for paragraphs, list items, options and table cells. The host assembles
+the event ranges into
 a snapshot and decodes character references. It accepts at most 4 MiB and
 65,536 events. No implicit network load or script execution occurs during
-parsing. Malformed nesting, duplicate attributes and nested iframe markup
-are refused. This is a strict document subset. It lacks HTML5 error recovery,
+parsing. Unsupported nesting, duplicate attributes, non-space text directly
+in table groups and nested iframe markup are refused. This is a strict document subset. It lacks HTML5 error recovery,
 legacy encodings and JavaScript.
 
 ## Style matching and sizing
