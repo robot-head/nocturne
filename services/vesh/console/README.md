@@ -46,8 +46,9 @@ The [Vesper entry](src/lib.ves) runs in U-mode, EL0 or CPL3. The
 provide trap entry, bounded byte access to the task's frame and compiler
 support functions. The loader checks the three segments of each ELF
 before the build embeds them. The default shell has a 4096-byte frame retyped on login.
-Its wallet changes after a successful mapping syscall. A volume and a broker grant are optional on each board. The shell
-has no process launch authority.
+Its wallet changes after a successful mapping syscall. A volume and a
+broker grant are optional on each board. The shell has no process launch
+authority.
 
 Try these commands after the splash.
 
@@ -71,6 +72,21 @@ scanner as the host. Offsets are zero-based bytes and include overlapping
 matches. A scan needs a nonempty pattern and a mapped note. The service
 has its own user root and stack, with no console, disk or frame grant.
 
+A scan can cover the entire 4096-byte frame. The worker matches across
+seven-byte IPC packet boundaries and returns a bit mask of match endings
+per packet. The shell checks the mask positions and final count before it
+prints anything. Both `vscan` and `prism vscan` accept one row (`|>`) or
+tile (`|>>`) pipe to `vsort --reverse` or `vrel --count`. These fixed
+pipelines consume the same offset set in the initial task.
+
+```text
+vesh> frame put ababa
+vesh> prism vscan aba |> vsort --reverse
+matches=2 2 0
+vesh> vscan aba |>> vrel --count
+{"count":2}
+```
+
 `prism ps-cap` lists the two roles. `prism pulse-top` reads both tasks'
 timer counts and the dispatcher's switch, preemption and reply counters.
 A reply completes one packet. A search takes several packets. The
@@ -82,16 +98,16 @@ remaps the page if necessary, clears it, unmaps it and retires the
 donation. The kernel powers off QEMU. The shell also accepts `help`,
 `echo TEXT`, backspace, Ctrl-C to cancel a line and Ctrl-D at an empty
 prompt to exit. The [shared scanner](../../syntax/) handles quoting. This
-profile accepts a single word or quoted string for TEXT. Pipes, variable
-expansion and the rest of the [host Vesh](../) language are unavailable.
+profile accepts a single word or quoted string for TEXT. Other pipelines,
+variable expansion and the rest of the [host Vesh](../) language are
+unavailable.
 
 Input is printable 7-bit ASCII. An invalid byte or more than 160 bytes
 invalidates the whole line. On a pipe, `bin/nocturne run` accepts up to
 64 KiB, sends a final exit and checks the returned boot and retirement
 markers. For a standalone launcher, include `exit` explicitly. The
 automated session checks the exact response and worker reply counts, including
-rejected input,
-the [brand](../../../brand/) strokes, timer monotonicity and the state of
+rejected input, the [brand](../../../brand/) strokes, timer monotonicity and the state of
 the mapping. A live proof count requires an attestation service, so the
 serial card reports its absence.
 

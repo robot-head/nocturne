@@ -13,7 +13,7 @@ static const struct allocation screen = {262144, 262144, (uintptr_t)SURFACE};
 static const struct allocation data = {sizeof glass_atlas, sizeof glass_atlas, (uintptr_t)glass_atlas};
 static const struct slice frame = {&screen, 0, 262144};
 static const struct slice art = {&data, 0, sizeof glass_atlas};
-static uint64_t architecture, cursor;
+static uint64_t architecture, cursor, volume;
 
 void screen_init(uint64_t isa) {
     architecture = isa;
@@ -23,9 +23,9 @@ static void put(uint64_t byte) {
     cursor = vesper_monitor_feed(&frame, &art, cursor, byte);
 }
 
-static void open_screen(uint64_t info) {
-    uint64_t access = (info >> 16) == 0x4f58 ? ((info & 0x8000) ? 2 : 1) : 0;
-    cursor = vesper_monitor_start(&frame, &art, architecture, access);
+static void open_screen(uint64_t network) {
+    uint64_t grants = volume | (network == 0x4e42 ? 4 : 0);
+    cursor = vesper_monitor_start(&frame, &art, architecture, grants);
     // The kernel already emitted this banner on the serial line.
     for (size_t i = 0; glass_banner[i]; ++i) put(glass_banner[i]);
 }
@@ -36,7 +36,11 @@ uint64_t invoke(uint64_t op, uint64_t a, uint64_t b, uint64_t c) {
         for (size_t i = 0; i < 262144; ++i) ((volatile uint64_t *)SURFACE)[i] = 0;
     }
     uint64_t reply = invoke_raw(op, a, b, c);
-    // Only the kernel's volume response establishes the header state.
-    if (op == 3 && b == 4 && !cursor) open_screen(reply);
+    // The shell queries its volume followed by its broker before login.
+    // Only these two kernel replies establish the status outside the scroll area.
+    if (op == 3 && !c && !cursor) {
+        if (b == 4 && (reply >> 16) == 0x4f58) volume = (reply & 0x8000) ? 2 : 1;
+        if (b == 5) open_screen(reply);
+    }
     return reply;
 }

@@ -10,8 +10,10 @@ The initial user task paints the [QEMU RAM framebuffer](../../nucleus/display/)
 directly. Its Vesper renderer keeps a 96×25 grid of 8×16 cells on the left
 and a 128×128 [emblem](../../brand/nocturne.svg), architecture and Oxbow
 access label on the right. Only the initial task maps the two MiB surface
-at 0x800000. The kernel's disk response selects the label. The search
-worker has its own translation root and receives no display mapping.
+at 0x800000. The kernel's disk response selects the label. A separate
+`GET  1 origin` indicator appears only with an active network grant.
+Use `prism net-cap` to inspect that origin. The search worker has its
+own translation root and receives no display mapping or broker.
 
 [The adapter](monitor.c) passes fixed-size ABI views to [the renderer](src/lib.ves)
 and mirrors the shell's output bytes before writing them to the serial

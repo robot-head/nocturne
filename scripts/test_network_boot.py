@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 
 from guest_network import grant
 from oxbow import Volume, format_volume
-from rv64 import require
+from rv64 import SPLASH, require
+import terminal_boot
 from test_guest_network import fixture
 
 
@@ -24,6 +25,8 @@ def session(arch, image, harts, boot, *, disk=None, capture=None):
             ('prism fetch "'+site+'/large"', "response exceeds 4096 bytes"),
             ("frame show", "evening star"),
             ('prism fetch "'+site+'/binary"', "4096 bytes fetched"),
+            ("vscan AB |>> vrel --count", '{"count":16}'),
+            ("prism vscan AB", "matches=16"+"".join(f" {65+i*256}" for i in range(16))),
         ]
         if disk:
             rows.append(("oxbow save bytes", "committed generation=2"))
@@ -50,7 +53,16 @@ def session(arch, image, harts, boot, *, disk=None, capture=None):
                 require(fs.read("bytes") == bytes(range(256))*16 and fs.read("empty") == b"",
                         "network payload and committed file differ")
         if capture:
-            require(capture.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "incomplete screen capture")
+            # The physical UART alone has the supervisor diagnostics.
+            # Replay every prompt and response up to the capture marker.
+            first, _, body = trace.partition(b"vesh> ")
+            body, marker, _ = body.rpartition(b"vesh> ")
+            require(marker, "missing final prompt")
+            login = b"".join(first.splitlines(keepends=True)[-5:])
+            text = SPLASH.read_bytes()+login+marker+body+marker
+            pixels = terminal_boot.render(arch, 4 | 2, text)
+            require(capture.read_bytes() == terminal_boot.png(pixels),
+                    "guest broker display and host renderer differ")
         print(f"{arch} network GET, origin denial, remap, four fragments and empty response passed")
 
 

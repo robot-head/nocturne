@@ -123,6 +123,17 @@ bin/nocturne build --display --archive build/nocturne-display.zip
 sh build/display/x86_64/boot.sh
 ```
 
+To [fetch one page](services/vesh/console/#one-origin-per-guest) into the
+guest frame, grant a single public HTTPS origin with `--net-origin` or a
+loopback service with `--local-origin`. The broker accepts GET requests
+for that origin only. The default guest has no NIC. With a local service
+that returns a body of up to 4096 bytes, try the following pipeline.
+
+```sh
+printf 'prism net-cap\nprism fetch "http://127.0.0.1:8000/"\nvscan star |>> vrel --count\n' |
+  bin/nocturne run riscv64 --local-origin http://127.0.0.1:8000
+```
+
 For a signed deployment, [package and boot a machine through
 Astral](astral/#booting-a-signed-machine). Its system profile pins the
 board, user programs, hart count, display and volume access.

@@ -101,12 +101,17 @@ def session_test(arch, image, harts):
     worker = b"vscan  [endpoint:reply]\n"
     replies = 0
 
-    def search(line, length, width, offsets):
+    def search(line, length, width, offsets, *, prefix=b"prism ", pipe=b""):
         nonlocal replies
-        # OPEN, DATA chunks, FINISH, then zero or more result chunks.
-        replies += 2 + (length + width + 6)//7 + (len(offsets) + 6)//7
-        body = f"matches={len(offsets)}" + "".join(f" {i}" for i in offsets) + "\n"
-        return b"prism vscan "+line+b"\n", body.encode("ascii")
+        # STREAM, pattern and text DATA chunks, FINISH.
+        replies += 2 + (length + width + 6)//7
+        if pipe.endswith(b"--count"):
+            body = '{"count":'+str(len(offsets))+"}\n"
+        else:
+            if pipe.endswith(b"--reverse"):
+                offsets = offsets[::-1]
+            body = f"matches={len(offsets)}" + "".join(f" {i}" for i in offsets) + "\n"
+        return prefix+b"vscan "+line+pipe+b"\n", body.encode("ascii")
 
     # Keep commands in one stream to exercise UART backpressure, quoting,
     # CRLF, cancellation, rejected input and transitions between mappings.
@@ -139,12 +144,20 @@ def session_test(arch, image, harts):
         (b"echo moonx\x7f\n", b"moon\n"),
         (b"frame put ababa\n", b"5 bytes written\n"),
         search(b"aba", 5, 3, [0, 2]),
+        search(b"aba", 5, 3, [0, 2], prefix=b"", pipe=b" |>> vrel --count"),
+        search(b"aba", 5, 3, [0, 2], pipe=b" |> vsort --reverse"),
+        (b"vscan a |~> vrel --count\n", b"unknown command or arguments\n"),
+        (b'vscan a |> "vrel" --count\n', b"unknown command or arguments\n"),
+        (b"vscan a |> vrel $flag\n", b"unknown command or arguments\n"),
+        (b"prism vscan a |> vrel --count extra\n", b"unknown command or arguments\n"),
         (b'frame put "a\\tb\\ta"\n', b"5 bytes written\n"),
         search(b'"\\t"', 5, 1, [1, 3]),
         (b'prism vscan ""\n', b"empty pattern\n"),
         (b"prism vscan $value\n", b"unknown command or arguments\n"),
         (b"frame put "+b"x"*150+b"\n", b"150 bytes written\n"),
         search(b"x", 150, 1, range(150)),
+        search(b"x", 150, 1, range(150), pipe=b" |>> vsort --reverse"),
+        search(b"xx", 150, 2, range(149), pipe=b" |> vrel --count"),
         (b"frame scrub\n", b"4096 bytes cleared\n"),
         (b"frame show\n", b"\n"),
         search(b"x", 0, 1, []),

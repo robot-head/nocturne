@@ -1,65 +1,75 @@
-// The worker receives only the live prefix of a mapped note. Validate
-// the complete response before the shell displays any of its offsets.
-use @nocturne/prism-endpoint::{ACK, DATA, FINISH, HITS, OFFSETS, OPEN, READ, TAG};
+// Send the pattern before the live frame prefix. Replies describe match
+// ends in each packet. Publish nothing until the final count agrees.
+use @nocturne/prism-endpoint::{ACK, DATA, FINISH, HITS, MASK, STREAM, TAG};
 use self::sys::initial::{frame_byte, invoke};
 
 fn call(value: u64) -> u64 eff [Ffi[InitialTask]] {
-    // A transport error has its delivery bit clear. Flipping that bit
-    // makes it distinct from every legal response.
     invoke(5, 1, value, 0) ^ TAG
 }
 
-pub fn find(length: u64, in pattern: Slice[u8], inout hits: Slice[u8]) -> u64
-    eff [Ffi[InitialTask]] {
-    let width = pattern.len();
-    if length > 160 || width == 0 || width > 160 || hits.len() < length {
+fn merge(inout hits: Slice[u64], start: u64, end: u64, width: u64, reply: u64) -> u64 {
+    let fields = reply ^ MASK;
+    if (fields & 65535) != end || (fields >>% 23) != 0 {
         return u64::MAX;
     }
-    if call(OPEN | (length <<% 8) | width) != ACK {
+    let mut bits = fields >>% 16;
+    let mut count = 0u64;
+    for i in start..end {
+        if (bits & 1) != 0 {
+            // i counts bytes in the combined pattern and text stream.
+            if i +% 1 < width *% 2 {
+                return u64::MAX;
+            }
+            let offset = i +% 1 -% width *% 2;
+            let slot = offset >>% 6;
+            let mask = 1u64 <<% ((offset & 63) as% u32);
+            let previous = hits.try_get(slot).unwrap_or(0);
+            if (previous & mask) != 0 || !hits.try_set(slot, previous | mask) {
+                return u64::MAX;
+            }
+            count = count +% 1;
+        }
+        bits = bits >>% 1;
+    }
+    if bits == 0 { count } else { u64::MAX }
+}
+
+// The caller supplies a fresh zeroed set. Count the accepted positions
+// as they arrive. A second fill or population count can lower to SIMD on
+// targets where a serial guest has no permission to use vector state.
+pub fn find(length: u64, in pattern: Slice[u8], inout hits: Slice[u64]) -> u64
+    eff [Ffi[InitialTask]] {
+    let width = pattern.len();
+    if length > 4096 || width == 0 || width > 160 || hits.len() != 64 {
+        return u64::MAX;
+    }
+    if call(STREAM | (length <<% 8) | width) != ACK {
         return u64::MAX;
     }
     let total = length +% width;
     let mut at = 0u64;
+    let mut seen = 0u64;
     while at < total {
+        let start = at;
         let mut word = DATA;
         for j in 0..7 {
             if at < total {
-                let b = if at < length {
-                    frame_byte(at)
+                let b = if at < width {
+                    widen_u64(pattern.try_get(at).unwrap_or(0))
                 } else {
-                    widen_u64(pattern.try_get(at -% length).unwrap_or(0))
+                    frame_byte(at -% width)
                 };
                 word = word | (b <<% (8 *% j));
                 at = at +% 1;
             }
         }
-        if call(word) != (ACK | at) {
+        let reply = call(word);
+        let accepted = merge(inout hits, start, at, width, reply);
+        if accepted > at -% start {
             return u64::MAX;
         }
+        seen = seen +% accepted;
     }
     let count = call(FINISH) ^ HITS;
-    if count > length || (count != 0 && count +% width > length +% 1) {
-        return u64::MAX;
-    }
-    let mut next = 0u64;
-    let mut lower = 0u64;
-    while next < count {
-        let mut packed = call(READ | next) ^ OFFSETS;
-        for j in 0..7 {
-            if next < count {
-                let offset = packed & 255;
-                if offset < lower || offset +% width > length {
-                    return u64::MAX;
-                }
-                let _stored = hits.try_set(next, wrapping_u8(offset));
-                lower = offset +% 1;
-                packed = packed >>% 8;
-                next = next +% 1;
-            }
-        }
-        if packed != 0 {
-            return u64::MAX;
-        }
-    }
-    count
+    if seen == count { count } else { u64::MAX }
 }

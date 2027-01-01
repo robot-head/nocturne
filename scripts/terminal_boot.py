@@ -80,7 +80,7 @@ def scripted(arch, args, fds, commands, path, prompt, retired):
     return trace
 
 
-def _render(arch, access, text):
+def render(arch, access, text):
     """Replay the serial bytes with the host target of the same Vesper package."""
     import local_library
     engine = local_library.load("vesperglass/terminal", "monitor", EXPORTS)
@@ -115,6 +115,6 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0):
     for index, captured in enumerate(frames):
         if index:
             text += rows[index]+prompt
-        require(captured == _render(arch, access, text), f"{arch} terminal pixels differ at step {index}")
+        require(captured == render(arch, access, text), f"{arch} terminal pixels differ at step {index}")
     print(f"{arch} guest and host terminal match on {len(frames)} full frames")
     return trace

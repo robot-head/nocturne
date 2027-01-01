@@ -25,9 +25,18 @@ class Renderer(unittest.TestCase):
     def feed(self, state, value):
         return self.engine.call("feed", self.frame, self.art, state, value)
 
+    def test_broker_grant(self):
+        for access in range(3):
+            self.assertEqual(self.engine.call("start", self.frame, self.art, 1, access), 1)
+            without = bytes(self.frame)
+            self.assertEqual(self.engine.call("start", self.frame, self.art, 1, access | 4), 1)
+            self.assertNotEqual(without[:41*4096], self.frame[:41*4096])
+            self.assertEqual(without[41*4096:], self.frame[41*4096:])
+            self.assertEqual(self.frame[18*4096+644*4:18*4096+645*4], self.frame[17*4096+24*4:17*4096+25*4])
+
     def test_geometry(self):
         before = self.frame[:]
-        for isa, mode in ((0, 0), (4, 0), (2, 3)):
+        for isa, mode in ((0, 0), (4, 0), (2, 3), (3, 7), (1, 8), (1, 2**64-1)):
             self.assertEqual(self.engine.call("start", self.frame, self.art, isa, mode), 0)
         for wrong in (self.art[:-1], self.art+b"\0"):
             self.assertEqual(self.engine.call("start", self.frame, wrong, 3, 2), 0)
@@ -77,11 +86,11 @@ class Renderer(unittest.TestCase):
 
     def test_replay_identity(self):
         self.assertEqual(sha256(self.art).hexdigest(), "f12371aef4c35707892b5d13735a137310e3dd0c04c9fd7d94c90283f6802e99")
-        frame = term._render("riscv64", 0, SPLASH.read_bytes())
+        frame = term.render("riscv64", 0, SPLASH.read_bytes())
         self.assertEqual(len(frame), 1024*512*3)
         self.assertEqual(frame[:3], b"\x11\x18\x21")
         for arch, mode in (("aarch64", 0), ("x86_64", 1), ("riscv64", 2)):
-            self.assertNotEqual(term._render(arch, mode, SPLASH.read_bytes()), frame)
+            self.assertNotEqual(term.render(arch, mode, SPLASH.read_bytes()), frame)
 
 
 class Output(unittest.TestCase):
