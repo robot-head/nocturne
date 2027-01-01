@@ -335,6 +335,19 @@ pub fn cycles_to_deadline_ns(cycles: u64, scale_q32: u64, slack_ns: u64) -> u64 
 }
 
 const SSTATUS_SIE: u64 = 2;
+const KEEP_EXCEPT_SIE: u64 = 0xfffffffffffffffd;
+
+// @verify ensures (result & 2) == 0
+// @verify ensures (result | 2) == (status | 2)
+fn clear_sie(status: u64) -> u64 {
+    status & KEEP_EXCEPT_SIE
+}
+
+// @verify ensures (result & 2) == (saved & 2)
+// @verify ensures (result | 2) == (status | 2)
+fn merge_sie(status: u64, saved: u64) -> u64 {
+    (status & KEEP_EXCEPT_SIE) | (saved & SSTATUS_SIE)
+}
 
 linear + pinned + lifo struct IrqGuard {
     saved_sstatus: u64,
@@ -342,14 +355,14 @@ linear + pinned + lifo struct IrqGuard {
 
 fn mask_irqs(inout status: u64) -> IrqGuard {
     let saved_sstatus = status;
-    status = status & ~SSTATUS_SIE;
+    status = clear_sie(status);
     IrqGuard { saved_sstatus }
 }
 
 // Restore only SIE. Trap handling can change unrelated status bits.
 fn restore_irqs(inout status: u64, sink guard: IrqGuard) {
     let IrqGuard { saved_sstatus } = guard;
-    status = (status & ~SSTATUS_SIE) | (saved_sstatus & SSTATUS_SIE);
+    status = merge_sie(status, saved_sstatus);
 }
 
 linear + pinned struct DeviceDoorbell {

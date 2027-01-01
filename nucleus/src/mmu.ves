@@ -62,11 +62,18 @@ pub fn page_aligned(vaddr: u64) -> bool {
     canonical(vaddr) && (vaddr & OFFSET_MASK) == 0
 }
 
+// @verify requires level <= 3
+// @verify ensures result >= 12
+// @verify ensures result <= 39
+fn level_shift(level: u64) -> u64 {
+    12 +% (level *% 9)
+}
+
 pub fn sv48_index(vaddr: u64, level: u64) -> Option[u64] {
     if level > 3 || !canonical(vaddr) {
         return Option::None;
     }
-    let shift = 12 +% (level *% 9);
+    let shift = level_shift(level);
     Option::Some(wrapping_shr_u64(vaddr, wrapping_u32(shift)) & 511)
 }
 
@@ -120,10 +127,13 @@ pub fn resident_bytes(in t: Table) -> u64 {
 
 // Two disjoint banks, with a bounded overflow bitmap for cycles. A failed
 // displacement never loses the evicted mapping.
+// @verify ensures result < 16
 fn bank_a(vpn: u64) -> u64 {
     (vpn ^ (vpn >>% 16) ^ (vpn >>% 32)) & 15
 }
 
+// @verify ensures result >= 16
+// @verify ensures result < 32
 fn bank_b(vpn: u64) -> u64 {
     16 | (((vpn *% 0x9e3779b97f4a7c15) >>% 60) & 15)
 }
@@ -269,6 +279,7 @@ fn walk_vpn(in t: Table, vpn: u64) -> u64 {
     }
 }
 
+// @verify ensures result < 68719476736
 fn vpn_of(vaddr: u64) -> u64 {
     (vaddr >>% 12) & VPN_MASK
 }

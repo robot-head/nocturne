@@ -170,8 +170,14 @@ pub fn sq_tail(in q: Ring) -> u32 {
     tail(in q.bell)
 }
 
+// @verify ensures result < 16
+// @verify ensures result < 4096
+fn submission_tail(serial: u32) -> u32 {
+    serial & 15
+}
+
 fn publish(inout q.{bell, serial}: Ring) -> bool {
-    let next_tail = widen_u32(q.serial) & 15;
+    let next_tail = submission_tail(widen_u32(q.serial));
     arm_hardware_queue(inout q.bell, next_tail)
         && take_tail(inout q.bell) == Option::Some(next_tail)
 }
