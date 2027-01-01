@@ -14,3 +14,7 @@ reject tests/negative/denorm_tuner.ves E0732
 test "$("$vesper" run tests/tuner)" = 42
 native_package tests/tuner
 echo "verified deterministic policy scoring, exploration and stale feedback rejection"
+check_package grafts/dispatch
+check_package tests/dispatch
+test "$("$vesper" run tests/dispatch)" = 42
+native_package tests/dispatch

@@ -1,0 +1,86 @@
+use @nocturne/grafts::policy::{Decision, Graft, Offer, resolve, schedule};
+use @nocturne/tuner::{controller, feedback, grant, mode};
+
+// An ABI result of zero always means refusal. The low byte encodes
+// index+1, the next byte records fallback and the upper bits carry errno.
+fn pack(d: Decision) -> u64 {
+    (d.index +% 1) | (if d.fallback { 256 } else { 0 }) | ((d.error as% u64) <<% 16)
+}
+
+// The tenant supplies an offer. The host supplies a separate, live lease.
+// Policy code can only propose indices in the tenant's eligibility mask.
+pub fn choose(slot: u64, in lease: Slice[u64], in request: Slice[u64]) -> u64 {
+    if slot > 3 || lease.len() != 4 || request.len() != 5 {
+        return 0;
+    }
+    let preference = lease.try_get(2).unwrap_or(2);
+    if preference > 1 {
+        return 0;
+    }
+    let g = Graft {
+        domain: lease.try_get(0).unwrap_or(0),
+        epoch: lease.try_get(1).unwrap_or(0),
+        mode: preference as% u8,
+        proposed: 0,
+        fuel: lease.try_get(3).unwrap_or(0),
+    };
+    let o = Offer {
+        domain: request.try_get(0).unwrap_or(0),
+        epoch: request.try_get(1).unwrap_or(0),
+        eligible: request.try_get(2).unwrap_or(0),
+        baseline: request.try_get(3).unwrap_or(64),
+        ranked: request.try_get(4).unwrap_or(64),
+    };
+    if slot == 0 || slot == 3 {
+        return match schedule(g, o) {
+            Option::Some(d) => pack(d),
+            Option::None => 0,
+        };
+    }
+    match resolve(g, o, o) {
+        Option::Some((cache, fault)) => if slot == 1 { pack(cache) } else { pack(fault) },
+        Option::None => 0,
+    }
+}
+
+// Replay up to 64 trusted observation windows. Each row records the
+// chosen mode, hits and tail latency. Dropped/fallback decisions do not
+// contribute feedback. Reject a trace from a different controller.
+pub fn train(domain: u64, in history: Slice[u64]) -> u64 {
+    if history.len() > 192 || history.len() % 3 != 0 {
+        return 0;
+    }
+    let mut t = match controller(domain, 2.0) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 0;
+        },
+    };
+    let mut i = 0u64;
+    while i < history.len() {
+        let o = Offer { domain, epoch: i / 3 +% 1, eligible: 3, baseline: 0, ranked: 1 };
+        let g = match grant(in t, o, 1) {
+            Option::Some(v) => v,
+            Option::None => {
+                return 0;
+            },
+        };
+        let d = match schedule(g, o) {
+            Option::Some(v) => v,
+            Option::None => {
+                return 0;
+            },
+        };
+        let hits = history.try_get(i +% 1).unwrap_or(0);
+        let latency = history.try_get(i +% 2).unwrap_or(0);
+        if history.try_get(i) != Option::Some(d.index)
+            || hits > 0xffffffff
+            || latency > 0xffffffff
+            || !feedback(inout t, g, d, nearest_f64(hits), nearest_f64(latency))
+        {
+            return 0;
+        }
+        i = i +% 3;
+    }
+    (mode(in t) as% u64) +% 1
+}

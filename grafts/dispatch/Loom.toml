@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/dispatch"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/grafts" = { version = "^0.1", path = ".." }
+"@nocturne/tuner" = { version = "^0.1", path = "../tuner" }

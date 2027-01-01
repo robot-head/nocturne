@@ -1,0 +1,42 @@
+use @nocturne/dispatch::{choose, train};
+
+fn dispatch() -> bool {
+    let valid = [7u64, 12, 1, 2];
+    let stale = [7u64, 11, 1, 2];
+    let wrong = [8u64, 12, 1, 2];
+    let limited = [7u64, 12, 1, 1];
+    let both = [7u64, 12, 3, 0, 1];
+    let masked = [7u64, 12, 1, 0, 1];
+    let void = [7u64, 12, 0, 0, 1];
+    for i in 0..4 {
+        if choose(i, in valid[0..4], in both[0..5]) != 2
+            || choose(i, in valid[0..4], in void[0..5]) != 0
+            || choose(i, in stale[0..4], in both[0..5]) != 0x740101
+            || choose(i, in wrong[0..4], in both[0..5]) != 0xd0101
+            || choose(i, in valid[0..4], in masked[0..5]) != 0x160101
+        {
+            return false;
+        }
+    }
+    choose(4, in valid[0..4], in both[0..5]) == 0
+        && choose(1, in limited[0..4], in both[0..5]) == 2
+        && choose(2, in limited[0..4], in both[0..5]) == 0xb0101
+}
+
+pub fn main() -> u64 {
+    let first = [0u64, 0, 800];
+    let learn = [0u64, 0, 800, 1, 640, 20];
+    let avoid = [0u64, 100, 20, 1, 0, 3000];
+    let invalid = [1u64, 0, 800];
+    if dispatch()
+        && train(7, in first[0..3]) == 2
+        && train(7, in learn[0..6]) == 2
+        && train(7, in avoid[0..6]) == 1
+        && train(0, in first[0..3]) == 0
+        && train(7, in invalid[0..3]) == 0
+    {
+        42
+    } else {
+        0
+    }
+}
