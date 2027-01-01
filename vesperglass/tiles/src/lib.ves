@@ -1,0 +1,118 @@
+// Q24.8 coordinates, biased by 2^31. One row bounds a complete path,
+// including all control points and the stroke radius. Never discard a
+// single segment of a path whose winding contributes inside the viewport.
+use @nocturne/prism-columns::select;
+
+const BIAS: u64 = 0x80000000;
+const LOW: u64 = 0xffffffff;
+const MAX: u64 = 16384;
+const ABOVE: u64 = 2;
+const BELOW: u64 = 4;
+const WIDTH: u64 = 16;
+const STRIDE: u64 = 7;
+const TILE: u64 = 112;
+
+tiled(16) copy struct VelloPathTile {
+    hot bbox_packed_xy: u64,
+    hot limit_packed_xy: u64,
+    hot backdrop_winding: i64,
+    cold command_range: u64,
+    cold paint_shader_id: u64,
+}
+
+fn field(in descriptors: Slice[u64], i: u64) -> u64 {
+    descriptors.try_get(i).unwrap_or(u64::MAX)
+}
+
+// Each donor contributes a half-open command range and its conservative
+// bounding box. A later path must begin after the entire preceding one.
+pub fn pack(in descriptors: Slice[u64], inout tiles: Slice[u64]) -> u64 {
+    let n = descriptors.len() / STRIDE;
+    if n == 0
+        || n > MAX
+        || descriptors.len() % STRIDE != 0
+        || tiles.len() != ((n +% 15) / WIDTH) *% TILE
+    {
+        return 0;
+    }
+    let mut rows = TiledSeq::new[VelloPathTile]();
+    let mut previous = 0u64;
+    for i in 0..n {
+        let offset = i *% STRIDE;
+        let x = field(in descriptors, offset);
+        let y = field(in descriptors, offset +% 1);
+        let right = field(in descriptors, offset +% 2);
+        let bottom = field(in descriptors, offset +% 3);
+        let start = field(in descriptors, offset +% 4);
+        let end = field(in descriptors, offset +% 5);
+        let paint = field(in descriptors, offset +% 6);
+        if x >= right
+            || y >= bottom
+            || right > LOW
+            || bottom > LOW
+            || start < previous
+            || start >= end
+            || end > MAX
+        {
+            return 0;
+        }
+        rows.push(VelloPathTile {
+            bbox_packed_xy: x | (y <<% 32),
+            limit_packed_xy: right | (bottom <<% 32),
+            backdrop_winding: 0,
+            command_range: start | (end <<% 32),
+            paint_shader_id: paint,
+        });
+        previous = end;
+    }
+    for i in 0..rows.len() {
+        let at = (i / WIDTH) *% TILE +% (i % WIDTH);
+        let lower = rows.col_get[@bbox_packed_xy](i);
+        let upper = rows.col_get[@limit_packed_xy](i);
+        let _a = tiles.try_set(at, lower & LOW);
+        let _b = tiles.try_set(at +% WIDTH, lower >>% 32);
+        let _c = tiles.try_set(at +% 32, upper & LOW);
+        let _d = tiles.try_set(at +% 48, upper >>% 32);
+        let _e = tiles.try_set(at +% 64, rows.col_get[@command_range](i));
+        let _f = tiles.try_set(at +% 80, rows.col_get[@paint_shader_id](i));
+        let _g = tiles.try_set(at +% 96, rows.col_get[@backdrop_winding](i) as% u64);
+    }
+    n
+}
+
+// An exclusive prefix and a visibility mask per AoSoA tile. select()
+// dispatches on Isa[P] and applies the tail mask at the actual lane width.
+pub fn cull(
+    in tiles: Slice[u64],
+    n: u64,
+    width: u64,
+    height: u64,
+    inout spans: Slice[u64],
+) -> u64 {
+    if width == 0
+        || height == 0
+        || width > MAX
+        || height > MAX
+        || n == 0
+        || n > MAX
+        || spans.len() != (n +% 15) / WIDTH
+        || tiles.len() != spans.len() *% TILE
+    {
+        return 0;
+    }
+    let right = BIAS +% (width <<% 8);
+    let bottom = BIAS +% (height <<% 8);
+    let mut prefix = 0u64;
+    for tile in 0..spans.len() {
+        let at = tile *% TILE;
+        let tail = n -% (tile *% WIDTH);
+        let count = if tail < WIDTH { tail } else { WIDTH };
+        let mask = select(in tiles, at, count, BELOW, right)
+            & select(in tiles, at +% 16, count, BELOW, bottom)
+            & select(in tiles, at +% 32, count, ABOVE, BIAS)
+            & select(in tiles, at +% 48, count, ABOVE, BIAS);
+        let _ok = spans.try_set(tile, (prefix <<% 16) | mask);
+        prefix = prefix +% widen_u64(count_ones_u64(mask));
+    }
+    prefix +% 1
+}

@@ -22,3 +22,7 @@ check_package vesperglass/swap
 replay_package tests/swap
 check_package vesperglass/kms
 python3 scripts/test_display.py
+check_package vesperglass/tiles
+check_package tests/tiles
+native_package tests/tiles
+python3 scripts/test_glass_tiles.py
