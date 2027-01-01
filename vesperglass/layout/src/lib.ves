@@ -1,0 +1,118 @@
+// The compositor submits a single topologically ordered transaction.
+// Each row is (client, host, parent+1 or root=0, z, x, y, w, h). Changes
+// stay private until every donor has linked its layer successfully.
+use @nocturne/vesperglass::{Key, Rect, Scene, abandon, donate, hit, link, lookup, open, pair, root};
+
+const STRIDE: u64 = 8;
+const LIMIT: u64 = 32;
+
+fn field(in rows: Slice[u64], offset: u64) -> u64 {
+    rows.try_get(offset).unwrap_or(0)
+}
+
+fn attach(inout s: Scene, in keys: [Key; 32], in rows: Slice[u64], index: u64) -> Option[Key] {
+    let start = index *% STRIDE;
+    let owner = field(in rows, start);
+    let host = field(in rows, start +% 1);
+    let reference = field(in rows, start +% 2);
+    let z = field(in rows, start +% 3);
+    if reference > index || owner == 1 || !donate(inout s, owner, index) {
+        return Option::None;
+    }
+    let parent = if reference == 0 {
+        root(in s)
+    } else {
+        keys[(reference -% 1) & 31]
+    };
+    let ticket = match pair(inout s, owner, index, host, parent) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let local = Rect {
+        x: field(in rows, start +% 4),
+        y: field(in rows, start +% 5),
+        w: field(in rows, start +% 6),
+        h: field(in rows, start +% 7),
+    };
+    match link(inout s, sink ticket, local, z) {
+        Result::Ok(v) => Option::Some(v),
+        Result::Err(rejected) => {
+            let _ = abandon(inout s, sink rejected);
+            Option::None
+        },
+    }
+}
+
+// Return the checked rows in ascending paint order. The hit is based on
+// the same transaction, including the last pixel of every half-open edge.
+pub fn compose(
+    width: u64,
+    height: u64,
+    x: u64,
+    y: u64,
+    in layers: Slice[u64],
+    inout packed: Slice[u64],
+) -> u64 {
+    let n = layers.len() / STRIDE;
+    if n > LIMIT || layers.len() % STRIDE != 0 || packed.len() != layers.len() +% 1 {
+        return 0;
+    }
+    let mut s = match open(1, 1, width, height) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 0;
+        },
+    };
+    let blank = root(in s);
+    let mut keys = [blank; 32];
+    let mut order = [0u64; 32];
+    for i in 0..n {
+        let key = match attach(inout s, in keys, in layers, i) {
+            Option::Some(v) => v,
+            Option::None => {
+                return 0;
+            },
+        };
+        keys[i & 31] = key;
+        match lookup(in s, key) {
+            Option::Some(row) => {
+                order[i & 31] = row.order;
+            },
+            Option::None => {
+                return 0;
+            },
+        }
+    }
+    let selected = match hit(in s, x, y) {
+        Option::Some(row) => row.key.slot +% 1,
+        Option::None => 0,
+    };
+    let _ = packed.try_set(0, selected);
+    for i in 0..n {
+        let layer = match lookup(in s, keys[i & 31]) {
+            Option::Some(row) => row,
+            Option::None => {
+                return 0;
+            },
+        };
+        let mut rank = 0u64;
+        for j in 0..n {
+            if order[j & 31] < layer.order {
+                rank = rank +% 1;
+            }
+        }
+        let r = layer.bounds;
+        let first = 1 +% rank *% STRIDE;
+        let _slot = packed.try_set(first, layer.key.slot);
+        let _actor = packed.try_set(first +% 1, layer.owner);
+        let _level = packed.try_set(first +% 2, layer.depth);
+        let _order = packed.try_set(first +% 3, layer.order);
+        let _x = packed.try_set(first +% 4, r.x);
+        let _y = packed.try_set(first +% 5, r.y);
+        let _w = packed.try_set(first +% 6, r.w);
+        let _h = packed.try_set(first +% 7, r.h);
+    }
+    n +% 1
+}

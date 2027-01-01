@@ -1,0 +1,37 @@
+use @nocturne/layout::compose;
+
+pub fn main() -> u64 {
+    let mut rows = [
+        10u64, 1, 0, 3, 40, 30, 40, 50,
+        12, 1, 0, 1, 0, 0, 100, 90,
+        13, 12, 2, 255, 35, 27, 60, 62,
+    ];
+    let mut canvas = [0u64; 25];
+    if compose(100, 90, 40, 30, in rows[0..24], inout canvas[0..25]) != 4
+        || canvas[0] != 1
+        || canvas[1] != 1
+        || canvas[9] != 2
+        || canvas[10] != 13
+        || canvas[11] != 2
+        || canvas[17] != 0
+        || canvas[18] != 10
+    {
+        return 1;
+    }
+    if compose(100, 90, 39, 30, in rows[0..24], inout canvas[0..25]) != 4 || canvas[0] != 3 {
+        return 2;
+    }
+    rows[17] = 1;
+    if compose(100, 90, 10, 2, in rows[0..24], inout canvas[0..25]) != 0 || canvas[0] != 3 {
+        return 3;
+    }
+    rows[17] = 12;
+    rows[18] = 3;
+    if compose(100, 90, 1, 1, in rows[0..24], inout canvas[0..25]) != 0
+        || compose(100, 90, 1, 1, in rows[0..8], inout canvas[0..25]) != 0
+        || compose(100, 90, 1, 1, in rows[0..7], inout canvas[0..8]) != 0
+    {
+        return 4;
+    }
+    42
+}
