@@ -73,6 +73,7 @@ def sysinfo(wallet, *, machine=False, **context):
 
 
 def add_grants(parser):
+    parser.add_argument("--store", metavar="DIR", help="delegate an initialized Astral store")
     parser.add_argument("--vault", metavar="DIR", help="delegate a private Vault directory")
     parser.add_argument("--admin", action="store_true", help="allow narrowing the session wallet")
     parser.add_argument("--sys", action="store_true", help="inspect this session's task ledger")
@@ -86,6 +87,8 @@ def add_grants(parser):
 @contextmanager
 def open_wallet(args):
     services = Right(0)
+    if getattr(args, "store", None):
+        services |= Right.STORE
     if getattr(args, "vault", None):
         services |= Right.KEY
     if getattr(args, "admin", False):

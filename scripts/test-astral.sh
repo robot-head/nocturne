@@ -31,3 +31,4 @@ python3 scripts/test_vpkg.py
 python3 scripts/test_astral_manifest.py
 python3 scripts/test_shards.py
 python3 scripts/test_astral_store.py
+python3 scripts/test_astral_cli.py

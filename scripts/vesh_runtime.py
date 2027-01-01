@@ -517,6 +517,8 @@ class Runtime:
             return Stream.raw(self.history.render() if self.history else b"")
         if name == "sysinfo":
             context = self.services.facts() if self.services else {}
+            if not self.wallet.rights & Right.STORE:
+                context.pop("packages", None)
             return Stream.raw(sysinfo(self.wallet, machine=args["json"], shell=self.shell,
                                       tools=TOOLS, **context))
         if name in ("walk", "lsd"):

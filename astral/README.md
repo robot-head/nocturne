@@ -24,3 +24,84 @@ Arm considers each aligned instruction and uses the encoding of
 reserved encodings. x86 checks the entire byte stream, including unaligned
 positions, and conservatively rejects extended-state restore groups.
 RISC-V relies on machine-mode PMP and checks halfword alignment.
+
+## Signed generations
+
+The host adapter uses the same Vesper Castore, Oxbow and profile routines as
+the executable tests. It needs the Vesper source checkout, a native compiler,
+Lean 4.37.1 and the host dependencies documented in the repository. Run the
+commands below from the root of a built checkout in a fresh working directory
+or change `demo` to an unused path.
+
+```sh
+mkdir -m 700 demo demo/keys demo/source
+bin/prism --vault demo/keys vault --action=create --key=builder
+bin/prism --vault demo/keys vault --action=public --key=builder > demo/builder.npb
+bin/astral init demo/store --publisher demo/builder.npb
+cat > demo/source/Loom.toml <<'MANIFEST'
+[package]
+name = "@os/welcome"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[astral]
+kind = "data"
+MANIFEST
+echo 'format = 1' > demo/source/Loom.lock
+echo 'welcome' > demo/source/motd
+bin/astral pack --source demo/source --vault demo/keys --key builder > demo/welcome.vpkg
+bin/prism --store demo/store astral import < demo/welcome.vpkg
+bin/prism --store demo/store try preview 1
+bin/vesh --store demo/store -c 'astral [@store=astral] switch 1'
+bin/prism --store demo/store astral verify
+```
+
+The host vault holds unencrypted private seeds. Keep the owner-only key
+directory outside all package source trees. The store gets public bundles
+only. Use `--allow NAME` at provisioning to grant each required ceiling bit.
+The default policy is empty. Supplying an archive on stdin to `pack` avoids
+granting the packer a source directory. No package hook or script runs on
+import or activation.
+
+`astral list`, `status`, `inspect`, `closure` and `verify` return JSON.
+Select by positive catalogue number or full lowercase BLAKE3 root. Staging
+stores compressed 4 KiB records in immutable Oxbow shards, pins the signed
+index and publishes the catalogue pointer last. A repeated realisation with
+a different provenance stamp reuses the same row. A process interruption can
+leave unreferenced extents. The next import can reuse those records. The
+ledger holds at most 4,096 distinct roots. The active and previous pointers
+for a profile change together in one Oxbow transaction. After switching to a
+second generation, use `bin/prism --store demo/store astral rollback` to return
+to the previous one. This selects a profile in the specified ledger. It
+does not change the host bootloader.
+
+### Dependencies
+
+Each parent lists the requested version and explicit grant in its manifest
+and the exact version and root in the lock. Every edge must attenuate
+authority. For example, an optional input can be pruned by omitting it from
+`[astral].features`. Only an empty-capability stub for the named interface
+then remains. Include a lock entry exactly when the dependency is enabled.
+
+```toml
+# Loom.toml
+[dependencies."@os/codec"]
+version = "^0.1"
+grant = ["Isa"]
+optional = true
+interface = "Codec"
+```
+
+```toml
+# Loom.lock, with the installed root substituted
+[dependencies."@os/codec"]
+version = "0.1.2"
+root = "<64 lowercase hex digits>"
+```
+
+The resolver refuses shadowed names, cycles, unreachable rows and stale
+pins. [The Lean checker](../proofs/Astral.lean) and [its Vesper
+counterpart](calculus/src/lib.ves) must both accept the same ordered graph.
+The correspondence between the host's extracted graph and the source
+metadata remains part of the trusted adapter.

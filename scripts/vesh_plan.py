@@ -203,6 +203,20 @@ def tool_shape(name, args, source, at):
     if name in FILES:
         return START, (DIR_ROWS if name in ("walk", "lsd") else
                        COPY if name in ("cp-ref", "xmv") else REMOVED)
+    if name == "astral":
+        action = args["arg_action"]
+        no_target = {"status", "list", "import", "rollback"}
+        if (action not in no_target | {"inspect", "switch", "verify", "closure"}
+                or action in no_target and "arg_target" in args
+                or action == "switch" and "arg_target" not in args):
+            raise CliDiag("E_FLAG", at, "invalid store command or target")
+        return (RAW if action == "import" else START), BYTES
+    if name == "try":
+        action = args["arg_action"]
+        if (action not in {"preview", "list", "diff", "commit", "discard"}
+                or (action != "list") != ("arg_layer" in args)):
+            raise CliDiag("E_FLAG", at, "expected a named layer or generation")
+        return START, BYTES
     if name == "archive":
         if "name" in args and (args.get("unpack") or "tree" in args):
             raise CliDiag("E_FLAG", at, "a name is only needed when packing one file")
@@ -393,6 +407,8 @@ class Compiler:
                 wallet, destination = self._project(tool, grants, args, env, direct)
             except PermissionError:
                 raise CliDiag("E_CAP_DENIED", at, "missing or excessive stage grant") from None
+            if source is None and name == "astral" and args["arg_action"] == "import":
+                source = BYTES
             if (source is None and (tool.in_row == "Bytes" or name == "vwire")
                     and (name != "archive" or "tree" not in args or args.get("unpack"))
                     and (name != "vault" or args["action"] in NEED_INPUT)):
