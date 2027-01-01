@@ -1,0 +1,82 @@
+// Fixed admission obligations. No package-supplied solver, proof callback,
+// site number, budget or substitution environment is executed here.
+use @vesper/rewrite-cert::{
+    RegionProof,
+    Request,
+    RewriteStepWire,
+    encode_chain,
+    verify_rewrite_certificate_chain,
+};
+use @vesper/sundance::refine::{admits, check, default_limits, functions};
+use @vesper/sundance::terms::{KIND_UNSIGNED, Op, binary, constant, context, fresh};
+
+const PAGE: u64 = 4096;
+const MAX_CERT: u64 = 128;
+
+// A device may present any mask x to a package. The projection for every
+// such x must be unchanged by attenuating it to the installation ceiling.
+// Sundance's VALID verdict requires replaying the bitvector refutation.
+fn attenuated(requested: u64, ceiling: u64) -> Option[bool] {
+    let mut c = context(64)?;
+    let input = fresh(inout c, KIND_UNSIGNED, 64)?;
+    let grant = constant(in c, KIND_UNSIGNED, 64, requested)?;
+    let limit = constant(in c, KIND_UNSIGNED, 64, ceiling)?;
+    let proposed = binary(inout c, Op::TermBitAnd, in input, in grant)?;
+    let confined = binary(inout c, Op::TermBitAnd, in proposed, in limit)?;
+    let goal = binary(inout c, Op::TermEq, in proposed, in confined)?;
+    let fs = functions();
+    let limits = default_limits();
+    let decision = check(inout c, in fs, in goal, in limits);
+    Option::Some(admits(in decision))
+}
+
+// Site 1 is the single 4096-byte allocation in the fault region. Site 2
+// is the linear fault continuation with a domain and epoch. These are
+// interface obligations, separate from machine-code validation.
+fn obligations() -> Option[ChunkSeq[u8]] {
+    let mut requests = ChunkSeq::new[Request]();
+    requests.push(Request { size: PAGE, alignment: 1 });
+    let page = RegionProof { base: 0, used: 0, capacity: PAGE, grade: PAGE, requests };
+    let mut steps = ChunkSeq::new[RewriteStepWire]();
+    steps.push(RewriteStepWire::WireAllocate(1, sink page));
+    steps.push(RewriteStepWire::WireTailFuse(2, true, 2));
+    match encode_chain(in steps) {
+        Result::Ok(bytes) => Option::Some(sink bytes),
+        Result::Err(_) => Option::None,
+    }
+}
+
+pub fn issue(inout dst: Slice[u8]) -> u64 {
+    let Option::Some(bytes) = obligations() else {
+        return 0;
+    };
+    let n = bytes.len();
+    if n > MAX_CERT || n > dst.len() {
+        return 0;
+    }
+    for i in 0..n {
+        let _written = dst.try_set(i, bytes.try_get(i).unwrap_or(0));
+    }
+    n
+}
+
+pub fn admit(in cert: Slice[u8], requested: u64, ceiling: u64) -> u64 {
+    if cert.is_empty() || cert.len() > MAX_CERT {
+        return 0;
+    }
+    if let Result::Err(_) = verify_rewrite_certificate_chain(in cert) {
+        return 0;
+    }
+    // A valid chain about another program or other sites is insufficient.
+    let Option::Some(expected) = obligations() else {
+        return 0;
+    };
+    if !expected.as_slice().eq(in cert) {
+        return 0;
+    }
+    if attenuated(requested, ceiling) == Option::Some(true) {
+        1
+    } else {
+        0
+    }
+}

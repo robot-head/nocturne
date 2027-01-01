@@ -40,3 +40,7 @@ check_package astral/copier
 check_package astral/pager
 replay_package tests/pager
 python3 scripts/test_astral_pager.py
+check_package astral/receipt
+check_package tests/receipt
+native_package tests/receipt
+python3 scripts/test_astral_receipt.py

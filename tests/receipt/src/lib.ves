@@ -1,0 +1,19 @@
+use @nocturne/receipt::{admit, issue};
+
+pub fn main() -> u64 {
+    let mut cert = [0u8; 128];
+    let n = issue(inout cert[0..128]);
+    if n == 0 || n > 128 || cert[4] != 2 || issue(inout cert[0..1]) != 0 {
+        return 1;
+    }
+    if admit(in cert[0..n], 0x8000000000000011, 0x8000000000000031) != 1
+        || admit(in cert[0..n], 0x8000000000000011, 0x31) != 0
+    {
+        return 2;
+    }
+    cert[8] = cert[8] ^ 8;
+    if admit(in cert[0..n], 1, 1) != 0 {
+        return 3;
+    }
+    42
+}
