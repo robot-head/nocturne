@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/realisation-tests"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+
+[dependencies]
+"@nocturne/realisation" = { version = "^0.1", path = "../../astral/realisation" }
+"@nocturne/profile" = { version = "^0.1", path = "../../astral/profile" }

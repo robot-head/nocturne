@@ -68,3 +68,17 @@ check_impl_package() {
     }
     python3 scripts/check_impls.py "$1" "$scratch/mirror.json" "$impl_copy" --confirm
 }
+
+# Vesper package lint currently tries to open the synthetic $holes.ves
+# module when a dependency uses destination-passing syntax. Typecheck the
+# entire package and require a complete, clean report for every source.
+check_hole_package() {
+    "$vesper" check "$1" --json
+    find "$1/src" -type f -name '*.ves' -print > "$scratch/hole-files"
+    test -s "$scratch/hole-files"
+    while IFS= read -r file; do
+        "$vesper" lint "$file" --json > "$scratch/hole-lint.json"
+        python3 scripts/check_lint.py "$file" "$scratch/hole-lint.json"
+    done < "$scratch/hole-files"
+    echo "checked and linted all source files in $1"
+}

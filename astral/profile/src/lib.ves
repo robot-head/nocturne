@@ -1,0 +1,25 @@
+// Generation numbers address immutable, full-width roots in one store.
+// Zero denotes the initial empty profile only.
+pub copy struct GenNode {
+    pub current: u64,
+    pub previous: u64,
+    pub epoch: u64,
+}
+
+@fip
+pub fn step(row: GenNode, selected: u64) -> GenNode eff [] {
+    if selected == 0 || row.epoch == u64::MAX || selected == row.current {
+        row
+    } else {
+        GenNode { current: selected, previous: row.current, epoch: row.epoch +% 1 }
+    }
+}
+
+// The live handler consumes the unique cell. A rollback supplies the
+// previous generation as the target of the very same operation.
+@fip
+pub fn rotate(sink head: Box[GenNode], selected: u64) -> Box[GenNode] eff [] {
+    let (prior, slot) = unbox(sink head);
+    let next = step(prior, selected);
+    reuse_hole(sink slot, |sink d| fill_leaf(sink d, next))
+}

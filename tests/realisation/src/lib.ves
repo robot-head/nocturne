@@ -1,0 +1,38 @@
+use @nocturne/profile::{GenNode, rotate};
+use @nocturne/realisation::{cutoff, satisfies, transition};
+
+fn main() -> i64 {
+    let a: [u64; 6] = [1, 2, 3, 4, 5, 123];
+    let mut b: [u64; 6] = [1, 2, 3, 4, 5, 999];
+    if cutoff(in a[0..6], in b[0..6]) != 1 || satisfies(7, 5) != 1 || satisfies(4, 5) != 0 {
+        return 1;
+    }
+    b[4] = 4;
+    if cutoff(in a[0..6], in b[0..6]) != 0 {
+        return 2;
+    }
+    b[4] = 5;
+    b[3] = 5;
+    if cutoff(in a[0..6], in b[0..6]) != 0 {
+        return 3;
+    }
+    let mut row = [0u64; 3];
+    if transition(inout row[0..3], 0, 20) != 1
+        || transition(inout row[0..3], 1, 21) != 2
+        || transition(inout row[0..3], 1, 20) != 0
+        || row[1] != 20
+        || transition(inout row[0..3], 2, 20) != 3
+        || row[1] != 21
+        || transition(inout row[0..3], 3, 20) != 3
+    {
+        return 4;
+    }
+    let head = Box::new(GenNode { current: 20, previous: 0, epoch: 1 });
+    let activated = rotate(sink head, 21);
+    let Box(last) = rotate(sink activated, 20);
+    if last.current == row[0] && last.previous == row[1] && last.epoch == row[2] {
+        42
+    } else {
+        5
+    }
+}

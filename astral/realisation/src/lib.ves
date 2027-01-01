@@ -1,0 +1,48 @@
+// Word-level observers of contracts/realisation.ves. The six-word
+// derivation trace ends in an unobserved host timestamp.
+use @nocturne/profile::{GenNode, step};
+
+pub fn cutoff(in x: Slice[u64], in y: Slice[u64]) -> u64 eff [] {
+    if x.len() != 6 || y.len() != 6 {
+        return 0;
+    }
+    let mut changed = 0u64;
+    for i in 0..5 {
+        changed = changed | (x.try_get(i).unwrap_or(0) ^ y.try_get(i).unwrap_or(0));
+    }
+    if changed == 0 { 1 } else { 0 }
+}
+
+pub fn satisfies(ceiling: u64, required: u64) -> u64 eff [] {
+    if (required & ~ceiling) == 0 { 1 } else { 0 }
+}
+
+// Compare-and-swap on a private draft of the three-word profile.
+// Publication is a single Oxbow root transition at the expected epoch.
+pub fn transition(inout row: Slice[u64], expected: u64, selected: u64) -> u64 eff [] {
+    let prior = GenNode {
+        current: row.try_get(0).unwrap_or(0),
+        previous: row.try_get(1).unwrap_or(0),
+        epoch: row.try_get(2).unwrap_or(0),
+    };
+    if row.len() != 3
+        || expected != prior.epoch
+        || selected == 0
+        || (prior.epoch == 0) != (prior.current == 0)
+        || (prior.epoch <= 1) != (prior.previous == 0)
+        || (prior.previous != 0 && prior.previous == prior.current)
+    {
+        return 0;
+    }
+    if selected == prior.current {
+        return prior.epoch;
+    }
+    let next = step(prior, selected);
+    if next.current != selected {
+        return 0;
+    }
+    let _head = row.try_set(0, next.current);
+    let _back = row.try_set(1, next.previous);
+    let _epoch = row.try_set(2, next.epoch);
+    next.epoch
+}

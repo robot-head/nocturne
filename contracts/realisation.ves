@@ -1,0 +1,76 @@
+// Semantic output identity has all 256 digest bits and the entire CBOM.
+// Provenance is recorded but deliberately absent from all observations.
+copy struct DerivationTrace {
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+    ceiling: u64,
+    stamp: u64,
+}
+
+fn same_merkle_and_cbom(in x: DerivationTrace, in y: DerivationTrace) -> bool {
+    x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d && x.ceiling == y.ceiling
+}
+
+pub copy quotient VerifiedRealisation = repr DerivationTrace modulo same_merkle_and_cbom {
+    @respects pub fn from_words(
+        a: u64,
+        b: u64,
+        c: u64,
+        d: u64,
+        ceiling: u64,
+        stamp: u64,
+    ) -> VerifiedRealisation {
+        VerifiedRealisation { repr: DerivationTrace { a, b, c, d, ceiling, stamp } }
+    }
+
+    @respects pub fn first(in self) -> u64 {
+        self.repr.a
+    }
+
+    @respects pub fn second(in self) -> u64 {
+        self.repr.b
+    }
+
+    @respects pub fn third(in self) -> u64 {
+        self.repr.c
+    }
+
+    @respects pub fn fourth(in self) -> u64 {
+        self.repr.d
+    }
+
+    @respects pub fn cbom(in self) -> u64 {
+        self.repr.ceiling
+    }
+
+    @respects pub fn allowed(in self, ceiling: u64) -> bool {
+        (self.repr.ceiling & ~ceiling) == 0
+    }
+}
+
+pub fn reusable(in x: VerifiedRealisation, in y: VerifiedRealisation) -> bool {
+    x.first() == y.first()
+        && x.second() == y.second()
+        && x.third() == y.third()
+        && x.fourth() == y.fourth()
+        && x.cbom() == y.cbom()
+}
+
+fn main() -> i64 {
+    let a = VerifiedRealisation::from_words(1, 2, 3, 4, 5, 123);
+    let b = VerifiedRealisation::from_words(1, 2, 3, 4, 5, 999);
+    let c = VerifiedRealisation::from_words(1, 2, 3, 4, 4, 123);
+    let d = VerifiedRealisation::from_words(1, 2, 3, 5, 5, 123);
+    if reusable(in a, in b)
+        && !reusable(in a, in c)
+        && !reusable(in a, in d)
+        && a.allowed(7)
+        && !a.allowed(4)
+    {
+        42
+    } else {
+        1
+    }
+}

@@ -8,3 +8,16 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package astral
 replay_package tests/admission
+"$vesper" check contracts/realisation.ves --json
+test "$("$vesper" run contracts/realisation.ves)" = 42
+sed 's/self.repr.a$/self.repr.stamp/' contracts/realisation.ves > "$scratch/provenance.ves"
+if "$vesper" check "$scratch/provenance.ves" > "$scratch/provenance.log" 2>&1; then
+    echo "accepted a non-congruent provenance observer" >&2
+    exit 1
+fi
+grep -q E1598 "$scratch/provenance.log"
+check_hole_package astral/profile
+check_hole_package astral/realisation
+check_hole_package tests/realisation
+execute_package tests/realisation
+python3 scripts/test_astral_profile.py
