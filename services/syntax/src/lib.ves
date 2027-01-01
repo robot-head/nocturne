@@ -230,3 +230,507 @@ pub fn scan(in raw: Slice[u8], inout records: Slice[u8]) -> u64 {
     }
     count
 }
+
+// Syntax tree in preorder. Each 16-byte node records tag, first token,
+// token limit and subtree limit. A consumer can skip a whole subtree
+// in one step without re-tokenizing interpolated data.
+copy struct Cursor {
+    pos: u64,
+    length: u64,
+    nodes: u64,
+    failed: bool,
+}
+
+const SCRIPT: u32 = 100;
+const LET: u32 = 101;
+const SPAWN: u32 = 102;
+const TRY: u32 = 103;
+const PIPE: u32 = 104;
+const COMMAND: u32 = 105;
+const FORK: u32 = 106;
+const BRANCH: u32 = 107;
+const GRANT: u32 = 108;
+const OPTION: u32 = 109;
+const ARGUMENT: u32 = 110;
+const REDIR: u32 = 111;
+const EDGE: u32 = 112;
+const TIME: u32 = 113;
+const LIMIT: u64 = 32;
+const K_PRISM: u64 = 0x6d73697270; // prism
+const K_TRY: u64 = 0x797274; // try
+const K_SPAWN: u64 = 0x6e77617073; // spawn
+const K_LET: u64 = 0x74656c; // let
+const K_WITHIN: u64 = 0x6e6968746977; // within
+const K_FORK: u64 = 0x6b726f66; // fork
+const K_JOIN: u64 = 0x6e696f6a; // join
+const K_GLOB: u64 = 0x626f6c67; // glob
+const K_IN: u64 = 0x6e69; // in
+const K_ON_FAIL: u64 = 0x6c6961665f6e6f; // on_fail
+const K_STACK: u64 = 0x6b636174732d2d; // --stack
+const K_DIR: u64 = 0x72696440; // @dir
+const K_CAP: u64 = 0x706163; // cap
+
+fn at(in tokens: Slice[u8], c: Cursor, distance: u64) -> u32 {
+    let i = c.pos +% distance;
+    if i >= c.length {
+        return 0;
+    }
+    tokens.try_read_u32_le(i *% SIZE).unwrap_or(0)
+}
+
+fn next(in tokens: Slice[u8], c: Cursor) -> u32 {
+    at(in tokens, c, 0)
+}
+
+fn start(in tokens: Slice[u8], c: Cursor) -> u64 {
+    widen_u64(tokens.try_read_u32_le(c.pos *% SIZE +% 4).unwrap_or(0))
+}
+
+fn end(in tokens: Slice[u8], c: Cursor) -> u64 {
+    widen_u64(tokens.try_read_u32_le(c.pos *% SIZE +% 8).unwrap_or(0))
+}
+
+fn keyword(in raw: Slice[u8], in tokens: Slice[u8], c: Cursor) -> u64 {
+    if next(in tokens, c) != WORD && next(in tokens, c) != FLAG {
+        return 0;
+    }
+    let offset = start(in tokens, c);
+    packed(in raw, offset, end(in tokens, c) -% offset)
+}
+
+fn name(in raw: Slice[u8], in tokens: Slice[u8], c: Cursor) -> bool {
+    let offset = start(in tokens, c);
+    let limit = end(in tokens, c);
+    if next(in tokens, c) != WORD || !first(byte(in raw, offset)) || limit -% offset > 64 {
+        return false;
+    }
+    for j in offset..limit {
+        let b = byte(in raw, j);
+        if !ident(b) && b != 45 {
+            return false;
+        }
+    }
+    true
+}
+
+fn open_node(inout tree: Slice[u8], inout c.{nodes, failed, pos}: Cursor, tag: u32) -> u64 {
+    let offset = c.nodes *% 16;
+    if offset +% 16 > tree.len() || c.nodes >= 8192 {
+        c.failed = true;
+        return 0;
+    }
+    let _kind = tree.try_write_u32_le(offset, tag);
+    let _first = tree.try_write_u32_le(offset +% 4, c.pos as% u32);
+    c.nodes = c.nodes +% 1;
+    offset
+}
+
+fn close_node(inout tree: Slice[u8], c: Cursor, offset: u64) -> bool {
+    !c.failed
+        && tree.try_write_u32_le(offset +% 8, c.pos as% u32)
+        && tree.try_write_u32_le(offset +% 12, c.nodes as% u32)
+}
+
+fn bump(inout c.{pos}: Cursor) {
+    c.pos = c.pos +% 1;
+}
+
+fn eat(in tokens: Slice[u8], inout c: Cursor, kind: u32) -> bool {
+    if next(in tokens, c) != kind {
+        return false;
+    }
+    bump(inout c);
+    true
+}
+
+fn scalar(in tokens: Slice[u8], inout c: Cursor) -> bool {
+    let k = next(in tokens, c);
+    if k == WORD || k == LITERAL || k == PATH || k == SECRET || k == VARIABLE {
+        bump(inout c);
+        return true;
+    }
+    false
+}
+
+fn argument(in raw: Slice[u8], in tokens: Slice[u8], inout c: Cursor) -> bool {
+    if keyword(in raw, in tokens, c) == K_GLOB && at(in tokens, c, 1) == ARGS {
+        bump(inout c);
+        bump(inout c);
+        if keyword(in raw, in tokens, c) != K_IN {
+            return false;
+        }
+        bump(inout c);
+        return scalar(in tokens, inout c)
+            && eat(in tokens, inout c, COMMA)
+            && scalar(in tokens, inout c)
+            && eat(in tokens, inout c, END_ARGS);
+    }
+    scalar(in tokens, inout c)
+}
+
+fn grants(in raw: Slice[u8], in tokens: Slice[u8], inout tree: Slice[u8], inout c: Cursor) -> bool {
+    if !eat(in tokens, inout c, GRANTS) {
+        return true;
+    }
+    loop {
+        let node = open_node(inout tree, inout c, GRANT);
+        let dir = keyword(in raw, in tokens, c) == K_DIR;
+        if byte(in raw, start(in tokens, c)) != 64 || !eat(in tokens, inout c, WORD) {
+            return false;
+        }
+        if dir {
+            if !eat(in tokens, inout c, ARGS) || !eat(in tokens, inout c, WORD) {
+                return false;
+            }
+            while eat(in tokens, inout c, COMMA) {
+                if !eat(in tokens, inout c, WORD) {
+                    return false;
+                }
+            }
+            if !eat(in tokens, inout c, END_ARGS) {
+                return false;
+            }
+        }
+        if !eat(in tokens, inout c, EQUAL)
+            || !scalar(in tokens, inout c)
+            || !close_node(inout tree, c, node)
+        {
+            return false;
+        }
+        if !eat(in tokens, inout c, COMMA) {
+            return eat(in tokens, inout c, END_GRANTS);
+        }
+    }
+}
+
+fn command(
+    in raw: Slice[u8],
+    in tokens: Slice[u8],
+    inout tree: Slice[u8],
+    inout c: Cursor,
+    timed: bool,
+) -> bool {
+    let node = open_node(inout tree, inout c, COMMAND);
+    if keyword(in raw, in tokens, c) == K_PRISM {
+        bump(inout c);
+    }
+    if !name(in raw, in tokens, c) {
+        return false;
+    }
+    bump(inout c);
+    if !grants(in raw, in tokens, inout tree, inout c) {
+        return false;
+    }
+    let mut positional = false;
+    loop {
+        let k = next(in tokens, c);
+        if timed && keyword(in raw, in tokens, c) == K_WITHIN {
+            break;
+        }
+        if k == FLAG {
+            if positional || end(in tokens, c) -% start(in tokens, c) < 3 {
+                return false;
+            }
+            let opt = open_node(inout tree, inout c, OPTION);
+            bump(inout c);
+            if eat(in tokens, inout c, EQUAL) && !scalar(in tokens, inout c) {
+                return false;
+            }
+            if !close_node(inout tree, c, opt) {
+                return false;
+            }
+        } else if k == WORD || k == LITERAL || k == VARIABLE || k == PATH || k == SECRET {
+            let arg = open_node(inout tree, inout c, ARGUMENT);
+            positional = true;
+            if !argument(in raw, in tokens, inout c) || !close_node(inout tree, c, arg) {
+                return false;
+            }
+        } else {
+            break;
+        }
+    }
+    close_node(inout tree, c, node)
+}
+
+fn breaks(in tokens: Slice[u8], inout c: Cursor) {
+    while eat(in tokens, inout c, STOP) {}
+}
+
+fn stage(
+    in raw: Slice[u8],
+    in tokens: Slice[u8],
+    inout tree: Slice[u8],
+    inout c: Cursor,
+    depth: u64,
+    timed: bool,
+) -> bool eff [] {
+    if depth > LIMIT {
+        return false;
+    }
+    if keyword(in raw, in tokens, c) != K_FORK {
+        return command(in raw, in tokens, inout tree, inout c, timed);
+    }
+    let node = open_node(inout tree, inout c, FORK);
+    bump(inout c);
+    if !eat(in tokens, inout c, BLOCK) {
+        return false;
+    }
+    let mut arms = 0u64;
+    loop {
+        breaks(in tokens, inout c);
+        let arm = open_node(inout tree, inout c, BRANCH);
+        if at(in tokens, c, 1) == ARM {
+            if !name(in raw, in tokens, c) {
+                return false;
+            }
+            bump(inout c);
+            bump(inout c);
+        }
+        if !pipeline(in raw, in tokens, inout tree, inout c, depth +% 1, false)
+            || !close_node(inout tree, c, arm)
+        {
+            return false;
+        }
+        arms = arms +% 1;
+        breaks(in tokens, inout c);
+        if !eat(in tokens, inout c, COMMA) {
+            break;
+        }
+    }
+    if arms < 2 || !eat(in tokens, inout c, END_BLOCK) || keyword(in raw, in tokens, c) != K_JOIN {
+        return false;
+    }
+    bump(inout c);
+    if !name(in raw, in tokens, c) {
+        return false;
+    }
+    bump(inout c);
+    close_node(inout tree, c, node)
+}
+
+fn pipeline(
+    in raw: Slice[u8],
+    in tokens: Slice[u8],
+    inout tree: Slice[u8],
+    inout c: Cursor,
+    depth: u64,
+    timed: bool,
+) -> bool eff [] {
+    let node = open_node(inout tree, inout c, PIPE);
+    loop {
+        if !stage(in raw, in tokens, inout tree, inout c, depth, timed) {
+            return false;
+        }
+        let k = next(in tokens, c);
+        if k < ROW || k > DIAG {
+            break;
+        }
+        let edge = open_node(inout tree, inout c, EDGE);
+        bump(inout c);
+        if !close_node(inout tree, c, edge) {
+            return false;
+        }
+        breaks(in tokens, inout c);
+    }
+    let mut redirects = 0u64;
+    loop {
+        let k = next(in tokens, c);
+        if k < WRITE || k > READ {
+            break;
+        }
+        let bit = if k == READ { 1u64 } else { 2u64 };
+        if (redirects & bit) != 0 {
+            return false;
+        }
+        redirects = redirects | bit;
+        let redir = open_node(inout tree, inout c, REDIR);
+        bump(inout c);
+        if !scalar(in tokens, inout c) || !close_node(inout tree, c, redir) {
+            return false;
+        }
+    }
+    close_node(inout tree, c, node)
+}
+
+fn duration(
+    in raw: Slice[u8],
+    in tokens: Slice[u8],
+    inout tree: Slice[u8],
+    inout c: Cursor,
+) -> bool {
+    let node = open_node(inout tree, inout c, TIME);
+    if next(in tokens, c) != WORD {
+        return false;
+    }
+    let mut i = start(in tokens, c);
+    let stop = end(in tokens, c);
+    let mut value = 0u64;
+    while i < stop {
+        let b = byte(in raw, i);
+        if b < 48 || b > 57 {
+            break;
+        }
+        value = value *% 10 +% widen_u64(b) -% 48;
+        if value > 86400000 {
+            return false;
+        }
+        i = i +% 1;
+    }
+    if value == 0 {
+        return false;
+    }
+    let method = byte(in raw, i) == 46;
+    if method {
+        i = i +% 1;
+    }
+    let unit = packed(in raw, i, stop -% i);
+    // Positive ms or s, limited to a day. Both 50ms and 50.ms() are accepted.
+    if unit != 0x736d && (unit != 0x73 || value > 86400) {
+        return false;
+    }
+    bump(inout c);
+    if method && (!eat(in tokens, inout c, ARGS) || !eat(in tokens, inout c, END_ARGS)) {
+        return false;
+    }
+    close_node(inout tree, c, node)
+}
+
+fn transaction(
+    in raw: Slice[u8],
+    in tokens: Slice[u8],
+    inout tree: Slice[u8],
+    inout c: Cursor,
+    depth: u64,
+) -> bool eff [] {
+    let node = open_node(inout tree, inout c, TRY);
+    bump(inout c);
+    if keyword(in raw, in tokens, c) == K_STACK {
+        bump(inout c);
+        if !name(in raw, in tokens, c) {
+            return false;
+        }
+        bump(inout c);
+    } else if next(in tokens, c) == FLAG {
+        let offset = start(in tokens, c);
+        if end(in tokens, c) -% offset != 9
+            || packed(in raw, offset, 8) != 0x6569766572702d2d
+            || byte(in raw, offset +% 8) != 119
+        {
+            return false;
+        }
+        bump(inout c);
+    }
+    if name(in raw, in tokens, c) {
+        bump(inout c);
+    }
+    if !eat(in tokens, inout c, BLOCK)
+        || !script(in raw, in tokens, inout tree, inout c, depth +% 1)
+        || !eat(in tokens, inout c, END_BLOCK)
+    {
+        return false;
+    }
+    let mut after = c;
+    breaks(in tokens, inout after);
+    if keyword(in raw, in tokens, after) == K_ON_FAIL {
+        c = after;
+        bump(inout c);
+        if !eat(in tokens, inout c, BLOCK)
+            || !script(in raw, in tokens, inout tree, inout c, depth +% 1)
+            || !eat(in tokens, inout c, END_BLOCK)
+        {
+            return false;
+        }
+    }
+    close_node(inout tree, c, node)
+}
+
+fn statement(
+    in raw: Slice[u8],
+    in tokens: Slice[u8],
+    inout tree: Slice[u8],
+    inout c: Cursor,
+    depth: u64,
+) -> bool eff [] {
+    let word = keyword(in raw, in tokens, c);
+    if word == K_TRY {
+        return transaction(in raw, in tokens, inout tree, inout c, depth);
+    }
+    if word == K_ON_FAIL || word == K_WITHIN || word == K_JOIN {
+        return false;
+    }
+    if word != K_LET && word != K_SPAWN {
+        return pipeline(in raw, in tokens, inout tree, inout c, depth, false);
+    }
+    let node = open_node(inout tree, inout c, if word == K_LET { LET } else { SPAWN });
+    bump(inout c);
+    if word == K_LET && keyword(in raw, in tokens, c) == K_CAP {
+        bump(inout c);
+    }
+    if !name(in raw, in tokens, c) {
+        return false;
+    }
+    bump(inout c);
+    if !eat(in tokens, inout c, EQUAL) {
+        return false;
+    }
+    if word == K_SPAWN {
+        if !pipeline(in raw, in tokens, inout tree, inout c, depth, true)
+            || keyword(in raw, in tokens, c) != K_WITHIN
+        {
+            return false;
+        }
+        bump(inout c);
+        if !duration(in raw, in tokens, inout tree, inout c) {
+            return false;
+        }
+    } else {
+        let value = open_node(inout tree, inout c, ARGUMENT);
+        if !argument(in raw, in tokens, inout c) || !close_node(inout tree, c, value) {
+            return false;
+        }
+    }
+    close_node(inout tree, c, node)
+}
+
+fn script(
+    in raw: Slice[u8],
+    in tokens: Slice[u8],
+    inout tree: Slice[u8],
+    inout c: Cursor,
+    depth: u64,
+) -> bool eff [] {
+    if depth > LIMIT {
+        return false;
+    }
+    let node = open_node(inout tree, inout c, SCRIPT);
+    breaks(in tokens, inout c);
+    while c.pos < c.length && next(in tokens, c) != END_BLOCK {
+        if !statement(in raw, in tokens, inout tree, inout c, depth) {
+            return false;
+        }
+        if c.pos < c.length && next(in tokens, c) != END_BLOCK && next(in tokens, c) != STOP {
+            return false;
+        }
+        breaks(in tokens, inout c);
+    }
+    close_node(inout tree, c, node)
+}
+
+// The root's token limit gives the number of lexer records. A failed
+// parse never yields a prefix for execution, even after a semicolon.
+pub fn parse(in raw: Slice[u8], inout tokens: Slice[u8], inout tree: Slice[u8]) -> u64 {
+    let count = scan(in raw, inout tokens);
+    if count > TOKENS {
+        return count;
+    }
+    let mut c = Cursor { pos: 0, length: count, nodes: 0, failed: false };
+    if !script(in raw, in tokens, inout tree, inout c, 0) || c.pos != count {
+        let offset = if c.pos >= c.length {
+            raw.len()
+        } else {
+            start(in tokens, c)
+        };
+        return error(if c.failed { 8 } else { 7 }, offset);
+    }
+    c.nodes
+}

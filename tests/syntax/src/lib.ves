@@ -1,4 +1,4 @@
-use @nocturne/vesh-syntax::scan;
+use @nocturne/vesh-syntax::{parse, scan};
 
 fn expected(in raw: Slice[u8], in kinds: Slice[u8]) -> bool {
     let mut result = [0u8; 384];
@@ -24,7 +24,66 @@ fn expected(in raw: Slice[u8], in kinds: Slice[u8]) -> bool {
     true
 }
 
+fn checked(in raw: Slice[u8]) -> bool {
+    let mut tokens = [0u8; 1024];
+    let mut tree = [0u8; 1024];
+    let count = parse(in raw, inout tokens[0..1024], inout tree[0..1024]);
+    let ast = tree[0..1024];
+    count > 0
+        && count <= 64
+        && ast.try_read_u32_le(0).unwrap_or(0) == 100
+        && widen_u64(ast.try_read_u32_le(12).unwrap_or(0)) == count
+}
+
+fn grammar() -> bool {
+    // let x = path"home"; try --preview { walk [@cwd=cwd] |> vrel --sum=size }
+    let p0: [u8; 72] = [
+        108, 101, 116, 32, 120, 32, 61, 32, 112, 97, 116, 104, 34, 104, 111, 109, 101, 34, 59, 32,
+        116, 114, 121, 32, 45, 45, 112, 114, 101, 118, 105, 101, 119, 32, 123, 32, 119, 97, 108,
+        107, 32, 91, 64, 99, 119, 100, 61, 99, 119, 100, 93, 32, 124, 62, 32, 118, 114, 101, 108,
+        32, 45, 45, 115, 117, 109, 61, 115, 105, 122, 101, 32, 125,
+    ];
+    if !checked(in p0[0..72]) {
+        return false;
+    }
+    // spawn j = fork { a => walk, b => walk } join concat within 500.ms()
+    let p1: [u8; 67] = [
+        115, 112, 97, 119, 110, 32, 106, 32, 61, 32, 102, 111, 114, 107, 32, 123, 32, 97, 32, 61,
+        62, 32, 119, 97, 108, 107, 44, 32, 98, 32, 61, 62, 32, 119, 97, 108, 107, 32, 125, 32, 106,
+        111, 105, 110, 32, 99, 111, 110, 99, 97, 116, 32, 119, 105, 116, 104, 105, 110, 32, 53, 48,
+        48, 46, 109, 115, 40, 41,
+    ];
+    if !checked(in p1[0..67]) {
+        return false;
+    }
+    // walk > a >> b
+    let p2: [u8; 13] = [119, 97, 108, 107, 32, 62, 32, 97, 32, 62, 62, 32, 98];
+    if checked(in p2[0..13]) {
+        return false;
+    }
+    // try { walk } on_fail {
+    let p3: [u8; 22] = [
+        116, 114, 121, 32, 123, 32, 119, 97, 108, 107, 32, 125, 32, 111, 110, 95, 102, 97, 105, 108,
+        32, 123,
+    ];
+    if checked(in p3[0..22]) {
+        return false;
+    }
+    // spawn j = walk within 0s
+    let p4: [u8; 24] = [
+        115, 112, 97, 119, 110, 32, 106, 32, 61, 32, 119, 97, 108, 107, 32, 119, 105, 116, 104, 105,
+        110, 32, 48, 115,
+    ];
+    if checked(in p4[0..24]) {
+        return false;
+    }
+    true
+}
+
 pub fn main() -> u64 {
+    if !grammar() {
+        return 21;
+    }
     let mut records = [0u8; 384];
     // walk [@cwd = cwd] path"./--delete" |>> vrel --gt=42 !> vwire # note
     let a0: [u8; 68] = [

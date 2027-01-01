@@ -8,3 +8,4 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package services/syntax
 replay_package tests/syntax
+python3 scripts/test_syntax.py
