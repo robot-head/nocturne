@@ -14,7 +14,7 @@ init:
     cmpq $-1, %rax
     jne bad
     movl $0x480000, %r12d
-    cmpq %rsp, %r12
+    cmpq $0x500000, %rsp
     jne bad
     movl $0x4237, %r13d
     movq %r13, -8(%rsp)

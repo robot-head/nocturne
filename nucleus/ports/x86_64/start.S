@@ -22,12 +22,12 @@ enter32:
     movl $stack_top, %ecx
     subl %edi, %ecx
     rep stosb
-    movl $user_stack, %edi
-    movl $18432, %ecx
+    movl $user_clear, %edi
+    movl $0x26000, %ecx
     rep stosl
 #ifdef WORKER_TEXT
-    movl $worker_stack, %edi
-    movl $16384, %ecx
+    movl $worker_clear, %edi
+    movl $0x26000, %ecx
     rep stosl
 #endif
     // Temporary supervisor-only 2 MiB identity mapping. The Vesper

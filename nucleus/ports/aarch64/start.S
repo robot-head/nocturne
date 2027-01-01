@@ -30,12 +30,12 @@ _start:
     ldr x0, =bss_begin
     ldr x1, =stack_top
     bl zero
-    ldr x0, =user_stack
-    add x1, x0, #73728
+    ldr x0, =user_clear
+    add x1, x0, #0x98000
     bl zero
 #ifdef WORKER_TEXT
-    ldr x0, =worker_stack
-    add x1, x0, #65536
+    ldr x0, =worker_clear
+    add x1, x0, #0x98000
     bl zero
 #endif
     bl overlay_supported

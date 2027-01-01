@@ -2,13 +2,14 @@
 // offset within each task. Only the initial task has a loan window.
 use self::{READ, WRITE, EXECUTE, PAGE_BYTES};
 
+pub const SLOT_PAGES: u64 = 256;
 pub const DATA_WINDOW: u64 = 128;
 pub const NEIGHBOR: u64 = 129;
 pub const MAX_TEXT: u64 = 0x60000;
 pub const PEER_OFFSET: u64 = 0x100000;
 
 pub fn rights(text: u64, index: u64) -> u8 {
-    if index >= DATA_WINDOW || text > MAX_TEXT {
+    if index >= SLOT_PAGES || text > MAX_TEXT {
         return 0;
     }
     // The built-in acceptance task uses just one code and one stack page.
@@ -18,7 +19,7 @@ pub fn rights(text: u64, index: u64) -> u8 {
     if text != 0 && index >= 96 && index < 100 {
         return READ;
     }
-    if index == 127 || (text != 0 && ((index >= 100 && index < 104) || index >= 112)) {
+    if index == 255 || (text != 0 && ((index >= 100 && index < 104) || index >= 160)) {
         return READ | WRITE;
     }
     0

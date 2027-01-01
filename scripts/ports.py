@@ -9,7 +9,7 @@ import struct
 import subprocess
 import tempfile
 
-from capsule_layout import MAX_TEXT, PAGE, WINDOW, load_size
+from capsule_layout import MAX_TEXT, PAGE, STACK_TOP, WINDOW, load_size
 from rv64 import ROOT, SPLASH, VESPER, require, zig
 
 PORTS = ROOT / "nucleus/ports"
@@ -171,7 +171,7 @@ def boot_x86(image, cpu, negative):
     events = trace.read_text()
     traps = [line for line in events.splitlines() if ": v=" in line]
     require(all(" cpl=3 " in line and " IP=0023:0000000000400" in line and
-                f" SP=001b:{WINDOW:016x}" in line for line in traps), "non-CPL3 trap")
+                f" SP=001b:{STACK_TOP:016x}" in line for line in traps), "non-CPL3 trap")
     faults = [(int(code, 16), int(cr2, 16)) for code, cr2 in re.findall(
         r"v=0e e=(\w+) i=0 .*? CR2=(\w+)", events)]
     wanted = [(5, 0x100000)] if negative else [(4, WINDOW), (7, 0x400000),

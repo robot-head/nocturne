@@ -6,7 +6,8 @@
 .globl init
 init:
     li s1, 0x480000
-    bne sp, s1, .Lbad
+    li t0, 0x500000
+    bne sp, t0, .Lbad
     li s2, 0x734678ab
     sd s2, -8(sp)
 

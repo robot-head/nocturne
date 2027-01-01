@@ -18,14 +18,15 @@ _start:
     // domain, even when a translation exists. Only the primary hart may
     // loan the donation. Bounds are constant for the lifetime of the hart.
     bnez a0, 1f
-    lla t0, user_stack
-    lla t1, window_frame
-    li t2, 8192
-    add t1, t1, t2
+    // Clear the private tail of each 1 MiB task slot, including the
+    // window and stack. No part of either admitted image is changed.
+    lla t0, user_clear
+    li t1, 0x98000
+    add t1, t0, t1
     call .Lclear
 #ifdef WORKER_TEXT
-    lla t0, worker_stack
-    li t1, 65536
+    lla t0, worker_clear
+    li t1, 0x98000
     add t1, t0, t1
     call .Lclear
 #endif

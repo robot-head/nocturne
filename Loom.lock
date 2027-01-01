@@ -386,6 +386,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/oxbow-recovery": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../oxbow/recovery"
+          },
           "@nocturne/prism-endpoint": {
             "version": "^0.1",
             "effects": [],
@@ -399,6 +406,13 @@
             "optional": false,
             "features": [],
             "path": "../../syntax"
+          },
+          "@nocturne/volume": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../oxbow/volume"
           }
         },
         "build-sandbox": null,
@@ -1246,7 +1260,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.3209e787aa7d132598a597f58b779d3bd4e284e67109bb035d4419682782149f",
+          "version": "0.1.0+blake3.6cfe8bcb46bdf47f670f4c03348ce4b57e82b8b80a7af1b76a31a638ad565ade",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [

@@ -7,6 +7,7 @@ PRIVATE = CONSTANTS + 4 * PAGE
 PAYLOAD = PRIVATE + 4 * PAGE - ENTRY
 WINDOW = ENTRY + 128 * PAGE
 PEER = 1 << 20
+STACK_TOP = ENTRY + PEER
 
 
 def load_size(size, capsule, peer):

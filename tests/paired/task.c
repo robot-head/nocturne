@@ -12,7 +12,7 @@ extern void on_fault(void);
 extern uint64_t extent(void);
 extern const volatile uint64_t far_constant;
 extern volatile uint64_t far_data;
-#define LOW_STACK ((volatile uint64_t *)(uintptr_t)0x470000)
+#define LOW_STACK ((volatile uint64_t *)(uintptr_t)0x4a0000)
 
 static int full_extent(uint64_t value) {
     if (extent() != far_constant || far_constant != 73 || far_data != 18 || *LOW_STACK) return 0;

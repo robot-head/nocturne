@@ -1,0 +1,278 @@
+// The grant names an entire bounded volume. All I/O uses the one mapped
+// loan. Nothing survives the command in that page except the user's note.
+use @nocturne/oxbow-recovery::{DONE, MAX_REQUESTS, Mount, begin, feed, finish, payload, request};
+use @nocturne/volume::lookup;
+use self::serial::{number, put, say};
+use self::sys::initial::{frame_byte, invoke, set_frame_byte};
+
+pub const INFO: u64 = 1;
+pub const LIST: u64 = 2;
+pub const GET: u64 = 3;
+pub const LOAD: u64 = 4;
+
+// The launcher holds the inode lock through guest shutdown. A successful
+// scan can be reused while this task owns the volume. Data reads always
+// check the page again against the retained root.
+pub struct Disk {
+    grant: u64,
+    info: u64,
+    mounted: Option[Mount],
+    root: [u8; 4096],
+}
+
+pub fn open_disk(grant: u64, info: u64) -> Disk {
+    Disk { grant, info, mounted: Option::None, root: [0; 4096] }
+}
+
+copy struct Location {
+    parent: u64,
+    start: u64,
+    inode: u64,
+    row: u64,
+}
+
+fn board_read(grant: u64, lba: u64, inout buffer: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
+    if buffer.len() != 4096 || invoke(3, grant, 2, lba) != 0 {
+        return false;
+    }
+    for i in 0..4096 {
+        let _ok = buffer.try_set(i, frame_byte(i) as% u8);
+    }
+    true
+}
+
+fn recover(grant: u64, blocks: u64, inout root: Slice[u8]) -> Option[Mount] eff [Ffi[InitialTask]] {
+    let mut recovery = begin(blocks, 0);
+    let mut input = [0u8; 4096];
+    let mut n = 0u64;
+    while request(in recovery) < DONE && n < MAX_REQUESTS {
+        let lba = request(in recovery);
+        if !board_read(grant, lba, inout input[0..4096])
+            || !feed(inout recovery, lba, in input[0..4096])
+        {
+            return Option::None;
+        }
+        n = n +% 1;
+    }
+    finish(in recovery, inout root)
+}
+
+fn word(in data: Slice[u8], at: u64) -> u64 {
+    data.try_read_u64_le(at).unwrap_or(0)
+}
+
+fn small(in data: Slice[u8], at: u64) -> u64 {
+    widen_u64(data.try_read_u32_le(at).unwrap_or(0))
+}
+
+fn byte(in data: Slice[u8], at: u64) -> u64 {
+    widen_u64(data.try_get(at).unwrap_or(0))
+}
+
+fn mode(in root: Slice[u8], row: u64) -> u64 {
+    if row == 0 {
+        15
+    } else {
+        byte(in root, row +% 20)
+    }
+}
+
+fn locate(in root: Slice[u8], inode: u64) -> u64 {
+    for n in 1..32 {
+        let at = n *% 128;
+        if word(in root, at) == inode {
+            return at;
+        }
+    }
+    0
+}
+
+// Leave the last component unresolved for a create. Interior components
+// always require an existing directory and permission to traverse it.
+fn resolve(in root: Slice[u8], in path: Slice[u8]) -> Option[Location] {
+    let mut start = if byte(in path, 0) == 47 { 1u64 } else { 0u64 };
+    if start == path.len() {
+        return Option::Some(Location { parent: 0, start, inode: 1, row: 0 });
+    }
+    let mut parent = 1u64;
+    for _depth in 0..31 {
+        let mut end = start;
+        while end < path.len() && byte(in path, end) != 47 {
+            end = end +% 1;
+        }
+        let n = end -% start;
+        if n == 0
+            || n > 40
+            || (byte(in path, start) == 46
+                && (n == 1 || (n == 2 && byte(in path, start +% 1) == 46)))
+        {
+            return Option::None;
+        }
+        let inode = lookup(in root, parent, in path[start..end]);
+        let row = if inode == 0 {
+            0u64
+        } else {
+            locate(in root, inode)
+        };
+        if end == path.len() {
+            return Option::Some(Location { parent, start, inode, row });
+        }
+        if row == 0 || (mode(in root, row) & 12) != 12 {
+            return Option::None;
+        }
+        parent = inode;
+        start = end +% 1;
+    }
+    Option::None
+}
+
+fn hex(x: u64) -> u64 {
+    if x < 10 { 48 +% x } else { 87 +% x }
+}
+
+// Never reproduce terminal controls or turn a file name into a prompt.
+fn visible(in data: Slice[u8], multiline: bool) eff [Ffi[InitialTask]] {
+    for i in 0..data.len() {
+        let b = byte(in data, i);
+        if (b >= 32 && b < 127 && b != 92) || (multiline && (b == 10 || b == 9)) {
+            put(b);
+        } else {
+            say(in "\\x");
+            put(hex(b >>% 4));
+            put(hex(b & 15));
+        }
+    }
+}
+
+fn list(in root: Slice[u8], loc: Location) eff [Ffi[InitialTask]] {
+    if (mode(in root, loc.row) & 9) != 9 {
+        say(in "directory unavailable\n");
+        return;
+    }
+    for i in 1u64..32 {
+        let at = i *% 128;
+        if word(in root, at +% 8) == loc.inode {
+            say(in "  ");
+            if (mode(in root, at) & 8) != 0 {
+                say(in "dir   ");
+            } else {
+                say(in "file  ");
+            }
+            number(small(in root, at +% 16));
+            put(32);
+            let first = at +% 24;
+            let end = first +% byte(in root, at +% 21);
+            visible(in root[first..end], false);
+            put(10);
+        }
+    }
+}
+
+// LOAD changes the note only after checking the entire file. GET streams
+// up to eight individually rechecked pages to the serial terminal.
+fn file(grant: u64, load: bool, in root: Slice[u8], at: u64, inout note: Slice[u8]) -> Option[u64]
+    eff [Ffi[InitialTask]] {
+    if (mode(in root, at) & 9) != 1 {
+        say(in "file unavailable\n");
+        return Option::None;
+    }
+    let size = small(in root, at +% 16);
+    if load && size > note.len() {
+        say(in "file exceeds note capacity\n");
+        return Option::None;
+    }
+    let mut page = [0u8; 4096];
+    let mut pos = 0u64;
+    while pos < size {
+        let offset = at +% 64 +% (pos / 4096) *% 8;
+        let lba = small(in root, offset);
+        let crc = small(in root, offset +% 4);
+        let left = size -% pos;
+        let n = if left < 4096 { left } else { 4096u64 };
+        if !board_read(grant, lba, inout page[0..4096]) || !payload(in page[0..4096], n, crc) {
+            say(in "page read failed\n");
+            return Option::None;
+        }
+        if load {
+            for i in 0..n {
+                let b = page[i & 4095];
+                if (b < 32 && b != 9 && b != 10) || b >= 127 {
+                    say(in "file contains non-text bytes\n");
+                    return Option::None;
+                }
+            }
+            for i in 0..n {
+                let _ok = note.try_set(i, page[i & 4095]);
+            }
+        } else {
+            visible(in page[0..n], true);
+        }
+        pos = pos +% n;
+    }
+    if load {
+        number(size);
+        say(in " bytes loaded\n");
+        return Option::Some(size);
+    }
+    put(10);
+    Option::None
+}
+
+fn run(
+    inout disk.{mounted, root, grant, info}: Disk,
+    op: u64,
+    in path: Slice[u8],
+    inout note: Slice[u8],
+) -> Option[u64] eff [Ffi[InitialTask]] {
+    if disk.mounted.is_none() {
+        disk.mounted = recover(disk.grant, disk.info & 8191, inout disk.root[0..4096]);
+    }
+    let Option::Some(m) = disk.mounted else {
+        say(in "volume recovery failed\n");
+        return Option::None;
+    };
+    if op == INFO {
+        say(in "Oxbow  volume=");
+        number(m.volume);
+        say(in "  blocks=");
+        number(m.blocks);
+        say(in "  generation=");
+        number(m.generation);
+        say(in "  checkpoint=");
+        number(m.checkpoint);
+        say(in "  retire=");
+        number(m.retire);
+        put(10);
+        return Option::None;
+    }
+    let Option::Some(loc) = resolve(in disk.root[0..4096], in path) else {
+        say(in "invalid path\n");
+        return Option::None;
+    };
+    if loc.inode == 0 {
+        say(in "not found\n");
+    } else if op == LIST {
+        list(in disk.root[0..4096], loc);
+    } else if op == GET || op == LOAD {
+        return file(disk.grant, op == LOAD, in disk.root[0..4096], loc.row, inout note);
+    }
+    Option::None
+}
+
+pub fn execute(inout disk: Disk, op: u64, in path: Slice[u8], length: u64) -> u64
+    eff [Ffi[InitialTask]] {
+    let mut note = [0u8; 160];
+    for i in 0..length {
+        note[i % 160] = frame_byte(i) as% u8;
+    }
+    let next = run(inout disk, op, in path, inout note[0..160]).unwrap_or(length);
+    for i in 0..4096 {
+        let b = if i < next {
+            widen_u64(note[i % 160])
+        } else {
+            0u64
+        };
+        set_frame_byte(i, b);
+    }
+    next
+}

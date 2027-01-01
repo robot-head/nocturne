@@ -100,6 +100,9 @@ address space. `prism pulse-top` shows the dispatcher counters.
 
 ```sh
 bin/nocturne run riscv64 --harts 2
+bin/oxbow build/evening.raw new --blocks 64
+printf 'evening star' | bin/oxbow build/evening.raw put greeting
+printf 'oxbow load greeting\nprism vscan e\n' | bin/nocturne run riscv64 --volume build/evening.raw
 printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
 bin/nocturne build
 sh build/console/x86_64/boot.sh

@@ -6,7 +6,7 @@ use self::{SyscallOp, decode_syscall};
 use self::task::MAX_TEXT;
 
 pub const USER_PC: u64 = 0x400000;
-pub const STACK_TOP: u64 = 0x480000;
+pub const STACK_TOP: u64 = 0x500000;
 pub const WINDOW: u64 = 0x480000;
 pub const ASID: u16 = 1;
 pub const RETYPE: u64 = 1;

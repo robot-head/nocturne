@@ -37,8 +37,8 @@ SECTIONS {
     . = 0x80200000;
     .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
     ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x68000 || SIZEOF(.init_task) == 0x168000), "invalid task layout")
-    user_stack = 0x80270000;
-    worker_stack = 0x80200000 + 0x170000;
+    user_clear = 0x80268000;
+    worker_clear = 0x80200000 + 0x168000;
     window_frame = 0x80280000;
     /DISCARD/ : { *(.eh_frame* .comment .note* .riscv.attributes) }
 }

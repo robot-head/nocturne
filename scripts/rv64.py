@@ -98,10 +98,9 @@ def link(work, harts, init, image, disk=False, text=0, peer=0):
             options.append("-DNVME_DENY")
     for path in [ARCH / "start.S", ARCH / "trap.S", ARCH / "disk.S", init]:
         target = work / f"{path.stem}-{harts}-{disk}-{text}-{peer}.o"
-        if (path == init and text) or not target.exists():
-            subprocess.run([*zig(), "cc", "-target", "riscv64-linux-gnu", "-ffreestanding",
-                            "-nostdlib", "-g0", *options, f"-DHARTS={harts}", "-c", path, "-o", target],
-                           check=True)
+        subprocess.run([*zig(), "cc", "-target", "riscv64-linux-gnu", "-ffreestanding",
+                        "-nostdlib", "-g0", *options, f"-DHARTS={harts}", "-c", path, "-o", target],
+                       check=True)
         objects.append(target)
     subprocess.run([*zig(), "ld.lld", "-m", "elf64lriscv", "-static", "--gc-sections",
                     "--no-relax", "-T", ARCH / "virt.ld", *objects, "-o", image], check=True)

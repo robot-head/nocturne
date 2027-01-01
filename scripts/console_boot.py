@@ -1,5 +1,6 @@
 """Build and exercise an unprivileged, serial Vesh session on Nocturne."""
 import argparse
+from contextlib import nullcontext
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from tempfile import TemporaryDirectory
 
 from boot_abi import verify as verify_abi
 from capsule import ABI, TARGETS, capsule, pair
+from guest_disk import attach
 from native import Library, compile_object
 import paired
 import ports
@@ -43,7 +45,7 @@ def command(arch, image, harts):
             "-no-reboot", "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", *args]
 
 
-def boot(arch, image, harts, commands=None):
+def boot(arch, image, harts, commands=None, *, volume=None):
     # Use a pipe for a scripted run. An interactive run hands the TTY to
     # QEMU directly, with signal processing disabled on the serial input.
     if commands is None and not sys.stdin.isatty():
@@ -52,10 +54,16 @@ def boot(arch, image, harts, commands=None):
         require(len(commands) <= 65536, "serial input exceeds 64 KiB")
         if not commands.endswith((b"\r", b"\n")):
             commands += b"\n"
-        result = subprocess.run(command(arch, image, harts), input=commands+b"exit\n",
-                                stdout=subprocess.PIPE, timeout=90)
-    else:
-        result = subprocess.run(command(arch, image, harts))
+    if volume is not None:
+        require(arch == "riscv64", "the volume controller requires RV64")
+    disk = attach(volume) if volume is not None else nullcontext(([], ()))
+    with disk as (devices, fds):
+        args = [*command(arch, image, harts), *devices]
+        if commands is not None:
+            result = subprocess.run(args, input=commands+b"exit\n", pass_fds=fds,
+                                    stdout=subprocess.PIPE, timeout=90)
+        else:
+            result = subprocess.run(args, pass_fds=fds)
     require(result.returncode == (33 if arch == "x86_64" else 0),
             f"{arch} supervisor exit {result.returncode}, tail {(result.stdout or b'')[-128:]!r}")
     if result.stdout is not None:
@@ -96,6 +104,8 @@ def session_test(arch, image, harts):
         (b"frame unmap\n", b"[console:rw | frame:unmapped]\n"),
         (b"frame show\n", b"frame unavailable\n"),
         (b"frame put empty\n", b"frame unavailable\n"),
+        (b"oxbow info\n", b"volume unavailable\n"),
+        (b"prism lsd\n", b"volume unavailable\n"),
         (b"prism vscan day\n", b"frame unavailable\n"),
         (b"prism ps-cap\n", b"init  selector=129 [console:rw | frame:unmapped]\n"+worker),
         (b"frame map\n", b"[console:rw | frame:rw]\n"),
@@ -159,8 +169,9 @@ def session_test(arch, image, harts):
     return output
 
 
-def build(work, arch, harts, loader):
+def build(work, arch, harts, loader, *, disk=False):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
+    require(not disk or arch == "riscv64", "volume requires RV64")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
     module = compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"])
@@ -171,7 +182,7 @@ def build(work, arch, harts, loader):
     image = work/"board.elf"
     if arch == "riscv64":
         rv64.compile_nucleus(work)
-        rv64.link(work, harts, init, image, text=size, peer=peer)
+        rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer)
     else:
         board = ports.compile_board(work, arch)
         image = ports.link(work, arch, image, board, False, init, size, peer)
@@ -211,7 +222,10 @@ def main():
     parser.add_argument("arch", choices=TARGETS, nargs="?")
     parser.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     parser.add_argument("-o", "--output", type=Path)
+    parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run on RV64")
     args = parser.parse_args()
+    if args.volume is not None and (args.mode != "run" or args.arch not in (None, "riscv64")):
+        parser.error("--volume requires run on riscv64")
     if args.harts > 1 and args.arch != "riscv64":
         parser.error("select riscv64 for multiple harts")
     if args.mode == "run" and args.output:
@@ -222,9 +236,10 @@ def main():
         loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]})
         for arch in targets:
             work = base/arch
-            image = build(work, arch, args.harts, loader)
+            disk = "volume-ro" if args.volume is not None else False
+            image = build(work, arch, args.harts, loader, disk=disk)
             if args.mode == "run":
-                result = boot(arch, image, args.harts)
+                result = boot(arch, image, args.harts, volume=args.volume)
                 if result:
                     sys.stdout.buffer.write(result)
                 continue
@@ -233,6 +248,7 @@ def main():
                 paired.test(work, arch, args.harts, loader, boot)
                 if arch == "riscv64":
                     volume_boot.test(work, loader, command, RETIRED)
+                    volume_boot.read_session(work, loader, args.harts, boot)
             transcript = session_test(arch, image, args.harts)
             if args.mode == "build" or args.output:
                 export(work, (args.output or ROOT/"build/console")/arch, arch,

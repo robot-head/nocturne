@@ -33,8 +33,8 @@ SECTIONS {
     . = USER_IMAGE;
     .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
     ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x68000 || SIZEOF(.init_task) == 0x168000), "invalid task layout")
-    user_stack = USER_IMAGE + 0x70000;
-    worker_stack = USER_IMAGE + 0x170000;
+    user_clear = USER_IMAGE + 0x68000;
+    worker_clear = USER_IMAGE + 0x168000;
     window_frame = USER_IMAGE + 0x80000;
     /DISCARD/ : { *(.eh_frame* .comment .note* .llvm_addrsig .ARM.attributes) }
 }

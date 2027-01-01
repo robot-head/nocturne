@@ -1,0 +1,27 @@
+use self::sys::initial::invoke;
+
+pub fn put(byte: u64) eff [Ffi[InitialTask]] {
+    let _sent = invoke(4, 1, byte, 0);
+}
+
+pub fn print_bytes(in raw: Slice[u8]) eff [Ffi[InitialTask]] {
+    for i in 0..raw.len() {
+        put(widen_u64(raw.try_get(i).unwrap_or(63)));
+    }
+}
+
+pub fn say(in text: Str) eff [Ffi[InitialTask]] {
+    print_bytes(in text.as_bytes());
+}
+
+pub fn number(n: u64) eff [Ffi[InitialTask]] {
+    let mut value = n;
+    let mut digits: [u8; 20] = [0; 20];
+    let mut left = 20u64;
+    while left == 20 || value != 0 {
+        left = left -% 1;
+        digits[left % 20] = wrapping_u8(48 +% value % 10);
+        value = value / 10;
+    }
+    print_bytes(in digits[left..20]);
+}

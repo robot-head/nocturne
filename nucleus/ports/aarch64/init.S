@@ -15,7 +15,8 @@ init:
     cmn x10, #1
     b.ne bad
     mov x19, #0x480000
-    cmp sp, x19
+    mov x9, #0x500000
+    cmp sp, x9
     b.ne bad
     mov x20, #0x4237
     str x20, [sp, #-8]

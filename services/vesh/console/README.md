@@ -23,9 +23,9 @@ The [Vesper entry](src/lib.ves) runs in U-mode, EL0 or CPL3. The
 [shared entry stub](../../../nucleus/user/entry.S) and [C glue](task.c)
 provide trap entry, bounded byte access to the task's frame and compiler
 support functions. The loader checks the three segments of each ELF
-before the build embeds them. The shell has no filesystem, network, process launch or
-raw device grant. Its only scratch storage is a 4096-byte frame retyped on
-login. The wallet changes after a successful mapping syscall.
+before the build embeds them. The default shell has a 4096-byte frame retyped on login.
+Its wallet changes after a successful mapping syscall. The shell has no
+network or process launch authority. A volume grant is optional on RV64.
 
 Try these commands after the splash.
 
@@ -67,8 +67,37 @@ Input is printable 7-bit ASCII. An invalid byte or more than 160 bytes
 invalidates the whole line. On a pipe, `bin/nocturne run` accepts up to
 64 KiB, sends a final exit and checks the returned boot and retirement
 markers. For a standalone launcher, include `exit` explicitly. The
-automated session checks 36 responses and 73 worker replies, including
+automated session checks 38 responses and 73 worker replies, including
 rejected input,
 the [brand](../../../brand/) strokes, timer monotonicity and the state of
 the mapping. A live proof count requires an attestation service, so the
 serial card reports its absence.
+
+## Reading an Oxbow volume on RV64
+
+`bin/nocturne run riscv64 --volume IMAGE` opens an existing regular
+[Oxbow image](../../oxbow/) read-only and holds an exclusive advisory
+lock for the session. QEMU receives the open file descriptor. The
+initial task's wallet includes `oxbow:r`. The Prism worker has no volume
+grant. Run `bin/oxbow IMAGE verify` before or after boot for an
+independent host mount check.
+
+```text
+oxbow info
+prism lsd
+oxbow list notes
+oxbow get "notes/faint star"
+oxbow load notes/readme
+prism vscan e
+```
+
+The guest reads both checkpoints and all eight log slots using the
+[recovery service](../../oxbow/recovery/). It keeps the validated root
+in private memory until exit. Each file read checks the page checksum
+and zero padding again. `get` escapes control bytes except tabs and
+line feeds. `load` replaces the note only for a readable text file of
+at most 160 bytes. The shell copies the note out of the mapped loan
+during I/O, then restores the note and zeroes all unused bytes. An
+unmapped loan prevents access to storage. Names are case sensitive.
+Absolute and relative paths start at the root. Empty components,
+`.` and `..` are rejected.

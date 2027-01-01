@@ -1,7 +1,9 @@
-// A freestanding Vesh profile. There is no host shell, heap, filesystem
-// or network grant here. The only storage is the task's one frame loan.
-use @nocturne/vesh-syntax::scan;
+// A freestanding Vesh profile. No host shell, heap or network.
+// An optional volume grant lends the same frame used for the note.
+use self::serial::{number, print_bytes, put, say};
 use @nocturne/prism-endpoint::TAG;
+use @nocturne/vesh-syntax::scan;
+use self::disk::{Disk, GET, INFO, LIST, LOAD, execute, open_disk};
 use self::search::find;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
 
@@ -13,34 +15,9 @@ const STRING: u64 = 3;
 struct State {
     isa: u64,
     selector: u64,
+    volume: u64,
     mapped: bool,
     length: u64,
-}
-
-fn put(byte: u64) eff [Ffi[InitialTask]] {
-    let _sent = invoke(4, 1, byte, 0);
-}
-
-fn print_bytes(in raw: Slice[u8]) eff [Ffi[InitialTask]] {
-    for i in 0..raw.len() {
-        put(widen_u64(raw.try_get(i).unwrap_or(63)));
-    }
-}
-
-fn say(in text: Str) eff [Ffi[InitialTask]] {
-    print_bytes(in text.as_bytes());
-}
-
-fn number(n: u64) eff [Ffi[InitialTask]] {
-    let mut value = n;
-    let mut digits: [u8; 20] = [0; 20];
-    let mut left = 20u64;
-    while left == 20 || value != 0 {
-        left = left -% 1;
-        digits[left % 20] = wrapping_u8(48 +% value % 10);
-        value = value / 10;
-    }
-    print_bytes(in digits[left..20]);
 }
 
 fn wallet(in s: State) eff [Ffi[InitialTask]] {
@@ -49,6 +26,12 @@ fn wallet(in s: State) eff [Ffi[InitialTask]] {
         say(in "rw");
     } else {
         say(in "unmapped");
+    }
+    if s.volume != 0 {
+        say(in " | oxbow:r");
+        if (s.volume & 0x8000) != 0 {
+            put(119);
+        }
     }
     put(93);
 }
@@ -275,7 +258,46 @@ fn frame(inout s: State, in raw: Slice[u8], op: Token, n: u64, value: Token)
     }
 }
 
-fn dispatch(inout s: State, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
+fn storage(
+    inout s.{length, mapped, volume}: State,
+    inout disk: Disk,
+    in raw: Slice[u8],
+    n: u64,
+    op: Token,
+    path: Token,
+    prism: bool,
+) eff [Ffi[InitialTask]] {
+    let command = if prism && is_word(in raw, op, in "lsd") && (n == 2 || n == 3) {
+        LIST
+    } else if !prism && is_word(in raw, op, in "info") && n == 2 {
+        INFO
+    } else if !prism && is_word(in raw, op, in "list") && (n == 2 || n == 3) {
+        LIST
+    } else if !prism && is_word(in raw, op, in "get") && n == 3 {
+        GET
+    } else if !prism && is_word(in raw, op, in "load") && n == 3 {
+        LOAD
+    } else {
+        0u64
+    };
+    if command == 0 || (n == 3 && path.kind != WORD && path.kind != STRING) {
+        say(in "unknown command or arguments\n");
+    } else if s.volume == 0 {
+        say(in "volume unavailable\n");
+    } else if !s.mapped {
+        say(in "frame unavailable\n");
+    } else {
+        let mut bytes = [0u8; 160];
+        let size = if n == 3 {
+            decode(in raw, path, inout bytes[0..160])
+        } else {
+            0u64
+        };
+        s.length = execute(inout disk, command, in bytes[0..size], s.length);
+    }
+}
+
+fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
     let mut records: [u8; 96] = [0; 96];
     let n = scan(in raw, inout records[0..96]);
     if n == 0 {
@@ -290,13 +312,17 @@ fn dispatch(inout s: State, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
         return false;
     } else if n == 1 && is_word(in raw, cmd, in "help") {
         say(
-            in "prism sysinfo | ps-cap | pulse-top | vscan PATTERN\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
+            in "prism sysinfo | ps-cap | pulse-top | vscan PATTERN | lsd [DIR]\noxbow info | list [DIR] | get PATH | load PATH\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
     } else if n == 2 && is_word(in raw, cmd, in "echo") && (op.kind == WORD || op.kind == STRING) {
         let _bytes = emit(in raw, op, false);
         put(10);
+    } else if is_word(in raw, cmd, in "oxbow") {
+        storage(inout s, inout disk, in raw, n, op, value, false);
     } else if is_word(in raw, cmd, in "prism") {
-        if n == 3
+        if is_word(in raw, op, in "lsd") {
+            storage(inout s, inout disk, in raw, n, op, value, true);
+        } else if n == 3
             && is_word(in raw, op, in "vscan")
             && (value.kind == WORD || value.kind == STRING)
         {
@@ -337,6 +363,7 @@ fn dispatch(inout s: State, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
 
 // A damaged or oversized line is drained, never executed as a prefix.
 fn interact(inout s: State) eff [Ffi[InitialTask]] {
+    let mut disk = open_disk(s.selector, s.volume);
     let mut line: [u8; 160] = [0; 160];
     let mut count = 0u64;
     let mut bad = false;
@@ -362,7 +389,7 @@ fn interact(inout s: State) eff [Ffi[InitialTask]] {
                 say(in "cancelled\n");
             } else if bad {
                 say(in "line rejected\n");
-            } else if !dispatch(inout s, in line[0..count]) {
+            } else if !dispatch(inout s, inout disk, in line[0..count]) {
                 return;
             }
             count = 0;
@@ -390,7 +417,9 @@ pub fn session(isa: u64) -> u64 eff [Ffi[InitialTask]] {
     if grant < 64 || invoke(2, grant, WINDOW, 3) != 0 {
         return 23;
     }
-    let mut s = State { isa, selector: grant, mapped: true, length: 0 };
+    let info = invoke(3, grant, 4, 0);
+    let volume = if info >>% 16 == 0x4f58 { info } else { 0u64 };
+    let mut s = State { isa, selector: grant, volume, mapped: true, length: 0 };
     let mark = include_str("data/login.txt");
     card(in s, in mark, true);
     interact(inout s);

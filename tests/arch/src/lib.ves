@@ -188,7 +188,7 @@ fn extents() -> bool {
     if deliver_task(inout too_large, late, 0, false, MAX_TEXT +% 1) != EXIT {
         return false;
     }
-    for i in 0..130 {
+    for i in 0..258 {
         let r = rights(0x3002, i);
         if (r & WRITE) != 0 && (r & EXECUTE) != 0 {
             return false;
@@ -207,11 +207,14 @@ fn extents() -> bool {
         && rights(MAX_TEXT, 103) == (READ | WRITE)
         && rights(MAX_TEXT, 104) == 0
         && rights(0x3002, 111) == 0
-        && rights(0x3002, 112) == (READ | WRITE)
-        && rights(0, 126) == 0
-        && rights(0, 127) == (READ | WRITE)
+        && rights(0x3002, 127) == 0
         && rights(0x3002, 128) == 0
         && rights(0x3002, 129) == 0
+        && rights(MAX_TEXT, 159) == 0
+        && rights(0x3002, 160) == (READ | WRITE)
+        && rights(0, 254) == 0
+        && rights(0, 255) == (READ | WRITE)
+        && rights(MAX_TEXT, 256) == 0
 }
 
 pub fn main() -> u64 {
