@@ -35,3 +35,11 @@ python3 scripts/test_columns.py
 check_package prism/scan
 replay_package tests/scan
 python3 scripts/test_scan.py
+check_impl_package prism/order
+check_package prism/order/bridge
+check_package tests/order
+# The stage2 JIT declines this region-backed tournament.
+test "$("$vesper" run tests/order)" = 42
+native_package tests/order
+reject tests/mixed-run E0200
+grep -q 'DescRun.*AscRun' "$scratch/diagnostics"

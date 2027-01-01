@@ -100,3 +100,19 @@ timestamp_us,service_id,latency_us,status_code,trace_span_id,route_hash
 LF and CRLF are accepted, including a final record without a line
 ending. The first invalid byte, numeric overflow or overlong record
 produces a diagnostic at the original stream offset.
+
+## Ordering
+
+[The two lexical RowOrder models](order/src/lib.ves) use distinct
+associated run types. The mixed-order test must fail with E0200.
+Both models compare the original ordinal on ties. The boxed merge front
+uses checked `@fip` constructor reuse. The iterative sort works in a
+caller-donated slice of (key, ordinal) pairs with an empty effect row.
+It accepts at most 32 MiB of key storage.
+
+External merging uses a 32 MiB lexical region for a `tiled(16)` tournament
+of up to 1024 run heads. Each input page begins with a count and order
+tag and contains up to 4096 pairs. All input pages must be strictly
+ordered before the first selection. The consumer gets an ordered list of
+winning runs and refills on exhaustion, so the first item on the next
+page can compete before any further output.

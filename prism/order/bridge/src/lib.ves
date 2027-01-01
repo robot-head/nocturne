@@ -1,0 +1,16 @@
+use @nocturne/prism-order::{merge, rank};
+
+pub fn sort(inout data: Slice[u64], order: u64) -> u64 eff [] {
+    if order <= 1 && rank(inout data, order == 1) {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn compete(in runs: Slice[u64], capacity: u64, order: u64, inout choices: Slice[u64]) -> u64 {
+    if order > 1 {
+        return 0;
+    }
+    merge(in runs, capacity, order == 1, inout choices)
+}

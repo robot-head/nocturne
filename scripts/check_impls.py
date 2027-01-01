@@ -1,4 +1,4 @@
-"""Independently lint each ordinary impl body left out of Vesper lint v1.
+"""Independently lint each ordinary impl or model body left out of Vesper lint v1.
 
 Run twice. First identify the exact receiver and byte range of every
 excluded method and append a free-function copy to a scratch package.
@@ -16,7 +16,7 @@ from check_lint import invalid_constant, require, unique_object, validate
 
 def mirror(source):
     spans, functions = [], []
-    for block in re.finditer(rb"(?ms)^impl [^\n{]*? for (\w+) \{\n(.*?)^\}", source):
+    for block in re.finditer(rb"(?ms)^(?:impl|pub model) [^\n{]*? for (\w+) \{\n(.*?)^\}", source):
         owner = block[1]
         for method in re.finditer(rb"(?ms)^    (fn (\w+)\(.*?^    \})", block[2]):
             spans.append({"start": block.start(2)+method.start(1), "end": block.start(2)+method.end(1)})

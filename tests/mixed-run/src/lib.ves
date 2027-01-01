@@ -1,0 +1,8 @@
+use @nocturne/prism-order::{ByTailLatencyDesc, ByTimestampAsc, Key, RowOrder};
+
+pub fn combine(first: Key, last: Key) -> bool {
+    use model ByTimestampAsc;
+    let asc = first.head();
+    use model ByTailLatencyDesc;
+    last.precedes(asc)
+}

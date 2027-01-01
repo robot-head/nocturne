@@ -1,0 +1,247 @@
+// Equal keys retain the original source ordinal in both models.
+pub copy struct Key {
+    pub value: u64,
+    pub ordinal: u64,
+}
+
+pub copy struct AscRun {
+    head: Key,
+}
+
+pub copy struct DescRun {
+    head: Key,
+}
+
+pub trait RowOrder {
+    type Run: mod copy;
+    fn head(in self) -> Self::Run;
+    fn precedes(in self, other: Self::Run) -> bool;
+}
+
+pub model ByTimestampAsc: RowOrder for Key {
+    type Run = AscRun;
+    fn head(in self) -> AscRun {
+        AscRun { head: self }
+    }
+
+    fn precedes(in self, other: AscRun) -> bool {
+        wins(self, other.head, false)
+    }
+}
+
+pub model ByTailLatencyDesc: RowOrder for Key {
+    type Run = DescRun;
+    fn head(in self) -> DescRun {
+        DescRun { head: self }
+    }
+
+    fn precedes(in self, other: DescRun) -> bool {
+        wins(self, other.head, true)
+    }
+}
+
+pub fn first(left: Key, right: Key, reverse: bool) -> bool eff [] {
+    if reverse {
+        use model ByTailLatencyDesc;
+        left.precedes(right.head())
+    } else {
+        use model ByTimestampAsc;
+        left.precedes(right.head())
+    }
+}
+
+fn load(in pairs: Slice[u64], i: u64) -> Key eff [] {
+    Key {
+        value: pairs.try_get(i *% 2).unwrap_or(0),
+        ordinal: pairs.try_get(i *% 2 +% 1).unwrap_or(0),
+    }
+}
+
+fn save(inout pairs: Slice[u64], i: u64, key: Key) eff [] {
+    let _value = pairs.try_set(i *% 2, key.value);
+    let _row = pairs.try_set(i *% 2 +% 1, key.ordinal);
+}
+
+fn sift(inout pairs: Slice[u64], n: u64, i: u64, reverse: bool) eff [] {
+    let key = load(in pairs, i);
+    let mut current = i;
+    let mut child = i *% 2 +% 1;
+    while child < n {
+        let next = child +% 1;
+        if next < n && first(load(in pairs, child), load(in pairs, next), reverse) {
+            child = next;
+        }
+        let other = load(in pairs, child);
+        if !first(key, other, reverse) {
+            break;
+        }
+        save(inout pairs, current, other);
+        current = child;
+        child = current *% 2 +% 1;
+    }
+    save(inout pairs, current, key);
+}
+
+pub fn rank(inout pairs: Slice[u64], reverse: bool) -> bool eff [] {
+    if (pairs.len() & 1) != 0 || pairs.len() > 4194304 {
+        return false;
+    }
+    let mut n = pairs.len() >> 1;
+    let mut i = n >> 1;
+    while i != 0 {
+        i = i -% 1;
+        sift(inout pairs, n, i, reverse);
+    }
+    while n > 1 {
+        n = n -% 1;
+        let old = load(in pairs, 0);
+        let end = load(in pairs, n);
+        save(inout pairs, 0, end);
+        save(inout pairs, n, old);
+        sift(inout pairs, n, 0, reverse);
+    }
+    true
+}
+
+// The boxed entry point accepts storage donated by the run producer.
+// Both constructor cells are reused in the occupied arm. Empty and
+// singleton frontiers keep the original allocation.
+pub enum RunList {
+    Empty,
+    Next(Key, Box[RunList]),
+}
+
+@fip
+fn wins(a: Key, b: Key, reverse: bool) -> bool eff [] {
+    if a.value == b.value {
+        a.ordinal < b.ordinal
+    } else if reverse {
+        a.value > b.value
+    } else {
+        a.value < b.value
+    }
+}
+
+@fip
+pub fn normalize_run_head(sink list: Box[RunList], reverse: bool) -> Box[RunList] eff [] {
+    match list {
+        Box(RunList::Next(a, Box(RunList::Next(b, rest)))) => {
+            let choose = wins(a, b, reverse);
+            let high = if choose { a } else { b };
+            let low = if choose { b } else { a };
+            let tail = Box::new(RunList::Next(low, rest));
+            Box::new(RunList::Next(high, tail))
+        },
+        unchanged => unchanged,
+    }
+}
+
+tiled(16) copy struct Winner {
+    hot value: u64,
+    hot ordinal: u64,
+    cold run: u64,
+    cold cursor: u64,
+}
+
+fn key(in q.{value, ordinal}: TiledSeq[Winner, arena], i: u64) -> Key eff [arena: Region] {
+    Key { value: q.col_get[@value](i), ordinal: q.col_get[@ordinal](i) }
+}
+
+fn restore(sink heap: TiledSeq[Winner, arena], start: u64, reverse: bool) -> TiledSeq[Winner, arena]
+    eff [arena: Region] {
+    let mut q = heap;
+    let item = q.get(start);
+    let parent = key(in q, start);
+    let mut i = start;
+    let mut j = i *% 2 +% 1;
+    while j < q.len() {
+        let right = j +% 1;
+        if right < q.len() && first(key(in q, right), key(in q, j), reverse) {
+            j = right;
+        }
+        if !first(key(in q, j), parent, reverse) {
+            break;
+        }
+        let next = q.get(j);
+        q.set(i, next);
+        i = j;
+        j = i *% 2 +% 1;
+    }
+    q.set(i, item);
+    q
+}
+
+fn candidate(in runs: Slice[u64], stride: u64, run: u64, i: u64) -> Winner eff [] {
+    let at = run *% stride +% 2 +% 2 *% i;
+    Winner {
+        value: runs.try_get(at).unwrap_or(0),
+        ordinal: runs.try_get(at +% 1).unwrap_or(0),
+        run,
+        cursor: i,
+    }
+}
+
+fn tournament(
+    n: u64,
+    in runs: Slice[u64],
+    stride: u64,
+    reverse: bool,
+    inout result: Slice[u64],
+    sink heap: TiledSeq[Winner, arena],
+) -> u64 eff [arena: Region] {
+    let mut q = heap;
+    let mut parent = n >> 1;
+    while parent != 0 {
+        parent = parent -% 1;
+        q = restore(sink q, parent, reverse);
+    }
+    for index in 0..result.len() {
+        let best = q.get(0);
+        let _winner = result.try_set(index, best.run);
+        let after = best.cursor +% 1;
+        if after == runs.try_get(best.run *% stride).unwrap_or(0) {
+            return index +% 1;
+        }
+        let following = candidate(in runs, stride, best.run, after);
+        q.set(0, following);
+        q = restore(sink q, 0, reverse);
+    }
+    result.len()
+}
+
+// Each run is [count, order, key0, ordinal0, ...] padded to capacity.
+// Stop at the first exhausted page, before its successor could compete.
+pub fn merge(in runs: Slice[u64], capacity: u64, reverse: bool, inout result: Slice[u64]) -> u64 {
+    if capacity == 0 || capacity > 4096 || result.is_empty() || result.len() > 65536 {
+        return 0;
+    }
+    let stride = 2 +% 2 *% capacity;
+    let mut n = 0u64;
+    while n < 1024 && n *% stride < runs.len() {
+        n = n +% 1;
+    }
+    if n == 0 || n *% stride != runs.len() {
+        return 0;
+    }
+    let order = if reverse { 2u64 } else { 1u64 };
+    for run in 0..n {
+        let at = run *% stride;
+        let size = runs.try_get(at).unwrap_or(0);
+        if size == 0 || size > capacity || runs.try_get(at +% 1).unwrap_or(0) != order {
+            return 0;
+        }
+        for i in 1..size {
+            let k = (at >> 1) +% i;
+            if !first(load(in runs, k), load(in runs, k +% 1), reverse) {
+                return 0;
+            }
+        }
+    }
+    region arena(33554432) {
+        let mut q: TiledSeq[Winner, arena] = TiledSeq::with_region[Winner](arena, 1024);
+        for run in 0..n {
+            q.push(candidate(in runs, stride, run, 0));
+        }
+        tournament(n, in runs, stride, reverse, inout result, sink q)
+    }
+}

@@ -1,0 +1,58 @@
+use @nocturne/prism-order::{Key, RunList, merge, normalize_run_head, rank};
+
+fn boxed() -> bool {
+    let first = Key { value: 2, ordinal: 0 };
+    let next = Key { value: 4, ordinal: 1 };
+    let rest = Box::new(RunList::Empty);
+    let tail = Box::new(RunList::Next(next, rest));
+    let head = Box::new(RunList::Next(first, tail));
+    let ordered = normalize_run_head(sink head, true);
+    match ordered {
+        Box(RunList::Next(a, Box(RunList::Next(b, Box(RunList::Empty))))) =>
+            a.ordinal == 1 && b.ordinal == 0,
+        _ => false,
+    }
+}
+
+fn main() -> i64 {
+    if !boxed() {
+        return 1;
+    }
+    let mut pairs: [u64; 10] = [2, 5, 7, 1, 2, 1, 4, 3, 2, 3];
+    if !rank(inout pairs[0..10], false)
+        || pairs[1] != 1
+        || pairs[3] != 3
+        || pairs[5] != 5
+        || pairs[8] != 7
+    {
+        return 2;
+    }
+    if !rank(inout pairs[0..10], true)
+        || pairs[0] != 7
+        || pairs[5] != 1
+        || pairs[7] != 3
+        || pairs[9] != 5
+    {
+        return 3;
+    }
+    let mut runs: [u64; 18] = [2, 1, 2, 1, 3, 4, 2, 1, 2, 2, 3, 5, 2, 1, 0, 0, 4, 6];
+    let mut outbox = [0u64; 8];
+    if merge(in runs[0..18], 2, false, inout outbox[0..8]) != 4
+        || outbox[0] != 2
+        || outbox[1] != 0
+        || outbox[2] != 1
+        || outbox[3] != 0
+    {
+        return 4;
+    }
+    runs[13] = 2;
+    if merge(in runs[0..18], 2, false, inout outbox[0..8]) != 0 {
+        return 5;
+    }
+    runs[13] = 1;
+    runs[14] = 7;
+    if merge(in runs[0..18], 2, false, inout outbox[0..8]) != 0 {
+        return 6;
+    }
+    42
+}
