@@ -60,3 +60,6 @@ check_package lumen/media
 replay_package tests/media
 check_package lumen/servo
 replay_package tests/servo
+reject tests/servo-pipe E0700
+check_package lumen/envelope
+python3 scripts/test_display_pipe.py

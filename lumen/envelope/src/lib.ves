@@ -1,0 +1,70 @@
+// One sealed response per process. This broker alone owns the pipe effect.
+// Neither imported reader can perform I/O.
+use @nocturne/lumen-media::frame;
+use @nocturne/lumen-servo::display;
+use sys::displaypipe::{read, write};
+
+wire struct Delivery {
+    const magic: u32be = 0x4e445031,
+    lane: u32le,
+    size: u64le,
+}
+
+fn receive(inout buf: Slice[u8]) -> bool eff [Ffi[DisplayPipe]] {
+    let end = buf.len();
+    let mut pos = 0u64;
+    while pos < end {
+        let count = read(0, inout buf[pos..end]);
+        if count <= 0 || (count as% u64) > end -% pos {
+            return false;
+        }
+        pos = pos +% (count as% u64);
+    }
+    true
+}
+
+fn reply(size: u64) -> bool eff [Ffi[DisplayPipe]] {
+    if size == 0 {
+        return false;
+    }
+    let mut bytes = [0u8; 8];
+    for i in 0..8 {
+        bytes[i] = (size >>% (8 *% i)) as% u8;
+    }
+    write(1, in bytes[0..8]) == 8
+}
+
+pub fn main() -> u64 eff [Ffi[DisplayPipe]] {
+    let mut head = [0u8; 16];
+    if !receive(inout head[0..16]) {
+        return 1;
+    }
+    let buf = head[0..16];
+    let h = match buf.view_wire_checked[Delivery]() {
+        Result::Ok(value) => value,
+        Result::Err(_) => {
+            return 2;
+        },
+    };
+    let n = h.size;
+    if h.lane == 0 || h.lane > 2 || n < 20 || n > 4194320 || (h.lane == 2 && n > 229400) {
+        return 3;
+    }
+    let mut payload = ChunkSeq::with_capacity[u8](n);
+    for _ in 0..n {
+        payload.push(0);
+    }
+    if !receive(inout payload.as_slice_mut()) {
+        return 4;
+    }
+    let mut tail = [0u8; 1];
+    if read(0, inout tail[0..1]) != 0 {
+        return 5;
+    }
+    let size = if h.lane == 1 {
+        frame(in payload.as_slice())
+    } else {
+        display(in payload.as_slice())
+    };
+    if reply(size) { 0 } else { 6 }
+}

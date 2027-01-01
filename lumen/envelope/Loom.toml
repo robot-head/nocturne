@@ -1,0 +1,12 @@
+[package]
+name = "@nocturne/lumen-envelope"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Ffi[DisplayPipe]", "Alloc"]
+
+[vsys.displaypipe]
+path = "src/displaypipe.vsys"
+
+[dependencies]
+"@nocturne/lumen-servo" = { version = "^0.1", path = "../servo" }
+"@nocturne/lumen-media" = { version = "^0.1", path = "../media" }

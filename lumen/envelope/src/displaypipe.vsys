@@ -1,0 +1,6 @@
+sys module displaypipe capability DisplayPipe;
+
+link system "c";
+
+fn read(fd: i32, @len_elems(size) inout bytes: *mut [u8], size: usize) -> i64;
+fn write(fd: i32, @len_elems(size) in bytes: *const [u8], size: usize) -> i64;
