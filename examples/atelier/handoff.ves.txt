@@ -1,0 +1,24 @@
+// Nocturne • a single-use migration receipt
+pub linear struct Receipt {
+    pub sequence: u64,
+}
+
+pub fn finish(sink received: Receipt) -> u64 {
+    let Receipt { sequence } = received;
+    sequence
+}
+
+// Press Ctrl J on the hole. Tab accepts a checked edit.
+pub fn acknowledge(sink pending: Receipt) -> u64 {
+    ?retire
+}
+
+// Inspect this function in Goals.
+pub fn next_tick(tick: u8) -> u8 {
+    tick +% 1
+}
+
+pub fn main() -> u64 {
+    let receipt = Receipt { sequence: 42 };
+    acknowledge(sink receipt)
+}

@@ -39,3 +39,7 @@ check_package tests/chronicle
 native_package tests/chronicle
 python3 scripts/test_chronicle.py
 python3 scripts/test_atelier_machine.py
+check_package atelier/checker
+python3 -m unittest discover -s scripts -p 'test_atelier_c*.py'
+python3 scripts/test_atelier_lense.py
+python3 scripts/test_glass_atelier.py

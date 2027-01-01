@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Inspect one Vesper revision or Chronicle trace. Source coordinates are UTF-8 bytes."""
+import argparse
+from dataclasses import asdict
+from pathlib import Path
+import subprocess
+import sys
+
+from blake3 import blake3
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+from atelier_front import MAX_SOURCE, boundary
+from atelier_lense import Lense, describe, message
+
+
+def read(path, limit):
+    if path == "-":
+        data = sys.stdin.buffer.read(limit+1)
+    else:
+        with Path(path).open("rb") as source:
+            data = source.read(limit+1)
+    if len(data) > limit:
+        raise ValueError("input limit exceeded")
+    return data
+
+
+def chronicle(args, source):
+    from chronicle import Cursor, MAX_BYTES, Trace
+    trace = Trace.load(source, read(args.trace, MAX_BYTES), bytes.fromhex(args.root))
+    tick = args.tick if args.tick is not None else len(trace.events)
+    view = Cursor(trace).move(tick)
+    node = args.capsule if args.capsule is not None else trace.events[max(0, tick-1)].capsule
+    frame = view.frame(node, args.address, args.length, args.handle)
+    event = frame.event
+    return dict(root=trace.root.hex(), count=len(trace.events), tick=tick, capsule=node,
+                peer=frame.peer, lineage=frame.lineage, memory=frame.memory.hex(),
+                address=args.address, failures=[e.tick for e in trace.assertions()],
+                event=dict(op=event.op.name, capsule=event.capsule, site=event.site,
+                           request_size=len(event.request), reply_size=len(event.reply)) if event else None)
+
+
+def parse():
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    actions = cli.add_subparsers(dest="op", required=True)
+    for op in ("scan", "holes", "lense", "check", "complete", "code", "proof", "chronicle"):
+        cmd = actions.add_parser(op, allow_abbrev=False)
+        cmd.add_argument("source", help="standalone Vesper source file or - for stdin")
+        if op in ("lense", "complete"):
+            cmd.add_argument("--at", type=int, required=True, metavar="BYTE")
+        if op == "complete":
+            cmd.add_argument("--limit", type=int, default=4)
+            cmd.add_argument("--apply", type=int, metavar="INDEX",
+                             help="write the selected full revision to stdout, numbering from zero")
+        if op == "code":
+            cmd.add_argument("--target", choices=("rv64", "bpf"), required=True)
+        if op == "proof":
+            cmd.add_argument("--replay", action="store_true")
+        if op == "chronicle":
+            cmd.add_argument("trace")
+            cmd.add_argument("--root", required=True)
+            cmd.add_argument("--tick", type=int)
+            cmd.add_argument("--capsule", type=int)
+            cmd.add_argument("--address", type=lambda s: int(s, 0), default=0)
+            cmd.add_argument("--handle", type=int, default=0)
+            cmd.add_argument("--length", type=int, default=64)
+    return cli.parse_args()
+
+
+def main():
+    args = parse()
+    source = read(args.source, MAX_SOURCE)
+    text = source.decode("utf-8")
+    revision = blake3(source).hexdigest()
+    status = 0
+    if args.op == "check":
+        from atelier_checker import checker
+        result = checker().query(source)
+        payload = dict(clean=result.clean, **asdict(result))
+        status = 0 if result.clean else 2
+    elif args.op == "code":
+        from atelier_machine import inspect_revision
+        payload = asdict(inspect_revision(source, args.target))
+    elif args.op == "proof":
+        from atelier_proof import extract, replay
+        payload = asdict(replay(source) if args.replay else extract(source))
+    elif args.op == "chronicle":
+        payload = chronicle(args, source)
+    else:
+        from sumtree import SumTree
+        lens = Lense()
+        module = lens.publish(SumTree.from_text(text))
+        if args.op in ("complete", "lense"):
+            if not 0 <= args.at <= len(source) or not boundary(source, args.at):
+                raise ValueError("expected a UTF-8 byte boundary")
+        if args.op == "scan":
+            payload = describe(module)
+        elif args.op == "holes":
+            payload = dict(holes=list(lens.named_holes()))
+        elif args.op == "lense":
+            selection = lens.at(args.at)
+            payload = dict(selection=selection.report() if selection else None,
+                           diagnostics=[asdict(d) for d in module.diagnostics])
+        else:
+            from atelier_completion import complete
+            batch = complete(module, args.at, limit=args.limit)
+            if args.apply is not None:
+                edit = batch.accept(module, args.apply)
+                for part in edit.rope.parts():
+                    sys.stdout.buffer.write(part)
+                return 0
+            payload = dict(span=asdict(batch.location), ghosts=[asdict(g) for g in batch.ghosts],
+                           declined=batch.declined)
+    print(message({**payload, "source": revision}))
+    return status
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, IndexError, subprocess.SubprocessError) as error:
+        print(f"atelier: {error}", file=sys.stderr)
+        sys.exit(1)

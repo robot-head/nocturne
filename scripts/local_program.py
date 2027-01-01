@@ -25,18 +25,23 @@ def sources(package):
         yield manifest
         yield from sorted((path/"src").rglob("*.ves"))
         yield from assets(path)
+        # Stage 2 resolves [embed] relative to this manifest. Some compiler
+        # preludes live in a sibling package outside its src directory.
+        for embedded in doc.get("embed", {}).values():
+            yield (path/embedded).resolve()
         for envelope in doc.get("vsys", {}).values():
             yield path/envelope["path"]
         for requirement in doc.get("dependencies", {}).values():
             pending.append((path/requirement["path"]).resolve())
 
 
-def build(package):
+def build(package, *, component=False):
     compiler = shutil.which(VESPER)
     if compiler is None:
         raise FileNotFoundError("Vesper compiler unavailable")
     compiler = Path(compiler)
-    key = hashlib.sha256()
+    target = ["--target", "wasm32-wasip2"] if component else []
+    key = hashlib.sha256(b"component" if component else b"worker")
     key.update(_compiler_digest(compiler, _identity(compiler.stat())))
     for text in (str(compiler), platform.system(), platform.machine(), os.environ.get("CC", "cc")):
         key.update(os.fsencode(text)+b"\0")
@@ -46,11 +51,13 @@ def build(package):
     directory = ROOT/"build/native"
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     path = directory/f"{Path(package).name}-{key.hexdigest()}"
+    if component:
+        path = path.with_name(path.name+".wasm")
     if not path.is_file():
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
-            dst = Path(tmp)/"worker"
-            subprocess.run([compiler, "build", ROOT/package, "--simple", "-o", dst],
+            dst = Path(tmp)/("component.wasm" if component else "worker")
+            subprocess.run([compiler, "build", ROOT/package, "--simple", *target, "-o", dst],
                            stdout=subprocess.DEVNULL, check=True)
-            dst.chmod(0o700)
+            dst.chmod(0o600 if component else 0o700)
             os.replace(dst, path)
     return path

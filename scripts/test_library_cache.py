@@ -1,7 +1,9 @@
 import hashlib
 from pathlib import Path
 import tempfile
+import sys
 import unittest
+from unittest.mock import patch
 
 from local_library import _compiler_digest, _identity, assets
 
@@ -21,6 +23,37 @@ class Cache(unittest.TestCase):
             fixture.write_text("a fixture read by include_str")
             self.assertEqual(assets(dep), [fixture])
             self.assertEqual(list(sources(root)), [top, sub, fixture])
+
+    def test_embedded_prelude_and_target(self):
+        import local_program
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = root/"editor.check"
+            dep = root/"preludes"
+            for folder in (package, dep, root/"tools"):
+                folder.mkdir()
+            (root/"tools"/"vesper.rev").write_text("example")
+            (package/"Loom.toml").write_text('[dependencies]\n"@local/core" = {path="../preludes"}')
+            (dep/"Loom.toml").write_text('[embed]\nTYPES = "../types.ves"')
+            prelude = root/"types.ves"
+            prelude.write_text("type A")
+            calls = []
+            def compile_worker(argv, **kwargs):
+                calls.append(argv)
+                Path(argv[-1]).write_text(prelude.read_text())
+            with patch.object(local_program, "ROOT", root), \
+                 patch.object(local_program, "VESPER", sys.executable), \
+                 patch.object(local_program.subprocess, "run", side_effect=compile_worker):
+                a = local_program.build(package.name, component=True)
+                b = local_program.build(package.name)
+                self.assertEqual(a, local_program.build(package.name, component=True))
+                prelude.write_text("type B")
+                c = local_program.build(package.name, component=True)
+                self.assertEqual(len({a, b, c}), 3)
+                self.assertEqual((a.read_text(), c.read_text()), ("type A", "type B"))
+                self.assertEqual(len(calls), 3)
+                self.assertIn("wasm32-wasip2", calls[0])
+                self.assertNotIn("--target", calls[1])
 
     def test_identity(self):
         with tempfile.TemporaryDirectory() as tmp:

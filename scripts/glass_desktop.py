@@ -43,13 +43,18 @@ class Desktop:
             self.desk = Manager(seat, width, height)
             self.console = stack.enter_context(Console(self.wallet, args, connections=self.facts))
             self.apps[CONDUIT] = ConsoleApp(self.console)
-            self.apps[FOLIO] = FolioApp(self.wallet, args.file)
+            atelier = getattr(args, "atelier", False)
+            self.apps[FOLIO] = FolioApp(self.wallet, args.file, atelier=atelier,
+                                        trace=getattr(args, "chronicle", None))
+            stack.callback(self.apps[FOLIO].close)
             self.apps[LUMEN] = LumenApp(self.wallet, args)
             stack.callback(self.apps[LUMEN].close)
             self.show(FOLIO)
             self.show(CONDUIT)
-            if args.file:
+            if args.file or atelier:
                 self.desk.focus(FOLIO)
+            if atelier:
+                self.desk.maximize(FOLIO)
             if getattr(args, "url", None):
                 self.apps[LUMEN].open(args.url)
                 self.show(LUMEN)

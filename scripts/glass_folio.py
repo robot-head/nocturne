@@ -46,10 +46,16 @@ def syntax(text):
 class FolioApp:
     label, domain, icon, accent = "Folio", "@nocturne/folio", "editor", VIOLET
 
-    def __init__(self, wallet, filename=None):
+    def __init__(self, wallet, filename=None, *, atelier=False, trace=None):
         self.wallet = wallet.project(wallet.rights & RW, RW) if wallet.rights & RO == RO else Wallet()
+        self.default_name = "evening.ves"
         if filename:
             self.editor = Editor.open(self.wallet, filename)
+        elif atelier or trace is not None:
+            source = (ROOT/"examples/atelier/handoff.ves.txt").read_text()
+            self.default_name = "handoff.ves"
+            self.editor = Editor(Document(source))
+            self.editor.select(source.index("?retire"))
         else:
             # A copy of a real checked Vesper module. Never bind a host path for writing.
             source = (ROOT/"examples/evening/src/lib.ves").read_text()
@@ -63,10 +69,22 @@ class FolioApp:
         self.message = ""
         self.width = 80
         self.height = 20
+        self.studio = None
+        if atelier or trace is not None:
+            self._attach(trace)
+
+    def _attach(self, trace=None):
+        from glass_atelier import Studio
+        self.studio = Studio(self.editor, trace)
+        self.label = "Atelier"
+
+    def close(self):
+        if self.studio:
+            self.studio.close()
 
     @property
     def note(self):
-        name = printable(os.fsdecode(self.editor.name)) if self.editor.name else "evening.ves"
+        name = printable(os.fsdecode(self.editor.name)) if self.editor.name else self.default_name
         return ("●  " if self.editor.dirty else "")+name[:90]
 
     def version(self):
@@ -80,7 +98,7 @@ class FolioApp:
         return self.wallet.badge()
 
     def poll(self):
-        return False
+        return self.studio.poll(self.editor) if self.studio else False
 
     def has_selection(self):
         return any(s.start != s.end for s in self.editor.choices)
@@ -148,6 +166,15 @@ class FolioApp:
                 self._answer()
             return True
         self.reveal = True
+        if ctrl and key == "l":
+            if self.studio is None:
+                self._attach()
+            else:
+                self.studio.enabled = not self.studio.enabled
+                self.label = "Atelier" if self.studio.enabled else "Folio"
+            return True
+        if self.studio and self.studio.key(e, key, ctrl, shift):
+            return True
         if ctrl:
             if key in ("home", "end"):
                 e.move("first" if key == "home" else "last", self.width, extend=shift)
@@ -190,6 +217,10 @@ class FolioApp:
     def pointer(self, phase, x, y, *, ctrl=False, shift=False):
         if not self.state or self.dialog:
             return
+        if self.studio and self.studio.pointer(self.editor, phase, x, y):
+            self.drag = None
+            self.reveal = True
+            return
         left, top, advance, step, revision = self.state
         if revision != self.editor.revision:
             self.drag = None
@@ -206,9 +237,14 @@ class FolioApp:
 
     def paint(self, scene, box, active, clock):
         e = self.editor
+        lens = self.studio if self.studio and self.studio.enabled else None
+        if lens:
+            from glass_atelier import tiles
+            lens.sync(e)
+            box, panel = tiles(box)
         size = 14 if box.w >= 560 else 13
         advance, step = cell(size), size+8
-        gutter = max(48, len(str(e.tree.summary.lines+1))*9+22)
+        gutter = max(48, len(str(e.tree.summary.lines+1))*9+22) + (17 if lens else 0)
         left, top = box.x+gutter+14, box.y+12
         bottom = box.y+box.h-32
         self.width = int((box.w-gutter-32)//advance)
@@ -236,6 +272,9 @@ class FolioApp:
                     scene.rect(left+(s.head-row.start)*advance, y+2, 1.6, step-4, MOON)
             for col, text, color in syntax(printable(row.text.replace("\t", "→"))):
                 mono(scene, left+col*advance, y+16, text, color, size)
+        if lens:
+            lens.markings(scene, e, box, self.page, left, top, step, advance)
+            lens.paint(scene, panel)
         if self.page[-1].more or self.page[-1].end < len(e.tree) or e.top:
             height = bottom-top
             n = len(e.tree) or 1

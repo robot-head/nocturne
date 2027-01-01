@@ -134,3 +134,72 @@ the nine local witness, termination and correctness theorems in Lean and
 Logos. An edit invalidates the source binding. Both the source and
 artifact hashes accompany their views. Compiler backend theorems have
 their own release check in `scripts/test-codegen.sh`.
+
+## Standalone semantic checker
+
+The [query component](checker/) calls the pinned Vesper
+`@vesper/check-lower-input` checker directly. It receives immutable
+source bytes and returns the compiler's primary and related byte ranges,
+messages and help text. The [host](../scripts/atelier_checker.py)
+validates the fields, rejects any host imports and creates a fresh
+Wasmtime store per query. A query may use 256 KiB of UTF-8 source, 512
+MiB of guest memory and a response of at most 4 MiB. The complete compiler
+component can take minutes to compile on first use. Wasmtime's local
+compilation cache and the per-process engine amortize that cost.
+
+The [completion service](../scripts/atelier_completion.py) recognizes
+direct expression holes. It proposes visible values, literals and calls
+with compatible arguments. A bounded local ranker considers up to 64
+candidates. At most eight resulting standalone modules reach the full
+semantic checker. Only candidates that pass can appear as ghost text.
+The preview belongs to one exact document revision.
+
+## Command line
+
+Commands emit JSON to stdout. Change the source argument to `-` for
+stdin. Spans are half-open UTF-8 byte ranges in the full source. The
+checker exits 2 on a non-clean report. `complete --apply INDEX` writes
+the resulting source to stdout without changing the input file.
+
+~~~sh
+src=examples/atelier/handoff.ves.txt
+bin/atelier scan "$src"
+bin/atelier holes "$src"
+at=$(python3 -c 'import sys; print(open(sys.argv[1], "rb").read().index(b"?retire"))' "$src")
+bin/atelier lense "$src" --at "$at"
+bin/atelier complete "$src" --at "$at"
+bin/atelier complete "$src" --at "$at" --apply 0 | bin/atelier check -
+bin/atelier code pod/examples/sum.ves --target rv64
+bin/atelier code drivers/xdp/ingress.ves --target bpf
+bin/atelier proof contracts/policy.ves --replay
+bin/atelier chronicle pod/examples/sum.ves task.ncr --root "$root" --tick 2
+~~~
+
+Use the [pod example](../pod/README.md) to create the trace. Supply its
+root separately. Optional `--capsule`, `--address`, `--length` and `--handle`
+select the memory range and historical lineage to display.
+
+## Folio controls
+
+Launch `bin/vesperglass --atelier` for the interactive receipt example,
+or add `--image`, `--cwd` and `--file` to work on a selected Oxbow file.
+The editor keeps a separate immutable revision for each pending query.
+An old answer cannot overwrite a newer document. Clicking a scope or
+goal row jumps to its source. Colored lines in the gutter follow the
+selected function's modal bindings.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl L | Toggle Lense |
+| Ctrl K or Ctrl Shift K | Next or previous pane |
+| Ctrl G | Check the entire standalone buffer |
+| Ctrl J | Check suggestions for the named hole at the cursor |
+| Up, Down, Tab, Escape | Choose, apply or dismiss a preview |
+| Ctrl Up or Ctrl Down | Scroll results, with Shift for larger steps |
+| Ctrl M or Ctrl B | Build the RV64 or eBPF instruction view |
+| Ctrl P or Ctrl Shift P | Extract the Lean model or replay an admitted policy |
+| Ctrl Left or Ctrl Right | Reverse or advance one trace tick, with Shift for sixteen |
+
+Pass `--chronicle task.ncr "$root"` with the matching source file for
+the Time pane. A document edit detaches the recording. The slider uses
+the same reversible cursor as the CLI.

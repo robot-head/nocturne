@@ -1,0 +1,29 @@
+// A pure WIT list<u8> -> list<u8> request. Each call gets an isolated heap.
+// Rejects transport failures separately from a checker decline or a diagnostic.
+use @vesper/check-diagnostics::CheckedFields;
+use @vesper/check-lower-input::checked_all;
+
+pub fn main(in source: Slice[u8]) -> ChunkSeq[u8] {
+    let mut answer = ChunkSeq::new[u8]();
+    if source.len() > 262144 {
+        return answer;
+    }
+    let Option::Some(text) = String::from_utf8(in source) else {
+        return answer;
+    };
+    match checked_all(in text.as_str()) {
+        CheckedFields::Fields(_count, rows) => {
+            if rows.len() < 4194304 {
+                answer.push(70);
+                answer.extend(in rows.as_slice());
+            }
+        },
+        CheckedFields::Declined(reason) => {
+            if reason.len() < 4194304 {
+                answer.push(88);
+                answer.extend(in reason.as_slice());
+            }
+        },
+    }
+    answer
+}

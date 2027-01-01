@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/atelier-checker"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc", "Fail"]
+
+[dependencies]
+"@vesper/check-lower-input" = { version = "^0.1", path = "../../build/vesper/packages/vesper-check-lower-input" }
+"@vesper/check-diagnostics" = { version = "^0.1", path = "../../build/vesper/packages/vesper-check-diagnostics" }
