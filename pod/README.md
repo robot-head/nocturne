@@ -53,3 +53,20 @@ compiled Vesper decision on every reachable ordering of persistence,
 invalidation, drain, both hart acknowledgements, revocation and finish
 for a transfer. It checks all 39 states for each combination of move
 or replication and Type-2 or HDM, including the three terminal results.
+
+## Local and shared state
+
+The [software provider](../scripts/pod_storage.py) creates one exclusive
+Oxbow queue volume and two to eight node-local Oxbow volumes. Only the
+queue contains the ordered group records and the identities of the node
+volumes. Up to eight groups can share a queue. A 16-page image spans two
+private files. Its BLAKE3 digest is checked on every load and the provider
+reopens the target volume to verify a write before acknowledging it.
+
+An independently synced head file records the last acknowledged queue
+generation. After a crash the mount accepts that exact queue or its single
+linked successor and refuses older or unrelated records. This detects
+rollback of the queue alone. Integrity relies on the supervisor owning the
+directory and retaining the head. Restoring the entire directory to an
+earlier backup is outside the failure model. The host uses a file lock
+and synchronous I/O in place of hardware coherence and persist barriers.
