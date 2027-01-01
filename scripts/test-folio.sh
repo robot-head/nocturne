@@ -14,3 +14,4 @@ python3 scripts/test_sumtree.py
 check_hole_package folio/nodes
 check_hole_package tests/rope-nodes
 execute_package tests/rope-nodes
+python3 scripts/test_folio_view.py
