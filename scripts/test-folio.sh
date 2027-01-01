@@ -10,3 +10,4 @@ check_package folio/summary
 check_package tests/rope-metrics
 native_package tests/rope-metrics
 python3 scripts/test_folio_metrics.py
+python3 scripts/test_sumtree.py
