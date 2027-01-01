@@ -15,3 +15,29 @@ site. The PDF remains self-contained.
   in the examples are illustrative. A live terminal must obtain those values
   from the current system. The login design has five content lines with a
   one-line margin above and below in a seven-row presentation.
+
+Run the live cards on a Linux development host with Vesper and the
+pinned Chorus sources available. See the [build guide](../README.md).
+
+```sh
+bin/conduit --boot
+bin/vesh --login </dev/null
+bin/prism sysinfo
+bin/prism sysinfo --json
+bin/vesh -c 'prism sysinfo'
+```
+
+The live cards draw only the left columns from the text examples.
+They identify the host account, version in the Nucleus manifest,
+current host architecture, actual Vesper source line count and session
+grants. A checker installed on disk does not establish a verified system.
+By default the session has no directory or network grant. Give it a
+directory from an existing [Oxbow image](../services/oxbow/) explicitly.
+
+```sh
+bin/vesh --image sample.oxbow --cwd notes --write --login </dev/null
+```
+
+The badge distinguishes read (`r`), create (`c`), truncate (`t`),
+create plus truncate (`w`) and unlink (`u`). Unlink requires the
+additional `--unlink` grant.

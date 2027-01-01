@@ -98,6 +98,24 @@ and bounded parallel page clearing. Run `sh scripts/test-services.sh` and
 `sh scripts/test-pulse.sh`. Set `VESPER_SOURCE` to a matching Vesper
 checkout to avoid fetching the standard library.
 
+## Conduit, Vesh and Prism
+
+The Linux host adapters require CPython 3.11+, a host C linker, the
+Vesper compiler and its matching source tree. The first invocation
+builds the Vesper libraries in `build/native`. Set `VESPER_SOURCE` to
+reuse an existing checkout at the revision in `tools/vesper.rev`.
+
+```sh
+sh scripts/vesper-source.sh
+bin/conduit --boot
+bin/vesh --login </dev/null
+bin/prism sysinfo
+```
+
+See the [live cards](brand/), [sealed data pages](services/conduit/),
+[Chorus control lane](services/control/), [directory grants](services/wallet/)
+and [Oxbow volume commands](services/oxbow/).
+
 ## Rebuild the manuscript
 
 Install [Typst 0.15.1](https://github.com/typst/typst/releases/tag/v0.15.1) and run from the repository root:

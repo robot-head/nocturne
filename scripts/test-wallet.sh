@@ -9,3 +9,4 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package services/wallet
 replay_package tests/wallet
 python3 scripts/test_wallet.py
+python3 scripts/test_identity.py
