@@ -1,0 +1,181 @@
+use @nocturne/nucleus::{EXECUTE, READ, WRITE};
+use @nocturne/nucleus::arch::{
+    ARM64,
+    CALL,
+    Event,
+    LOAD_FAULT,
+    RV64,
+    STORE_FAULT,
+    TICK,
+    UNHANDLED,
+    X64,
+    arm_event,
+    decode_frame,
+    descriptor,
+    flush_plan,
+    geometry,
+    page_index,
+    rv64_event,
+    valid_user_address,
+    virtual_bits,
+    x86_event,
+};
+use @nocturne/nucleus::mmu::PtePerms;
+use @nocturne/nucleus::trap::{AGAIN, EXIT, USER_PC, WINDOW, deliver, user_context};
+
+fn transitions(e: Event, pc: u64, callback: u64) -> bool {
+    let mut ctx = user_context();
+    ctx.words[10] = 4;
+    ctx.words[11] = callback;
+    ctx.words[17] = 4;
+    if deliver(inout ctx, e, 0, false) != AGAIN || ctx.words[32] != pc || ctx.on_fault != callback {
+        return false;
+    }
+    let mut f = e;
+    f.cause = LOAD_FAULT;
+    f.pc = pc;
+    f.fault = WINDOW;
+    if deliver(inout ctx, f, 0, false) != AGAIN
+        || ctx.words[32] != callback
+        || ctx.words[10] != LOAD_FAULT
+        || ctx.words[11] != WINDOW
+        || ctx.words[12] != pc
+    {
+        return false;
+    }
+    deliver(inout ctx, f, 0, false) == EXIT && ctx.exit_code == 14
+}
+
+fn traps() -> bool {
+    let mut ctx = user_context();
+    let rv = rv64_event(USER_PC, 0, CALL, 0);
+    let arm = arm_event(USER_PC +% 4, 0, 0x56000000, 0, false);
+    let x = x86_event(USER_PC +% 3, 0x23, 4, 128, 0, 0);
+    transitions(rv, USER_PC +% 4, USER_PC +% 6)
+        && transitions(arm, USER_PC +% 4, USER_PC +% 8)
+        && transitions(x, USER_PC +% 3, USER_PC +% 11)
+        && arm_event(USER_PC, 0, 0x92000047, WINDOW, false).cause == STORE_FAULT
+        && arm_event(USER_PC, 0, 0x92000407, WINDOW, false).cause == UNHANDLED
+        && arm_event(USER_PC, 0, 0, WINDOW, true).cause == TICK
+        && x86_event(USER_PC, 3, 4, 14, 4, WINDOW).cause == UNHANDLED
+        && x86_event(USER_PC, 3, 3, 14, 6, WINDOW).cause == STORE_FAULT
+        && x86_event(USER_PC, 3, 3, 14, 21, WINDOW).cause == UNHANDLED
+        && deliver(inout ctx, arm_event(USER_PC, 5, 0x56000000, 0, false), 0, false) == EXIT
+        && deliver(inout ctx, x86_event(USER_PC, 8, 4, 128, 0, 0), 0, false) == EXIT
+        && deliver(inout ctx, rv64_event(USER_PC, 256, CALL, 0), 0, false) == EXIT
+}
+
+fn wire_frames() -> bool {
+    let mut data: [u8; 64] = [0; 64];
+    data[2] = 64;
+    data[16] = 13;
+    data[26] = 66;
+    let rv = match decode_frame(RV64, in data[0..32]) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    data[16] = 7;
+    data[19] = 146;
+    let arm = match decode_frame(ARM64, in data[0..48]) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    data[2] = 0;
+    data[0] = 4;
+    data[10] = 64;
+    data[16] = 35;
+    data[19] = 0;
+    data[26] = 0;
+    data[44] = 14;
+    data[46] = 3;
+    data[50] = 66;
+    let x = match decode_frame(X64, in data[0..64]) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    data[63] = 1;
+    rv.fault == WINDOW
+        && rv.cause == LOAD_FAULT
+        && rv.pc == USER_PC
+        && arm.fault == rv.fault
+        && arm.cause == rv.cause
+        && arm.pc == rv.pc
+        && x.fault == rv.fault
+        && x.cause == rv.cause
+        && x.pc == rv.pc
+        && decode_frame(X64, in data[0..64]).is_none()
+        && decode_frame(ARM64, in data[0..47]).is_none()
+        && decode_frame(RV64, in data[0..64]).is_none()
+}
+
+fn layouts() -> bool {
+    let rv = match geometry(RV64, 5, 1, false) {
+        Option::Some(g) => g,
+        Option::None => {
+            return false;
+        },
+    };
+    let arm = match geometry(ARM64, 5, 5, true) {
+        Option::Some(g) => g,
+        Option::None => {
+            return false;
+        },
+    };
+    let x = match geometry(X64, 4, 7, true) {
+        Option::Some(g) => g,
+        Option::None => {
+            return false;
+        },
+    };
+    let rw = PtePerms { rights: READ | WRITE, user: true };
+    let rx = PtePerms { rights: READ | EXECUTE, user: true };
+    let request = match flush_plan(arm, 0x12345000) {
+        Option::Some(p) => p,
+        Option::None => {
+            return false;
+        },
+    };
+    virtual_bits(rv) == 57
+        && virtual_bits(arm) == 52
+        && virtual_bits(x) == 48
+        && valid_user_address(rv, 0xffffffffffffff)
+        && !valid_user_address(rv, 0x100000000000000)
+        && page_index(arm, 0xfffffffffffff, 4) == Option::Some(15)
+        && page_index(rv, 0x32000000000000, 4) == Option::Some(50)
+        && page_index(x, USER_PC, 4).is_none()
+        && !valid_user_address(x, 0x800000000000)
+        && !valid_user_address(arm, 0x10000000000000)
+        && geometry(X64, 5, 4096, true).is_none()
+        && descriptor(x, 2, rw, 15) == Option::Some(0xf800000000002007)
+        && descriptor(x, 2, rx, 0) == Option::Some(0x2005)
+        && descriptor(x, 2, rw, 16).is_none()
+        && descriptor(arm, 0xc000000002, rw, 7) == Option::Some(0x7060000000002f43)
+        && descriptor(arm, 2, rx, 8).is_none()
+        && descriptor(rv, 2, rw, 1).is_none()
+        && descriptor(rv, 2, rw, 0) == Option::Some(2071)
+        && request.broadcast
+        && request.operand == 0x5000000012345
+        && flush_plan(x, 4097).is_none()
+}
+
+pub fn main() -> u64 {
+    if !wire_frames() {
+        return 1;
+    }
+    if !transitions(rv64_event(USER_PC, 0, CALL, 0), USER_PC +% 4, USER_PC +% 16) {
+        return 2;
+    }
+    if !traps() {
+        return 3;
+    }
+    if !layouts() {
+        return 4;
+    }
+    42
+}

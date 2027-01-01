@@ -1,5 +1,7 @@
-// User registers x0..x31 followed by sepc, sstatus, scause and stval.
-// The board saves integer state only. FS and VS stay off on return to U.
+// Slots 2, 10..12, 17 and 32 are the common SP, arguments, operation
+// and PC. The architecture entry stub preserves the remaining registers.
+// On RV64 the last four slots are sepc, sstatus, scause and stval.
+use self::arch::{ARM64, CALL, Event, LOAD_FAULT, RV64, STORE_FAULT, TICK, X64, rv64_event};
 use self::{SyscallOp, decode_syscall};
 
 pub const USER_PC: u64 = 0x400000;
@@ -14,11 +16,6 @@ pub const AGAIN: u64 = 5;
 pub const CONSOLE: u64 = 6;
 pub const BLOCK_READ: u64 = 7;
 pub const BLOCK_WRITE: u64 = 8;
-const SUPERVISOR: u64 = 256;
-const ECALL_U: u64 = 8;
-const TIMER: u64 = 0x8000000000000005;
-const LOAD_PAGE_FAULT: u64 = 13;
-const STORE_PAGE_FAULT: u64 = 15;
 const NO_SYS: u64 = 38;
 const DENIED: u64 = 13;
 const INVALID: u64 = 22;
@@ -49,13 +46,22 @@ fn stop(inout ctx.{exit_code}: UserContext, code: u64) -> u64 {
     EXIT
 }
 
-fn valid_pc(pc: u64) -> bool {
-    pc >= USER_PC && pc < USER_PC +% 0x1000 && (pc & 1) == 0
+fn valid_pc(isa: u8, pc: u64) -> bool {
+    if pc < USER_PC || pc >= USER_PC +% 0x1000 {
+        return false;
+    }
+    if isa == RV64 {
+        (pc & 1) == 0
+    } else if isa == ARM64 {
+        (pc & 3) == 0
+    } else {
+        isa == X64
+    }
 }
 
 // Upcalls are single-use. A failing callback does not reenter itself.
-fn fault(inout ctx.{words, on_fault, exit_code}: UserContext, cause: u64) -> u64 {
-    if !valid_pc(ctx.on_fault) {
+fn fault(inout ctx.{words, on_fault, exit_code}: UserContext, cause: u64, isa: u8) -> u64 {
+    if !valid_pc(isa, ctx.on_fault) {
         return stop(inout ctx, BAD_ADDRESS);
     }
     ctx.words[10] = cause;
@@ -69,21 +75,34 @@ fn fault(inout ctx.{words, on_fault, exit_code}: UserContext, cause: u64) -> u64
 // The initial image receives a single console and one single-page donation.
 // A flat handle indexes that task's CSpace, never another task's tree.
 pub fn dispatch(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 {
-    let cause = ctx.words[34];
-    if (ctx.words[33] & SUPERVISOR) != 0 || !valid_pc(ctx.words[32]) {
+    let event = rv64_event(ctx.words[32], ctx.words[33], ctx.words[34], ctx.words[35]);
+    deliver(inout ctx, event, selector, mapped)
+}
+
+pub fn deliver(inout ctx: UserContext, event: Event, selector: u64, mapped: bool) -> u64 {
+    let cause = event.cause;
+    if !event.user || !valid_pc(event.isa, event.pc) {
         return stop(inout ctx, BAD_ADDRESS);
     }
-    if cause == TIMER {
+    ctx.words[32] = event.pc;
+    if cause == TICK {
         ctx.ticks = ctx.ticks +| 1;
         return AGAIN;
     }
-    if cause == LOAD_PAGE_FAULT || cause == STORE_PAGE_FAULT {
-        return fault(inout ctx, cause);
+    if cause == LOAD_FAULT || cause == STORE_FAULT {
+        ctx.words[35] = event.fault;
+        return fault(inout ctx, cause, event.isa);
     }
-    if cause != ECALL_U {
+    if cause != CALL {
         return stop(inout ctx, INVALID);
     }
-    ctx.words[32] = ctx.words[32] +% 4;
+    // ECALL saves its own PC. SVC and INT save the return address.
+    if event.isa == RV64 {
+        if !valid_pc(event.isa, event.pc +% 4) {
+            return stop(inout ctx, BAD_ADDRESS);
+        }
+        ctx.words[32] = event.pc +% 4;
+    }
     let arg = ctx.words[10];
     let value = ctx.words[11];
     let op = match decode_syscall(ctx.words[17]) {
@@ -126,7 +145,7 @@ pub fn dispatch(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 {
             if arg == 3 {
                 return stop(inout ctx, value & 255);
             }
-            if arg == CB && valid_pc(value) {
+            if arg == CB && valid_pc(event.isa, value) {
                 ctx.on_fault = value;
                 return reply(inout ctx, 0);
             }

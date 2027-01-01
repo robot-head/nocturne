@@ -15,6 +15,7 @@ test "$("$vesper" run tests/extent)" = 42
 replay_package tests/donation
 replay_package tests/mmu
 replay_package tests/boot
+replay_package tests/arch
 replay_package tests/dma
 
 # Use the real package manifest and sibling modules. A loose .ves file can

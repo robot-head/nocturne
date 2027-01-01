@@ -1,0 +1,259 @@
+// §4. Architecture-specific words stop here. The task loop receives
+// normalized events, while device and translation effects stay on the board.
+use self::{EXECUTE, READ, WRITE};
+use self::mmu::{PtePerms, leaf_pte};
+
+pub const RV64: u8 = 1;
+pub const ARM64: u8 = 2;
+pub const X64: u8 = 3;
+pub const CALL: u64 = 8;
+pub const LOAD_FAULT: u64 = 13;
+pub const STORE_FAULT: u64 = 15;
+pub const TICK: u64 = 0x8000000000000005;
+pub const UNHANDLED: u64 = u64::MAX;
+
+pub wire struct Rv64TrapWire {
+    pub sepc: u64le,
+    pub sstatus: u64le,
+    pub scause: u64le,
+    pub stval: u64le,
+}
+
+pub wire struct AArch64TrapWire {
+    pub elr_el1: u64le,
+    pub spsr_el1: u64le,
+    pub esr_el1: u64le,
+    pub far_el1: u64le,
+    pub sp_el0: u64le,
+    pub por_el0: u64le,
+}
+
+// Eight 64-bit slots in stack order. FRED supplies the fault address in
+// event_data. PKRU belongs to the separately saved extended CPU state.
+pub wire struct X86FredTrapWire {
+    pub error: u64le,
+    pub rip: u64le,
+    pub cs: u64le,
+    pub rflags: u64le,
+    pub rsp: u64le,
+    pub ss: u64le,
+    pub event_data: u64le,
+    pub const reserved: u64le = 0,
+}
+
+pub copy struct Event {
+    pub isa: u8,
+    pub pc: u64,
+    pub cause: u64,
+    pub fault: u64,
+    pub user: bool,
+}
+
+pub fn rv64_event(pc: u64, status: u64, reason: u64, address: u64) -> Event {
+    let cause = if reason == CALL
+        || reason == TICK
+        || reason == LOAD_FAULT
+        || reason == STORE_FAULT
+    {
+        reason
+    } else {
+        UNHANDLED
+    };
+    Event { isa: RV64, pc, cause, fault: address, user: (status & 256) == 0 }
+}
+
+pub fn arm_event(pc: u64, status: u64, esr: u64, far: u64, timer: bool) -> Event {
+    let class = (esr >>% 26) & 63;
+    let fsc = esr & 63;
+    let data = class == 0x24
+        && (esr & 0x480) == 0
+        && ((fsc >= 4 && fsc <= 7) || (fsc >= 12 && fsc <= 15));
+    let cause = if timer {
+        TICK
+    } else if class == 0x15 && (esr & 65535) == 0 {
+        CALL
+    } else if data {
+        if (esr & 64) == 0 {
+            LOAD_FAULT
+        } else {
+            STORE_FAULT
+        }
+    } else {
+        UNHANDLED
+    };
+    Event { isa: ARM64, pc, cause, fault: if data { far } else { 0 }, user: (status & 31) == 0 }
+}
+
+// Hardware, NMI, exception and software interrupt events use different
+// FRED types. A software interrupt with vector 14 must never become a #PF.
+pub fn x86_event(pc: u64, cs: u64, kind: u64, vector: u64, error: u64, data: u64) -> Event {
+    let data_abort = kind == 3 && vector == 14 && (error & 0x1c) == 4;
+    let cause = if kind == 4 && vector == 128 {
+        CALL
+    } else if kind == 0 && vector == 32 {
+        TICK
+    } else if data_abort {
+        if (error & 2) == 0 {
+            LOAD_FAULT
+        } else {
+            STORE_FAULT
+        }
+    } else {
+        UNHANDLED
+    };
+    Event { isa: X64, pc, cause, fault: if data_abort { data } else { 0 }, user: (cs & 3) == 3 }
+}
+
+pub fn decode_frame(isa: u8, in bytes: Slice[u8]) -> Option[Event] {
+    if isa == RV64 && bytes.len() == 32 {
+        return match bytes.view_wire_checked[Rv64TrapWire]() {
+            Result::Ok(f) => Option::Some(rv64_event(f.sepc, f.sstatus, f.scause, f.stval)),
+            Result::Err(_) => Option::None,
+        };
+    }
+    if isa == ARM64 && bytes.len() == 48 {
+        return match bytes.view_wire_checked[AArch64TrapWire]() {
+            Result::Ok(f) =>
+                Option::Some(arm_event(f.elr_el1, f.spsr_el1, f.esr_el1, f.far_el1, false)),
+            Result::Err(_) => Option::None,
+        };
+    }
+    if isa == X64 && bytes.len() == 64 {
+        return match bytes.view_wire_checked[X86FredTrapWire]() {
+            Result::Ok(f) => Option::Some(x86_event(
+                f.rip,
+                f.cs,
+                (f.ss >>% 48) & 15,
+                (f.ss >>% 32) & 255,
+                f.error,
+                f.event_data,
+            )),
+            Result::Err(_) => Option::None,
+        };
+    }
+    Option::None
+}
+
+pub copy struct Geometry {
+    isa: u8,
+    levels: u8,
+    tag: u16,
+    overlay: bool,
+}
+
+// The boot adapter has already checked feature availability. AArch64's
+// fifth 4 KiB level uses only a four-bit root index with LPA2 enabled.
+pub fn geometry(isa: u8, levels: u8, tag: u16, overlay: bool) -> Option[Geometry] {
+    if (isa != ARM64 && isa != X64 && isa != RV64)
+        || (levels != 4 && levels != 5)
+        || (isa == X64 && tag >= 4096)
+        || (isa == RV64 && overlay)
+    {
+        return Option::None;
+    }
+    Option::Some(Geometry { isa, levels, tag, overlay })
+}
+
+pub fn virtual_bits(g: Geometry) -> u8 {
+    if g.levels == 4 {
+        48
+    } else if g.isa == ARM64 {
+        52
+    } else {
+        57
+    }
+}
+
+pub fn valid_user_address(g: Geometry, va: u64) -> bool {
+    let bits = if g.isa == ARM64 {
+        virtual_bits(g)
+    } else {
+        virtual_bits(g) -% 1
+    };
+    wrapping_shr_u64(va, bits :> u32) == 0
+}
+
+pub fn page_index(g: Geometry, va: u64, level: u8) -> Option[u64] {
+    if level >= g.levels || !valid_user_address(g, va) {
+        return Option::None;
+    }
+    let shift = 12u32 +% (level :> u32) *% 9;
+    Option::Some(wrapping_shr_u64(va, shift) & 511)
+}
+
+const NX: u64 = 0x8000000000000000;
+const PXN: u64 = 0x20000000000000;
+const UXN: u64 = 0x40000000000000;
+
+// Leaf descriptors, normal write-back RAM only. Device windows are installed
+// separately and never inherit user execute or overlay permissions.
+pub fn descriptor(g: Geometry, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
+    let rv = match leaf_pte(pfn, perms) {
+        Option::Some(bits) => bits,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    if key != 0 && (!perms.user || !g.overlay) {
+        return Option::None;
+    }
+    if g.isa == RV64 {
+        return Option::Some(rv);
+    }
+    // Arm's normal AP and x86's page format cannot grant execute-only
+    // access with this configuration. Never silently add read authority.
+    if (perms.rights & READ) == 0 || pfn >= 0x10000000000 {
+        return Option::None;
+    }
+    let writable = (perms.rights & WRITE) != 0;
+    let executable = (perms.rights & EXECUTE) != 0;
+    let pa = pfn <<% 12;
+    if g.isa == X64 {
+        if key > 15 {
+            return Option::None;
+        }
+        let bits = pa
+            | 1
+            | (if writable { 2 } else { 0 })
+            | (if perms.user { 4 } else { 0 })
+            | (if executable { 0 } else { NX })
+            | ((key :> u64) <<% 59);
+        return Option::Some(bits);
+    }
+    if key > 7 || (g.levels == 4 && (pa >>% 48) != 0) {
+        return Option::None;
+    }
+    let base = if g.levels == 4 {
+        pa | 768
+    } else {
+        (pa & 0x3fffffffff000) | ((pa >>% 42) & 768)
+    };
+    let controls = 1027u64
+        | (if perms.user { 2112 } else { 0 })
+        | (if writable { 0 } else { 128 })
+        | (if perms.user || !executable { PXN } else { 0 })
+        | (if !perms.user || !executable { UXN } else { 0 });
+    Option::Some(base | controls | ((key :> u64) <<% 60))
+}
+
+pub copy struct Flush {
+    pub isa: u8,
+    pub va: u64,
+    pub tag: u16,
+    pub operand: u64,
+    pub broadcast: bool,
+}
+
+// A request is only a description. The board completes a broadcast with
+// DSB ISH/ISB or collects target-specific acknowledgements after IPIs.
+pub fn flush_plan(g: Geometry, va: u64) -> Option[Flush] {
+    if !valid_user_address(g, va) || (va & 4095) != 0 {
+        return Option::None;
+    }
+    let operand = if g.isa == ARM64 {
+        ((g.tag :> u64) <<% 48) | ((va >>% 12) & 0xfffffffffff)
+    } else {
+        va
+    };
+    Option::Some(Flush { isa: g.isa, va, tag: g.tag, operand, broadcast: g.isa == ARM64 })
+}
