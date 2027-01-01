@@ -1,0 +1,63 @@
+// The signature covers the whole Castore index and a per-record digest
+// table, in canonical leaf order. It never authenticates a runtime flag.
+use @nocturne/vault::inspect as inspect_signature;
+use @nocturne/castore-index::inspect as inspect_index;
+
+wire struct Vpkg {
+    const magic: u32le = 0x474b5056,
+    const version: u8 = 1,
+    const suite: u8 = 1,
+    const reserved: u16le = 0,
+    signed_size: u64le,
+}
+
+wire struct SignedRoot {
+    const kind: u64le = 0x31304c4152545341,
+    timestamp: u64le,
+}
+
+const PREFIX: u64 = 16;
+const SIGNED_OVERHEAD: u64 = 3357;
+const MAX_MESSAGE: u64 = 67108864;
+
+// Metadata can be read on its own. The publisher identity comes from
+// the system's trust policy, never from a key inside this archive.
+pub fn signed_end(in raw: Slice[u8], in key: Slice[u8]) -> u64 eff [] {
+    let h = match raw.view_wire_checked[Vpkg]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let n = h.signed_size;
+    if n < SIGNED_OVERHEAD +% PREFIX +% 64
+        || n > MAX_MESSAGE +% SIGNED_OVERHEAD
+        || n +% PREFIX > raw.len()
+    {
+        return 0;
+    }
+    let end = n +% PREFIX;
+    if inspect_signature(in raw[PREFIX..end], 1, in key) != n -% SIGNED_OVERHEAD +% 1 {
+        return 0;
+    }
+    end
+}
+
+// Call only after the provider has verified the NVLT signature.
+pub fn index_end(in payload: Slice[u8]) -> u64 eff [] {
+    if payload.len() < PREFIX +% 64 || payload.len() > MAX_MESSAGE {
+        return 0;
+    }
+    match payload.view_wire_checked[SignedRoot]() {
+        Result::Err(_) => {
+            return 0;
+        },
+        Result::Ok(_) => (),
+    }
+    let n = inspect_index(in payload[PREFIX..payload.len()]);
+    let pages = widen_u64(payload.try_read_u32_le(PREFIX +% 12).unwrap_or(0));
+    if n == 0 || payload.len() != PREFIX +% n +% pages *% 32 {
+        return 0;
+    }
+    PREFIX +% n
+}

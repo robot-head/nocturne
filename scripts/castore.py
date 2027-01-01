@@ -194,18 +194,22 @@ class Tree:
         return self.index.root
 
 
+def locate(index, src, start):
+    offsets = {}
+    pos = start
+    for key, n in index.sizes.items():
+        size = checker().call("record", src, pos, n)
+        require(size)
+        offsets[key] = (pos, size)
+        pos += size
+    require(pos == len(src))
+    return MappingProxyType(offsets)
+
+
 class Archive(Tree):
     def __init__(self, src, pin=None):
         index = Index(src, pin)
-        pos = len(index.raw)
-        offsets = {}
-        for key, n in index.sizes.items():
-            size = checker().call("record", src, pos, n)
-            require(size)
-            offsets[key] = (pos, size)
-            pos += size
-        require(pos == len(src))
-        self.offsets = MappingProxyType(offsets)
+        offsets = self.offsets = locate(index, src, len(index.raw))
 
         def read_record(key):
             start, n = offsets[key]

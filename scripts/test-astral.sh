@@ -24,3 +24,7 @@ python3 scripts/test_astral_profile.py
 check_package astral/calculus
 replay_package tests/calculus
 python3 scripts/test_calculus.py
+sh scripts/vesper-source.sh
+check_package astral/envelope
+replay_package tests/envelope
+python3 scripts/test_vpkg.py

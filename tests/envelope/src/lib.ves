@@ -1,0 +1,53 @@
+use @nocturne/vpkg::{index_end, signed_end};
+
+fn main() -> i64 {
+    let mut raw = [0u8; 3453];
+    let key = [0u8; 32];
+    raw[0] = 86;
+    raw[1] = 80;
+    raw[2] = 75;
+    raw[3] = 71;
+    raw[4] = 1;
+    raw[5] = 1;
+    raw[8] = 109;
+    raw[9] = 13;
+    raw[16] = 78;
+    raw[17] = 86;
+    raw[18] = 76;
+    raw[19] = 84;
+    raw[20] = 1;
+    raw[21] = 1;
+    raw[24] = 80;
+    if signed_end(in raw[0..3453], in key[0..32]) != 3453
+        || signed_end(in raw[0..3452], in key[0..32]) != 0
+    {
+        return 1;
+    }
+    raw[32] = 255;
+    if signed_end(in raw[0..3453], in key[0..32]) != 0 {
+        return 2;
+    }
+    let mut message = [0u8; 81];
+    message[0] = 65;
+    message[1] = 83;
+    message[2] = 84;
+    message[3] = 82;
+    message[4] = 65;
+    message[5] = 76;
+    message[6] = 48;
+    message[7] = 49;
+    message[16] = 78;
+    message[17] = 67;
+    message[18] = 65;
+    message[19] = 49;
+    message[20] = 1;
+    message[21] = 12;
+    if index_end(in message[0..80]) != 80 || index_end(in message[0..81]) != 0 {
+        return 3;
+    }
+    message[1] = 0;
+    if index_end(in message[0..80]) != 0 {
+        return 4;
+    }
+    42
+}
