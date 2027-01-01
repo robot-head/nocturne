@@ -396,8 +396,8 @@ def main():
                 if result:
                     sys.stdout.buffer.write(result)
                 continue
+            verify_abi(work, arch)
             if args.mode == "test":
-                verify_abi(work, arch)
                 from test_network_boot import test as test_broker
                 from test_service_boot import test as test_service
                 test_service(work, arch, args.harts, loader, boot, compile_worker, link_tasks)

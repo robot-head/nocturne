@@ -5,6 +5,7 @@
 Experimental implementation and December 2026 architecture monograph. See the [implementation status by chapter](STATUS.md) for what runs in the guest, what runs on a Linux host and how to reproduce the checks.
 
 - **[Read the manuscript website](https://robot-head.github.io/nocturne/)**
+- **[Download the latest QEMU boot images](https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml)**
 - **[Compiled PDF](nocturne.pdf)** — 62 pages, 15 chapters, 89 reference entries
 - **[Buildable Typst source](nocturne-vesper-os-manuscript.typ)**
 - **[Revised supplied text](nocturne_vesper_os_manuscript_typ_v2.txt)** — byte-for-byte preserved
@@ -101,6 +102,38 @@ native receipt verifier currently supports a smaller Boolean fragment.
 Mapping equality in the nucleus always compares the actual entries.
 
 ## Boot the kernel
+
+### Run an Actions build
+
+Open [Boot images](https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml),
+choose a successful run on `main` and download **nocturne-serial.zip**
+or **nocturne-display.zip** under Artifacts. Sign in to GitHub to download.
+Both archives contain RV64, AArch64 and x86-64 guests, a launcher for
+each board, a sample Oxbow volume, SHA-256 checksums and a boot transcript.
+The run summary gives the digest of each ZIP. Compare it before extraction.
+
+~~~sh
+# Ubuntu 24.04, with no Vesper installation
+sudo apt install qemu-system-misc qemu-system-arm qemu-system-x86 unzip
+sha256sum nocturne-serial.zip
+unzip nocturne-serial.zip
+cd nocturne
+(cd riscv64 && sha256sum -c SHA256SUMS)
+sh riscv64/boot.sh
+~~~
+
+Use `sh aarch64/boot.sh` or `sh x86_64/boot.sh` for the other boards.
+Try `prism sysinfo`, `help` and `exit`. For the graphical edition, extract
+the display ZIP into a separate directory. Type in the terminal where
+you started QEMU. Set `NOCTURNE_HEADLESS=1` to suppress the display window.
+The default launchers attach neither a disk nor a network interface.
+
+The [workflow](.github/workflows/boot-images.yml) runs on pushes to
+`main` and on manual dispatch. It builds and boots each image, verifies
+the task ABI and checks the extracted launchers and volume grants in QEMU
+before uploading. GitHub retains the ZIPs for up to 30 days.
+
+### Build from a checkout
 
 Run the [guest shell](services/vesh/console/) with Python 3, Zig 0.14.1,
 QEMU and the Vesper compiler above. The Prism card reads the running

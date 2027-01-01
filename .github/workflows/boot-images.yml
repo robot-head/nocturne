@@ -1,0 +1,91 @@
+name: Boot images
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '**.pdf'
+      - '**.typ'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boot-images-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  images:
+    name: QEMU / ${{ matrix.edition }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [serial, display]
+    env:
+      EDITION: ${{ matrix.edition }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install QEMU and Zig
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-arm qemu-system-misc qemu-system-x86 qemu-system-data seabios python3-venv
+          for arch in riscv64 aarch64 x86_64; do
+            "qemu-system-$arch" --version
+          done
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --only-binary=:all: ziglang==0.14.1 blake3==1.0.12
+          ln -s "$(python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).with_name("zig"))')" "$VIRTUAL_ENV/bin/zig"
+          zig version
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the published Vesper compiler at main
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/test_vesper_release.py
+          compiler="$(sh scripts/build-vesper.sh)"
+          echo "VESPER=$compiler" >> "$GITHUB_ENV"
+          echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and boot RV64, AArch64 and x86-64
+        shell: bash
+        run: |
+          set -euo pipefail
+          options=()
+          if [[ "$EDITION" == display ]]; then options+=(--display); fi
+          bin/nocturne build "${options[@]}" --output build/images --archive "nocturne-$EDITION.zip"
+          python3 scripts/test_machine_image.py build/images
+
+      - name: Verify the extracted launchers and Oxbow volumes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/test_console_bundle.py "nocturne-$EDITION.zip"
+          {
+            echo "### $EDITION · RV64, AArch64, x86-64"
+            echo '~~~text'
+            sha256sum "nocturne-$EDITION.zip"
+            echo '~~~'
+            echo 'Extract the ZIP, open nocturne/README.txt and choose a board.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The inner ZIP already includes the launchers and Unix file modes.
+      - name: Upload the boot-tested ZIP directly
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: nocturne-${{ matrix.edition }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

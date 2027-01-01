@@ -63,11 +63,12 @@ class Packaging(unittest.TestCase):
         display = (folder/"FONT.txt").exists()
         if display:
             self.assertIn(b"Bitstream", (folder/"FONT.txt").read_bytes())
-            result = subprocess.run(["sh", folder/"boot.sh"], capture_output=True, timeout=120,
-                                    env=env, input=b"prism sysinfo\nexit\n")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(b"display:rw]", result.stdout)
-            self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
+        result = subprocess.run(["sh", folder/"boot.sh"], cwd=root, capture_output=True,
+                                timeout=120, env=env, input=b"prism sysinfo\nexit\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"Selector: 129\n", result.stdout)
+        self.assertEqual(b"display:rw]" in result.stdout, display)
+        self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
         sample = folder/"evening.oxbow"
         image = root/"copy,0.oxbow"
         shutil.copyfile(sample, image)

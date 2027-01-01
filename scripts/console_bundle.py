@@ -43,8 +43,13 @@ Each board's FONT.txt contains the license for the glyph atlas.
 """
     return f"""Nocturne 0.1.0   {edition} edition
 
-Install the QEMU system emulator for one of these architectures.
-Unzip the archive, open this directory in a terminal and choose one.
+On Linux install the QEMU system emulator for one of these architectures.
+For all three boards on Ubuntu 24.04, use
+
+  sudo apt install qemu-system-misc qemu-system-arm qemu-system-x86
+
+Unzip the archive, open the nocturne directory in a terminal and choose
+one launcher. You do not need Vesper, Zig, KVM or a cross compiler.
 
 {commands}
 {usage}
