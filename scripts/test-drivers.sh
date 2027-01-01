@@ -15,6 +15,9 @@ replay_package tests/drivers
 check_package drivers/broker
 replay_package tests/broker-wire
 python3 scripts/test_broker_wire.py
+check_package drivers/nic
+replay_package tests/nic
+python3 scripts/test_nic.py
 check_package astral/loader
 check_package drivers/phy
 python3 scripts/phy.py test

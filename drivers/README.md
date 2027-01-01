@@ -109,3 +109,29 @@ interrupt, device and notification pages must occur at 0, 4096, 8192 and
 12288. Queue notification uses a 16-bit write. Reading the interrupt
 status clears it on PCI. The controller sees the same logical register
 interface as the MMIO device. This is a fixed board contract for QEMU.
+
+### Private VirtIO network link
+
+The [network driver](nic/src/lib.ves) uses separate receive and
+transmit queues on a modern VirtIO network function. It negotiates
+VERSION_1 and MAC with all checksum and segmentation offloads disabled.
+The [PCI decoder](transport/src/pci.ves) checks the device and class
+independently for storage and networking. The NIC uses function
+00:06.0 and a separate BAR at 0xe0010000.
+
+Each queue owns a 4 KiB supervisor page. The descriptor table starts at
+0, the available ring at 256, the used ring at 512 and the packet at
+1024. There is one live descriptor per queue. The [adapter](nic/adapter.c)
+resets the device before staging and again before reading payloads,
+including after a timeout. The guest task only exchanges words through a
+separate mailbox. Its own frame and the mailbox never appear in a
+descriptor. This QEMU model trusts the emulated device to respect DMA
+addresses. A physical deployment would need device isolation.
+
+The receive path checks completion IDs, lengths, the 12-byte VirtIO
+header, [wire format](broker/src/lib.ves), checksums, operation,
+transaction and continuation ranges. A message carries at most 1024
+payload bytes. A four-message transfer fits in one guest frame.
+[Register traces](../tests/nic/) exercise both queue programs and
+[host tests](../scripts/test_nic.py) compare actual DMA pages with
+independently built descriptors and inject bad completions.

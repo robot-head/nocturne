@@ -38,10 +38,18 @@ pub const NOTIFY: u64 = 0x3000;
 // profile accepts a four-byte queue notification multiplier. It rejects
 // transitional functions, cyclic lists, repeat capabilities and aliases.
 pub fn supported(in words: Slice[u64]) -> bool {
+    function(in words, 0x10421af4, 0x100)
+}
+
+pub fn network(in words: Slice[u64]) -> bool {
+    function(in words, 0x10411af4, 0x200)
+}
+
+fn function(in words: Slice[u64], device: u64, class_code: u64) -> bool {
     if words.len() != 64
-        || words.try_get(0).unwrap_or(0) != 0x10421af4
+        || words.try_get(0).unwrap_or(0) != device
         || (words.try_get(1).unwrap_or(0) & 0x100000) == 0
-        || (words.try_get(2).unwrap_or(0) >>% 16) != 0x100
+        || (words.try_get(2).unwrap_or(0) >>% 16) != class_code
         || (words.try_get(3).unwrap_or(0) & 0x7f0000) != 0
         || (words.try_get(8).unwrap_or(0) & 15) != 12
     {

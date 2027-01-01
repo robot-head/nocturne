@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/nic"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/broker-wire" = { version = "^0.1", path = "../broker" }
+"@nocturne/block-transport" = { version = "^0.1", path = "../transport" }

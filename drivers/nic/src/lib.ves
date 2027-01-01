@@ -1,0 +1,242 @@
+// One receive and one transmit split queue in disjoint, supervisor-only
+// pages. The device never receives an address from the initial task.
+use @nocturne/broker-wire::{decode, encode};
+use @nocturne/block-transport::mmio::{
+    DEVICE_FEATURES,
+    DEVICE_FEATURES_SEL,
+    DEVICE_ID,
+    DEVICE_STATUS,
+    DRIVER_FEATURES,
+    DRIVER_FEATURES_SEL,
+    MAGIC,
+    QUEUE_AVAIL_HIGH,
+    QUEUE_AVAIL_LOW,
+    QUEUE_DESC_HIGH,
+    QUEUE_DESC_LOW,
+    QUEUE_NOTIFY,
+    QUEUE_NUM,
+    QUEUE_NUM_MAX,
+    QUEUE_READY,
+    QUEUE_SEL,
+    QUEUE_USED_HIGH,
+    QUEUE_USED_LOW,
+    VERSION,
+};
+use @nocturne/block-transport::pci::{Access, network, translate};
+use @nocturne/block-transport::virtio::{DEVICE_WRITE, descriptor};
+
+const PAGE: u64 = 4096;
+const START: u64 = 1024;
+const PREFIX: u64 = 12;
+const DATA: u64 = 1036;
+const PAYLOAD: u64 = 1100;
+const ROOM: u64 = 1100;
+
+pub fn bind(in config: Slice[u64]) -> u64 {
+    if network(in config) { 0xe0010000 } else { 0 }
+}
+
+fn valid(base: u64) -> bool {
+    base != 0 && base <= 0xffffe000 && (base & 4095) == 0
+}
+
+fn put(inout bytes: Slice[u8], base: u64, n: u64, rx: bool) -> bool {
+    let direction = if rx { DEVICE_WRITE } else { 0u16 };
+    let Result::Ok(true) = descriptor(inout bytes, base +% START, n as% u32, direction, 0) else {
+        return false;
+    };
+    // Suppress interrupts, head zero in avail[0]. Both indices start
+    // at zero except for the one entry published in the available ring.
+    bytes.try_set(256, 1) && bytes.try_set(258, 1)
+}
+
+pub fn prepare(
+    inout rx: Slice[u8],
+    inout tx: Slice[u8],
+    in request: Slice[u8],
+    serial: u64,
+    info: u64,
+    base: u64,
+) -> u64 {
+    if !valid(base) || rx.len() != PAGE || tx.len() != PAGE || (info & 0xff00) != 0 {
+        return 0;
+    }
+    for i in 0..PAGE {
+        let _ = rx.try_set(i, 0);
+        let _ = tx.try_set(i, 0);
+    }
+    let size = encode(inout tx[DATA..PAGE], in request, serial, info);
+    if size == 0
+        || !put(inout rx, base, ROOM, true)
+        || !put(inout tx, base +% PAGE, PREFIX +% size, false)
+    {
+        return 0;
+    }
+    PREFIX +% size
+}
+
+// The adapter calls collect only after both queues have completed and a
+// device reset has finished. The output buffer has never been mapped for DMA.
+fn little(in bytes: Slice[u8], at: u64, n: u64) -> u64 {
+    let mut value = 0u64;
+    for i in 0..n {
+        value = value | ((bytes.try_get(at +% i).unwrap_or(0) :> u64) <<% ((i *% 8) as% u32));
+    }
+    value
+}
+
+pub fn collect(
+    in rx: Slice[u8],
+    in tx: Slice[u8],
+    inout answer: Slice[u8],
+    serial: u64,
+    query: u64,
+) -> u64 {
+    if rx.len() != PAGE
+        || tx.len() != PAGE
+        || answer.len() != 1024
+        || (query & 0xff00) != 0
+        || little(in rx, 514, 2) != 1
+        || little(in tx, 514, 2) != 1
+        || little(in rx, 516, 4) != 0
+        || little(in tx, 516, 8) != 0
+    {
+        return 0;
+    }
+    let received = little(in rx, 520, 4);
+    // VERSION_1 without merged receive buffers or checksum/segmentation offload.
+    if received < 76
+        || received > ROOM
+        || little(in rx, START, 8) != 0
+        || little(in rx, START +% 8, 2) != 0
+        || little(in rx, START +% 10, 2) > 1
+    {
+        return 0;
+    }
+    let result = decode(in rx[DATA..START +% received], serial, 1);
+    if result == 0 || (query & 255) != (result & 255) {
+        return 0;
+    }
+    if (result & 0xff00) == 256 && (query & 255) == 3 && result >>% 32 != query >>% 32 {
+        return 0;
+    }
+    let n = (result >>% 16) & 65535;
+    for i in 0..1024 {
+        let b = if i < n {
+            rx.try_get(PAYLOAD +% i).unwrap_or(0)
+        } else {
+            0u8
+        };
+        let _ = answer.try_set(i, b);
+    }
+    result
+}
+
+// The access word packs an operation, a checked bus offset and one
+// register value. An invalid phase or an unexpected reply stops setup.
+const READ: u64 = 1u64 <<% 60;
+const WRITE: u64 = 2u64 <<% 60;
+const DONE: u64 = 3u64 <<% 60;
+
+fn read(reg: u64) -> u64 {
+    READ | (reg <<% 32)
+}
+
+fn write(reg: u64, value: u64) -> u64 {
+    WRITE | (reg <<% 32) | value
+}
+
+fn queue(phase: u64, base: u64, index: u64, last: u64) -> u64 {
+    match phase {
+        0 => write(QUEUE_SEL, index),
+        1 => read(QUEUE_NUM_MAX),
+        2 => if last >= 16 && last <= 32768 && (last & (last -% 1)) == 0 {
+            read(QUEUE_READY)
+        } else {
+            0
+        },
+        3 => if last == 0 { write(QUEUE_NUM, 16) } else { 0 },
+        4 => write(QUEUE_DESC_LOW, base),
+        5 => write(QUEUE_DESC_HIGH, 0),
+        6 => write(QUEUE_AVAIL_LOW, base +% 256),
+        7 => write(QUEUE_AVAIL_HIGH, 0),
+        8 => write(QUEUE_USED_LOW, base +% 512),
+        9 => write(QUEUE_USED_HIGH, 0),
+        10 => write(QUEUE_READY, 1),
+        11 => read(QUEUE_READY),
+        _ => 0,
+    }
+}
+
+pub fn phase(step: u64, base: u64, last: u64) -> u64 {
+    if !valid(base) || last > 0xffffffff {
+        return 0;
+    }
+    if step >= 16 && step < 40 {
+        let q = (step -% 16) / 12;
+        let stage = (step -% 16) % 12;
+        if stage == 0 && ((q == 0 && last != 11) || (q == 1 && last != 1)) {
+            return 0;
+        }
+        return queue(stage, base +% q *% PAGE, q, last);
+    }
+    match step {
+        0 => read(MAGIC),
+        1 => if last == 0x74726976 { read(VERSION) } else { 0 },
+        2 => if last == 2 { read(DEVICE_ID) } else { 0 },
+        3 => if last == 1 { read(DEVICE_STATUS) } else { 0 },
+        4 => if last == 0 {
+            write(DEVICE_STATUS, 1)
+        } else {
+            0
+        },
+        5 => write(DEVICE_STATUS, 3),
+        6 => write(DEVICE_FEATURES_SEL, 0),
+        7 => read(DEVICE_FEATURES),
+        8 => if (last & 32) != 0 {
+            write(DEVICE_FEATURES_SEL, 1)
+        } else {
+            0
+        },
+        9 => read(DEVICE_FEATURES),
+        10 => if (last & 1) != 0 {
+            write(DRIVER_FEATURES_SEL, 0)
+        } else {
+            0
+        },
+        11 => write(DRIVER_FEATURES, 32),
+        12 => write(DRIVER_FEATURES_SEL, 1),
+        13 => write(DRIVER_FEATURES, 1),
+        14 => write(DEVICE_STATUS, 11),
+        15 => read(DEVICE_STATUS),
+        40 => if last == 1 {
+            write(DEVICE_STATUS, 15)
+        } else {
+            0
+        },
+        41 => read(DEVICE_STATUS),
+        42 => if last == 15 {
+            write(QUEUE_NOTIFY, 0)
+        } else {
+            0
+        },
+        43 => write(QUEUE_NOTIFY, 1),
+        44 => DONE,
+        _ => 0,
+    }
+}
+
+pub fn pci(reg: u64, store: u64) -> u64 {
+    if store > 1 {
+        return 0;
+    }
+    if reg == DEVICE_ID && store == 0 {
+        return (8u64 <<% 32) | 1;
+    }
+    match translate(reg, store == 1) {
+        Access::Register(at, width) => (width <<% 32) | at,
+        Access::Fixed(value) => (8u64 <<% 32) | value,
+        Access::Doorbell => 16u64 <<% 32,
+        Access::Invalid => 0,
+    }
+}

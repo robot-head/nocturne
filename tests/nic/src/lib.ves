@@ -1,0 +1,90 @@
+use @nocturne/nic::{pci, phase};
+
+fn run(base: u64) -> bool {
+    let mut last = 0u64;
+    let mut heads = 0u64;
+    let mut avail = 0u64;
+    let mut used = 0u64;
+    let mut active = 0u64;
+    let mut notify = 0u64;
+    for step in 0..44 {
+        let word = phase(step, base, last);
+        let op = word >>% 60;
+        let reg = (word >>% 32) & 65535;
+        let value = word & 0xffffffff;
+        if op == 0 || op > 2 || pci(reg, op -% 1) == 0 {
+            return false;
+        }
+        last = 0;
+        if op == 1 {
+            last = match reg {
+                0 => 0x74726976,
+                4 => 2,
+                8 => 1,
+                16 => if step == 7 { 32 } else { 1 },
+                52 => 256,
+                68 => if step == 18 || step == 30 { 0 } else { 1 },
+                112 => active,
+                _ => 0,
+            };
+        } else if reg == 112 {
+            active = value;
+        } else if reg == 128 {
+            if value != base +% heads *% 4096 {
+                return false;
+            }
+            heads = heads +% 1;
+        } else if reg == 144 {
+            if value != 256 +% base +% avail *% 4096 {
+                return false;
+            }
+            avail = avail +% 1;
+        } else if reg == 160 {
+            if value != 512 +% base +% used *% 4096 {
+                return false;
+            }
+            used = used +% 1;
+        } else if reg == 80 {
+            if active != 15 || value != notify {
+                return false;
+            }
+            notify = notify +% 1;
+        }
+    }
+    heads == 2 && avail == 2 && used == 2 && notify == 2 && phase(44, base, last) >>% 60 == 3
+}
+
+pub fn main() -> u64 {
+    let base = 0x80040000u64;
+    if !run(base) || !run(0xffffe000) {
+        return 1;
+    }
+    if phase(0, 0, 0) != 0
+        || phase(1, base +% 1, 0x74726976) != 0
+        || phase(0, 0xfffff000, 0) != 0
+        || phase(0, 0x100000000, 0) != 0
+        || phase(45, base, 0) != 0
+        || phase(1, base, 0) != 0
+        || phase(2, base, 1) != 0
+        || phase(3, base, 2) != 0
+        || phase(4, base, 1) != 0
+        || phase(8, base, 0) != 0
+        || phase(10, base, 0) != 0
+        || phase(16, base, 3) != 0
+        || phase(18, base, 8) != 0
+        || phase(18, base, 24) != 0
+        || phase(18, base, 65536) != 0
+        || phase(19, base, 1) != 0
+        || phase(28, base, 0) != 0
+        || phase(30, base, 0) != 0
+        || phase(31, base, 1) != 0
+        || phase(40, base, 0) != 0
+        || phase(42, base, 11) != 0
+    {
+        return 2;
+    }
+    if pci(8, 0) != ((8u64 <<% 32) | 1) || pci(8, 1) != 0 || pci(112, 2) != 0 {
+        return 3;
+    }
+    42
+}

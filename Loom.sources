@@ -56,6 +56,9 @@
 {"blake3":"0cf983dd27a715134df5218827ecc74223b37091b1807f13dfb9cb0c2f01d8c7","ceiling":[],"package":"@nocturne/drivers","path":"nocturne/drivers/Loom.toml"}
 {"blake3":"f36f70f3baf7484854dc548830d804a2a67a2a248381c677415a99ae8329c379","ceiling":[],"package":"@nocturne/broker-wire","path":"nocturne/drivers/broker/Loom.toml"}
 {"blake3":"e6f26d4200a2a42387ba8f42a4c1349981c1a8de2e4b4a170996367769208db4","path":"nocturne/drivers/broker/src/lib.ves"}
+{"blake3":"b4b5f34e5e06c330ee54281f01fbc9797869d9be47ecb16fcfc5e723f29408ee","ceiling":[],"package":"@nocturne/nic","path":"nocturne/drivers/nic/Loom.toml"}
+{"blake3":"14917999e22b32138c786d96b34a8bf63048176d9354d979c53c458f5da94fd1","path":"nocturne/drivers/nic/adapter.c"}
+{"blake3":"9becc8abe539320e50585d3f5943cf9368d13ebc901119aeeccb213dcc2f5da5","path":"nocturne/drivers/nic/src/lib.ves"}
 {"blake3":"121021270f2b7b24ddffc4527215943e92437cce8553f6bac92eb99056b345e1","ceiling":["Ffi[VendorPhy]"],"package":"@nocturne/vendor-phy","path":"nocturne/drivers/phy/Loom.toml"}
 {"blake3":"1ae01b914cae0801e42e627eb34fa6561005d6581df0f834652fb9c8e86d4204","path":"nocturne/drivers/phy/src/lib.ves"}
 {"blake3":"1afe8c380bdacb0e1d8b16314757fe249e27d37355abb7b640a8ba92c144781f","path":"nocturne/drivers/phy/sys/vendor_phy.vsys"}
@@ -68,7 +71,7 @@
 {"blake3":"6ec4120602fca0a2c80b2f244389fc8632cf43c44ba0cebda6e61959dd8ec814","path":"nocturne/drivers/transport/src/device.ves"}
 {"blake3":"c552dc818b77e0ea164295f35629ddd57cab30cd5184ac441b2ee8e6c24ebc61","path":"nocturne/drivers/transport/src/lib.ves"}
 {"blake3":"cdda27c565b6ed7598e1201190967db269108c07298c64737aea1a5c0f44d521","path":"nocturne/drivers/transport/src/mmio.ves"}
-{"blake3":"da27d4dd2169a912ed6e81da182514c9d2f944d0cfd05ade1b2f6948fed29692","path":"nocturne/drivers/transport/src/pci.ves"}
+{"blake3":"c0c98c17464db9ee95f44aafc124d01ac7fded472acc8983ce2156be74c6d7f1","path":"nocturne/drivers/transport/src/pci.ves"}
 {"blake3":"0f65bbb797c5d8f606f8bc34971d4481fab49ce509d858e11ecaae2fddf651a5","path":"nocturne/drivers/transport/src/virtio.ves"}
 {"blake3":"c2734d8a4e2f82824c6c60ce851950f2203f406f6b7603a5e71d5b20b78c986c","path":"nocturne/drivers/xdp/checksum.ves"}
 {"blake3":"b9e9fdecc515cfcf849b51e43878e3eee675f5322158e5ba7455ea0d3c919089","path":"nocturne/drivers/xdp/ingress.ves"}
@@ -144,6 +147,7 @@
 {"blake3":"cf437cc3e712263e773805d3cc218be5f2fc4acd28032ed518ae42c568bb17e2","path":"nocturne/nucleus/abi/board.json"}
 {"blake3":"993f9996a978c958e4f1db863a97d9065f371fa994b83f6e5960346916a88537","path":"nocturne/nucleus/abi/bootsh.json"}
 {"blake3":"7a007b89ad9e56840709cb827f25088eca0ffe5caef1e46b274e7105a0539157","path":"nocturne/nucleus/abi/monitor.json"}
+{"blake3":"1b0651254ee993fd6eeed8a2e63ffd04c3145c9d10f29e73a6fa39ba090ad29c","path":"nocturne/nucleus/abi/nic.json"}
 {"blake3":"c093aab74b8a4f89bfb8f42aab79e0c4391bcd05dbb01bd2e6d1529a9ea15167","path":"nocturne/nucleus/abi/rv64.json"}
 {"blake3":"30fafcbc17f4e56a0258ec10fcd3caa25d6750e58274f3134fe3a22e28620e1c","path":"nocturne/nucleus/abi/screen.json"}
 {"blake3":"ab5c38effb7a0d554d06fad0eac6434243641cddfc8282e9a3a8f1a1fa0c84b5","path":"nocturne/nucleus/abi/slice.h"}
@@ -469,6 +473,8 @@
 {"blake3":"83fc55c7a320c1baccb6d9f9c605fd1a1879b9318ac7628bb79d078897094c3a","path":"nocturne/tests/negative/stale_region.ves"}
 {"blake3":"f818e7b9ef5d23a24b2f59afbdab32c158a960b6ae3370a72fb0677b0162b914","path":"nocturne/tests/negative/thread_cap.ves"}
 {"blake3":"16ecb36777c3866f7628216b25d2e81aae1489f5753ab131a6e2b3aa7c7e88bb","path":"nocturne/tests/negative/unclosed_span.ves"}
+{"blake3":"f7ae8cc80fe04aaf95c3d958d6f07bef2637dcf69169f2da73cf118a3ac6626b","ceiling":[],"package":"@nocturne/nic-check","path":"nocturne/tests/nic/Loom.toml"}
+{"blake3":"807307ba0bb9ebf4dc1d5e5f2b8ff54d7f06ace7d3d1a385702789ba436b7210","path":"nocturne/tests/nic/src/lib.ves"}
 {"blake3":"9ede2580eac1aeeefd7ad569abf6cd0d668f7ee87c7916c30c2fd81a7df12181","ceiling":[],"package":"@nocturne/prism-observer-tests","path":"nocturne/tests/observer/Loom.toml"}
 {"blake3":"66f41d50975dbb74bcb0aca977ac76b88d96107f1354975119727383e64fa72b","path":"nocturne/tests/observer/src/lib.ves"}
 {"blake3":"b10d51e06f7401bdcda21e6bcea48a8bbdf8b60760585775e534b6ae90f0b126","ceiling":["Alloc","Region"],"package":"@nocturne/prism-order-tests","path":"nocturne/tests/order/Loom.toml"}
