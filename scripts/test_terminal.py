@@ -1,5 +1,10 @@
 """Subprocess tests include the real argument parser, immutable mappings and Conduit."""
 import json
+import os
+import pty
+import select
+import signal
+from time import monotonic
 from pathlib import Path
 import subprocess
 import tempfile
@@ -37,6 +42,42 @@ class Cli(unittest.TestCase):
         self.assertEqual(json.loads(invoke("vesh", data=b'let x = "a";\nvscan $x |> vrel --count')),
                          {"count": 0})
         self.assertEqual(invoke("vesh", data=b"sysinfo\nx;\n", status=2), b"")
+
+    def test_interrupt_prompt(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        try:
+            term = subprocess.Popen([ROOT/"bin/vesh"], stdin=slave, stdout=slave, stderr=slave,
+                                    start_new_session=True)
+        finally:
+            os.close(slave)
+
+        def prompt(timeout=20):
+            data = bytearray()
+            deadline = monotonic()+timeout
+            while not data.endswith(b" > "):
+                left = max(0, deadline-monotonic())
+                self.assertTrue(select.select([master], [], [], left)[0], data[-160:])
+                part = os.read(master, 65536)
+                self.assertTrue(part, data[-160:])
+                data.extend(part)
+            return data
+
+        try:
+            self.assertIn(b"vesh [", prompt(180))
+            os.write(master, b'let pattern = "evening"\n')
+            prompt()
+            for _ in range(2):
+                term.send_signal(signal.SIGINT)
+                self.assertIn(b"vesh [", prompt())
+            os.write(master, b"vscan $pattern |>> vrel --count\n")
+            self.assertIn(b"count\r\n0\r\n", prompt(180))
+            os.write(master, b"exit\n")
+            self.assertEqual(term.wait(timeout=20), 0)
+        finally:
+            if term.poll() is None:
+                term.terminate()
+                term.wait(timeout=10)
 
     def test_input_timeout(self):
         with subprocess.Popen([ROOT/"bin/vesh", "-c", "spawn j = vscan within 20ms; await_job j"],

@@ -112,22 +112,29 @@ def prism(argv):
 def prompt(runtime, terminal, session):
     install_completer(runtime, terminal)
     status = 0
-    while not runtime.exit:
-        try:
-            resize(session)
-            terminal.text(f"vesh {runtime.wallet.badge()} > ".encode())
-            runtime.run(input())
-            status = 0
-        except EOFError:
-            break
-        except KeyboardInterrupt:
-            session.request(Operation.ATTENTION)
-            terminal.text(b"\n")
-            status = 130
-        except CliDiag as err:
-            terminal.error(err)
-            status = 2
-    return status
+    while True:
+        with session:
+            while not runtime.exit:
+                try:
+                    resize(session)
+                    terminal.text(f"vesh {runtime.wallet.badge()} > ".encode())
+                    runtime.run(input())
+                    status = 0
+                except EOFError:
+                    return status
+                except KeyboardInterrupt:
+                    session.request(Operation.ATTENTION)
+                    terminal.text(b"\n")
+                    status = 130
+                    break
+                except CliDiag as err:
+                    terminal.error(err)
+                    status = 2
+            else:
+                return status
+        # Attention permits only CLOSE on the old channel. The next
+        # prompt gets a fresh channel while the shell bindings survive.
+        session = Session(*session.dimensions)
 
 
 def vesh(argv):
