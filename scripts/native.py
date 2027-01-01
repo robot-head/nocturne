@@ -11,12 +11,13 @@ Word = c.c_uint64
 Words = Word * 3
 
 
-def compile_object(package, work, name, exports, triple=None, foreign=()):
+def compile_object(package, work, name, exports, triple=None, foreign=(), quiet=False):
     obj = work / (name + ".o")
     path = work / (name + ".json")
     target = ["--target", triple] if triple else []
     subprocess.run([VESPER, "build", package, "--lib", "--lib-name", name,
-                    "--interface", path, *target, "--simple", "-o", obj], check=True)
+                    "--interface", path, *target, "--simple", "-o", obj], check=True,
+                   stdout=subprocess.DEVNULL if quiet else None)
     abi = json.loads(path.read_bytes())
     expected = dict(exports)
     require(abi["abi"] == "vesper.native.export-abi/2" and abi["library"] == name,
@@ -41,11 +42,20 @@ def compile_object(package, work, name, exports, triple=None, foreign=()):
 class Library:
     """The same view layout as vesper-port-abi::with_slice, valid for one call."""
 
-    def __init__(self, package, work, name, exports):
-        obj = compile_object(package, Path(work), name, exports)
+    def __init__(self, package, work, name, exports, *, quiet=False):
+        obj = compile_object(package, Path(work), name, exports, quiet=quiet)
         lib = obj.with_suffix(".so")
         subprocess.run([os.environ.get("CC", "cc"), "-shared", obj, "-Wl,-z,defs",
                         "-o", lib], check=True)
+        self._bind(lib, name, exports)
+
+    @classmethod
+    def open(cls, lib, name, exports):
+        instance = cls.__new__(cls)
+        instance._bind(lib, name, exports)
+        return instance
+
+    def _bind(self, lib, name, exports):
         self.lib = c.CDLL(str(lib.resolve()))
         self.exports = exports
         self.functions = {}

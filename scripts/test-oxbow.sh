@@ -20,3 +20,13 @@ check_package tests/volume
 test "$("$vesper" jit tests/volume)" = 42
 native_package tests/volume
 echo "checked CRC-32C, inode continuity, copy-on-write updates and failed-edit atomicity"
+python3 scripts/test_oxbow.py
+image="$scratch/sandbox.oxbow"
+test "$(bin/oxbow "$image" --volume 10 new --blocks 32)" = 10
+test "$(bin/oxbow "$image" mkdir apps)" = 2
+test "$(printf 'test' | bin/oxbow "$image" put apps/entry)" = 3
+test "$(bin/oxbow "$image" rename apps/entry apps/new)" = 4
+test "$(bin/oxbow "$image" checkpoint)" = 4
+test "$(bin/oxbow "$image" --volume 10 get apps/new)" = test
+test "$(bin/oxbow "$image" remove apps/new)" = 5
+test "$(bin/oxbow "$image" list apps)" = '[]'

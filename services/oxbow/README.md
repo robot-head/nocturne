@@ -47,3 +47,42 @@ write and execute. Bit 8 marks a directory. Directory entries must be
 rooted and acyclic. A name is unique within its parent and every live
 data LBA has one reference per root. Checksums cover accidental damage
 and incomplete writes. They provide no origin authentication.
+
+## Disposable image and recovery
+
+With a matching Vesper toolchain, Python 3.11+ and a host C linker, try
+the following commands in a fresh directory or change the image path.
+`new` creates an exclusive regular file. Every mutating command reports
+the durable generation. `get` writes raw bytes to stdout.
+
+```sh
+bin/oxbow sample.oxbow new --blocks 256
+bin/oxbow sample.oxbow mkdir notes
+printf 'Vesper\n' | bin/oxbow sample.oxbow put notes/hello
+bin/oxbow sample.oxbow get notes/hello
+bin/oxbow sample.oxbow list notes
+bin/oxbow sample.oxbow checkpoint
+bin/oxbow sample.oxbow info
+```
+
+The [host device adapter](../../scripts/oxbow.py) locks a regular file
+for the mount. It uses a 32-page read cache. Changed pages are written
+out of place and flushed before a commit root is published and flushed.
+The caller may then continue. An independent worker copies a frozen root
+to the inactive checkpoint. Ring wrap requires a checkpoint before the
+next slot can be reused. The allocator retains pages referenced by both
+checkpoints and the intervening records. When space runs low it
+can write the latest root into both slots in turn, then reclaim older
+pages. Changed pages still require enough space for a separate copy.
+
+Recovery validates each candidate and its data. It starts with the newest
+valid checkpoint and follows an unbroken chain of exact generation and
+parent CRC links. A gap stops replay. A later commit retires any detached
+suffix first. A failed write blocks further operations until the volume
+is reopened. An optional `--volume` enforces image identity.
+
+The test suite stops foreground and background processes at persistence
+boundaries, exercises partial block writes and corrupted media, and
+checks a concurrent snapshot and multiple ring wraps. This is a host
+file implementation with explicit barriers. It has no physical NVMe
+power-loss or computational-storage certification.
