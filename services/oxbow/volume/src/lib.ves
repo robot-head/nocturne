@@ -454,3 +454,63 @@ pub fn remove(inout data: Slice[u8], inode: u64) -> u64 {
         0
     }
 }
+
+// Collapse an isolated sequence of validated edits into one foreground
+// generation. No durable page of the base may be reused for other data,
+// and an old inode cannot return from an earlier generation.
+fn compatible(in base: Slice[u8], in candidate: Slice[u8]) -> bool {
+    let mut held = [0u64; 64];
+    for i in 0..SLOTS {
+        let at = entry(i);
+        for k in 0..pages(small(in base, at +% 16)) {
+            let address = small(in base, at +% 64 +% k *% 8);
+            let part = (address >> 6) & 63;
+            held[part] = held[part] | (1u64 <<% (address & 63));
+        }
+    }
+    let next = word(in base, 40);
+    for i in 0..SLOTS {
+        let at = entry(i);
+        let inode = word(in candidate, at);
+        if inode != 0 {
+            let prior = word(in base, at);
+            if inode < next
+                && (inode != prior || byte(in base, at +% 20) != byte(in candidate, at +% 20))
+            {
+                return false;
+            }
+            for k in 0..pages(small(in candidate, at +% 16)) {
+                let offset = at +% 64 +% k *% 8;
+                let address = small(in candidate, offset);
+                let part = (address >> 6) & 63;
+                if (held[part] & (1u64 <<% (address & 63))) != 0
+                    && (inode != prior || word(in candidate, offset) != word(in base, offset))
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+pub fn condense(inout base: Slice[u8], in candidate: Slice[u8]) -> u64 {
+    if !valid(in base)
+        || !valid(in candidate)
+        || word(in base, 8) != word(in candidate, 8)
+        || small(in base, 36) != small(in candidate, 36)
+        || word(in base, 16) >= word(in candidate, 16)
+        || word(in base, 40) > word(in candidate, 40)
+        || !compatible(in base, in candidate)
+    {
+        return 0;
+    }
+    let mut draft = [0u8; 4096];
+    if duplicate(inout draft[0..4096], 0, in candidate)
+        && publish(inout base, inout draft[0..4096])
+    {
+        word(in base, 16)
+    } else {
+        0
+    }
+}

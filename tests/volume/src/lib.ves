@@ -1,4 +1,14 @@
-use @nocturne/volume::{checksum, follows, initialize, lookup, put, remove, rename, validate};
+use @nocturne/volume::{
+    checksum,
+    condense,
+    follows,
+    initialize,
+    lookup,
+    put,
+    remove,
+    rename,
+    validate,
+};
 
 fn test(inout buf: Slice[u8]) -> u64 {
     let dir: [u8; 1] = [100];
@@ -47,6 +57,16 @@ fn test(inout buf: Slice[u8]) -> u64 {
         || validate(in buf, 99, 100) != 8
     {
         return 4;
+    }
+    let mut anchor = [0u8; 4096];
+    if initialize(inout anchor[0..4096], 99, 100) != 1
+        || condense(inout before[0..4096], in buf) != 2
+        || follows(in anchor[0..4096], in before[0..4096]) != 2
+        || lookup(in before[0..4096], 1, in leaf[0..1]) != 4
+        || condense(inout before[0..4096], in anchor[0..4096]) != 0
+        || condense(inout buf, in before[0..4096]) != 0
+    {
+        return 7;
     }
     let _corrupt = buf.try_set(4095, 1);
     if validate(in buf, 99, 100) != 0 || lookup(in buf, 1, in leaf[0..1]) != 0 {

@@ -28,6 +28,7 @@ EXPORTS = {
     "checksum": ("bytes",),
     "validate": ("bytes", "u64", "u64"),
     "follows": ("bytes", "bytes"),
+    "condense": ("buffer", "bytes"),
     "lookup": ("bytes", "u64", "bytes"),
     "put": ("buffer", "u64", "bytes", "u64", "u64", "bytes"),
     "rename": ("buffer", "u64", "u64", "bytes"),
