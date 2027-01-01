@@ -1,10 +1,21 @@
-"""Shared startup and frame routing for the Prism and Vesh front ends."""
+"""Prism and Vesh share one checked plan, typed data lane and Chorus control session."""
 import argparse
+from contextlib import ExitStack, contextmanager
+import mmap
+import os
+from pathlib import Path
+import select
 import shutil
+import stat
 import sys
+import tempfile
 
-from conduit import DataLane, Operation, ROOT, Session, viewport, write_text
-from identity import add_grants, login, open_wallet, sysinfo
+from conduit import DataLane, Operation, ROOT, Session, viewport
+from identity import add_grants, login, open_wallet
+from prism_schema import CliDiag
+from prism_stream import Terminal
+from vesh_plan import Compiler
+from vesh_runtime import Runtime, guide
 
 
 def resize(session):
@@ -12,50 +23,142 @@ def resize(session):
     session.request(Operation.RESIZE, viewport(min(columns, 8192), min(rows, 8192)))
 
 
-def prism(argv):
-    parser = argparse.ArgumentParser(prog="prism")
+class Invocation(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse's default message can contain values of rejected secret flags.
+        self.exit(2, f"{self.prog}: invalid invocation, see --help\n")
+
+
+class Input:
+    """Map regular-file stdin or spool one stream into a private anonymous file."""
+    def __init__(self, stack, disabled=False):
+        self.stack = stack
+        self.disabled = disabled
+        self.spool = None
+
+    def read_for(self, check):
+        if self.disabled or sys.stdin.isatty():
+            return b""
+        fd = sys.stdin.fileno()
+        info = os.fstat(fd)
+        if stat.S_ISREG(info.st_mode) and info.st_size and os.lseek(fd, 0, os.SEEK_CUR) == 0:
+            return self.stack.enter_context(mmap.mmap(fd, 0, access=mmap.ACCESS_READ))
+        if self.spool is None:
+            self.spool = self.stack.enter_context(tempfile.TemporaryFile())
+        while True:
+            check()
+            if not select.select([fd], [], [], 0.025)[0]:
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            self.spool.write(chunk)
+        if self.spool.tell() == 0:
+            return b""
+        self.spool.flush()
+        return self.stack.enter_context(mmap.mmap(self.spool.fileno(), 0, access=mmap.ACCESS_READ))
+
+
+def options(name):
+    parser = Invocation(prog=name, allow_abbrev=False)
     add_grants(parser)
-    actions = parser.add_subparsers(dest="command", required=True)
-    info = actions.add_parser("sysinfo", help="display the running session and Nocturne build")
-    info.add_argument("--json", action="store_true")
-    args = parser.parse_args(argv)
-    with open_wallet(args) as wallet, DataLane() as lane, Session() as session:
+    parser.add_argument("--machine", action="store_true", help="emit JSON records and diagnostics")
+    return parser
+
+
+@contextmanager
+def host(args, *, shell, script_stdin=False):
+    with ExitStack() as stack:
+        wallet = stack.enter_context(open_wallet(args))
+        lane = stack.enter_context(DataLane())
+        session = stack.enter_context(Session())
         resize(session)
-        write_text(lane, sysinfo(wallet, machine=args.json), sys.stdout.buffer)
+        terminal = Terminal(lane, sys.stdout.buffer, sys.stderr.buffer, machine=args.machine)
+        # Dynamic input leases belong to a nested stack so workers always
+        # quiesce before their last mapping is released.
+        io = stack.enter_context(ExitStack())
+        runtime = stack.enter_context(Runtime(wallet, terminal, shell=shell,
+                                              stdin=Input(io, disabled=script_stdin)))
+        yield runtime, terminal, session
+
+
+def prism(argv):
+    parser = options("prism")
+    parser.epilog = guide(None).decode()
+    parser.formatter_class = argparse.RawDescriptionHelpFormatter
+    # Keep TOOL and its arguments in a single remainder so argparse
+    # preserves a literal "--" immediately following the tool name.
+    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="TOOL",
+                        help="tool name, sysinfo or help")
+    args = parser.parse_args(argv)
+    if not args.command:
+        parser.error("expected a tool")
+    tool, *arguments = args.command
+    with host(args, shell=False) as (runtime, terminal, _):
+        try:
+            program = Compiler(runtime.wallet).direct(tool, arguments)
+            runtime.execute(program)
+        except CliDiag as err:
+            terminal.error(err)
+            return 2
     return 0
 
 
+def prompt(runtime, terminal, session):
+    status = 0
+    while not runtime.exit:
+        try:
+            resize(session)
+            terminal.text(f"vesh {runtime.wallet.badge()} > ".encode())
+            source = sys.stdin.buffer.readline(65537)
+            if not source:
+                break
+            runtime.run(source)
+            status = 0
+        except KeyboardInterrupt:
+            session.request(Operation.ATTENTION)
+            terminal.text(b"\n")
+            status = 130
+        except CliDiag as err:
+            terminal.error(err)
+            status = 2
+    return status
+
+
 def vesh(argv):
-    parser = argparse.ArgumentParser(prog="vesh")
-    add_grants(parser)
+    parser = options("vesh")
     parser.add_argument("--login", action="store_true", help="show the login glyph even in a pipe")
     parser.add_argument("--boot", action="store_true", help="also show the serial splash")
-    parser.add_argument("-c", dest="command", help="run one command")
+    parser.add_argument("-c", dest="command", help="execute a Vesh script supplied as a string")
+    parser.add_argument("file", nargs="?", help="Vesh source file, or undo GENERATION")
+    parser.add_argument("generation", nargs="?", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    interactive = args.command is None and sys.stdin.isatty()
-    with open_wallet(args) as wallet, DataLane() as lane, Session() as session:
-        resize(session)
+    if ((args.command is not None and args.file is not None)
+            or (args.file == "undo") != (args.generation is not None)):
+        parser.error("invalid script invocation")
+    script_stdin = args.command is None and args.file in (None, "-")
+    interactive = script_stdin and sys.stdin.isatty()
+    with host(args, shell=True, script_stdin=script_stdin) as (runtime, terminal, session):
         if args.boot:
-            write_text(lane, (ROOT / "brand/boot.txt").read_bytes(), sys.stdout.buffer)
+            terminal.text((ROOT / "brand/boot.txt").read_bytes())
         if interactive or args.login:
-            write_text(lane, login(wallet), sys.stdout.buffer)
-        status = 0
-        while True:
-            if interactive:
-                write_text(lane, f"vesh {wallet.badge()} > ".encode(), sys.stdout.buffer)
-            line = args.command if args.command is not None else sys.stdin.readline()
-            if not line or line.strip() == "exit":
-                return status
-            word = line.strip()
-            if word in ("prism sysinfo", "prism sysinfo --json"):
-                write_text(lane, sysinfo(wallet, machine=word.endswith("--json"), shell=True),
-                           sys.stdout.buffer)
-                status = 0
-            elif word:
-                write_text(lane, b"E_COMMAND: unknown Vesh command\n", sys.stderr.buffer)
-                status = 2
-            if args.command is not None:
-                return status
+            terminal.text(login(runtime.wallet))
+        if interactive:
+            return prompt(runtime, terminal, session)
+        try:
+            if args.file == "undo":
+                runtime.execute(Compiler(runtime.wallet).direct("undo", [args.generation]))
+            elif args.command is not None:
+                runtime.run(args.command)
+            elif script_stdin:
+                runtime.run(sys.stdin.buffer.read(65537))
+            else:
+                with Path(args.file).open("rb") as source:
+                    runtime.run(source.read(65537))
+        except CliDiag as err:
+            terminal.error(err)
+            return 2
+    return 0
 
 
 def run(main):
@@ -63,6 +166,6 @@ def run(main):
         return main(sys.argv[1:])
     except KeyboardInterrupt:
         return 130
-    except (OSError, ValueError) as exc:
-        print(f"{main.__name__}: {ascii(str(exc))}", file=sys.stderr)
+    except (OSError, ValueError):
+        print(f"{main.__name__}: cannot open session, input or grant", file=sys.stderr)
         return 1

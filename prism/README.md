@@ -150,3 +150,20 @@ inner join indexes up to 65,536 right records, streams the left side
 and preserves both source orders, including duplicate matches. It emits
 the key once and prefixes conflicting right fields with `right_`.
 A conflicting output schema fails at planning time.
+
+## Invocation
+
+Use `bin/prism --help` for the complete catalogue, `bin/prism TOOL --help`
+for a particular schema and [Vesh](../services/vesh/) for typed pipes.
+The direct interface takes directory options before the command, e.g.
+`bin/prism --image example.oxbow --cwd work walk --depth 2`. Use `--`
+to separate leading-dash positional arguments. The shell and direct
+interface share the same typed packet decoder. Service-backed tools
+also need an explicit service binding.
+
+The Linux adapter writes table rows as newline-delimited JSON when
+piped, or as a grid of escaped cells on a TTY. `--machine` requests
+JSON diagnostics as well. A byte result can write a binary file or
+pipe directly. Data returned to a terminal must pass the Conduit
+printable-text check. The generated targets and their Lean witnesses
+are separately checked by `sh scripts/test-prism.sh`.

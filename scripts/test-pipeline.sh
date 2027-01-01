@@ -11,3 +11,4 @@ replay_package tests/pipeline
 python3 scripts/test_plan.py
 python3 scripts/test_stream.py
 python3 scripts/test_runtime.py
+python3 scripts/test_terminal.py

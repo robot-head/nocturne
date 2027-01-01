@@ -31,3 +31,78 @@ the order of two semisolate guards is a negative compiler test.
 [The Oxbow adapter](../../scripts/semisolate.py) stores actual changed
 pages and publishes a validated root. It also supports previews, stacked
 layers and subset commit on the host.
+
+## Executing scripts
+
+Use `bin/vesh -c '...'`, `bin/vesh example.vesh`, or feed source on
+standard input. The string and file forms leave stdin for the first
+data source. Each pipeline can use a separate Oxbow input with `<`.
+A regular file on stdin is mapped read-only. Pipes are spooled once
+and shared across readers, with cancellation checks during the wait.
+On Linux a TTY starts the interactive shell.
+
+```sh
+printf '10,8,14,200,3,0\n11,5,51,404,4,0\n' |
+  bin/vesh -c 'vscan --metrics |>> vrel --field=@latency_us --gt=20 --project="service_id,latency_us" |>> vsort --by=latency_us --reverse'
+printf 'one two one\n' |
+  bin/vesh -c 'spawn j = vscan one within 10s; await_job j |> vrel --count'
+```
+
+The [Vesper parser](../syntax/) produces a checked AST including byte
+spans, variable references, grants and explicit glob arguments. The
+[binder](../../scripts/vesh_plan.py) projects each wallet, checks actual
+field names and compiles a [Vesper effect trace](../pipeline/). A failing
+check prevents execution of the whole script. The host adapter calls
+native Vesper services through their declared ABI. It never invokes a
+host command interpreter. This adapter does not yet translate arbitrary
+Vesh source into a freestanding Vesper executable.
+
+Use `|>` for typed streams, `|>>` for tiled tables and `|~>` for a
+printable UTF-8 boundary. `!>` consumes the previous result and sends
+an empty diagnostic table on success or one redacted record on failure.
+A diagnostic route discards failed pipeline edits. A type error is
+reported before the diagnostic pipeline can run. `fork { a => vscan x,
+b => vscan y } join concat` concatenates equal schemas in source order.
+Use `join pair |>> vrel --join=line` for a two-table equijoin. A job or
+fork result, buffered transaction and explicit table-to-byte conversion
+each have a 64 MiB host budget. Ordinary table pipes iterate over pages.
+The host worker pool uses cooperative checkpoints and joins cancelled
+workers before releasing their pages. The separate linear controller
+above handles device queues in Vesper.
+
+### Directory grants and rollback
+
+```sh
+bin/oxbow example.oxbow new --blocks 128
+bin/oxbow example.oxbow mkdir work
+printf 'Vesper\n' | bin/oxbow example.oxbow put work/hello
+bin/vesh --image example.oxbow --cwd work --write --unlink -c '
+  try --preview draft { cp-ref [@cwd=cwd] hello clone }
+  try --stack draft next { xmv [@cwd=cwd] clone second }
+  commit next
+  diff draft
+  commit draft
+  walk [@cwd=cwd] |> vrel --sum=size'
+```
+
+The initial directory must be a non-root Oxbow directory. `--write`
+enables creation and truncation. Add `--unlink` to authorize removals
+and moves. A named subdirectory such as `let cap src = path"logs"` binds
+an inode in the current mount. `walk [@cwd=src]` receives just lookup
+and read access. Use two separate grants for a copy between directories,
+for example `cp-ref [@cwd=src,@dir(+lookup,+create)=dst] a b`.
+A writer followed by a read in an independently granted subtree can
+overlap the reader. The reader's result waits for the first commit.
+
+Each successful `try { ... }` publishes one root. A failure rolls
+back private pages before running an optional `on_fail { ... }` block.
+Use `commit draft 0 2` to select changed directory slots from the
+diff or `discard draft` to abandon the layer. Retained previews end
+with the session. A direct `unlink` or `scrub` returns a generation
+for `undo GENERATION`. Undo needs a full directory grant and an intact,
+immediately preceding, deletion-only epoch within that grant. It
+restores fresh identities under the same names and permissions.
+Scrubbing does not erase a journaled copy or any earlier snapshot.
+
+Run `sh scripts/test-pipeline.sh` for the planner, execution, terminal
+and subprocess tests.

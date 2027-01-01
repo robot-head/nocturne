@@ -188,11 +188,17 @@ class Runtime:
         finally:
             self._reap(set())
 
-    def _stdin(self):
-        with self._input_lock:
+    def _stdin(self, check):
+        while not self._input_lock.acquire(timeout=0.025):
+            check()
+        try:
+            check()
             if self._read is None:
-                self._read = self._input()
+                self._read = (self._input.read_for(check) if hasattr(self._input, "read_for")
+                              else self._input())
             return self._read
+        finally:
+            self._input_lock.release()
 
     def _diff(self, key, layer):
         changes = [narrowed_change(c, self.wallet._cwd.path) for c in layer.diff()]
@@ -421,7 +427,7 @@ class Runtime:
                     if stage.edge == Kind.LEGACY:
                         source = source.checked_legacy()
                     if source is None and stage.source == BYTES:
-                        source = Stream.raw(self._stdin())
+                        source = Stream.raw(self._stdin(check))
                     if (source.layout if source else None) != stage.source:
                         raise CliDiag("E_SCHEMA", stage.offset, "unexpected input layout")
                     source = self._stage(stage, source, run, awaiting)
