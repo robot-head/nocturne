@@ -75,19 +75,54 @@ class Interval:
 
 def entries(tree):
     leaves = tree.significant()
-    cursor = 0
-    for d in tree.declarations:
-        base, end = d.span.start, d.span.end
+    decls = tree.declarations
+    # The editor grammar can split a composite mode prefix and can restart
+    # at "use model" inside a balanced body. Recover only whole token ranges.
+    # Keep diagnostics and a nonzero status, so these intervals cannot become
+    # an early cutoff across a parse failure.
+    braces, stack = {}, []
+    if tree.diagnostics:
+        for leaf in leaves:
+            value = leaf.span.text(tree.source)
+            if value == "{":
+                stack.append(leaf.span.start)
+            elif value == "}" and stack:
+                braces[stack.pop()] = leaf.span.end
+    cursor = i = 0
+    modifiers = {"pub", "linear", "affine", "copy", "lifo", "pinned",
+                 "uncontended", "contended", "wire", "+"}
+    while i < len(decls):
+        d = decls[i]
+        i += 1
+        base = d.span.start
         while cursor < len(leaves) and leaves[cursor].span.end <= base:
             cursor += 1
+        repair = False
+        if d.kind == "other" and i < len(decls) and decls[i].kind in ("struct", "enum"):
+            j = cursor
+            while j < len(leaves) and leaves[j].span.start < decls[i].span.start:
+                if leaves[j].span.text(tree.source) not in modifiers:
+                    break
+                j += 1
+            if j > cursor and j < len(leaves) and leaves[j].span.start == decls[i].span.start:
+                d, i, repair = decls[i], i+1, True
+        end, body = d.span.end, d.body
+        if d.kind == "fn" and body and body.start in braces and braces[body.start] > end:
+            finish = braces[body.start]
+            j = i
+            while j < len(decls) and decls[j].span.end <= finish:
+                j += 1
+            if j > i and decls[j-1].span.end == finish:
+                i, end, body, repair = j, finish, Span(body.start, finish), True
         tokens = []
         while cursor < len(leaves) and leaves[cursor].span.start < end:
             leaf = leaves[cursor]
             tokens.append(Token(leaf.span.text(tree.source), leaf.kind, leaf.span.shift(-base)))
             cursor += 1
         name = d.name.text(tree.source) if d.name else ""
-        body = d.body.shift(-base) if d.body else None
-        yield Interval(base, Item(name, d.kind, tree.source[base:end], tuple(tokens), body, d.status))
+        body = body.shift(-base) if body else None
+        yield Interval(base, Item(name, d.kind, tree.source[base:end], tuple(tokens), body,
+                                  d.status or int(repair)))
 
 
 def interface(rows, *, private=False):

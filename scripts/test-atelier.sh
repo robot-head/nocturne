@@ -28,3 +28,4 @@ check_package tests/editor-frontend
 native_package tests/editor-frontend
 python3 scripts/test_atelier_front.py
 python3 scripts/test_atelier_revisions.py
+python3 scripts/test_atelier_scope.py

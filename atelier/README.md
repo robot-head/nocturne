@@ -56,3 +56,18 @@ private edit counter. Full token sequences, including public type layouts,
 generic bodies and opaque syntax, are compared after hashing. The short
 caller key alone is insufficient. The cache serves editor queries over
 declared interfaces. Compilers and proof verifiers perform their own checks.
+
+## Modal lifelines and hole contexts
+
+[Scope](../scripts/atelier_scope.py) uses declaration-relative UTF-8 ranges
+for parameters, local names, explicit transfers, annotated destinations,
+named holes, uses after a move, LIFO inversions and possible early unwinds.
+A borrow never creates a linear obligation. An alias becomes visible after
+its initializer. A shadowed owner disables direct suggestions, and nested
+model directives expire on leaving the block.
+
+A literal Fuel upper bound is reduced by the straight-line operator and
+declared call costs seen so far. Stack reserves a frame for the caller.
+Symbolic grades remain visible and unknown budgets stay unknown. These
+are navigation hints. Only the compiler can decide ownership across
+arbitrary branches, check exact costs and accept the completed module.
