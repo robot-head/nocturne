@@ -11,3 +11,10 @@ reject tests/duplicate-view E0303
 reject tests/private-view E0112
 check_package vesperglass/seat
 replay_package tests/seat
+check_hole_package vesperglass/cells
+check_hole_package tests/cells
+execute_package tests/cells
+check_package vesperglass/cadence
+check_package tests/cadence
+test "$("$vesper" run tests/cadence)" = 42
+native_package tests/cadence

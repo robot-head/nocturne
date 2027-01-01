@@ -1,0 +1,24 @@
+use @nocturne/cells::splice;
+use @nocturne/vesperglass::{Key, empty_layer};
+pub fn main() -> u64 {
+    let mut initial = empty_layer();
+    initial.owner = 1;
+    initial.key = Key { scene: 4, slot: 1, serial: 1 };
+    let donated = Box::new(initial);
+    let mut visible = initial;
+    visible.key = Key { scene: 4, slot: 1, serial: 5 };
+    visible.order = 100;
+    let updated = splice(sink donated, visible);
+    let mut other = visible;
+    other.owner = 2;
+    let same = splice(sink updated, other);
+    let mut shadow = visible;
+    shadow.key = Key { scene: 4, slot: 2, serial: 8 };
+    let held = splice(sink same, shadow);
+    let Box(row) = splice(sink held, initial);
+    if row.key.slot == 1 && row.owner == 1 && row.order == 100 && row.key.serial == 5 {
+        42
+    } else {
+        0
+    }
+}

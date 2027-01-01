@@ -1,0 +1,18 @@
+use @nocturne/cadence::{UiFrameState, deadline, planes, step_reactive_desktop};
+pub fn main() -> u64 {
+    let s = UiFrameState { frame_no: 12, focus_surface: 44, dirty_tiles: 0x8a };
+    let stepped = step_reactive_desktop(s, 2);
+    if stepped.frame_no != 14
+        || stepped.focus_surface != 44
+        || stepped.dirty_tiles != 0x80
+        || step_reactive_desktop(stepped, u64::MAX).frame_no != 4110
+        || planes(31, 15, 14, 4, 8) != 2
+        || planes(31, 15, 14, 0, u64::MAX) != 0
+        || deadline(10, 1) != 8333343
+        || deadline(10, 120) != 1000000010
+        || deadline(10, u64::MAX) != u64::MAX
+    {
+        return 1;
+    }
+    42
+}

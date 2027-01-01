@@ -1,0 +1,19 @@
+use @nocturne/vesperglass::LayerNode;
+
+// A client lends exactly one cell. Use its existing storage to commit a
+// checked scene row. Neither path allocates or changes the donor.
+@fip
+pub fn splice(sink cell: Box[LayerNode], checked: LayerNode) -> Box[LayerNode] eff [] {
+    let (old, place) = unbox(sink cell);
+    let next = if old.owner != 0
+        && old.owner == checked.owner
+        && old.key.scene == checked.key.scene
+        && old.key.slot == checked.key.slot
+        && checked.key.serial >= old.key.serial
+    {
+        checked
+    } else {
+        old
+    };
+    reuse_hole(sink place, |sink d| fill_leaf(sink d, next))
+}

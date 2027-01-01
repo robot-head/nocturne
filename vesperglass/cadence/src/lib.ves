@@ -1,0 +1,41 @@
+// One bit per layer. The display scheduler enqueues work once per vblank.
+// Missed frames collapse into one mask instead of an unbounded queue.
+pub copy struct UiFrameState {
+    pub frame_no: u64,
+    pub focus_surface: u64,
+    pub dirty_tiles: u64,
+}
+
+fn advance[k: clock](seed: UiFrameState, frames: u64) -> UiFrameState {
+    guarded_fix[k](seed, frames, |prev: Later[k, UiFrameState]| {
+        let s = force_tick[k](prev);
+        UiFrameState {
+            frame_no: s.frame_no +| 1,
+            focus_surface: s.focus_surface,
+            dirty_tiles: s.dirty_tiles & (s.dirty_tiles -| 1),
+        }
+    })
+}
+
+pub fn step_reactive_desktop(seed: UiFrameState, frames: u64) -> UiFrameState {
+    advance[u64](seed, if frames > 4096 { 4096 } else { frames })
+}
+
+// Only aligned, fully opaque planes which passed the occlusion test may
+// bypass the raster pass. X-Ray and the protected chrome always win.
+@realtime(stack_budget_bytes = 8192, period_us = 8333) pub fn planes(
+    live: u64,
+    aligned: u64,
+    opaque: u64,
+    occluded: u64,
+    trusted_path: u64,
+) -> u64 eff [Realtime, Pulse @<= (12, 12), Fuel @<= 12, Stack @<= 64, EscrowMem @<= 0] {
+    live & aligned & opaque & ~occluded & ~trusted_path
+}
+
+// 1/120 second with the fractional nanoseconds reconstructed every tick.
+pub fn deadline(epoch_ns: u64, tick: u64) -> u64 {
+    let seconds = tick / 120;
+    let remainder = tick % 120;
+    epoch_ns +| (seconds *| 1000000000) +| ((remainder *% 1000000000) / 120)
+}
