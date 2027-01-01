@@ -43,7 +43,7 @@ class Audit:
     auditor: str
 
 
-def validate(report, root, module, names, lean):
+def declarations(report, module, names, lean):
     require(report["schema_version"] == 1 and report["module"] == module)
     require(report["status"] == "audited" and report["accepted"] is True)
     require(report["kernel_replayed"] is True and report["cache_eligible"] is False)
@@ -57,6 +57,14 @@ def validate(report, root, module, names, lean):
         require(isinstance(theorem["axioms"], list) and theorem["type_repr"])
         used.update(theorem["axioms"])
     require(sorted(actual) == sorted(names) and used <= AXIOMS)
+    for key in ("artifact_inventory_blake3", "auditor_blake3"):
+        require(len(report[key]) == 64 and bytes.fromhex(report[key]).hex() == report[key])
+    return Audit(module, report["artifact_inventory_blake3"], report["checked_constants"],
+                 tuple(sorted(actual)), tuple(sorted(used)), report["auditor_blake3"])
+
+
+def validate(report, root, module, names, lean):
+    result = declarations(report, module, names, lean)
     inventory = {p.relative_to(root).as_posix(): p for p in root.rglob("*") if p.is_file()}
     require(module.replace(".", "/")+".olean" in inventory)
     for row in report["artifact_files"]:
@@ -64,10 +72,7 @@ def validate(report, root, module, names, lean):
         require(path and not path.is_symlink() and path.stat().st_size == row["bytes"])
         require(row["blake3"] == file_id(path))
     require(not inventory)
-    for key in ("artifact_inventory_blake3", "auditor_blake3"):
-        require(len(report[key]) == 64 and bytes.fromhex(report[key]).hex() == report[key])
-    return Audit(module, report["artifact_inventory_blake3"], report["checked_constants"],
-                 tuple(sorted(actual)), tuple(sorted(used)), report["auditor_blake3"])
+    return result
 
 
 def replay_artifact(lean, directory, module, names):

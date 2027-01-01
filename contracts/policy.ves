@@ -1,0 +1,45 @@
+// A policy has two choices. Raising the error selects the baseline.
+// The graft only nominates a mode. Eligibility and object ownership remain
+// with the caller at the current domain and epoch.
+fn propose(preference: u64, fuel: u64) -> u64 eff [Fail[u64]] {
+    if fuel == 0 || preference > 1 {
+        Fail::raise(0)
+    } else {
+        preference
+    }
+}
+
+fn ensures_propose(preference: u64, fuel: u64, result: u64) -> bool {
+    result == preference && fuel != 0 && result <= 1
+}
+
+pub fn select_mode(preference: u64, fuel: u64) -> u64 {
+    handle Fail[u64] in {
+        propose(preference, fuel)
+    } with {
+        return choice => choice,
+        raise(_, _) => 0,
+    }
+}
+
+fn ensures_select_mode(preference: u64, fuel: u64, result: u64) -> bool {
+    if fuel == 0 || preference > 1 {
+        result == 0
+    } else {
+        result == preference
+    }
+}
+
+pub fn project(grant: u64, ceiling: u64) -> u64 {
+    grant & ceiling
+}
+
+fn ensures_project(grant: u64, ceiling: u64, result: u64) -> bool {
+    result == (grant & ceiling) && (result & ceiling) == result
+}
+
+pub fn main() -> u64 { select_mode(1, 2) }
+
+fn ensures_main(result: u64) -> bool {
+    result == 1
+}
