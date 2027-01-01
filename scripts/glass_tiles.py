@@ -3,6 +3,7 @@ from functools import lru_cache
 from struct import Struct, unpack_from
 
 import local_library
+from glass_scan import scan
 
 BIAS = 1 << 31
 ROW = Struct("<7Q")
@@ -31,10 +32,13 @@ def visible(descriptors, width, height):
             raise ValueError("unrepresentable draw extent")
         ROW.pack_into(rows, ROW.size*i, BIAS+x, BIAS+y, BIAS+r, BIAS+b, start, end, paint)
     count = (n+15)//16
-    packed, prefixes = bytearray(count*TILE), bytearray(count*8)
-    if engine().call("pack", bytes(rows), packed) != n:
-        raise ValueError("invalid path descriptors")
-    total = engine().call("cull", bytes(packed), n, width, height, prefixes)
+    if count >= 16:
+        total, prefixes = scan(rows, n, width, height)
+    else:
+        packed, prefixes = bytearray(count*TILE), bytearray(count*8)
+        if engine().call("pack", bytes(rows), packed) != n:
+            raise ValueError("invalid path descriptors")
+        total = engine().call("cull", bytes(packed), n, width, height, prefixes)
     if total == 0:
         raise ValueError("invalid tile geometry")
     ranges = []
@@ -47,7 +51,7 @@ def visible(descriptors, width, height):
             lane = (mask & -mask).bit_length()-1
             if 16*tile+lane >= n:
                 raise ValueError("inactive tile lane")
-            start, end = unpack_from("<II", packed, tile*TILE+8*(64+lane))
+            start, end = unpack_from("<QQ", rows, (tile*16+lane)*ROW.size+32)
             ranges.append((start, end))
             mask &= mask-1
     if len(ranges)+1 != total:

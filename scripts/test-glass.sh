@@ -44,3 +44,7 @@ check_hole_package vesperglass/tree
 check_hole_package tests/tree
 execute_package tests/tree
 python3 scripts/test_glass_views.py
+check_package vesperglass/scan
+check_package tests/tile-scan
+native_package tests/tile-scan
+check_package vesperglass/tiler

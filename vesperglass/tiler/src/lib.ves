@@ -1,0 +1,92 @@
+// Input is one dimensioned batch of complete-path bounds. Only prefix
+// masks return to the recorder. No tile buffer escapes its frame.
+use @nocturne/tiles::pack;
+use @nocturne/scan::scan;
+use sys::tilepipe::{read, write};
+
+fn receive(inout bytes: Slice[u8]) -> bool eff [Ffi[TilePipe]] {
+    let len = bytes.len();
+    let mut start = 0u64;
+    while start < len {
+        let n = read(0, inout bytes[start..len]);
+        if n <= 0 || (n as% u64) > len -% start {
+            return false;
+        }
+        start = start +% (n as% u64);
+    }
+    true
+}
+
+fn decode(in bytes: Slice[u8], offset: u64) -> u64 {
+    let mut word = 0u64;
+    for i in 0..8 {
+        let byte = bytes.try_get(offset +% i).unwrap_or(0);
+        word = word | ((byte as% u64) <<% (i *% 8));
+    }
+    word
+}
+
+fn send(data: u64) -> bool eff [Ffi[TilePipe]] {
+    let mut bytes = [0u8; 8];
+    for i in 0..8 {
+        bytes[i] = (data >>% (8 *% i)) as% u8;
+    }
+    write(1, in bytes[0..8]) == 8
+}
+
+fn frame(n: u64, w: u64, h: u64) -> bool eff [Ffi[TilePipe]] {
+    if n == 0 || n > 16384 {
+        return false;
+    }
+    let mut buffer = [0u8; 4096];
+    let mut rows = ChunkSeq::with_capacity[u64](n *% 7);
+    let mut remaining = n *% 7;
+    while remaining > 0 {
+        let block = if remaining < 512 { remaining } else { 512 };
+        let size = block *% 8;
+        if !receive(inout buffer[0..size]) {
+            return false;
+        }
+        for i in 0..block {
+            rows.push(decode(in buffer[0..4096], i *% 8));
+        }
+        remaining = remaining -% block;
+    }
+    let count = (n +% 15) >> 4;
+    let mut tiles = ChunkSeq::with_capacity[u64](count *% 112);
+    for _ in 0..(count *% 112) {
+        tiles.push(0);
+    }
+    if pack(in rows.as_slice(), inout tiles.as_slice_mut()) != n {
+        return send(0);
+    }
+    let mut spans = [0u64; 1024];
+    let result = scan(in tiles.as_slice(), n, w, h, inout spans[0..count]);
+    if !send(result) {
+        return false;
+    }
+    if result != 0 {
+        for i in 0..count {
+            if !send(spans[i & 1023]) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub fn main() -> u64 eff [Ffi[TilePipe]] {
+    let mut header = [0u8; 24];
+    for _ in 0..1048576 {
+        if !receive(inout header[0..24]) {
+            return 0;
+        }
+        let n = decode(in header[0..24], 0);
+        let w = decode(in header[0..24], 8);
+        let h = decode(in header[0..24], 16);
+        if !frame(n, w, h) {
+            return 1;
+        }
+    }
+    0
+}

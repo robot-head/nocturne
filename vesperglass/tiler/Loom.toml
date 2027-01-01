@@ -1,0 +1,12 @@
+[package]
+name = "@nocturne/tiler"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Ffi[TilePipe]", "Isa", "Pulse", "DetFloat", "Alloc"]
+
+[vsys.tilepipe]
+path = "src/tilepipe.vsys"
+
+[dependencies]
+"@nocturne/tiles" = { version = "^0.1", path = "../tiles" }
+"@nocturne/scan" = { version = "^0.1", path = "../scan" }

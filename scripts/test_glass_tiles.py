@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 import random
 import unittest
 
+import glass_scan
 from glass_tiles import visible
 
 
@@ -17,6 +19,21 @@ class Tiles(unittest.TestCase):
                 if x < 1200*256 and y < 120*256 and r > 0 and b > 0:
                     expected.append((start, end))
             self.assertEqual(visible(candidates, 1200, 120), expected)
+
+    def test_scopes(self):
+        def batch(n):
+            rows = [(0 if i % 3 else -256, 0, 256 if i % 3 else 0, 256, i, i+1, 42)
+                    for i in range(n)]
+            expected = [(i, i+1) for i in range(n) if i % 3]
+            self.assertEqual(visible(rows, 1, 1), expected)
+            rows[n//2] = rows[n//2-1]
+            with self.assertRaises(ValueError):
+                visible(rows, 1, 1)
+
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            list(executor.map(batch, (240, 241, 255, 256, 257, 480, 8191, 16384)))
+        glass_scan.close()
+        batch(450)
 
     def test_edges(self):
         rows = [(-1, 0, 0, 2, 0, 1, 0), (0, -1, 1, 1, 1, 2, 0),

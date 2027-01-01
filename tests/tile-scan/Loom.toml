@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/scan-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc", "Isa", "Pulse", "DetFloat"]
+
+[dependencies]
+"@nocturne/tiles" = { version = "^0.1", path = "../../vesperglass/tiles" }
+"@nocturne/scan" = { version = "^0.1", path = "../../vesperglass/scan" }

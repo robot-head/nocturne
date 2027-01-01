@@ -1,0 +1,33 @@
+// Split on whole AoSoA tiles so masks and prefix counters are disjoint.
+// Each child computes a complete relative prefix. Once both children have
+// joined, add the left count once to the high bits of each right span.
+use @nocturne/tiles::cull;
+use @vesper-std/core::pulse::Pulse;
+
+pub fn scan(in tiles: Slice[u64], n: u64, w: u64, h: u64, inout spans: Slice[u64]) -> u64 {
+    if n == 0 || n > 16384 || spans.len() != (n +% 15) >> 4 || tiles.len() != spans.len() *% 112 {
+        return 0;
+    }
+    let count = spans.len();
+    if count == 1 {
+        return cull(in tiles, n, w, h, inout spans);
+    }
+    let k = count >> 1;
+    let middle = k *% 112;
+    let last = tiles.len();
+    let before = k *% 16;
+    let after = n -% before;
+    let (left, right) = Pulse::scope(
+        || cull(in tiles[0..middle], before, w, h, inout spans[0..k]),
+        || cull(in tiles[middle..last], after, w, h, inout spans[k..count]),
+    );
+    if left == 0 || right == 0 {
+        return 0;
+    }
+    let offset = (left -% 1) <<% 16;
+    for i in k..count {
+        let value = spans.try_get(i).unwrap_or(0);
+        let _ = spans.try_set(i, value +% offset);
+    }
+    left +% right -% 1
+}

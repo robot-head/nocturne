@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/scan"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Isa", "Pulse", "DetFloat", "Alloc"]
+
+[dependencies]
+"@nocturne/tiles" = { version = "^0.1", path = "../tiles" }
+"@vesper-std/core" = { version = "^0.1", path = "../../build/vesper/packages/vesper-std/core" }
