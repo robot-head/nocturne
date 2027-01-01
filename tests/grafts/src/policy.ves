@@ -1,0 +1,140 @@
+use @nocturne/grafts::policy::{BASELINE, EXTERNAL, Graft, Offer, RANKED, REFUSE, resolve, schedule};
+use @nocturne/grafts::scheduler::{Job, dispatch, eligible, enqueue, epoch, queue, suspend};
+
+fn grant(mode: u8, epoch: u64) -> Graft {
+    Graft { domain: 9, epoch, mode, proposed: 1, fuel: 64 }
+}
+
+fn failures() -> bool {
+    let o = Offer { domain: 9, epoch: 21, eligible: 3, baseline: 0, ranked: 1 };
+    let mut g = grant(RANKED, 21);
+    let (victim, action) = match resolve(g, o, o) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if victim.fallback || action.fallback || action.index != 1 || victim.index != 1 {
+        return false;
+    }
+    g.fuel = 1;
+    let (only_victim, refused) = match resolve(g, o, o) {
+        Option::Some(pair) => pair,
+        Option::None => {
+            return false;
+        },
+    };
+    if only_victim.fallback
+        || only_victim.index != 1
+        || !refused.fallback
+        || refused.error != 11
+        || refused.index != 0
+    {
+        return false;
+    }
+    for i in 0..5 {
+        g = grant(EXTERNAL, 21);
+        let expected = if i == 0 {
+            g.fuel = 0;
+            11u32
+        } else if i == 1 {
+            g.epoch = 20;
+            116u32
+        } else if i == 2 {
+            g.proposed = 64;
+            22u32
+        } else if i == 3 {
+            g.domain = 10;
+            13u32
+        } else {
+            g.mode = REFUSE;
+            5u32
+        };
+        let fallback = match schedule(g, o) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        if !fallback.fallback || fallback.index != 0 || fallback.error != expected {
+            return false;
+        }
+    }
+    let mut none = o;
+    none.eligible = 0;
+    schedule(g, none).is_none() && resolve(g, o, none).is_none()
+}
+
+fn run_queue() -> bool {
+    let mut q = match queue(9) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let a = Job { task: 21, cpus: 1, remaining: 4, deadline: 40 };
+    let b = Job { task: 22, cpus: 3, remaining: 2, deadline: 5 };
+    if !enqueue(inout q, a)
+        || enqueue(inout q, a)
+        || !enqueue(inout q, b)
+        || eligible(in q, 2).is_some()
+        || eligible(in q, 64).is_some()
+    {
+        return false;
+    }
+    let initial = epoch(in q);
+    let first = match dispatch(inout q, 0, 4, grant(RANKED, initial)) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if first.task != 22 || !first.finished || first.ticks != 2 || first.decision.fallback {
+        return false;
+    }
+    let c = Job { task: 23, cpus: 3, remaining: 5, deadline: 8 };
+    if !enqueue(inout q, c) {
+        return false;
+    }
+    // Reusing slot 1 cannot make an observation from before removal current.
+    let second = match dispatch(inout q, 0, 2, grant(EXTERNAL, initial)) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if second.task != 21
+        || second.finished
+        || second.ticks != 2
+        || second.decision.error != 116
+        || !suspend(inout q, 23, true)
+        || suspend(inout q, 23, true)
+        || eligible(in q, 1).is_some()
+    {
+        return false;
+    }
+    let current = epoch(in q);
+    let last = match dispatch(inout q, 0, 8, grant(BASELINE, current)) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    last.task == 21
+        && last.ticks == 2
+        && last.finished
+        && !last.decision.fallback
+        && eligible(in q, 0).is_none()
+        && suspend(inout q, 23, false)
+        && eligible(in q, 1).is_some()
+}
+
+pub fn test_policy() -> u64 {
+    if !failures() {
+        return 10;
+    }
+    if !run_queue() {
+        return 11;
+    }
+    42
+}

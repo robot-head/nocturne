@@ -1,0 +1,36 @@
+use @nocturne/trace::{CapSlotId, empty, observe, record};
+
+fn redaction() -> bool {
+    let mut log = empty();
+    let id = CapSlotId { raw: 42 };
+    if record(inout log, id, 4, 0) || record(inout log, id, 3, 42) || observe(in log, 1).is_some() {
+        return false;
+    }
+    for i in 0..35 {
+        if !record(inout log, CapSlotId { raw: u64::MAX -% i }, 1, 0) {
+            return false;
+        }
+    }
+    if observe(in log, 0).is_some()
+        || observe(in log, 3).is_some()
+        || observe(in log, 36).is_some()
+    {
+        return false;
+    }
+    for seq in 4..36 {
+        let row = match observe(in log, seq) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        if !row.redacted || row.sequence != seq || row.kind != 1 || row.error != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn main() -> u64 {
+    if redaction() { 42 } else { 1 }
+}

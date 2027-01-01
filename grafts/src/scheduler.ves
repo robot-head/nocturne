@@ -1,0 +1,154 @@
+// A bounded per-domain queue. A policy sees slot numbers and a set of
+// choices. The actual task identity, CPU affinity and remaining ticks stay
+// here. A successful mutation retires every earlier external proposal.
+use self::policy::{Decision, Graft, Offer, schedule};
+
+pub copy struct Job {
+    pub task: u64,
+    pub cpus: u64,
+    pub remaining: u64,
+    pub deadline: u64,
+}
+
+pub struct RunQueue {
+    jobs: [Job; 32],
+    blocked: u64,
+    cursor: u64,
+    owner: u64,
+    revision: u64,
+}
+
+pub copy struct Run {
+    pub task: u64,
+    pub ticks: u64,
+    pub finished: bool,
+    pub decision: Decision,
+}
+
+fn blank() -> Job {
+    Job { task: 0, cpus: 0, remaining: 0, deadline: 0 }
+}
+
+pub fn queue(owner: u64) -> Option[RunQueue] {
+    if owner == 0 {
+        return Option::None;
+    }
+    let job = blank();
+    Option::Some(RunQueue { jobs: [job; 32], blocked: 0, cursor: 0, owner, revision: 1 })
+}
+
+pub fn epoch(in q: RunQueue) -> u64 {
+    q.revision
+}
+
+pub fn enqueue(inout q.{jobs, revision}: RunQueue, job: Job) -> bool {
+    if job.task == 0 || job.cpus == 0 || job.remaining == 0 || q.revision == u64::MAX {
+        return false;
+    }
+    let mut vacancy = 32u64;
+    for i in 0..32 {
+        if q.jobs[i].task == job.task {
+            return false;
+        }
+        if vacancy == 32 && q.jobs[i].task == 0 {
+            vacancy = i;
+        }
+    }
+    if vacancy >= 32 {
+        return false;
+    }
+    q.jobs[vacancy] = job;
+    q.revision = q.revision +% 1;
+    true
+}
+
+pub fn suspend(inout q.{jobs, blocked, revision}: RunQueue, task: u64, wait: bool) -> bool {
+    if task == 0 || q.revision == u64::MAX {
+        return false;
+    }
+    for i in 0..32 {
+        if q.jobs[i].task == task {
+            let bit = 1u64 <<% i;
+            if ((q.blocked & bit) != 0) == wait {
+                return false;
+            }
+            q.blocked = q.blocked ^ bit;
+            q.revision = q.revision +% 1;
+            return true;
+        }
+    }
+    false
+}
+
+pub fn eligible(in q: RunQueue, cpu: u64) -> Option[Offer] {
+    if cpu >= 64 || q.revision == u64::MAX {
+        return Option::None;
+    }
+    let mut mask = 0u64;
+    let mut head = 0u64;
+    let mut ranked = 0u64;
+    let mut earliest = u64::MAX;
+    for step in 0..32 {
+        let index = (step +% q.cursor) & 31;
+        if index >= 32 {
+            return Option::None;
+        }
+        let job = q.jobs[index];
+        let bit = 1u64 <<% index;
+        if job.remaining != 0 && (job.cpus & (1u64 <<% cpu)) != 0 && (q.blocked & bit) == 0 {
+            if mask == 0 {
+                head = index;
+                ranked = index;
+                earliest = job.deadline;
+            } else if job.deadline < earliest {
+                earliest = job.deadline;
+                ranked = index;
+            }
+            mask = mask | bit;
+        }
+    }
+    if mask == 0 {
+        return Option::None;
+    }
+    Option::Some(Offer {
+        domain: q.owner,
+        epoch: q.revision,
+        eligible: mask,
+        baseline: head,
+        ranked,
+    })
+}
+
+pub fn dispatch(inout q: RunQueue, cpu: u64, limit: u64, g: Graft) -> Option[Run] {
+    if limit == 0 {
+        return Option::None;
+    }
+    let offer = match eligible(in q, cpu) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let choice = match schedule(g, offer) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let i = choice.index;
+    if i >= 32 || (offer.eligible & (1u64 <<% i)) == 0 {
+        return Option::None;
+    }
+    let mut job = q.jobs[i];
+    let ticks = if limit < job.remaining {
+        limit
+    } else {
+        job.remaining
+    };
+    job.remaining = job.remaining -% ticks;
+    let finished = job.remaining == 0;
+    q.jobs[i] = if finished { blank() } else { job };
+    q.cursor = (i +% 1) & 31;
+    q.revision = q.revision +% 1;
+    Option::Some(Run { task: job.task, ticks, finished, decision: choice })
+}

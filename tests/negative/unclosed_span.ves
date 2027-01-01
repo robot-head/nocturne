@@ -1,0 +1,7 @@
+fn unfinished(abort: bool) eff [Trace] {
+    let span = Trace::start_span(1, "capability");
+    if abort {
+        return;
+    }
+    Trace::emit_attr(sink span, TelemetryAttr::Redacted);
+}

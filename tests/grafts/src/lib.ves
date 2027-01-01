@@ -1,5 +1,6 @@
 use @nocturne/grafts::{HartMetrics, HartTopology, PerHartState, TaskBudget, syscall};
 use @nocturne/grafts::grades::{oldest, select_mask};
+use self::policy::test_policy;
 
 fn accounts() -> bool {
     let mut hart = PerHartState {
@@ -50,5 +51,5 @@ pub fn main() -> u64 {
     {
         return 3;
     }
-    42
+    test_policy()
 }

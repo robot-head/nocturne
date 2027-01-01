@@ -1,0 +1,97 @@
+// The ring contains decision metadata, never raw task, frame or capability
+// selectors. A span is linear even when the observer is disabled.
+pub copy struct CapSlotId {
+    pub raw: u64,
+}
+
+impl Telemetrable for CapSlotId {
+    fn telemetry_attr(in self) -> TelemetryAttr {
+        TelemetryAttr::Redacted
+    }
+}
+
+pub copy struct Record {
+    pub sequence: u64,
+    pub kind: u32,
+    pub error: u32,
+    pub redacted: bool,
+}
+
+pub struct AuditLog {
+    rows: [Record; 32],
+    count: u64,
+}
+
+pub fn empty() -> AuditLog {
+    let initial = Record { sequence: 0, kind: 0, error: 0, redacted: false };
+    AuditLog { rows: [initial; 32], count: 0 }
+}
+
+pub fn observe(in log: AuditLog, sequence: u64) -> Option[Record] {
+    if sequence == 0 || sequence > log.count || log.count -% sequence >= 32 {
+        return Option::None;
+    }
+    Option::Some(log.rows[sequence & 31])
+}
+
+fn context(sequence: u64) -> SpanContext {
+    SpanContext { trace_id_hi: 0, trace_id_lo: 1, span_id: sequence, flags: 1 }
+}
+
+fn redacted(in id: CapSlotId, seq: u64) -> bool {
+    handle Trace in {
+        let span = Trace::start_span(1, "capability");
+        Trace::emit_attr(sink span, id.telemetry_attr());
+        true
+    } with {
+        return ok => ok,
+        current_ctx(resume) => resume(context(seq)),
+        start_span(schema, _, resume) => resume(ActiveSpan {
+            ctx: context(seq),
+            parent_span_id: 0,
+            start_mono_ns: 0,
+            schema_id: schema,
+        }),
+        start_child(parent, schema, _, resume) => resume(ActiveSpan {
+            ctx: context(seq),
+            parent_span_id: parent.span_id,
+            start_mono_ns: 0,
+            schema_id: schema,
+        }),
+        emit_attr(span, attr, resume) => {
+            let ActiveSpan { ctx: _, parent_span_id: _, start_mono_ns: _, schema_id: _ } = span;
+            let hidden = match attr {
+                TelemetryAttr::Redacted => true,
+                _ => false,
+            };
+            resume(()) && hidden
+        },
+        emit_ok(span, _, resume) => {
+            let ActiveSpan { ctx: _, parent_span_id: _, start_mono_ns: _, schema_id: _ } = span;
+            let _continued = resume(());
+            false
+        },
+        emit_err(span, _, _, resume) => {
+            let ActiveSpan { ctx: _, parent_span_id: _, start_mono_ns: _, schema_id: _ } = span;
+            let _continued = resume(());
+            false
+        },
+    }
+}
+
+pub fn record(inout log: AuditLog, id: CapSlotId, kind: u32, error: u32) -> bool {
+    if kind == 0
+        || kind > 3
+        || (error != 0 && error != 5 && error != 11 && error != 13 && error != 22 && error != 116)
+        || log.count == u64::MAX
+    {
+        return false;
+    }
+    let sequence = log.count +% 1;
+    if !redacted(in id, sequence) {
+        return false;
+    }
+    log.rows[sequence & 31] = Record { sequence, kind, error, redacted: true };
+    log.count = sequence;
+    true
+}

@@ -10,6 +10,17 @@ check_package grafts
 replay_package tests/grafts
 reject tests/negative/aliased_metrics.ves E0301
 
+# The bootstrap evaluator declines the prelude's Trace handler.
+"$vesper" check grafts/trace --json
+"$vesper" lint grafts/trace --json > "$scratch/grafts.json"
+python3 scripts/check_trace.py "$scratch/grafts.json" "$scratch/redaction"
+check_package "$scratch/redaction"
+check_package tests/trace
+test "$("$vesper" jit tests/trace)" = 42
+native_package tests/trace
+echo "replayed redaction in JIT and native executable"
+reject tests/negative/unclosed_span.ves E0302
+
 # Realtime code generation runs the native backend's post-emission verifier.
 # The JIT in bootstrap-4 declines Realtime, even for a scalar add.
 check_package grafts/realtime

@@ -1,0 +1,128 @@
+// §5.3. A graft proposes a slot, never a raw task, frame or mapping.
+// Ownership and the final eligibility mask stay with the caller.
+pub const BASELINE: u8 = 0;
+pub const RANKED: u8 = 1;
+pub const EXTERNAL: u8 = 2;
+pub const REFUSE: u8 = 3;
+
+pub copy struct Graft {
+    pub domain: u64,
+    pub epoch: u64,
+    pub mode: u8,
+    pub proposed: u64,
+    pub fuel: u64,
+}
+
+pub copy struct Offer {
+    pub domain: u64,
+    pub epoch: u64,
+    pub eligible: u64,
+    pub baseline: u64,
+    pub ranked: u64,
+}
+
+pub copy struct Decision {
+    pub index: u64,
+    pub fallback: bool,
+    pub error: u32,
+}
+
+pub linear effect SchedPolicy {
+    fn pick_next(offer: Offer) -> Decision;
+}
+
+pub linear effect CacheEvict {
+    fn choose_victim(offer: Offer) -> Decision;
+}
+
+pub linear effect FaultPolicy {
+    fn page_action(offer: Offer) -> Decision;
+}
+
+fn member(mask: u64, slot: u64) -> bool {
+    slot < 64 && (mask & (1u64 <<% slot)) != 0
+}
+
+fn proposal(g: Graft, o: Offer) -> u64 eff [Fail[u32]] {
+    if g.domain != o.domain {
+        return Fail::raise(13u32);
+    }
+    if g.epoch != o.epoch {
+        return Fail::raise(116u32);
+    }
+    if g.fuel == 0 {
+        return Fail::raise(11u32);
+    }
+    let choice = if g.mode == BASELINE {
+        o.baseline
+    } else if g.mode == RANKED {
+        o.ranked
+    } else if g.mode == EXTERNAL {
+        g.proposed
+    } else {
+        return Fail::raise(5u32);
+    };
+    if !member(o.eligible, choice) {
+        return Fail::raise(22u32);
+    }
+    choice
+}
+
+fn invoke(g: Graft, o: Offer) -> Decision {
+    handle Fail[u32] in {
+        proposal(g, o)
+    } with {
+        return index => Decision { index, fallback: false, error: 0 },
+        raise(error, _) => Decision { index: o.baseline, fallback: true, error },
+    }
+}
+
+fn ready(o: Offer) -> bool {
+    o.domain != 0 && o.epoch != 0 && member(o.eligible, o.baseline)
+}
+
+fn request(o: Offer) -> Decision eff [tenant: SchedPolicy @== 1] {
+    tenant.pick_next(o)
+}
+
+pub fn schedule(g: Graft, o: Offer) -> Option[Decision] {
+    if !ready(o) {
+        return Option::None;
+    }
+    let decision = handle tenant: SchedPolicy in {
+        request(o)
+    } with {
+        return value => value,
+        pick_next(offer, resume) => resume(invoke(g, offer)),
+    };
+    Option::Some(decision)
+}
+
+// Cache and fault decisions share the table's epoch. Callers combine
+// them before changing a PTE, so an empty eligible set aborts both.
+pub fn resolve(g: Graft, victims: Offer, actions: Offer) -> Option[(Decision, Decision)] {
+    if !ready(victims)
+        || !ready(actions)
+        || victims.domain != actions.domain
+        || victims.epoch != actions.epoch
+    {
+        return Option::None;
+    }
+    // Reserve one unit for each operation in request order. A one-unit
+    // grant never authorizes both choices, even if the first one fails.
+    let mut second = g;
+    if second.fuel > 0 {
+        second.fuel = second.fuel -% 1;
+    }
+    let pair = handle CacheEvict,
+    FaultPolicy in {
+        let page = CacheEvict::choose_victim(victims);
+        let kind = FaultPolicy::page_action(actions);
+        (page, kind)
+    } with {
+        return pair => pair,
+        choose_victim(offer, resume) => resume(invoke(g, offer)),
+        page_action(offer, resume) => resume(invoke(second, offer)),
+    };
+    Option::Some(pair)
+}

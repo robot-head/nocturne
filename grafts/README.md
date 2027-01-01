@@ -20,3 +20,20 @@ a 1 ms requested period. The build runs Vesper's native realtime check.
 The suite independently lowers each of five grades and requires E1594.
 Scheduling deadlines and the cost of unrelated interrupt work remain the
 responsibility of the board.
+
+[Policy grafts](src/policy.ves) accept a per-invocation grant. The scheduler
+requests one decision. A grouped cache and fault request reserves one unit
+per decision, in order. A refusal, bad domain, exhausted grant, stale epoch
+or ineligible slot selects the baseline through a local failure handler.
+An empty or malformed baseline declines the whole operation. The caller
+owns the eligible set and grants. [Run queues](src/scheduler.ves) derive
+that set from task state and CPU affinity, then charge only remaining
+ticks. Round robin supplies the baseline and deadlines break priority
+ties by queue order. Each mutation expires all proposals for that queue.
+
+The [trace sink](trace/src/lib.ves) closes each linear span and retains
+the last 32 sequence numbers with a fixed set of kinds and error codes.
+It drops attributes other than a redaction marker. The replay checks
+sequences after wraparound, private selector redaction and the compiler's
+rejection of a forgotten close. The JIT and native executable run the
+trace replay. The bootstrap evaluator declines the built-in Trace walk.
