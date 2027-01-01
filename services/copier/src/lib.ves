@@ -1,0 +1,321 @@
+// §6.1. A cooperative software copy engine. Only a poll can execute a
+// burst. The same ring and IOTLB acknowledgements govern both directions.
+use @nocturne/nucleus::dma::{
+    Completion,
+    Descriptor,
+    IotlbFence,
+    LoanId,
+    QueueKey,
+    Ring,
+    accept_cqe,
+    accept_drain,
+    accept_fence,
+    can_destroy,
+    cancel,
+    dma_address,
+    expected_phase,
+    new_ring,
+    outstanding,
+    quiescent,
+    revoke_iova,
+    stop_queue,
+    submit_copy,
+};
+use @nocturne/nucleus::escrow::deliver;
+
+pub struct Buffers {
+    pub source: ChunkSeq[u8],
+    pub target: ChunkSeq[u8],
+}
+
+pub copy struct Ticket {
+    index: u64,
+    id: LoanId,
+}
+
+pub copy struct Sync {
+    pub read: IotlbFence,
+    pub write: IotlbFence,
+}
+
+copy struct Job {
+    read: Descriptor,
+    write: Descriptor,
+    done: u64,
+    aborted: bool,
+    wait: Option[Sync],
+}
+
+pub linear struct Channel {
+    key: QueueKey,
+    ring: Ring,
+    slots: [Option[Job]; 8],
+    storage: ChunkSeq[Buffers],
+}
+
+pub enum Returned {
+    Completed(Buffers),
+    Reaped,
+}
+
+fn empty() -> Buffers {
+    Buffers { source: ChunkSeq::new[u8](), target: ChunkSeq::new[u8]() }
+}
+
+pub fn open(key: QueueKey, base: u64) -> Option[Channel] {
+    let ring = match new_ring(key, base) {
+        Option::Some(q) => q,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let mut storage = ChunkSeq::with_capacity[Buffers](8);
+    for _ in 0..8 {
+        storage.push(empty());
+    }
+    let none: Option[Job] = Option::None;
+    Option::Some(Channel { key, ring, slots: [none; 8], storage })
+}
+
+pub fn active(in c: Channel) -> u32 {
+    outstanding(in c.ring) >> 1
+}
+
+fn current(in c: Channel, ticket: Ticket) -> Option[Job] {
+    let i = ticket.index;
+    if i >= 8 {
+        return Option::None;
+    }
+    match c.slots[i] {
+        Option::Some(j) => {
+            let a = j.read.id;
+            let b = ticket.id;
+            if a.cid == b.cid
+                && a.slot == b.slot
+                && a.queue.domain == b.queue.domain
+                && a.queue.epoch == b.queue.epoch
+                && a.queue.sqid == b.queue.sqid
+            {
+                Option::Some(j)
+            } else {
+                Option::None
+            }
+        },
+        Option::None => Option::None,
+    }
+}
+
+pub fn submit(
+    inout c.{
+        ring.base,
+        ring.entries,
+        ring.key,
+        ring.live,
+        ring.serial,
+        ring.stopping,
+        slots,
+        storage
+    }: Channel,
+    sink pair: Buffers,
+    source_pfn: u64,
+    target_pfn: u64,
+    length: u64,
+) -> Result[Ticket, Buffers] {
+    if pair.source.len() != 4096 || pair.target.len() != 4096 {
+        return Result::Err(pair);
+    }
+    for i in 0u64..8u64 {
+        if c.slots[i].is_none() {
+            match c.storage.try_get_mut(i) {
+                Option::Some(store) => {
+                    let (read, write) = match submit_copy(
+                        inout c.ring,
+                        source_pfn,
+                        target_pfn,
+                        length,
+                    ) {
+                        Option::Some(both) => both,
+                        Option::None => {
+                            return Result::Err(pair);
+                        },
+                    };
+                    let _previous = replace(inout store, sink pair);
+                    c.slots[i] = Option::Some(Job {
+                        read,
+                        write,
+                        done: 0,
+                        aborted: false,
+                        wait: Option::None,
+                    });
+                    return Result::Ok(Ticket { index: i, id: read.id });
+                },
+                Option::None => {
+                    return Result::Err(pair);
+                },
+            }
+        }
+    }
+    Result::Err(pair)
+}
+
+pub fn abort(inout c: Channel, ticket: Ticket) -> bool {
+    let mut job = match current(in c, ticket) {
+        Option::Some(j) => j,
+        Option::None => {
+            return false;
+        },
+    };
+    if job.aborted || !cancel(inout c.ring, job.read.id) || !cancel(inout c.ring, job.write.id) {
+        return false;
+    }
+    job.aborted = true;
+    c.slots[ticket.index & 7] = Option::Some(job);
+    true
+}
+
+fn complete(inout ring: Ring, id: LoanId) -> bool {
+    let phase = expected_phase(in ring);
+    accept_cqe(inout ring, Completion { queue: id.queue, cid: id.cid, phase, status: 0 })
+}
+
+fn invalidate(inout ring: Ring, job: Job) -> Option[Sync] {
+    let read = match revoke_iova(inout ring, job.read.id) {
+        Option::Some(f) => f,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    match revoke_iova(inout ring, job.write.id) {
+        Option::Some(write) => Option::Some(Sync { read, write }),
+        Option::None => Option::None,
+    }
+}
+
+fn accessible(in ring: Ring, d: Descriptor, offset: u64, n: u64) -> bool {
+    dma_address(in ring, d.id.queue.domain, d.iova +% offset, n, d.direction).is_some()
+}
+
+pub fn poll(inout c: Channel, ticket: Ticket, budget: u64) -> Option[u64] {
+    let mut j = match current(in c, ticket) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    if budget == 0 || j.wait.is_some() {
+        return Option::None;
+    }
+    let left = j.read.bytes -% j.done;
+    let mut n = 0u64;
+    if !j.aborted {
+        n = if budget < left { budget } else { left };
+        if !accessible(in c.ring, j.read, j.done, n) || !accessible(in c.ring, j.write, j.done, n) {
+            return Option::None;
+        }
+        match c.storage.try_get_mut(ticket.index) {
+            Option::Some(store) => {
+                for i in j.done..(j.done +% n) {
+                    let v = store.source.try_get(i).unwrap_or(0);
+                    let _ok = store.target.try_set(i, v);
+                }
+            },
+            Option::None => {
+                return Option::None;
+            },
+        }
+        j.done = j.done +% n;
+    }
+    if j.aborted || j.done == j.read.bytes {
+        if !complete(inout c.ring, j.write.id) || !complete(inout c.ring, j.read.id) {
+            return Option::None;
+        }
+        j.wait = invalidate(inout c.ring, j);
+    }
+    c.slots[ticket.index & 7] = Option::Some(j);
+    Option::Some(n)
+}
+
+pub fn fences(in c: Channel, ticket: Ticket) -> Option[Sync] {
+    match current(in c, ticket) {
+        Option::Some(job) => job.wait,
+        Option::None => Option::None,
+    }
+}
+
+pub fn acknowledge(inout c.{ring}: Channel, f: IotlbFence) -> bool {
+    accept_fence(inout c.ring, f)
+}
+
+// Both fences are checked before taking either result. Reaped buffers
+// never cross back into the cancelled requester's address space.
+pub fn collect(inout c: Channel, ticket: Ticket) -> Option[Returned]
+    eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let j = match current(in c, ticket) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    if !quiescent(in c.ring, j.read.id) || !quiescent(in c.ring, j.write.id) {
+        return Option::None;
+    }
+    let a = deliver(inout c.ring, j.read.id);
+    let b = deliver(inout c.ring, j.write.id);
+    c.slots[ticket.index & 7] = Option::None;
+    match c.storage.try_get_mut(ticket.index) {
+        Option::Some(store) => {
+            let data = replace(inout store, empty());
+            if j.aborted
+                || a.is_none()
+                || b.is_none()
+                || a == Option::Some(0)
+                || b == Option::Some(0)
+            {
+                Option::Some(Returned::Reaped)
+            } else {
+                Option::Some(Returned::Completed(data))
+            }
+        },
+        Option::None => Option::None,
+    }
+}
+
+fn drain(inout ring: Ring, j: Job) -> bool eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let both = match j.wait {
+        Option::Some(v) => v,
+        Option::None => match invalidate(inout ring, j) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        },
+    };
+    if !quiescent(in ring, j.read.id) && !accept_fence(inout ring, both.read) {
+        return false;
+    }
+    if !quiescent(in ring, j.write.id) && !accept_fence(inout ring, both.write) {
+        return false;
+    }
+    let a = deliver(inout ring, j.read.id);
+    let b = deliver(inout ring, j.write.id);
+    a == Option::Some(0) && b == Option::Some(0)
+}
+
+// Consuming the linear channel excludes all future polls. In this
+// software engine no worker can survive an exclusive stop. External
+// devices must instead supply their own reset and fence acknowledgements.
+pub fn close(sink channel: Channel) -> bool eff [IoReap @<= 16, EscrowMem @<= 24] {
+    let Channel { key, ring, slots, storage } = channel;
+    let mut q = ring;
+    let mut stopped = stop_queue(inout q) && accept_drain(inout q, key);
+    for i in 0..8 {
+        match slots[i] {
+            Option::Some(j) => {
+                let ok = drain(inout q, j);
+                stopped = stopped && ok;
+            },
+            Option::None => {},
+        }
+    }
+    stopped && storage.len() == 8 && can_destroy(in q)
+}

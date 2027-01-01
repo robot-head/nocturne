@@ -110,3 +110,20 @@ Its frame numbers refer to pager metadata, without physical DMA access.
 Run `sh scripts/test-kv.sh`. The replay includes cross-page allocation,
 data reuse, invalid input, failed page expansion after pressure, correct
 attention under a large change of logit and four compiler rejection tests.
+
+## Asynchronous copying
+
+`sh scripts/test-copier.sh` replays a [cooperative copy
+channel](copier/src/lib.ves) over the nucleus command ring. Eight jobs
+fit at once. Each submission moves two whole buffers into the channel.
+A rejected submission gives them back. Polls advance a selected job by
+at most their budget and can finish in any order. The bytes outside the
+requested prefix are preserved.
+
+An abort changes the completion route and a poll confirms the stop.
+Neither buffer is returned before both invalidation acknowledgements.
+Normal completion gives both buffers back. Cancellation reaps both.
+Closing the channel drains all outstanding jobs, including commands with
+one acknowledgement already received. In this software implementation
+no worker executes outside a poll. A physical adapter would need device
+drain and IOMMU evidence before supplying those acknowledgements.

@@ -1,0 +1,5 @@
+use @nocturne/copier::{Channel, active};
+
+fn forget(sink c: Channel) -> u32 {
+    active(in c)
+}

@@ -1,0 +1,179 @@
+use @nocturne/copier::{
+    Buffers,
+    Channel,
+    Returned,
+    Ticket,
+    abort,
+    acknowledge,
+    active,
+    close,
+    collect,
+    fences,
+    open,
+    poll,
+    submit,
+};
+use @nocturne/nucleus::dma::QueueKey;
+
+fn pages() -> Buffers {
+    let mut a = ChunkSeq::with_capacity[u8](4096);
+    let mut b = ChunkSeq::with_capacity[u8](4096);
+    for i in 0u64..4096u64 {
+        a.push(i as% u8);
+    }
+    b.resize(4096, 165);
+    Buffers { source: a, target: b }
+}
+
+fn start(
+    inout c.{
+        ring.base,
+        ring.entries,
+        ring.key,
+        ring.live,
+        ring.serial,
+        ring.stopping,
+        slots,
+        storage
+    }: Channel,
+    p: u64,
+    n: u64,
+) -> Option[Ticket] {
+    match submit(inout c, pages(), p, p +% 1, n) {
+        Result::Ok(t) => Option::Some(t),
+        Result::Err(_) => Option::None,
+    }
+}
+
+fn early(inout c: Channel, t: Ticket) -> bool eff [IoReap @<= 2, EscrowMem @<= 24] {
+    match collect(inout c, t) {
+        Option::Some(_) => true,
+        Option::None => false,
+    }
+}
+
+fn normal(inout c: Channel, t: Ticket) -> bool eff [IoReap @<= 4, EscrowMem @<= 24] {
+    let sync = match fences(in c, t) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut stale = sync.write;
+    stale.id.queue.epoch = stale.id.queue.epoch +% 1;
+    if acknowledge(inout c, stale)
+        || !acknowledge(inout c, sync.write)
+        || acknowledge(inout c, sync.write)
+        || early(inout c, t)
+        || !acknowledge(inout c, sync.read)
+    {
+        return false;
+    }
+    match collect(inout c, t) {
+        Option::Some(Returned::Completed(pair)) => {
+            for i in 0u64..4096u64 {
+                let original = i as% u8;
+                let expected = if i < 4037 { original } else { 165u8 };
+                if pair.source.try_get(i) != Option::Some(original)
+                    || pair.target.try_get(i) != Option::Some(expected)
+                {
+                    return false;
+                }
+            }
+            true
+        },
+        _ => false,
+    }
+}
+
+fn run(inout c: Channel) -> bool eff [IoReap @<= 12, EscrowMem @<= 24] {
+    let a = match start(inout c, 10, 4096) {
+        Option::Some(t) => t,
+        Option::None => {
+            return false;
+        },
+    };
+    let b = match start(inout c, 20, 4037) {
+        Option::Some(t) => t,
+        Option::None => {
+            return false;
+        },
+    };
+    if start(inout c, 9, 2048).is_some()
+        || active(in c) != 2
+        || poll(inout c, a, 64) != Option::Some(64)
+        || poll(inout c, b, 0).is_some()
+        || !abort(inout c, a)
+        || abort(inout c, a)
+        || fences(in c, a).is_some()
+        || early(inout c, a)
+        || poll(inout c, b, 2048) != Option::Some(2048)
+        || poll(inout c, b, u64::MAX) != Option::Some(1989)
+        || !normal(inout c, b)
+        || active(in c) != 1
+        || poll(inout c, a, 2048) != Option::Some(0)
+    {
+        return false;
+    }
+    let sync = match fences(in c, a) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if !acknowledge(inout c, sync.read) || early(inout c, a) || !acknowledge(inout c, sync.write) {
+        return false;
+    }
+    match collect(inout c, a) {
+        Option::Some(Returned::Reaped) => {},
+        _ => {
+            return false;
+        },
+    }
+    // Reuse both slots and close with partially polled and half-fenced
+    // requests. The old tickets cannot release any of these frames.
+    let next = match start(inout c, 10, 4096) {
+        Option::Some(t) => t,
+        Option::None => {
+            return false;
+        },
+    };
+    if abort(inout c, a) || early(inout c, b) || poll(inout c, next, 4096) != Option::Some(4096) {
+        return false;
+    }
+    match fences(in c, next) {
+        Option::Some(f) => {
+            if !acknowledge(inout c, f.read) {
+                return false;
+            }
+        },
+        Option::None => {
+            return false;
+        },
+    }
+    for i in 0u64..7u64 {
+        if start(inout c, 20 +% i *% 2, 128).is_none() {
+            return false;
+        }
+    }
+    active(in c) == 8 && start(inout c, 40, 128).is_none()
+}
+
+pub fn main() -> u64 eff [IoReap @<= 28, EscrowMem @<= 24] {
+    let key = QueueKey { domain: 9, epoch: 7, sqid: 1 };
+    let mut c = match open(key, 0x100000) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 1;
+        },
+    };
+    let ok = run(inout c);
+    let closed = close(sink c);
+    if !ok {
+        return 2;
+    }
+    if !closed {
+        return 3;
+    }
+    42
+}

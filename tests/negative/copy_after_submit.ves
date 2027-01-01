@@ -1,0 +1,6 @@
+use @nocturne/copier::{Buffers, Channel, submit};
+
+fn peek(inout c: Channel, sink pair: Buffers) -> u64 {
+    let _ticket = submit(inout c, sink pair, 1, 2, 4096);
+    pair.source.len()
+}
