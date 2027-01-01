@@ -8,3 +8,4 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package workspace/fugue
 replay_package tests/fugue
 python3 scripts/test_fugue.py
+python3 scripts/test_workspace_doc.py
