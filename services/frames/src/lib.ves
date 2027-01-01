@@ -1,5 +1,6 @@
 // The authority-free page daemon owns the metadata allocations. Filenames,
 // frame tokens and physical access are all absent from this package.
+use @nocturne/grafts::policy::{Decision, Graft, Offer, resolve};
 use self::reclaim::{Extent, Queue, enqueue};
 
 const CLEAN: u8 = 0;
@@ -12,6 +13,7 @@ tiled(16) copy struct FrameMetaTile {
     hot status: u8,
     hot pins: u8,
     hot last_use: u64,
+    cold hits: u64,
     cold owner: u64,
     cold inode: u64,
     cold transfer: u64,
@@ -35,6 +37,7 @@ pub struct FrameTable {
     domain: u64,
     base: u64,
     serial: u64,
+    revision: u64,
     resident: u64,
     first_dirty: u64,
 }
@@ -65,13 +68,14 @@ pub fn table(domain: u64, base: u64) -> Option[FrameTable] {
         domain,
         base,
         serial: 0,
+        revision: 1,
         resident: 0,
         first_dirty: u64::MAX,
     })
 }
 
 pub fn track(
-    inout t.{resident, rows, base, lanes, avx2, avx512}: FrameTable,
+    inout t.{resident, revision, rows, base, lanes, avx2, avx512}: FrameTable,
     owner: u64,
     inode: u64,
     epoch: u64,
@@ -84,6 +88,7 @@ pub fn track(
         status: CLEAN,
         pins: 0,
         last_use: epoch,
+        hits: 0,
         owner,
         inode,
         transfer: 0,
@@ -95,6 +100,7 @@ pub fn track(
         t.avx2.push(Candidates32 { eligible: 0 });
     }
     t.resident = t.resident +% 1;
+    t.revision = t.revision +| 1;
     Option::Some(address)
 }
 
@@ -131,6 +137,7 @@ pub fn pin(inout t: FrameTable, pfn: u64, acquire: bool) -> bool {
         return false;
     }
     t.rows.col_set[@pins](i, if acquire { pins +% 1 } else { pins -% 1 });
+    t.revision = t.revision +| 1;
     refresh(inout t, i);
     true
 }
@@ -144,6 +151,9 @@ pub fn touch(inout t: FrameTable, pfn: u64, epoch: u64, write: bool) -> bool {
         return false;
     }
     t.rows.col_set[@last_use](i, epoch);
+    let hits = t.rows.col_get[@hits](i);
+    t.rows.col_set[@hits](i, hits +| 1);
+    t.revision = t.revision +| 1;
     if write {
         let old = t.rows.col_get[@status](i);
         let next = if old == FLUSHING || old == REDIRTIED {
@@ -261,6 +271,7 @@ pub fn begin_writeback(inout t: FrameTable, pfn: u64) -> Option[Writeback] {
         return Option::None;
     }
     t.serial = t.serial +% 1;
+    t.revision = t.revision +| 1;
     t.rows.col_set[@transfer](i, t.serial);
     t.rows.col_set[@status](i, FLUSHING);
     refresh(inout t, i);
@@ -291,12 +302,13 @@ pub fn end_writeback(inout t: FrameTable, w: Writeback, committed: bool) -> bool
     };
     t.rows.col_set[@status](i, next);
     refresh(inout t, i);
+    t.revision = t.revision +| 1;
     true
 }
 
 // Evict only untouched, unpinned, clean runs. Never span an owner boundary.
 pub fn reclaim_cold(
-    inout t.{rows, base, resident}: FrameTable,
+    inout t.{rows, base, resident, revision}: FrameTable,
     inout q.{incoming, pages}: Queue,
     before: u64,
     limit: u64,
@@ -327,8 +339,116 @@ pub fn reclaim_cold(
                 t.rows.col_set[@status](j, EVICTED);
             }
             pages = pages +% e.count;
+            t.revision = t.revision +| 1;
         }
     }
     t.resident = t.resident -% pages;
     pages
+}
+
+// The pager chooses the first 64 eligible rows of one owner. Dense ranks
+// do not disclose how many other tenants' pages lie between candidates.
+struct Window {
+    positions: [u64; 64],
+    offer: Offer,
+}
+
+pub copy struct Reclaimed {
+    pub pfn: u64,
+    pub victim: Decision,
+    pub action: Decision,
+    pub prefetch: bool,
+}
+
+fn candidates(in t: FrameTable, owner: u64) -> Option[Window] {
+    if owner == 0 || t.revision == u64::MAX {
+        return Option::None;
+    }
+    let mut positions = [0u64; 64];
+    let mut count = 0u64;
+    let mut ranked = 0u64;
+    let mut min_hits = u64::MAX;
+    let mut oldest = u64::MAX;
+    let mut eligible = 0u64;
+    for i in 0..t.rows.len() {
+        if count < 64
+            && t.rows.col_get[@owner](i) == owner
+            && t.rows.col_get[@status](i) == CLEAN
+            && t.rows.col_get[@pins](i) == 0
+        {
+            positions[count] = i;
+            eligible = eligible | (1u64 <<% count);
+            let hits = t.rows.col_get[@hits](i);
+            let last = t.rows.col_get[@last_use](i);
+            if hits < min_hits || (hits == min_hits && last < oldest) {
+                ranked = count;
+                min_hits = hits;
+                oldest = last;
+            }
+            count = count +% 1;
+        }
+        if count == 64 {
+            break;
+        }
+    }
+    if count == 0 {
+        return Option::None;
+    }
+    Option::Some(Window {
+        positions,
+        offer: Offer { domain: owner, epoch: t.revision, eligible, baseline: 0, ranked },
+    })
+}
+
+pub fn offer(in t: FrameTable, owner: u64) -> Option[Offer] {
+    match candidates(in t, owner) {
+        Option::Some(w) => Option::Some(w.offer),
+        Option::None => Option::None,
+    }
+}
+
+// A speculative read is only a hint. The pager must still charge a
+// separate reservation before issuing the second I/O.
+pub fn reclaim_for_fault(
+    inout t: FrameTable,
+    inout q.{incoming, pages}: Queue,
+    owner: u64,
+    grant: Graft,
+    sequential: bool,
+) -> Option[Reclaimed] {
+    let window = match candidates(in t, owner) {
+        Option::Some(w) => w,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let actions = Offer {
+        domain: owner,
+        epoch: t.revision,
+        eligible: if sequential { 3 } else { 1 },
+        baseline: 0,
+        ranked: if sequential { 1 } else { 0 },
+    };
+    let (victim, action) = match resolve(grant, window.offer, actions) {
+        Option::Some(pair) => pair,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let slot = victim.index;
+    if slot >= 64 {
+        return Option::None;
+    }
+    if (window.offer.eligible & (1u64 <<% slot)) == 0 {
+        return Option::None;
+    }
+    let i = window.positions[slot];
+    let pfn = t.base +% i;
+    if !enqueue(inout q, Extent { base: pfn, count: 1, owner }) {
+        return Option::None;
+    }
+    t.rows.col_set[@status](i, EVICTED);
+    t.resident = t.resident -% 1;
+    t.revision = t.revision +| 1;
+    Option::Some(Reclaimed { pfn, victim, action, prefetch: sequential && action.index == 1 })
 }

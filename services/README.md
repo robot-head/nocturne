@@ -68,3 +68,18 @@ and a separate timeout indicator. The owner must withhold the rest.
 This is cooperative cancellation. Clock durations use the caller's ticks.
 The test crosses clock wrap, checks the boundary of a partially completed
 operation and compares both exterior sentinel bytes after every run.
+
+## Cache and fault policies
+
+The frame daemon builds an offer from the first 64 clean, unpinned rows
+belonging to the pager's requested owner. It exposes dense ranks. Its
+default victim is the first eligible row, and the ranked policy chooses
+the fewest hits with oldest access as the tie breaker. The table version
+changes on each successful metadata mutation. Saturation disables future
+offers. The pager recomputes the offer under exclusive access before
+queuing a single frame for scrubbing. Queue failure leaves it resident.
+
+A sequential request permits a speculative next-page read. A random
+request permits demand paging alone. This result never supplies the
+second page or grants authority to access a different file. The pager
+still has to reserve that page and validate file bounds.

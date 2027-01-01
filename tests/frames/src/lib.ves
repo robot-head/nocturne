@@ -3,8 +3,10 @@ use @nocturne/frames::{
     dirty_count,
     end_writeback,
     next_dirty,
+    offer,
     pin,
     reclaim_cold,
+    reclaim_for_fault,
     resident,
     scalar_count,
     table,
@@ -12,6 +14,7 @@ use @nocturne/frames::{
     track,
 };
 use @nocturne/frames::reclaim::{Extent, enqueue, outstanding, pop, queue, splice};
+use @nocturne/grafts::policy::{EXTERNAL, Graft, RANKED};
 
 fn writeback() -> bool {
     let mut t = match table(1, 128) {
@@ -186,7 +189,124 @@ fn deep() -> bool {
     outstanding(in a) == 0 && pop(inout a, 1).is_none()
 }
 
+fn eviction() -> bool {
+    let mut t = match table(1, 128) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut q = queue();
+    for i in 0..7 {
+        if track(inout t, if i == 2 { 8 } else { 3 }, 19, 9 -% i).is_none() {
+            return false;
+        }
+    }
+    if !pin(inout t, 129, true) || !touch(inout t, 131, 9, true) || !touch(inout t, 134, 4, false) {
+        return false;
+    }
+    let o = match offer(in t, 3) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    // The eligible set is [128, 132, 133, 134]. Frame 134 is older but
+    // has one hit, so the least-frequently-used tie goes to 133.
+    if o.ranked != 2 || o.eligible != 15 || offer(in t, 9).is_some() {
+        return false;
+    }
+    let mut g = Graft { domain: 3, epoch: o.epoch, mode: RANKED, proposed: 0, fuel: 2 };
+    let first = match reclaim_for_fault(inout t, inout q, 3, g, true) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if first.pfn != 133
+        || !first.prefetch
+        || first.victim.fallback
+        || first.action.fallback
+        || pin(inout t, first.pfn, true)
+        || resident(in t) != 6
+    {
+        return false;
+    }
+    let stale = match reclaim_for_fault(inout t, inout q, 3, g, true) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if stale.pfn != 128
+        || stale.prefetch
+        || stale.victim.error != 116
+        || stale.action.error != 116
+    {
+        return false;
+    }
+    g.epoch = match offer(in t, 3) {
+        Option::Some(updated) => updated.epoch,
+        Option::None => {
+            return false;
+        },
+    };
+    g.mode = EXTERNAL;
+    g.proposed = 1;
+    let random = match reclaim_for_fault(inout t, inout q, 3, g, false) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if random.pfn != 134 || random.victim.fallback || random.prefetch || random.action.error != 22 {
+        return false;
+    }
+    let expected: [u64; 3] = [133, 128, 134];
+    for n in 0..3 {
+        match pop(inout q, 1) {
+            Option::Some(e) => {
+                if e.base != expected[n] || e.owner != 3 || e.count != 1 {
+                    return false;
+                }
+            },
+            Option::None => {
+                return false;
+            },
+        }
+    }
+    resident(in t) == 4
+        && dirty_count(in t) == 1
+        && outstanding(in q) == 0
+        && pin(inout t, 129, false)
+        && pin(inout t, 130, true)
+}
+
+fn full_window() -> bool {
+    let mut t = match table(3, 0) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    for i in 0..65 {
+        if track(inout t, 1, 1, 64 -% i).is_none() {
+            return false;
+        }
+    }
+    match offer(in t, 1) {
+        Option::Some(o) => o.eligible == u64::MAX && o.ranked == 63,
+        Option::None => false,
+    }
+}
+
 pub fn main() -> u64 {
+    if !eviction() {
+        return 5;
+    }
+    if !full_window() {
+        return 6;
+    }
     if !deep() {
         return 4;
     }
