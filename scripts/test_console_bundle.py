@@ -1,5 +1,6 @@
-"""Check closed ZIP membership and the standalone RV64 volume launcher."""
+"""Check closed ZIP membership and the standalone volume launchers."""
 from hashlib import sha256
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -41,20 +42,23 @@ class Packaging(unittest.TestCase):
 
     @unittest.skipUnless(ARTIFACT, "supply the console test ZIP to run QEMU")
     def test_launch(self):
-        from oxbow import Volume
         root = Path(self.enterContext(TemporaryDirectory()))
         with ZipFile(ARTIFACT) as archive:
             self.assertIsNone(archive.testzip())
             self.assertEqual(len(set(archive.namelist())), len(archive.namelist()))
             for name in archive.namelist():
                 self.assertTrue(name.startswith("nocturne/") and ".." not in Path(name).parts)
+            guide = archive.read("nocturne/README.txt")
             archive.extractall(root)
-        for name in ("riscv64", "aarch64", "x86_64"):
-            folder = root/"nocturne"/name
-            result = subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=folder, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((folder/"volume.py").exists(), name == "riscv64")
-        folder = root/"nocturne"/"riscv64"
+        for arch in ("riscv64", "aarch64", "x86_64"):
+            with self.subTest(arch=arch):
+                self.assertIn(f"{arch}/volume.py {arch}/evening.oxbow".encode(), guide)
+                self.check_launch(root, root/"nocturne"/arch)
+
+    def check_launch(self, root, folder):
+        from oxbow import Volume
+        result = subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=folder, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
         sample = folder/"evening.oxbow"
         image = root/"copy,0.oxbow"
         shutil.copyfile(sample, image)
@@ -64,6 +68,7 @@ class Packaging(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"matches=2 0 2\n", result.stdout)
         self.assertIn(b"volume read only\n", result.stdout)
+        self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
         self.assertEqual(sample.read_bytes(), image.read_bytes())
         result = subprocess.run([*launch, "--write-volume"], cwd=root, timeout=120,
                                 input=b"oxbow put note dusk\nexit\n", capture_output=True)
@@ -71,9 +76,19 @@ class Packaging(unittest.TestCase):
         self.assertIn(b"committed generation=", result.stdout)
         with Volume(image, background=False) as fs:
             self.assertEqual(fs.read("note"), b"dusk")
+        if folder.name == "x86_64":
+            # An ordinary QEMU status 0 is not a successful debug exit.
+            stub = root/"qemu-system-x86_64"
+            stub.write_text("#!/bin/sh\nexit 0\n")
+            stub.chmod(0o700)
+            result = subprocess.run(launch, cwd=root, timeout=10, capture_output=True,
+                                    env={**os.environ, "PATH": str(root)}, input=b"exit\n")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"supervisor exit 0, expected 33", result.stderr)
         # Replacing the read-only board with its writable counterpart
         # must be detected before opening the volume or invoking QEMU.
-        shutil.copyfile(folder/"volume-rw.elf", folder/"volume-ro.elf")
+        suffix = ".bin" if folder.name == "x86_64" else ".elf"
+        shutil.copyfile(folder/("volume-rw"+suffix), folder/("volume-ro"+suffix))
         result = subprocess.run(launch, cwd=root, timeout=10, capture_output=True, input=b"exit\n")
         self.assertEqual(result.returncode, 2)
         self.assertIn(b"changed board image", result.stderr)

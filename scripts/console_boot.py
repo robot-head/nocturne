@@ -204,12 +204,11 @@ def export(work, folder, arch, image, harts, transcript, loader):
     # Keep the compiler host's QEMU overrides out of the published script.
     args = command(arch, image.name, harts)
     args[0] = "qemu-system-"+arch
-    if arch == "riscv64":
-        for path in volume_boot.portable(work, loader, harts, args):
-            files.append(folder/path.name)
-            shutil.copyfile(path, files[-1])
-            if path.name == "volume.py":
-                files[-1].chmod(0o755)
+    for path in volume_boot.portable(work, loader, harts, args, arch=arch):
+        files.append(folder/path.name)
+        shutil.copyfile(path, files[-1])
+        if path.name == "volume.py":
+            files[-1].chmod(0o755)
     launcher = folder/"boot.sh"
     script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
     if arch == "x86_64":

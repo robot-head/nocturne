@@ -32,24 +32,35 @@ def attach(path, *, writable=False, arch="riscv64"):
         os.close(fd)
 
 
-def standalone(command, hashes):
+def standalone(command, hashes, arch):
     """Entry point appended to the copy distributed as volume.py."""
     import argparse
     from hashlib import sha256
     from pathlib import Path
     import subprocess
+    from tempfile import TemporaryDirectory
 
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("image", type=Path, help="existing Oxbow image")
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the initial task write access to the whole image")
     args = parser.parse_args()
-    board = Path(__file__).resolve().with_name("volume-rw.elf" if args.write_volume else "volume-ro.elf")
+    suffix = ".bin" if arch == "x86_64" else ".elf"
+    name = ("volume-rw" if args.write_volume else "volume-ro") + suffix
     try:
-        if sha256(board.read_bytes()).hexdigest() != hashes[board.name]:
-            parser.error(f"changed board image {board.name}")
-        with attach(args.image, writable=args.write_volume) as (devices, fds):
-            result = subprocess.run([*command, board, *devices], pass_fds=fds)
+        board = Path(__file__).resolve().with_name(name).read_bytes()
+        if sha256(board).hexdigest() != hashes[name]:
+            parser.error(f"changed board image {name}")
+        # Boot exactly the bytes we checked, even if the distribution is
+        # replaced before QEMU opens the kernel.
+        with TemporaryDirectory() as tmp:
+            kernel = Path(tmp)/name
+            kernel.write_bytes(board)
+            with attach(args.image, writable=args.write_volume, arch=arch) as (devices, fds):
+                result = subprocess.run([*command, kernel, *devices], pass_fds=fds)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
-    return result.returncode
+    expected = 33 if arch == "x86_64" else 0
+    if result.returncode != expected:
+        parser.error(f"{arch} supervisor exit {result.returncode}, expected {expected}")
+    return 0

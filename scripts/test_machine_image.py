@@ -61,9 +61,12 @@ class Machine(unittest.TestCase):
                         self.assertRaises(ValueError, validate, arch, board, client, worker, edited(flat, offset))
                 else:
                     self.assertRaises(ValueError, validate, arch, board, client, worker, b"unexpected")
-                if arch == "riscv64":
-                    for name in ("volume-ro.elf", "volume-rw.elf"):
-                        self.assertGreater(validate(arch, (folder/name).read_bytes(), client, worker), 0)
+                for name in ("volume-ro", "volume-rw"):
+                    disk = (folder/(name+".elf")).read_bytes()
+                    multiboot = (folder/(name+".bin")).read_bytes() if flat else b""
+                    self.assertGreater(validate(arch, disk, client, worker, multiboot), 0)
+                    if flat:
+                        self.assertRaises(ValueError, validate, arch, disk, client, worker, flat)
 
 
 if __name__ == "__main__":

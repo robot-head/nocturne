@@ -9,19 +9,22 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 def guide(arches):
     commands = "\n".join(f"  sh {name}/boot.sh" for name in arches)
     sample = ""
-    if "riscv64" in arches:
-        sample = """
-A Linux host with Python 3 can also attach an Oxbow volume to RV64.
+    volumes = [name for name, files in arches.items() if any(p.name == "volume.py" for p in files)]
+    if volumes:
+        commands_ro = "\n".join(f"  python3 {a}/volume.py {a}/evening.oxbow" for a in volumes)
+        example = volumes[0]
+        sample = f"""
+A Linux host with Python 3 can attach an Oxbow volume. Choose one board.
 Check the archive before starting. Copy the example before editing it.
 
-  python3 riscv64/volume.py riscv64/evening.oxbow
+{commands_ro}
 
 Try 'oxbow get welcome', 'oxbow load greeting' and 'prism vscan e'.
 Use 'exit' before opening the image in another process. To save changes
 to your own copy, start a new session with the write grant.
 
-  cp riscv64/evening.oxbow my.oxbow
-  python3 riscv64/volume.py my.oxbow --write-volume
+  cp {example}/evening.oxbow my.oxbow
+  python3 {example}/volume.py my.oxbow --write-volume
 
 Then try 'frame put dusk', 'oxbow save note' and 'oxbow checkpoint'.
 Reopen my.oxbow with the read-only launcher to check 'oxbow get note'.

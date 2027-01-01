@@ -279,11 +279,14 @@ def failure_session(work, loader, harts, command, retired, *, arch="riscv64"):
         print(f"{arch} failed data, commit, checkpoint and retirement writes preserved prior roots")
 
 
-def portable(work, loader, harts, command):
+def portable(work, loader, harts, command, *, arch="riscv64"):
     """Create the two disk-specific kernels and a disposable example filesystem."""
     from hashlib import sha256
     from oxbow import Volume, format_volume
-    boards = [link_session(work, loader, harts, grant) for grant in ("volume-ro", "volume-rw")]
+    boards = [link_session(work, loader, harts, grant, arch=arch)
+              for grant in ("volume-ro", "volume-rw")]
+    if arch == "x86_64":
+        boards += [image.with_suffix(".elf") for image in boards]
     sample = work/"evening.oxbow"
     format_volume(sample, blocks=64, volume=71)
     with Volume(sample, background=False) as fs:
@@ -295,7 +298,7 @@ def portable(work, loader, harts, command):
     hashes = {path.name: sha256(path.read_bytes()).hexdigest() for path in boards}
     require(command[-2] == "-kernel", "unexpected QEMU kernel argument")
     launcher.write_text("#!/usr/bin/env python3\n"+(ROOT/"scripts/guest_disk.py").read_text()
-                        +f"\n\nif __name__ == '__main__':\n    raise SystemExit(standalone({command[:-1]!r}, {hashes!r}))\n")
+                        +f"\n\nif __name__ == '__main__':\n    raise SystemExit(standalone({command[:-1]!r}, {hashes!r}, {arch!r}))\n")
     launcher.chmod(0o755)
     return [*boards, launcher, sample]
 

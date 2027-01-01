@@ -98,8 +98,14 @@ cp riscv64/evening.oxbow my.oxbow
 python3 riscv64/volume.py my.oxbow --write-volume
 ```
 
-The launcher uses the corresponding `volume-ro.elf` or `volume-rw.elf`
-next to the script. It checks the board digest before opening the image.
+Substitute `aarch64` or `x86_64` in the commands above to use either
+of the other boards. The same copy can move between architectures
+after each clean shutdown.
+
+The launcher checks the board digest before opening the volume. It
+boots a private copy of the verified `volume-ro` or `volume-rw` image.
+RV64 and Arm boot the ELF. The PC boots a Multiboot `.bin` and includes
+its matching ELF for inspection. Only status 33 signals PC success.
 The distribution must come from a trusted source. A replacement script
 could supply its own expected digests.
 
