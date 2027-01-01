@@ -1,0 +1,45 @@
+use @nocturne/lumen-servo::display;
+
+pub fn main() -> u64 {
+    let mut list = [0u8; 65];
+    list[0] = 78;
+    list[1] = 86;
+    list[2] = 71;
+    list[3] = 49;
+    list[4] = 80;
+    list[8] = 50;
+    list[12] = 1;
+    list[16] = 1;
+    list[20] = 255;
+    list[24] = 11;
+    list[28] = 255;
+    list[41] = 13;
+    list[48] = 1;
+    list[64] = 65;
+    if display(in list[0..65]) != 0x5000000032 || display(in list[0..64]) != 0 {
+        return 1;
+    }
+    for i in 52..64 {
+        list[i] = 1;
+        if display(in list[0..65]) != 0 {
+            return 2;
+        }
+        list[i] = 0;
+    }
+    list[24] = 14;
+    if display(in list[0..65]) != 0 {
+        return 3;
+    }
+    list[24] = 1;
+    list[45] = 12;
+    list[48] = 0;
+    list[16] = 0;
+    if display(in list[0..64]) != 0x5000000032 {
+        return 4;
+    }
+    list[33] = 68;
+    if display(in list[0..64]) != 0 {
+        return 5;
+    }
+    42
+}

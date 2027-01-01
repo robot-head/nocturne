@@ -1,0 +1,91 @@
+// No link, filesystem or host-call opcodes are part of the legacy surface.
+// Input is one NVG1 list. Visible paths are limited to opaque fills and
+// one of the compositor's bound fonts. The host supplies the outer clip.
+wire struct SceneWire {
+    const magic: u32be = 0x4e564731,
+    width: u32le,
+    height: u32le,
+    commands: u32le,
+    text: u32le,
+    background: u32le,
+}
+
+pub wire struct VelloCmdWire {
+    kind: u32le,
+    paint: u32le,
+    x: u32le,
+    y: u32le,
+    a: u32le,
+    b: u32le,
+    size: u32le,
+    const unused: u32le = 0,
+    const padding: u64le = 0,
+}
+
+pub fn display(in bytes: Slice[u8]) -> u64 {
+    if bytes.len() < 64 || bytes.len() > 229400 {
+        return 0;
+    }
+    let head = match bytes.view_wire_checked[SceneWire]() {
+        Result::Ok(h) => h,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let n = head.commands as% u64;
+    let length = head.text as% u64;
+    let width = head.width as% u64;
+    let height = head.height as% u64;
+    if n == 0
+        || n > 4096
+        || length > 65536
+        || width == 0
+        || width > 4096
+        || height == 0
+        || height > 4096
+        || (head.background & 255) != 255
+        || bytes.len() != 24 +% n *% 40 +% length
+    {
+        return 0;
+    }
+    let mut used = 0u64;
+    for i in 0..n {
+        let start = 24 +% i *% 40;
+        let record = bytes[start..start +% 40];
+        let cmd = match record.view_wire_checked[VelloCmdWire]() {
+            Result::Ok(row) => row,
+            Result::Err(_) => {
+                return 0;
+            },
+        };
+        let x = cmd.x as% u64;
+        let y = cmd.y as% u64;
+        let a = cmd.a as% u64;
+        let b = cmd.b as% u64;
+        if x >= width *% 256 || y >= height *% 256 || (cmd.paint & 255) != 255 {
+            return 0;
+        }
+        if cmd.kind == 1 {
+            if cmd.size != 0
+                || a == 0
+                || b == 0
+                || x +% a > width *% 256
+                || y +% b > height *% 256
+            {
+                return 0;
+            }
+        } else if cmd.kind >= 11 && cmd.kind <= 13 {
+            if cmd.size == 0 || cmd.size > 4096 || a < 2048 || a > 16384 || b != 0 {
+                return 0;
+            }
+            used = used +% (cmd.size as% u64);
+        } else {
+            return 0;
+        }
+    }
+    if used == length {
+        (width <<% 32) | height
+    } else {
+        0
+    }
+}

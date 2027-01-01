@@ -58,3 +58,5 @@ check_package lumen/image
 replay_package tests/guest-image
 check_package lumen/media
 replay_package tests/media
+check_package lumen/servo
+replay_package tests/servo
