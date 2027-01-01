@@ -1,0 +1,232 @@
+// §7.4, §10.3 and §12.1. A Fugue tree reconstructed from immutable
+// events. IDs are sorted pairs of Lamport time and replica. A node
+// has ordered left and right children. Concurrent edits are siblings.
+// Deleting a node preserves its position and all of its descendants.
+const LIMIT: u64 = 1048576;
+const EVENT: u64 = 5;
+const STRIDE: u64 = 8;
+const LEFT: u64 = 1;
+const RIGHT: u64 = 2;
+const DEL: u64 = 3;
+const PARENT: u64 = 0;
+const SIDE: u64 = 1;
+const SIBLING: u64 = 6;
+const HIDDEN: u64 = 7;
+
+fn read(in data: Slice[u64], i: u64) -> u64 eff [] {
+    data.try_get(i).unwrap_or(0)
+}
+
+fn earlier(a: u64, b: u64, c: u64, d: u64) -> bool eff [] {
+    a < c || (a == c && b < d)
+}
+
+fn before(in a: Slice[u64], i: u64, in b: Slice[u64], j: u64) -> bool eff [] {
+    let x = EVENT *% i;
+    let y = EVENT *% j;
+    earlier(read(in a, x), read(in a, x +% 1), read(in b, y), read(in b, y +% 1))
+}
+
+fn canonical(in events: Slice[u64]) -> bool eff [] {
+    if events.len() % EVENT != 0 || events.len() > EVENT *% LIMIT {
+        return false;
+    }
+    for i in 0..(events.len() / EVENT) {
+        let at = i *% EVENT;
+        if read(in events, at) == 0
+            || read(in events, at +% 1) == 0
+            || (i > 0 && !before(in events, i -% 1, in events, i))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+// Produce a merge recipe. Each output word is an index shifted left
+// two bits and a tag. Tag 3 consumes both cursors and requires identical
+// content in the payload store. Never publish a partially filled output.
+pub fn merge(in a: Slice[u64], in b: Slice[u64], inout output: Slice[u64]) -> u64 eff [] {
+    if !canonical(in a) || !canonical(in b) {
+        return 0;
+    }
+    let n = a.len() / EVENT;
+    let m = b.len() / EVENT;
+    let mut i = 0u64;
+    let mut j = 0u64;
+    let mut used = 0u64;
+    while i < n || j < m {
+        if used >= LIMIT || used >= output.len() {
+            return 0;
+        }
+        if j == m || (i < n && before(in a, i, in b, j)) {
+            let _ok = output.try_set(used, i *% 4 +% 1);
+            i = i +% 1;
+        } else if i == n || before(in b, j, in a, i) {
+            let _ok = output.try_set(used, j *% 4 +% 2);
+            j = j +% 1;
+        } else {
+            for k in 2..EVENT {
+                if read(in a, i *% EVENT +% k) != read(in b, j *% EVENT +% k) {
+                    return 0;
+                }
+            }
+            let _ok = output.try_set(used, i *% 4 +% 3);
+            i = i +% 1;
+            j = j +% 1;
+        }
+        used = used +% 1;
+    }
+    used +% 1
+}
+
+fn locate(in events: Slice[u64], n: u64, clock_id: u64, actor: u64) -> u64 eff [] {
+    let mut lo = 0u64;
+    let mut hi = n;
+    while lo < hi {
+        let mid = (lo +% hi) >> 1;
+        let at = mid *% EVENT;
+        if earlier(read(in events, at), read(in events, at +% 1), clock_id, actor) {
+            lo = mid +% 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let at = lo *% EVENT;
+    if lo < n && read(in events, at) == clock_id && read(in events, at +% 1) == actor {
+        lo +% 1
+    } else {
+        0
+    }
+}
+
+fn get(in arena: Slice[u64], node: u64, field: u64) -> u64 eff [] {
+    read(in arena, STRIDE *% node +% field)
+}
+
+fn set(inout arena: Slice[u64], node: u64, field: u64, value: u64) eff [] {
+    let _ok = arena.try_set(STRIDE *% node +% field, value);
+}
+
+fn attach(inout arena: Slice[u64], node: u64, parent: u64, side: u64) eff [] {
+    set(inout arena, node, PARENT, parent);
+    set(inout arena, node, SIDE, side);
+    let tail = get(in arena, parent, 3 +% side);
+    if tail == 0 {
+        set(inout arena, parent, 1 +% side, node);
+    } else {
+        set(inout arena, tail, SIBLING, node);
+    }
+    set(inout arena, parent, 3 +% side, node);
+}
+
+fn reconstruct(in events: Slice[u64], inout arena: Slice[u64], n: u64) -> bool eff [] {
+    for k in 0..((n +% 1) *% STRIDE) {
+        let _ok = arena.try_set(k, 0);
+    }
+    for i in 0..n {
+        let at = EVENT *% i;
+        let time = read(in events, at +% 2);
+        let actor = read(in events, at +% 3);
+        let side = read(in events, at +% 4);
+        if time >= read(in events, at) || side < LEFT || side > DEL {
+            return false;
+        }
+        let parent = locate(in events, i, time, actor);
+        if parent == 0 {
+            if time != 0 || actor != 0 || side != RIGHT {
+                return false;
+            }
+        } else if get(in arena, parent, SIDE) == 0 {
+            return false;
+        }
+        if side == DEL {
+            set(inout arena, parent, HIDDEN, 1);
+        } else {
+            attach(inout arena, i +% 1, parent, side);
+        }
+    }
+    true
+}
+
+// Every descent follows a child link to a strictly newer event.
+fn first(in arena: Slice[u64], node: u64) -> u64 eff [] {
+    let mut cursor = node;
+    while cursor != 0 {
+        let next = get(in arena, cursor, 1 +% LEFT);
+        if next == 0 {
+            return cursor;
+        }
+        cursor = next;
+    }
+    0
+}
+
+fn successor(in arena: Slice[u64], node: u64) -> u64 eff [] {
+    let right = get(in arena, node, 1 +% RIGHT);
+    if right != 0 {
+        return first(in arena, right);
+    }
+    let mut cursor = node;
+    while cursor != 0 {
+        let next = get(in arena, cursor, SIBLING);
+        if next != 0 {
+            return first(in arena, next);
+        }
+        let parent = get(in arena, cursor, PARENT);
+        if get(in arena, cursor, SIDE) == LEFT {
+            return parent;
+        }
+        cursor = parent;
+    }
+    0
+}
+
+// To insert after the visible predecessor, use its empty right side
+// or the empty left side of the next structural node. This includes
+// tombstones that have invisible but positionally significant edges.
+fn insertion(in arena: Slice[u64], previous: u64) -> u64 eff [] {
+    let right = get(in arena, previous, 1 +% RIGHT);
+    if right == 0 {
+        previous *% 4 +% RIGHT
+    } else {
+        first(in arena, right) *% 4 +% LEFT
+    }
+}
+
+// The output at index zero describes the requested insertion. The
+// remaining words select one-based visible event indices, in order.
+// Return the number of used words or zero on error.
+pub fn render(
+    in events: Slice[u64],
+    inout arena: Slice[u64],
+    inout output: Slice[u64],
+    position: u64,
+) -> u64 eff [] {
+    let n = events.len() / EVENT;
+    if !canonical(in events)
+        || arena.len() < STRIDE *% (n +% 1)
+        || output.len() <= n
+        || !reconstruct(in events, inout arena, n)
+    {
+        return 0;
+    }
+    let mut previous = 0u64;
+    let mut size = 0u64;
+    let mut node = successor(in arena, 0);
+    while node != 0 {
+        if get(in arena, node, HIDDEN) == 0 {
+            if size < position {
+                previous = node;
+            }
+            size = size +% 1;
+            let _ok = output.try_set(size, node);
+        }
+        node = successor(in arena, node);
+    }
+    if position != u64::MAX && position > size {
+        return 0;
+    }
+    let _ok = output.try_set(0, insertion(in arena, previous));
+    size +% 1
+}
