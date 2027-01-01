@@ -199,3 +199,16 @@ kernel and its 42 controls.
 ~~~sh
 PYTHONPATH=scripts python3 -m unittest test_proof_closure.ExternalReplay.test_reconcile
 ~~~
+
+## Concurrent ownership history
+
+`python3 scripts/test_pod_tempest.py` records the invocation and response
+of each ownership operation on one key and replays the history with
+`vesper tempest check register`. Two callers race for a lease. One
+succeeds. Two interrupted moves lose their replies at distinct durability
+boundaries. Each is recorded as an indeterminate outcome. Reads after
+reopening and reconciling constrain which writes could have taken effect.
+The test separately compares the page contents. It requires Tempest to
+reject a control history with a stale read after the last confirmed move.
+The register check covers observed histories, without assuming a fixed
+winner or proving correctness for all schedules.
