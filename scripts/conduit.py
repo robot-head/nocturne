@@ -36,7 +36,7 @@ def data_engine():
 def control_engine():
     subprocess.run(["sh", ROOT / "scripts/vesper-source.sh"], cwd=ROOT, check=True)
     return local_library.load("services/control", "control", CONTROL_EXPORTS,
-                              ("build/vesper/packages/vesper-chorus",))
+                              ("services/rendezvous", "build/vesper/packages/vesper-chorus"))
 
 
 class Operation(IntEnum):

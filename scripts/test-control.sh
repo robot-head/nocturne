@@ -7,7 +7,10 @@ vesper=${VESPER:-vesper}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
-check_impl_package services/control
+check_impl_package services/rendezvous
+check_package tests/rendezvous
+native_package tests/rendezvous
+check_package services/control
 check_package tests/control
 native_package tests/control
 reject tests/drop-control E0302

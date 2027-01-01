@@ -1,0 +1,333 @@
+// Shared shape of a request and its return acknowledgement. The profile
+// selects a closed global protocol. All three endpoint projections must
+// match, and all sessions must close before a receipt can leave this module.
+use @vesper/chorus::choreography::{
+    parsed,
+    rejected,
+    explore_parsed,
+    explored_completed,
+    explored_cut,
+    explored_states,
+};
+use @vesper/chorus::session::{auditor_counts, auditor_new};
+use @vesper/chorus::typed::{
+    Bound,
+    Codec,
+    End,
+    Label,
+    Msg,
+    Received,
+    Recv,
+    RoleName,
+    Send,
+    Step,
+    abandon,
+    bind,
+    decode_u64,
+    encode_u64,
+    into_error,
+    memory_net,
+    undelivered,
+};
+
+pub const SHELL: u64 = 1;
+const SHELL_SESSION: Str = "roles GlassTerm, VeshHost, StageWorker;\nGlassTerm -> VeshHost: Control(u64);\nVeshHost -> StageWorker: Control(u64);\nStageWorker -> VeshHost: Receipt(u64);\nVeshHost -> GlassTerm: Receipt(u64);\n";
+pub const DISPLAY: u64 = 2;
+const DISPLAY_SESSION: Str = "roles AppClient, Compositor, DisplayKms;\nAppClient -> Compositor: Present(u64);\nCompositor -> DisplayKms: Present(u64);\nDisplayKms -> Compositor: VBlank(u64);\nCompositor -> AppClient: VBlank(u64);\n";
+pub const ORIGIN: u64 = 3;
+const ORIGIN_SESSION: Str = "roles OriginCapsule, NetworkBroker, Transport;\nOriginCapsule -> NetworkBroker: HttpRequest(u64);\nNetworkBroker -> Transport: HttpRequest(u64);\nTransport -> NetworkBroker: HttpResponse(u64);\nNetworkBroker -> OriginCapsule: HttpResponse(u64);\n";
+pub const POD: u64 = 4;
+const POD_SESSION: Str = "roles PodClient, PodRouter, RegionOwner;\nPodClient -> PodRouter: RegionTransfer(u64);\nPodRouter -> RegionOwner: RegionTransfer(u64);\nRegionOwner -> PodRouter: PodAck(u64);\nPodRouter -> PodClient: PodAck(u64);\n";
+
+fn protocol(profile: u64) -> Str {
+    if profile == SHELL {
+        SHELL_SESSION
+    } else {
+        if profile == DISPLAY {
+            DISPLAY_SESSION
+        } else {
+            if profile == ORIGIN {
+                ORIGIN_SESSION
+            } else {
+                POD_SESSION
+            }
+        }
+    }
+}
+
+copy struct Term { profile: u64 }
+copy struct Host { profile: u64 }
+copy struct Worker { profile: u64 }
+copy struct Control { profile: u64 }
+copy struct Receipt { profile: u64 }
+
+impl RoleName for Term {
+    fn role(self) -> Str {
+        if self.profile == SHELL {
+            "GlassTerm"
+        } else {
+            if self.profile == DISPLAY {
+                "AppClient"
+            } else {
+                if self.profile == ORIGIN {
+                    "OriginCapsule"
+                } else {
+                    "PodClient"
+                }
+            }
+        }
+    }
+}
+
+impl RoleName for Host {
+    fn role(self) -> Str {
+        if self.profile == SHELL {
+            "VeshHost"
+        } else {
+            if self.profile == DISPLAY {
+                "Compositor"
+            } else {
+                if self.profile == ORIGIN {
+                    "NetworkBroker"
+                } else {
+                    "PodRouter"
+                }
+            }
+        }
+    }
+}
+
+impl RoleName for Worker {
+    fn role(self) -> Str {
+        if self.profile == SHELL {
+            "StageWorker"
+        } else {
+            if self.profile == DISPLAY {
+                "DisplayKms"
+            } else {
+                if self.profile == ORIGIN {
+                    "Transport"
+                } else {
+                    "RegionOwner"
+                }
+            }
+        }
+    }
+}
+
+impl Label for Control {
+    fn label(self) -> Str {
+        if self.profile == SHELL {
+            "Control"
+        } else {
+            if self.profile == DISPLAY {
+                "Present"
+            } else {
+                if self.profile == ORIGIN {
+                    "HttpRequest"
+                } else {
+                    "RegionTransfer"
+                }
+            }
+        }
+    }
+
+    fn payload(self) -> Str {
+        "u64"
+    }
+}
+
+impl Label for Receipt {
+    fn label(self) -> Str {
+        if self.profile == SHELL {
+            "Receipt"
+        } else {
+            if self.profile == DISPLAY {
+                "VBlank"
+            } else {
+                if self.profile == ORIGIN {
+                    "HttpResponse"
+                } else {
+                    "PodAck"
+                }
+            }
+        }
+    }
+
+    fn payload(self) -> Str {
+        "u64"
+    }
+}
+
+impl Codec[u64] for Control {
+    fn encode(self, in value: u64, inout dst: ChunkSeq[u8]) {
+        encode_u64(value, inout dst);
+    }
+
+    fn decode(self, in body: Slice[u8], inout why: ChunkSeq[u8]) -> Option[u64] {
+        decode_u64(in body, inout why)
+    }
+}
+
+impl Codec[u64] for Receipt {
+    fn encode(self, in value: u64, inout dst: ChunkSeq[u8]) {
+        encode_u64(value, inout dst);
+    }
+
+    fn decode(self, in body: Slice[u8], inout why: ChunkSeq[u8]) -> Option[u64] {
+        decode_u64(in body, inout why)
+    }
+}
+
+pub fn explore(profile: u64) -> u64 {
+    if profile < SHELL || profile > POD {
+        return 0;
+    }
+    let spec = protocol(profile);
+    let mut c = parsed(in spec);
+    if rejected(in c) {
+        return 0;
+    }
+    explore_parsed(inout c, 128, 4);
+    if rejected(in c) || explored_cut(in c) || explored_completed(in c) == 0 {
+        return 0;
+    }
+    explored_states(in c)
+}
+
+pub fn complete(profile: u64, channel: u64, request: u64, expected: u64, reply_word: u64) -> u64 {
+    if profile < SHELL || profile > POD || channel == 0 || request == 0 || reply_word == 0 {
+        return 0;
+    }
+    let producer = Term { profile };
+    let relay = Host { profile };
+    let device = Worker { profile };
+    let first = producer.role();
+    let middle = relay.role();
+    let last = device.role();
+    let msg: Msg[Control, u64] = Msg { kind: Control { profile } };
+    let ack: Msg[Receipt, u64] = Msg { kind: Receipt { profile } };
+    let term = Send { to: relay, msg, next: Recv { from: relay, msg: ack, next: End {} } };
+    let host = Recv {
+        from: producer,
+        msg,
+        next: Send {
+            to: device,
+            msg,
+            next: Recv {
+                from: device,
+                msg: ack,
+                next: Send { to: producer, msg: ack, next: End {} },
+            },
+        },
+    };
+    let worker = Recv { from: relay, msg, next: Send { to: relay, msg: ack, next: End {} } };
+    let spec = protocol(profile);
+    let mut c = parsed(in spec);
+    let mut net = memory_net();
+    let mut audit = auditor_new();
+    let term = match bind(term, in first, channel, inout c, inout audit) {
+        Bound::Attached(s) => s,
+        Bound::Refused(_) => {
+            return 0;
+        },
+    };
+    let host = match bind(host, in middle, channel, inout c, inout audit) {
+        Bound::Attached(s) => s,
+        Bound::Refused(_) => {
+            abandon(sink term, inout net, inout audit);
+            return 0;
+        },
+    };
+    let worker = match bind(worker, in last, channel, inout c, inout audit) {
+        Bound::Attached(s) => s,
+        Bound::Refused(_) => {
+            abandon(sink term, inout net, inout audit);
+            abandon(sink host, inout net, inout audit);
+            return 0;
+        },
+    };
+    let term = match term.send(inout net, in request) {
+        Step::Advanced(s) => s,
+        Step::Broke(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink host, inout net, inout audit);
+            abandon(sink worker, inout net, inout audit);
+            return 0;
+        },
+    };
+    let (forward, host) = match host.recv(inout net, inout audit) {
+        Received::Got(v, s) => (v, s),
+        Received::RecvFailed(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink term, inout net, inout audit);
+            abandon(sink worker, inout net, inout audit);
+            return 0;
+        },
+    };
+    let host = match host.send(inout net, in forward) {
+        Step::Advanced(s) => s,
+        Step::Broke(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink term, inout net, inout audit);
+            abandon(sink worker, inout net, inout audit);
+            return 0;
+        },
+    };
+    let (received, worker) = match worker.recv(inout net, inout audit) {
+        Received::Got(v, s) => (v, s),
+        Received::RecvFailed(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink term, inout net, inout audit);
+            abandon(sink host, inout net, inout audit);
+            return 0;
+        },
+    };
+    let response = if received == expected { reply_word } else { 0 };
+    let worker = match worker.send(inout net, in response) {
+        Step::Advanced(s) => s,
+        Step::Broke(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink term, inout net, inout audit);
+            abandon(sink host, inout net, inout audit);
+            return 0;
+        },
+    };
+    worker.close(inout net, inout audit);
+    let (reply, host) = match host.recv(inout net, inout audit) {
+        Received::Got(v, s) => (v, s),
+        Received::RecvFailed(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink term, inout net, inout audit);
+            return 0;
+        },
+    };
+    let host = match host.send(inout net, in reply) {
+        Step::Advanced(s) => s,
+        Step::Broke(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink term, inout net, inout audit);
+            return 0;
+        },
+    };
+    host.close(inout net, inout audit);
+    let (result, term) = match term.recv(inout net, inout audit) {
+        Received::Got(v, s) => (v, s),
+        Received::RecvFailed(f) => {
+            let _failure = into_error(sink f, inout audit);
+            return 0;
+        },
+    };
+    term.close(inout net, inout audit);
+    let counts = auditor_counts(in audit);
+    if result != reply_word
+        || counts.opened != 3
+        || counts.closed != 3
+        || counts.faulted != 0
+        || counts.leaked != 0
+        || undelivered(in net) != 0
+    {
+        return 0;
+    }
+    result
+}

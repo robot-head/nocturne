@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2026"
 capability_ceiling = ["Alloc", "Fail"]
 [dependencies]
-"@vesper/chorus" = { version = "^0.1", path = "../../build/vesper/packages/vesper-chorus" }
+"@nocturne/rendezvous" = { version = "^0.1", path = "../rendezvous" }
