@@ -30,6 +30,7 @@ class Pump:
         scene = desk.scene()
         self.size = scene.width, scene.height
         self.mode = desk.desk.seat.xray
+        self.review = getattr(desk, "review_frame", None)
         self.flight = self.worker.submit(self.presenter.render, scene, desk.desk.front,
                                          desk.damage, self._offer)
         return True
@@ -38,7 +39,10 @@ class Pump:
         if self.flight is None:
             return
         current = self.size == (desk.desk.width, desk.desk.height) and desk.desk.seat.xray == self.mode
-        self._latch(sink if current else None)
+        if self.review is not None and self.review != desk.review():
+            current = False
+        if self._latch(sink if current else None) and hasattr(desk, "presented"):
+            desk.presented(self.review)
         if self.flight.done():
             done, self.flight = self.flight, None
             result = done.result()
@@ -55,6 +59,7 @@ class Pump:
         try:
             if sink:
                 sink(*self.size, frame)
+                return True
         finally:
             ack.set()
 

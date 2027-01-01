@@ -194,3 +194,36 @@ def hint(scene, message, *, trusted=False):
     r = Rect(x, TOP+10, width, 36)
     inset(scene, r, "112432" if trusted else BAR, TEAL if trusted else "425065", 10)
     mono(scene, x+16, r.y+23, message[:(width-25)//8], MOON, 13)
+
+
+def review(scene, action):
+    """Return true only if every character of the request fits on screen."""
+    w = min(790, scene.width-64)
+    columns = int((w-64)/cell(14))
+    def rows(text):
+        return [text[i:i+columns] for i in range(0, len(text), columns)]
+    origin, target = rows(action.source), rows(action.destination)
+    height = 188+(len(origin)+len(target))*21
+    visible = height <= scene.height-72
+    x = (scene.width-w)//2
+    y = (scene.height-(height if visible else 173))//2
+    scene.rect(0, 0, scene.width, scene.height, "030b17cd")
+    panel = Rect(x, y, w, height if visible else 173)
+    inset(scene, panel, "102333", TEAL, 16, 2)
+    icon(scene, "xray", x+25, y+23, 25, TEAL, 1.8)
+    label(scene, x+63, y+43, "Open a link on another origin?", MOON, 21, 1)
+    if not visible:
+        label(scene, x+30, y+90, "The complete address does not fit. Approval is disabled.", WARM, 15)
+        mono(scene, x+30, y+139, "Esc   Decline", TEXT)
+        return False
+    top = y+78
+    for name, lines in (("Requested by", origin), ("Destination", target)):
+        label(scene, x+32, top, name, MUTED, 13, 1)
+        for line in lines:
+            top += 21
+            mono(scene, x+32, top, line, TEXT)
+        top += 31
+    scene.rect(x+28, top-9, w-56, 1, "354959")
+    mono(scene, x+32, top+22, "Ctrl+Enter   Open once", TEAL, 14)
+    mono(scene, x+w-152, top+22, "Esc   Decline", MUTED, 14)
+    return True

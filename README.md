@@ -124,15 +124,16 @@ and [Oxbow volume commands](services/oxbow/).
 `net-cap`. Network access starts disabled. Run `sh scripts/test-lumen.sh` to
 check the origin and capsule rules and exercise the loopback transports.
 
-## VesperGlass and Folio
+## VesperGlass, Folio and Lumen
 
-[Run the desktop](vesperglass/) with a live Conduit session and a Folio
-buffer. The hosted display uses Vello on Vulkan, SDL2, and explicit Oxbow
+[Run the desktop](vesperglass/) with a live Conduit session, the Folio
+editor and [Lumen](lumen/). The hosted display uses Vello on Vulkan, SDL2, and explicit Oxbow
 directory grants. Use the capture path for a headless smoke test.
 
 ~~~sh
 sh scripts/build-vello.sh
 bin/vesperglass --capture desktop.png
+bin/vesperglass --url lumen:home --capture browser.png
 ~~~
 
 ## Rebuild the manuscript

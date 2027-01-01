@@ -158,3 +158,31 @@ per navigation. An unavailable child leaves a placeholder. The broker
 honors X-Frame-Options and a subset of CSP covering frame ancestors and
 frame sources with exact origins, self, none and wildcard. It does not
 implement general CSP or automatic subresource requests.
+
+## Desktop navigation
+
+Use the [VesperGlass build instructions](../vesperglass/) and click the
+compass in the dock. To start directly in the local library or capture
+the desktop without a window, use the following commands.
+
+~~~sh
+bin/vesperglass --url lumen:home
+bin/vesperglass --size 1440x900 --url lumen:home --capture lumen.png
+bin/vesperglass --image example.img --cwd project --url oxbow:notes.html
+~~~
+
+Ctrl+L selects the location. Use Enter to visit, Alt+Left or Alt+Right
+to move in the 128-entry in-memory history, Ctrl+R to reload and Ctrl+H
+to return home. Escape stops an in-progress navigation. Ctrl+A selects
+the top page's rendered text for an X-Ray transfer. Pasting into the
+location field never navigates until Enter.
+
+Following a link from a page to another granted origin pauses for review.
+Press F12. Read the source and complete destination in the compositor's
+opaque prompt. Ctrl+Enter permits just that navigation. Escape declines.
+An incomplete display, stale frame, lost focus, outstanding clipboard
+offer or software event cannot confirm. The display service checks the
+actual scanout receipt and the Vesper seat consumes a linear intent before
+the broker verifies and consumes the action. This protects the hosted
+input path under the trusted SDL window, display server and Linux host.
+A link cannot add an origin grant.

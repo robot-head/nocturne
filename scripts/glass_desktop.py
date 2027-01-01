@@ -10,6 +10,7 @@ from glass_clock import Clock
 from glass_console import ConsoleApp
 from glass_folio import FolioApp
 from glass_input import Gesture, Seat
+from glass_lumen import LumenApp
 from glass_manager import HEADER, Manager, Rect
 from glass_planes import Picker
 from glass_render import Renderer, Scene
@@ -32,6 +33,7 @@ class Desktop:
         self.stamp = {}
         self.epoch = {}
         self.connections = {}
+        self.review_frame = self.visible_review = None
         self.apps = {}
         self._minute = None
         with ExitStack() as stack:
@@ -42,10 +44,15 @@ class Desktop:
             self.console = stack.enter_context(Console(self.wallet, args, connections=self.facts))
             self.apps[CONDUIT] = ConsoleApp(self.console)
             self.apps[FOLIO] = FolioApp(self.wallet, args.file)
+            self.apps[LUMEN] = LumenApp(self.wallet, args)
+            stack.callback(self.apps[LUMEN].close)
             self.show(FOLIO)
             self.show(CONDUIT)
             if args.file:
                 self.desk.focus(FOLIO)
+            if getattr(args, "url", None):
+                self.apps[LUMEN].open(args.url)
+                self.show(LUMEN)
             self.apps[CONDUIT].start()
             self._stack = stack.pop_all()
 
@@ -72,6 +79,9 @@ class Desktop:
     def show(self, owner):
         if owner not in self.apps:
             raise KeyError("unknown application")
+        if owner == LUMEN:
+            self.apps[LUMEN].open()
+            self.connections["browser"] = "Lumen (origin capsules, Vello)"
         if owner in self.desk.windows:
             self.desk.focus(owner)
         else:
@@ -101,6 +111,7 @@ class Desktop:
         return result
 
     def resize(self, width, height):
+        self.visible_review = None
         self.desk.resize(width, height)
         self._background = None
         self._cache.clear()
@@ -122,10 +133,24 @@ class Desktop:
         return self.pending
 
     def attention(self):
+        if self.desk.seat.xray:
+            self.apps[LUMEN].browser.dismiss()
+        self.visible_review = None
         self.drag = None
         self.status = ""
         self.desk.transfer(Gesture.ATTENTION, self.apps)
         self.changed()
+
+    def review(self):
+        d = self.desk
+        if d.seat.xray and d.front == LUMEN:
+            action = self.apps[LUMEN].browser.review
+            if action:
+                return d.seat.focus, action, d.width, d.height
+        return None
+
+    def presented(self, ticket):
+        self.visible_review = ticket if ticket == self.review() else None
 
     def _gesture(self, gesture):
         accepted = self._app(self.desk.transfer, gesture, self.apps)
@@ -138,6 +163,14 @@ class Desktop:
         desk = self.desk
         if key == "f12":
             self.attention()
+            return
+        if self.review():
+            if key == "escape":
+                self.attention()
+            elif key == "return" and ctrl and not shift and self.visible_review == self.review():
+                focus, action, _, _ = self.visible_review
+                self.visible_review = None
+                self._app(self.apps[LUMEN].browser.approve, desk.seat, focus, action)
             return
         if ctrl and shift and key in ("c", "v"):
             if desk.seat.xray:
@@ -153,6 +186,9 @@ class Desktop:
         if desk.seat.xray:
             if key == "escape":
                 self.attention()
+            return
+        if alt and desk.front == LUMEN and key in ("left", "right"):
+            self._app(self.apps[LUMEN].browser.history_step, -1 if key == "left" else 1)
             return
         if ctrl and key in ("1", "2", "3"):
             desk.switch(int(key)-1, move=shift)
@@ -181,7 +217,10 @@ class Desktop:
         if not self.desk.seat.xray:
             hit = self.desk.layout((x, y)).hit
             if hit is not None:
-                self._app(self.apps[hit.owner].scroll, amount)
+                if hit.owner == LUMEN:
+                    self._app(self.apps[LUMEN].scroll, amount, (x, y))
+                else:
+                    self._app(self.apps[hit.owner].scroll, amount)
                 self.changed(hit.owner)
 
     def _hover(self):
@@ -198,6 +237,8 @@ class Desktop:
 
     def _down(self, x, y, ctrl, shift, twice):
         d = self.desk
+        if self.review():
+            return
         if ui.shield(d.width).has(x, y):
             self.attention()
             return
@@ -232,6 +273,8 @@ class Desktop:
                 d.maximize(k)
             else:
                 d.hide(k, close=name == "close")
+                if name == "close" and k == LUMEN:
+                    self.apps[LUMEN].browser.stop()
             return
         if y < r.y+HEADER:
             if twice:
@@ -331,6 +374,9 @@ class Desktop:
             ui.hint(frame, self.status or message, trusted=True)
         elif self.status:
             ui.hint(frame, self.status)
+        self.review_frame = self.review()
+        if self.review_frame and not ui.review(frame, self.review_frame[1]):
+            self.review_frame = None
         self.pending = False
         return frame
 
@@ -351,7 +397,10 @@ class Presenter:
 
     def present(self, desktop, scanout, *, now=None, cursor=True):
         scene = desktop.scene(now=now, cursor=cursor)
+        ticket = desktop.review_frame
         receipt = self.render(scene, desktop.desk.front, desktop.damage, scanout)
+        if receipt is not None:
+            desktop.presented(ticket)
         if receipt is None:
             desktop.pending = True
         return receipt

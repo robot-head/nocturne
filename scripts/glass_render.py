@@ -143,7 +143,7 @@ class Scene:
             self._depth -= 1
             self._append([command(10, 0)])
 
-    def extend(self, part):
+    def extend(self, part, *, max_commands=MAX, max_text=262144):
         """Place a balanced memoized layer on the same pixel grid.
 
         Label text is consumed in stream order. Only visibility ranges
@@ -151,6 +151,7 @@ class Scene:
         """
         check(part is not self and part._depth == 0 and self._depth+part._peak <= 16)
         check((self.width, self.height) == (part.width, part.height))
+        check(len(part._rows) <= max_commands and len(part._text) <= max_text)
         offset = len(self._rows)
         check(offset+len(part._rows) <= MAX and len(self._text)+len(part._text) <= 262144)
         self._peak = max(self._peak, self._depth+part._peak)

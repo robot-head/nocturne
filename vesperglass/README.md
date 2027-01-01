@@ -1,6 +1,7 @@
 # VesperGlass
 
-The Linux host runs a desktop with a Conduit terminal and the Folio editor.
+The Linux host runs a desktop with Conduit, Folio and the [Lumen browser](../lumen/).
+Install the [Python dependencies](../tools/requirements.txt).
 Use the Vesper installation and source checkout in the [build guide](../README.md).
 Install SDL2, a Vulkan compute driver, Rust with Cargo, Open Sans and DejaVu
 Sans Mono. The [Vello port](vello/) pins its Rust dependencies with Cargo.lock.
@@ -12,6 +13,7 @@ Run from the repository root.
 sh scripts/build-vello.sh
 bin/vesperglass
 bin/vesperglass --size 1560x910 --capture desktop.png
+bin/vesperglass --url lumen:home --capture browser.png
 ~~~
 
 The capture command creates a new file. It does not open a host window.
@@ -49,6 +51,9 @@ A large read-only SumTree can be streamed independently of that log.
 | Ctrl+Q | Quit. A modified document requires a second request |
 | Tab in Conduit | Complete from the active schema and wallet |
 | Ctrl+C in Conduit | Interrupt the foreground job |
+| Ctrl+L in Lumen | Select the location. Enter opens an address and Escape stops navigation |
+| Alt+Left or Alt+Right in Lumen | Go back or forward |
+| Ctrl+R or Ctrl+H in Lumen | Reload or open the local field guide |
 | Ctrl+click in Folio | Add a cursor |
 | Ctrl+F, Ctrl+O, Ctrl+S, Ctrl+Shift+S | Find, open, save, save as |
 | Ctrl+Z, Ctrl+Shift+Z | Undo and redo via new document edits |
