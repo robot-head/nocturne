@@ -190,19 +190,11 @@ class Frame:
         yield from struct.iter_unpack("<I4B4I", self.data)
 
 
-class DataLane:
-    """Bounded FIFO of sealed shared page descriptors. One in-order reader."""
+class PageWriter:
+    """Lend a sealed descriptor to a local or remote offer implementation."""
 
-    def __init__(self, capacity=16):
-        if not 1 <= capacity <= 256:
-            raise ValueError("invalid ring size")
-        self._ring = [None] * capacity
-        self._head = 0
-        self._tail = 0
-        self._reading = None
-        self._closed = False
-        self._lock = Lock()
-        self._core = data_engine()
+    def offer(self, header, fd, expected):
+        raise NotImplementedError
 
     def post(self, kind, payload, rows=0, *, schema=None):
         schema = SCHEMA.get(kind) if schema is None else schema
@@ -239,6 +231,21 @@ class DataLane:
             return self.offer(Descriptor(kind, rows, schema, size).encode(), fd, schema)
         finally:
             os.close(fd)
+
+
+class DataLane(PageWriter):
+    """Bounded FIFO of sealed shared page descriptors. One in-order reader."""
+
+    def __init__(self, capacity=16):
+        if not 1 <= capacity <= 256:
+            raise ValueError("invalid ring size")
+        self._ring = [None] * capacity
+        self._head = 0
+        self._tail = 0
+        self._reading = None
+        self._closed = False
+        self._lock = Lock()
+        self._core = data_engine()
 
     def offer(self, header, fd, expected):
         """Borrow the sender's sealed file. Acquire our own descriptor on admission."""

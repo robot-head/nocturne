@@ -52,7 +52,32 @@ copies into a new page once. A producer with a sealed descriptor can
 borrows the mapping without a copy. Each table view can reorder row
 indices while the underlying data stays in its original tile layout.
 The [Chorus control lane](../control/) remains callable when all slots
-are occupied. This host harness keeps the roles in one process.
+are occupied.
+
+## Separate producer and terminal processes
+
+[The Linux transport](../../scripts/conduit_ipc.py) connects one sender
+and one in-order receiver over an inherited Unix `SOCK_SEQPACKET`
+socket pair. A data packet contains `NCP1`, the little-endian u64
+sequence starting at one, the original 24-byte descriptor and one
+`SCM_RIGHTS` reference to the sealed file. No payload bytes travel in
+the socket. The receiver takes ownership with close-on-exec, checks the
+descriptor count and reuses the same native page validator. It supplies
+its own allowed kinds, numeric table schema and column IDs.
+
+The sender can have 1–256 unacknowledged pages. Releasing a successful
+borrow returns an `NCA1` receipt carrying that page's sequence. A
+retained read-only table mapping can outlive the receipt. A failed
+consumer closes the channel without returning the credit. The sender
+drains all outstanding receipts before sending `NCE1` with the final
+sequence. A bare disconnect is an error.
+
+The window limits cooperating producers. A peer ignoring credits is
+still subject to the kernel socket queue and the receiver admits only one
+page at a time. The data socket has no control transitions. The
+[process tests](../../scripts/test_conduit_ipc.py) exercise all four
+kinds, compare file identities across processes and check malformed
+rights messages for leaked descriptors.
 
 ## Keeping a result visible
 
