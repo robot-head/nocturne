@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.fc24621daeadbf925d33672fcf1745f2e5cc77ba449d3650a4b957c535dae630"
+version = "0.1.0+blake3.eea26e50a1f63a1356ea862b04809e03bac82082365a325e269f11911acf2970"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -31,6 +31,7 @@ forbid_unsafe_ffi = false
 "@nocturne/copier-worker" = { version = "=0.1.0", effects = ["Alloc", "Ffi[BatchPipe]"] }
 "@nocturne/digest-tests" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/dispatch-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/dispatcher-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/dma-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/dom" = { version = "=0.1.0", effects = ["DetFloat", "Isa"] }
 "@nocturne/dom-escape" = { version = "=0.1.0", effects = ["DetFloat", "Isa"] }

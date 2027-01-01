@@ -1,0 +1,132 @@
+use @nocturne/dispatcher::{BUDGET, MESSAGE, Tasks, serving, start, step};
+use @nocturne/nucleus::arch::{CALL, Event, LOAD_FAULT, RV64, TICK};
+use @nocturne/nucleus::trap::{AGAIN, CONSOLE, RETYPE, USER_PC, WINDOW};
+
+fn deliver(inout t: Tasks, cause: u64) -> u64 {
+    let event = Event { isa: RV64, pc: USER_PC, cause, fault: WINDOW, user: true };
+    step(inout t, event, 129, true)
+}
+
+fn call(inout t: Tasks, op: u64, arg: u64, value: u64) -> u64 {
+    if serving(in t) {
+        t.service.words[17] = op;
+        t.service.words[10] = arg;
+        t.service.words[11] = value;
+        t.service.words[12] = 0;
+    } else {
+        t.client.words[17] = op;
+        t.client.words[10] = arg;
+        t.client.words[11] = value;
+        t.client.words[12] = 0;
+    }
+    deliver(inout t, CALL)
+}
+
+fn live() -> bool {
+    let mut t = start(4096, 4096);
+    if call(inout t, 5, 2, 0) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 1, MESSAGE) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 1, 42) != AGAIN
+        || !serving(in t)
+        || call(inout t, 5, 3, 9) != AGAIN
+        || t.service.words[10] != 13
+        || call(inout t, 5, 2, 0) != AGAIN
+        || t.service.words[10] != (MESSAGE | 42)
+        || call(inout t, 5, 2, 0) != AGAIN
+        || t.service.words[10] != 13
+        || deliver(inout t, TICK) != AGAIN
+        || !serving(in t)
+        || call(inout t, 5, 3, 5) != AGAIN
+        || serving(in t)
+        || t.client.words[10] != (MESSAGE | 5)
+    {
+        return false;
+    }
+    t.client.words[9] = 12;
+    t.service.words[9] = 77;
+    if deliver(inout t, TICK) != AGAIN
+        || !serving(in t)
+        || call(inout t, 1, 0, 3) != AGAIN
+        || t.service.words[10] != 13
+        || call(inout t, 4, 1, 65) != AGAIN
+        || t.service.words[10] != 13
+        || call(inout t, 3, 129, 1) != AGAIN
+        || t.service.words[10] != 13
+        || call(inout t, 2, 129, WINDOW) != AGAIN
+        || t.service.words[10] != 13
+        || call(inout t, 5, 2, 0) != AGAIN
+        || serving(in t)
+        || deliver(inout t, TICK) != AGAIN
+        || serving(in t)
+        || call(inout t, 5, 1, MESSAGE -% 1) != AGAIN
+        || !serving(in t)
+        || t.service.words[10] != u64::MAX
+        || call(inout t, 5, 3, 0) != AGAIN
+        || serving(in t)
+        || t.client.words[10] != MESSAGE
+        || call(inout t, 5, 4, 3) != AGAIN
+        || t.client.words[10] != (MESSAGE | 2)
+        || call(inout t, 5, 4, 2) != AGAIN
+        || t.client.words[10] != (MESSAGE | 1)
+    {
+        return false;
+    }
+    t.service.words[9] == 77
+        && t.client.words[9] == 12
+        && t.client.ticks == 2
+        && t.service.ticks == 1
+        && call(inout t, 4, 1, 65) == CONSOLE
+}
+
+fn timeout() -> bool {
+    let mut t = start(4096, 4096);
+    if call(inout t, 5, 1, 123) != AGAIN || !serving(in t) {
+        return false;
+    }
+    for _i in 0..BUDGET {
+        if !serving(in t) || deliver(inout t, TICK) != AGAIN {
+            return false;
+        }
+    }
+    !serving(in t)
+        && t.client.words[10] == 110
+        && call(inout t, 5, 1, 123) == AGAIN
+        && t.client.words[10] == 32
+        && call(inout t, 4, 5, 0) == AGAIN
+        && !serving(in t)
+}
+
+fn failure() -> bool {
+    let mut t = start(4096, 4096);
+    if call(inout t, 5, 1, 123) != AGAIN
+        || deliver(inout t, LOAD_FAULT) != AGAIN
+        || serving(in t)
+        || t.client.words[10] != 32
+        || t.client.exit_code != 0
+    {
+        return false;
+    }
+    let mut solo = start(0, 0);
+    if call(inout solo, 5, 1, 123) != AGAIN
+        || solo.client.words[10] != 13
+        || deliver(inout solo, TICK) != AGAIN
+        || serving(in solo)
+    {
+        return false;
+    }
+    solo.client.words[17] = 1;
+    solo.client.words[10] = 0;
+    solo.client.words[11] = 3;
+    let event = Event { isa: RV64, pc: USER_PC, cause: CALL, fault: 0, user: true };
+    step(inout solo, event, 0, false) == RETYPE
+}
+
+fn main() -> u64 {
+    if live() && failure() && timeout() {
+        42
+    } else {
+        1
+    }
+}

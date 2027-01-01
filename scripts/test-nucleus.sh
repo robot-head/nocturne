@@ -16,6 +16,8 @@ test "$("$vesper" run tests/extent)" = 42
 replay_package tests/donation
 replay_package tests/mmu
 replay_package tests/boot
+check_package nucleus/dispatcher
+replay_package tests/dispatcher
 replay_package tests/arch
 replay_package tests/overlay
 reject tests/reversed-overlay E0315

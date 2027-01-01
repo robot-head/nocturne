@@ -1,0 +1,278 @@
+// A two-party rendezvous. A client can lend one scalar at a time.
+// Callers never choose a destination, page, register bank or grant.
+// The private scheduling state stays on the privileged kernel stack.
+use @nocturne/grafts::policy::{BASELINE, Graft, Offer, schedule};
+use @nocturne/nucleus::arch::{Event, TICK};
+use @nocturne/nucleus::task::MAX_TEXT;
+use @nocturne/nucleus::trap::{
+    AGAIN,
+    CHANNEL,
+    EXIT,
+    ROTATE,
+    UserContext,
+    deliver_with_link,
+    user_context,
+};
+
+pub const MESSAGE: u64 = 0x8000000000000000;
+pub const BUDGET: u64 = 128;
+const DENIED: u64 = 13;
+const PIPE: u64 = 32;
+const EXPIRED: u64 = 110;
+
+pub struct Tasks {
+    pub client: UserContext,
+    pub service: UserContext,
+    text: u64,
+    peer_text: u64,
+    worker: bool,
+    live: bool,
+    waiting: bool,
+    pending: bool,
+    taken: bool,
+    packet: u64,
+    spent: u64,
+    switches: u64,
+    preemptions: u64,
+    calls: u64,
+}
+
+pub fn start(text: u64, peer_text: u64) -> Tasks {
+    Tasks {
+        client: user_context(),
+        service: user_context(),
+        text,
+        peer_text,
+        worker: false,
+        live: peer_text != 0 && peer_text <= MAX_TEXT && text != 0 && text <= MAX_TEXT,
+        waiting: false,
+        pending: false,
+        taken: false,
+        packet: 0,
+        spent: 0,
+        switches: 0,
+        preemptions: 0,
+        calls: 0,
+    }
+}
+
+pub fn serving(in state: Tasks) -> bool {
+    state.worker
+}
+
+fn choose(inout state.{live, pending, waiting, worker, switches, preemptions}: Tasks, tick: bool) {
+    let ready = state.live && !state.waiting;
+    // A blocked caller cannot consume a quantum. An idle receiver must
+    // sleep until the next request. Otherwise alternate the two runnable
+    // tasks, including when one of them never calls yield.
+    let eligible = if state.pending {
+        2u64
+    } else if ready {
+        3u64
+    } else {
+        1u64
+    };
+    let slot = if ready && (state.pending || !state.worker) {
+        1u64
+    } else {
+        0u64
+    };
+    let epoch = state.switches +| 1;
+    let offer = Offer { domain: 1, epoch, eligible, baseline: slot, ranked: slot };
+    let policy = Graft { domain: 1, epoch, mode: BASELINE, proposed: 0, fuel: 1 };
+    let next = match schedule(policy, offer) {
+        Option::Some(decision) => decision.index,
+        Option::None => slot,
+    };
+    let peer = next == 1;
+    if state.worker != peer {
+        state.switches = state.switches +| 1;
+        if tick {
+            state.preemptions = state.preemptions +| 1;
+        }
+        state.worker = peer;
+    }
+}
+
+fn terminate(
+    inout state.{
+        client.words,
+        live,
+        packet,
+        pending,
+        preemptions,
+        spent,
+        switches,
+        taken,
+        waiting,
+        worker
+    }: Tasks,
+    result: u64,
+) {
+    if state.pending {
+        state.client.words[10] = result;
+    }
+    state.live = false;
+    state.waiting = false;
+    state.pending = false;
+    state.taken = false;
+    state.packet = 0;
+    state.spent = 0;
+    choose(inout state, false);
+}
+
+fn send(
+    inout state.{
+        client.words,
+        live,
+        packet,
+        pending,
+        preemptions,
+        service.words,
+        spent,
+        switches,
+        taken,
+        waiting,
+        worker,
+        calls,
+        service.ticks
+    }: Tasks
+) {
+    let op = state.client.words[10];
+    let value = state.client.words[11];
+    if op == 4 {
+        let count = match value {
+            0 => state.service.ticks,
+            1 => state.switches,
+            2 => state.preemptions,
+            _ => state.calls,
+        };
+        state.client.words[10] = if value < 4 {
+            MESSAGE | (count & (MESSAGE -% 1))
+        } else {
+            DENIED
+        };
+    } else if op != 1 || state.pending {
+        state.client.words[10] = DENIED;
+    } else if !state.live {
+        state.client.words[10] = PIPE;
+    } else {
+        state.pending = true;
+        state.spent = 0;
+        if state.waiting {
+            state.service.words[10] = MESSAGE | value;
+            state.taken = true;
+            state.waiting = false;
+        } else {
+            state.packet = value;
+        }
+        choose(inout state, false);
+    }
+}
+
+fn receive(
+    inout state.{
+        calls,
+        client.words,
+        live,
+        packet,
+        pending,
+        preemptions,
+        service.words,
+        spent,
+        switches,
+        taken,
+        waiting,
+        worker
+    }: Tasks
+) {
+    let op = state.service.words[10];
+    let value = state.service.words[11];
+    if op == 2 && value == 0 && !state.taken {
+        if state.pending {
+            state.service.words[10] = MESSAGE | state.packet;
+            state.taken = true;
+            state.packet = 0;
+        } else {
+            state.waiting = true;
+            choose(inout state, false);
+        }
+    } else if op == 3 && state.pending && state.taken {
+        state.client.words[10] = MESSAGE | value;
+        state.service.words[10] = 0;
+        state.pending = false;
+        state.taken = false;
+        state.spent = 0;
+        state.calls = state.calls +| 1;
+        choose(inout state, false);
+    } else {
+        state.service.words[10] = DENIED;
+    }
+}
+
+// Only client actions cross the Machine handler boundary. The service
+// never receives the live selector or a mapping, even when the client
+// currently owns both. Failed service calls do not kill the client.
+pub fn step(
+    inout state.{
+        calls,
+        client,
+        live,
+        packet,
+        pending,
+        preemptions,
+        service,
+        spent,
+        switches,
+        taken,
+        waiting,
+        worker,
+        peer_text,
+        text
+    }: Tasks,
+    event: Event,
+    selector: u64,
+    mapped: bool,
+) -> u64 {
+    let peer = state.worker;
+    let action = if peer {
+        deliver_with_link(inout state.service, event, 0, false, state.peer_text, true)
+    } else {
+        deliver_with_link(
+            inout state.client,
+            event,
+            selector,
+            mapped,
+            state.text,
+            state.peer_text != 0,
+        )
+    };
+    if state.peer_text == 0 {
+        return action;
+    }
+    if action == CHANNEL {
+        if peer {
+            receive(inout state);
+        } else {
+            send(inout state);
+        }
+    } else if action == ROTATE {
+        choose(inout state, false);
+    } else if action == AGAIN && event.cause == TICK {
+        if peer {
+            state.spent = state.spent +| 1;
+        }
+        if state.spent >= BUDGET {
+            terminate(inout state, EXPIRED);
+        } else {
+            choose(inout state, true);
+        }
+    } else if !peer {
+        return action;
+    } else if action == EXIT {
+        terminate(inout state, PIPE);
+    } else if action != AGAIN {
+        state.service.words[10] = DENIED;
+    }
+    AGAIN
+}

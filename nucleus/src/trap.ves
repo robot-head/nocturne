@@ -17,6 +17,8 @@ pub const AGAIN: u64 = 5;
 pub const CONSOLE: u64 = 6;
 pub const BLOCK_READ: u64 = 7;
 pub const BLOCK_WRITE: u64 = 8;
+pub const CHANNEL: u64 = 9;
+pub const ROTATE: u64 = 10;
 const NO_SYS: u64 = 38;
 const DENIED: u64 = 13;
 const INVALID: u64 = 22;
@@ -103,6 +105,19 @@ pub fn deliver_task(
     mapped: bool,
     bytes: u64,
 ) -> u64 {
+    deliver_with_link(inout ctx, event, selector, mapped, bytes, false)
+}
+
+// A linked peer is a boot grant. Its slot and memory never appear in a
+// user-chosen operand. A message reserves bit 63 for successful delivery.
+pub fn deliver_with_link(
+    inout ctx: UserContext,
+    event: Event,
+    selector: u64,
+    mapped: bool,
+    bytes: u64,
+    linked: bool,
+) -> u64 {
     let cause = event.cause;
     let text = if bytes == 0 { 4096u64 } else { bytes };
     if !event.user || !valid_pc(event.isa, event.pc, text) {
@@ -169,6 +184,10 @@ pub fn deliver_task(
             if arg == 3 {
                 return stop(inout ctx, value & 255);
             }
+            if linked && arg == 5 && value == 0 && ctx.words[12] == 0 {
+                ctx.words[10] = 0;
+                return ROTATE;
+            }
             if arg == CB && valid_pc(event.isa, value, text) {
                 ctx.on_fault = value;
                 return reply(inout ctx, 0);
@@ -183,6 +202,12 @@ pub fn deliver_task(
             }
             if value == 0 { BLOCK_READ } else { BLOCK_WRITE }
         },
-        SyscallOp::ChorusGrant => reply(inout ctx, DENIED),
+        SyscallOp::ChorusGrant => {
+            if linked && value >>% 63 == 0 && ctx.words[12] == 0 {
+                CHANNEL
+            } else {
+                reply(inout ctx, DENIED)
+            }
+        },
     }
 }

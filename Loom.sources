@@ -133,6 +133,8 @@
 {"blake3":"e3af0f5fa3da4a8bfc7eb37ea7e2ecf19e2c710fc66485a7cd0b2985f07ba253","path":"nocturne/nucleus/abi/board.json"}
 {"blake3":"993f9996a978c958e4f1db863a97d9065f371fa994b83f6e5960346916a88537","path":"nocturne/nucleus/abi/bootsh.json"}
 {"blake3":"ad49b2e78baf3d1eda132d80baa788a172008a20f1e08c03159f2294987e6ef1","path":"nocturne/nucleus/abi/rv64.json"}
+{"blake3":"eb556f85bfa865a92b422b6fa8599814ef8d041682dd846c8e074fd9a219ffba","ceiling":[],"package":"@nocturne/dispatcher","path":"nocturne/nucleus/dispatcher/Loom.toml"}
+{"blake3":"c9b9b916d26e8dd312ab4914e82d14a5156ab33fd22ce1c288e6e38ed635d7df","path":"nocturne/nucleus/dispatcher/src/lib.ves"}
 {"blake3":"4277c8a70a41b61c61ac10a6b0ff1450020bdcbf467454b3a135cd51fcc1ad33","ceiling":["Alloc"],"package":"@nocturne/forge","path":"nocturne/nucleus/forge/Loom.toml"}
 {"blake3":"2d389c00400da4faf93519d1bde0012fe437fb15b5dc1cc684a35daeaa6354f4","path":"nocturne/nucleus/forge/data/syscalls.tbl"}
 {"blake3":"d1d95dab6faa9ae5ba0c96a3560560a28340b0a7feb1ffd74f8270ef02768cbf","path":"nocturne/nucleus/forge/data/virtio.svd"}
@@ -171,7 +173,7 @@
 {"blake3":"dae330db403e6c5456dbd6d52ec17af62864dfc7e9a4e3e25e26b963f29fed85","path":"nocturne/nucleus/src/overlay.ves"}
 {"blake3":"0608caddd0748de39ec7aa7ae0aadad0f071605469130be026f21b79a11c4757","path":"nocturne/nucleus/src/quarantine.ves"}
 {"blake3":"ad0c939360bf286a99e61df6818c305c04597a0dd11fab0854e77c52a1fbef2d","path":"nocturne/nucleus/src/task.ves"}
-{"blake3":"5069dedb6c8174d47b15acdbb0babeea4134dd2a68b2cbf3f28bce859a0232b2","path":"nocturne/nucleus/src/trap.ves"}
+{"blake3":"5f85edcbebe60f8b0bc54dfd56bc86f564ea822ef6414a1264ed87c005447df1","path":"nocturne/nucleus/src/trap.ves"}
 {"blake3":"24f989d87d6bd010aa5f612e0a30d89b790d3e93793d260456f2faae40f01ca0","path":"nocturne/nucleus/tests/Anvil.toml"}
 {"blake3":"93c3c5d01ed465b16c69ed762a0e9d3ec194dc9855cb7f85dd5e42f14c3441e7","ceiling":[],"package":"@nocturne/nucleus-public-api","path":"nocturne/nucleus/tests/public-api/Loom.toml"}
 {"blake3":"fe2c205a6955d8aa04d5e7149180e448005bb46cf5138d54703d262912b7888f","path":"nocturne/nucleus/tests/public-api/src/lib.ves"}
@@ -307,6 +309,8 @@
 {"blake3":"e02f8d52034b90abb8adb75ad6f9b802889ec40442ba58fa96f222d0f8ebda8b","path":"nocturne/tests/digest/src/lib.ves"}
 {"blake3":"f9782914ec5d0d4557c0aecc98c303aef9c81953fca07a5548199e4f4072fc95","ceiling":[],"package":"@nocturne/dispatch-check","path":"nocturne/tests/dispatch/Loom.toml"}
 {"blake3":"fce6eaa8f5857bd25f7079059063648d2c9d9f6a38e4818d132a9a544d301c5a","path":"nocturne/tests/dispatch/src/lib.ves"}
+{"blake3":"25098b8daf917cf7afe473a00e124cf5d1825fc112bf530dfc507490cddab55f","ceiling":[],"package":"@nocturne/dispatcher-check","path":"nocturne/tests/dispatcher/Loom.toml"}
+{"blake3":"24cf1dfffd443b7cab5bfdded951fabda4de889452685bf399cfc3a77a10f0de","path":"nocturne/tests/dispatcher/src/lib.ves"}
 {"blake3":"0e02972aebc86cd05487a82af61977e6baedefad25cf176085f5ccf8d9ad5e4a","path":"nocturne/tests/dma.ves"}
 {"blake3":"eccc9a889973f7a9cb925e5d66978859884f17326a471b5aef709b5a7eaa1015","ceiling":[],"package":"@nocturne/dma-check","path":"nocturne/tests/dma/Loom.toml"}
 {"blake3":"7b2964abc3967cb4850053793c021241912af74ab52b6d2db39399f3981da49d","path":"nocturne/tests/dma/src/lib.ves"}
