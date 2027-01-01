@@ -1,0 +1,177 @@
+// Folio coordinates count Unicode scalars. UTF-16 is a separate measure
+// for editor protocols. Only LF starts a new logical line.
+pub const LEAF: u64 = 4096;
+pub const LIMIT: u64 = 1 << 48;
+pub const SCALAR: u64 = 1;
+pub const UTF16: u64 = 2;
+pub const LINES: u64 = 3;
+
+pub copy struct Summary {
+    pub utf8_bytes: u64,
+    pub scalars: u64,
+    pub units: u64,
+    pub line_breaks: u64,
+    pub column: u64,
+    pub column16: u64,
+    pub delimiter_balance: i64,
+    pub trough: i64,
+    pub fugue_lamport_max: u64,
+}
+
+pub fn zero(clock: u64) -> Summary eff [] {
+    Summary {
+        utf8_bytes: 0,
+        scalars: 0,
+        units: 0,
+        line_breaks: 0,
+        column: 0,
+        column16: 0,
+        delimiter_balance: 0,
+        trough: 0,
+        fugue_lamport_max: clock,
+    }
+}
+
+// All quantities are bounded by the byte length of their subtree. The
+// low-water mark also records a close before a matching open.
+pub fn consistent(s: Summary) -> bool eff [] {
+    s.utf8_bytes <= LIMIT
+        && s.units <= s.utf8_bytes
+        && s.scalars <= s.units
+        && s.units <= 2 *% s.scalars
+        && s.utf8_bytes <= 4 *% s.scalars
+        && s.line_breaks <= s.scalars
+        && s.column <= s.scalars -% s.line_breaks
+        && s.column16 >= s.column
+        && s.column16 <= s.units -% s.line_breaks
+        && s.column16 -% s.column <= s.units -% s.scalars
+        && (s.line_breaks != 0 || (s.column == s.scalars && s.column16 == s.units))
+        && s.trough <= 0
+        && s.trough >= 0i64 -% (s.scalars as% i64)
+        && s.trough <= s.delimiter_balance
+        && s.delimiter_balance <= (s.scalars as% i64)
+}
+
+pub fn append(a: Summary, b: Summary) -> Summary eff [] {
+    let shift = a.delimiter_balance +% b.trough;
+    let l = a.fugue_lamport_max;
+    let r = b.fugue_lamport_max;
+    Summary {
+        utf8_bytes: a.utf8_bytes +% b.utf8_bytes,
+        scalars: a.scalars +% b.scalars,
+        units: a.units +% b.units,
+        line_breaks: a.line_breaks +% b.line_breaks,
+        column: if b.line_breaks == 0 {
+            a.column +% b.column
+        } else {
+            b.column
+        },
+        column16: if b.line_breaks == 0 {
+            a.column16 +% b.column16
+        } else {
+            b.column16
+        },
+        delimiter_balance: a.delimiter_balance +% b.delimiter_balance,
+        trough: if a.trough < shift { a.trough } else { shift },
+        fugue_lamport_max: if l < r { r } else { l },
+    }
+}
+
+fn byte(in data: Slice[u8], i: u64) -> u64 eff [] {
+    data.try_get(i).unwrap_or(0) as% u64
+}
+
+fn trail(b: u64) -> bool eff [] {
+    b >= 128 && b <= 191
+}
+
+// Reject non-shortest encodings, surrogate scalars and values above
+// U+10FFFF. A missing continuation reads zero and fails trail().
+fn width(in data: Slice[u8], i: u64, b: u64) -> u64 eff [] {
+    if b < 128 {
+        return 1;
+    }
+    let c = byte(in data, i +% 1);
+    if b < 194 || b > 244 || !trail(c) {
+        return 0;
+    }
+    if b < 224 {
+        return 2;
+    }
+    if !trail(byte(in data, i +% 2)) || (b == 224 && c < 160) || (b == 237 && c >= 160) {
+        return 0;
+    }
+    if b < 240 {
+        return 3;
+    }
+    if !trail(byte(in data, i +% 3)) || (b == 240 && c < 144) || (b == 244 && c >= 144) {
+        return 0;
+    }
+    4
+}
+
+pub fn measure(in data: Slice[u8], clock: u64) -> Option[Summary] eff [] {
+    if data.len() > LEAF {
+        return Option::None;
+    }
+    let mut s = zero(clock);
+    while s.utf8_bytes < data.len() {
+        let b = byte(in data, s.utf8_bytes);
+        let n = width(in data, s.utf8_bytes, b);
+        if n == 0 {
+            return Option::None;
+        }
+        let u = if n == 4 { 2u64 } else { 1u64 };
+        s.utf8_bytes = s.utf8_bytes +% n;
+        s.scalars = s.scalars +% 1;
+        s.units = s.units +% u;
+        if b == 10 {
+            s.line_breaks = s.line_breaks +% 1;
+            s.column = 0;
+            s.column16 = 0;
+        } else {
+            s.column = s.column +% 1;
+            s.column16 = s.column16 +% u;
+        }
+        if b == 40 || b == 91 || b == 123 {
+            s.delimiter_balance = s.delimiter_balance +% 1;
+        }
+        if b == 41 || b == 93 || b == 125 {
+            s.delimiter_balance = s.delimiter_balance -% 1;
+            if s.delimiter_balance < s.trough {
+                s.trough = s.delimiter_balance;
+            }
+        }
+    }
+    Option::Some(s)
+}
+
+// The leaf was validated during construction. Resolve an exact boundary
+// in that leaf, rejecting a position inside a UTF-16 surrogate pair.
+pub fn locate(in data: Slice[u8], mode: u64, target: u64) -> Option[u64] eff [] {
+    if mode == 0 || mode > LINES || data.len() > LEAF {
+        return Option::None;
+    }
+    let mut position = 0u64;
+    let mut i = 0u64;
+    while position < target && i < data.len() {
+        let b = byte(in data, i);
+        let n = width(in data, i, b);
+        if n == 0 {
+            return Option::None;
+        }
+        if mode == LINES {
+            if b == 10 {
+                position = position +% 1;
+            }
+        } else {
+            position = position +% (if mode == UTF16 && n == 4 { 2 } else { 1 });
+        }
+        i = i +% n;
+    }
+    if position == target {
+        Option::Some(i)
+    } else {
+        Option::None
+    }
+}

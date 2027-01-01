@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/rope-metrics-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc", "Isa", "Pulse", "DetFloat"]
+
+[dependencies]
+"@nocturne/rope-summary" = { version = "^0.1", path = "../../folio/summary" }

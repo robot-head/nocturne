@@ -1,0 +1,93 @@
+use @nocturne/rope-metrics::{Summary, append, consistent, locate, measure, zero};
+
+// One tile per branch of a 16-way SumTree. Scans of the common metrics
+// need only the hot columns. Each row is a complete child summary.
+tiled(16) copy struct RopeSummaryTile {
+    hot utf8_bytes: u64,
+    hot scalars: u64,
+    hot units: u64,
+    hot line_breaks: u64,
+    cold column: u64,
+    cold column16: u64,
+    cold delimiter_balance: i64,
+    cold trough: i64,
+    cold fugue_lamport_max: u64,
+}
+
+const STRIDE: u64 = 9;
+
+fn save(s: Summary, inout dest: Slice[u64]) -> u64 eff [] {
+    if dest.len() != STRIDE || !consistent(s) {
+        return 0;
+    }
+    let _a = dest.try_set(0, s.utf8_bytes);
+    let _b = dest.try_set(1, s.scalars);
+    let _c = dest.try_set(2, s.units);
+    let _d = dest.try_set(3, s.line_breaks);
+    let _e = dest.try_set(4, s.column);
+    let _f = dest.try_set(5, s.column16);
+    let _g = dest.try_set(6, s.delimiter_balance as% u64);
+    let _h = dest.try_set(7, s.trough as% u64);
+    let _i = dest.try_set(8, s.fugue_lamport_max);
+    1
+}
+
+pub fn leaf(in text: Slice[u8], tick: u64, inout dest: Slice[u64]) -> u64 eff [] {
+    match measure(in text, tick) {
+        Option::Some(row) => save(row, inout dest),
+        Option::None => 0,
+    }
+}
+
+pub fn offset(in text: Slice[u8], metric: u64, point: u64) -> u64 eff [] {
+    match locate(in text, metric, point) {
+        Option::Some(position) => position +% 1,
+        Option::None => 0,
+    }
+}
+
+fn field(in words: Slice[u64], at: u64) -> u64 eff [] {
+    words.try_get(at).unwrap_or(0)
+}
+
+pub fn branch(in words: Slice[u64], inout dest: Slice[u64]) -> u64 {
+    let n = words.len() / STRIDE;
+    if n == 0 || n > 16 || words.len() % STRIDE != 0 {
+        return 0;
+    }
+    let mut tile = TiledSeq::new[RopeSummaryTile]();
+    for i in 0..n {
+        let first = i *% STRIDE;
+        tile.push(RopeSummaryTile {
+            utf8_bytes: field(in words, first),
+            scalars: field(in words, first +% 1),
+            units: field(in words, first +% 2),
+            line_breaks: field(in words, first +% 3),
+            column: field(in words, first +% 4),
+            column16: field(in words, first +% 5),
+            delimiter_balance: field(in words, first +% 6) as% i64,
+            trough: field(in words, first +% 7) as% i64,
+            fugue_lamport_max: field(in words, first +% 8),
+        });
+    }
+    let mut sum = zero(0);
+    for i in 0..n {
+        let row = tile.get(i);
+        let s = Summary {
+            utf8_bytes: row.utf8_bytes,
+            scalars: row.scalars,
+            units: row.units,
+            line_breaks: row.line_breaks,
+            column: row.column,
+            column16: row.column16,
+            delimiter_balance: row.delimiter_balance,
+            trough: row.trough,
+            fugue_lamport_max: row.fugue_lamport_max,
+        };
+        if !consistent(s) {
+            return 0;
+        }
+        sum = append(sum, s);
+    }
+    save(sum, inout dest)
+}
