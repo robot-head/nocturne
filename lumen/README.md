@@ -231,3 +231,21 @@ the provider, compiler or Python host. Closing a window drops its table
 and releases the provider objects. This is a host API, with no automatic
 access for page scripts, no persistent credential store and no guarantee
 of immediate physical memory erasure.
+
+## Core Wasm admission
+
+The [Vesper planner](sandbox/) accepts import-free Wasm 1 binaries up to
+8 MiB, including optional bounded 32-bit memory, one funcref table, active
+constant element and data segments, and custom sections. Its limits are
+1,024 pages, 4,096 table entries, 16,384 functions, 1,024 segments and
+4,096 sections. A smaller host grant further restricts these limits.
+An omitted maximum inherits the grant. A declared maximum must fit.
+Explicit reservation failure and a present, zero-size table are distinct.
+Every initialization range is checked against the *initial* allocation.
+
+The [host](../scripts/wasm_plan.py) validates types and instructions with
+Wasmtime 51 before publishing the immutable plan. The model can then
+replay data and element writes in binary order. A later overlapping write
+wins. Admission alone creates no executable mapping. There are no module
+imports, start functions, passive segments, shared memories or ambient WASI
+descriptors in this profile.

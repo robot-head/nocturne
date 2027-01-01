@@ -1,0 +1,83 @@
+use @nocturne/lumen-sandbox::plan;
+
+pub fn main() -> u64 {
+    let mut rows = [0u64; 25];
+    // (module (table 2 8 funcref) (memory 1 4) (func $answer (result i32) i32.const 42) (elem (i32.const 1) $answer) (data (i32.const 10) "ABC") (data (i32.const 12) "D"))
+    let overlap = [
+        0u8, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 3, 2, 1, 0, 4, 5, 1, 112, 1, 2, 8, 5,
+        4, 1, 1, 1, 4, 9, 7, 1, 0, 65, 1, 11, 1, 0, 10, 6, 1, 4, 0, 65, 42, 11, 11, 15, 2, 0, 65,
+        10, 11, 3, 65, 66, 67, 0, 65, 12, 11, 1, 68, 0, 16, 4, 110, 97, 109, 101, 1, 9, 1, 0, 6, 97,
+        110, 115, 119, 101, 114,
+    ];
+    if plan(in overlap[0..84], 4, 8, inout rows[0..25]) != 25 {
+        return 1;
+    }
+    if rows[1] != 1
+        || rows[2] != 4
+        || rows[4] != 2
+        || rows[5] != 8
+        || rows[6] != 1
+        || rows[7] != 3
+        || rows[10] != 1
+        || rows[11] != 1
+        || rows[12] != 1
+        || rows[15] != 0
+        || rows[16] != 10
+        || rows[17] != 3
+        || rows[20] != 0
+        || rows[21] != 12
+        || rows[22] != 1
+    {
+        return 10;
+    }
+    if plan(in overlap[0..84], 4, 7, inout rows[0..25]) != 0
+        || plan(in overlap[0..84], 3, 8, inout rows[0..25]) != 0
+        || plan(in overlap[0..84], 4, 8, inout rows[0..24]) != 0
+        || plan(in overlap[0..83], 4, 8, inout rows[0..25]) != 0
+    {
+        return 11;
+    }
+    // (module (table 0 0 funcref) (memory 0 0))
+    let empty = [0u8, 97, 115, 109, 1, 0, 0, 0, 4, 5, 1, 112, 1, 0, 0, 5, 4, 1, 1, 0, 0];
+    if plan(in empty[0..21], 4, 8, inout rows[0..25]) != 10 {
+        return 2;
+    }
+    if plan(in empty[0..21], 0, 0, inout rows[0..10]) != 10 || rows[0] != 1 || rows[3] != 1 {
+        return 12;
+    }
+    // (module (import "m" "f" (func)))
+    let imported = [
+        0u8, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 2, 7, 1, 1, 109, 1, 102, 0, 0,
+    ];
+    if plan(in imported[0..23], 4, 8, inout rows[0..25]) != 0 {
+        return 3;
+    }
+    // (module (memory 1) (data (i32.const 65535) "ab"))
+    let large = [
+        0u8, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 11, 10, 1, 0, 65, 255, 255, 3, 11, 2, 97, 98,
+    ];
+    if plan(in large[0..25], 4, 8, inout rows[0..25]) != 0 {
+        return 4;
+    }
+    // (module (memory 1) (data (i32.const -1) ""))
+    let negative = [0u8, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 11, 6, 1, 0, 65, 127, 11, 0];
+    if plan(in negative[0..21], 4, 8, inout rows[0..25]) != 0 {
+        return 5;
+    }
+    // (module (memory 1) (data (i32.const 65536) ""))
+    let endpos = [
+        0u8, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 11, 8, 1, 0, 65, 128, 128, 4, 11, 0,
+    ];
+    if plan(in endpos[0..23], 4, 8, inout rows[0..25]) != 15 {
+        return 6;
+    }
+    // (module (table 0 2 funcref) (func $x) (elem (i32.const 0) $x))
+    let indirect = [
+        0u8, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 4, 5, 1, 112, 1, 0, 2, 9, 7,
+        1, 0, 65, 0, 11, 1, 0, 10, 4, 1, 2, 0, 11, 0, 11, 4, 110, 97, 109, 101, 1, 4, 1, 0, 1, 120,
+    ];
+    if plan(in indirect[0..53], 4, 8, inout rows[0..25]) != 0 {
+        return 7;
+    }
+    42
+}

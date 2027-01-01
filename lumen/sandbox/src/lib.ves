@@ -1,0 +1,253 @@
+// §11.3. Structural admission for core Wasm modules. The engine must also
+// validate the full instruction stream and type system before publication.
+// No imports, start function, reference expressions or passive segments.
+const PAGE: u64 = 65536;
+const MAX_PAGES: u64 = 1024;
+const MAX_SLOTS: u64 = 4096;
+const MAX_FUNCTIONS: u64 = 16384;
+const MAX_SEGMENTS: u64 = 1024;
+const HEADER: u64 = 10;
+const STEP: u64 = 5;
+
+copy struct Range {
+    present: bool,
+    initial: u64,
+    ceiling: u64,
+}
+
+copy struct Cursor {
+    pos: u64,
+    end: u64,
+    valid: bool,
+}
+
+fn next_byte(in data: Slice[u8], inout c.{pos, valid, end}: Cursor) -> u64 {
+    if !c.valid || c.pos >= c.end {
+        c.valid = false;
+        return 0;
+    }
+    let word = data.try_get(c.pos).unwrap_or(0);
+    c.pos = c.pos +% 1;
+    word as% u64
+}
+
+// WebAssembly permits a padded LEB up to its width. A signed active offset
+// with its sign bit set cannot fit in this profile's memory or table.
+fn leb(in data: Slice[u8], inout c.{pos, valid, end}: Cursor, signed: bool) -> u64 {
+    let mut value = 0u64;
+    for i in 0..5 {
+        let b = next_byte(in data, inout c);
+        if !c.valid || (i == 4 && (b >= 16 || (signed && b >= 8))) {
+            c.valid = false;
+            return 0;
+        }
+        value = value | ((b & 127) <<% (7 *% i));
+        if b < 128 {
+            if signed && (b & 64) != 0 {
+                c.valid = false;
+            }
+            return value;
+        }
+    }
+    c.valid = false;
+    0
+}
+
+fn empty() -> Range {
+    Range { present: false, initial: 0, ceiling: 0 }
+}
+
+// Distinguish a legal empty vector or a zero-length table from failure.
+fn reserve(
+    in data: Slice[u8],
+    inout c.{pos, valid, end}: Cursor,
+    table: bool,
+    grant: u64,
+) -> Option[Range] {
+    let n = leb(in data, inout c, false);
+    if !c.valid || n > 1 {
+        return Option::None;
+    }
+    if n == 0 {
+        return Option::Some(empty());
+    }
+    if table && next_byte(in data, inout c) != 112 {
+        return Option::None;
+    }
+    let mode = next_byte(in data, inout c);
+    let low = leb(in data, inout c, false);
+    let high = if mode == 1 {
+        leb(in data, inout c, false)
+    } else {
+        grant
+    };
+    if !c.valid || mode > 1 || low > high || high > grant {
+        return Option::None;
+    }
+    Option::Some(Range { present: true, initial: low, ceiling: high })
+}
+
+fn initializers(
+    in data: Slice[u8],
+    inout c.{pos, valid, end}: Cursor,
+    target: Range,
+    table: bool,
+    funcs: u64,
+    used: u64,
+    inout rows: Slice[u64],
+) -> u64 {
+    let total = leb(in data, inout c, false);
+    if !c.valid
+        || total > MAX_SEGMENTS -% used
+        || (total > 0 && !target.present)
+        || rows.len() < HEADER +% (used +% total) *% STEP
+    {
+        c.valid = false;
+        return 0;
+    }
+    let size = if table {
+        target.initial
+    } else {
+        target.initial *% PAGE
+    };
+    for i in 0..total {
+        let mode = leb(in data, inout c, false);
+        if mode == 2 && leb(in data, inout c, false) != 0 {
+            c.valid = false;
+            return 0;
+        }
+        if (mode != 2 && mode != 0) || next_byte(in data, inout c) != 65 {
+            c.valid = false;
+            return 0;
+        }
+        let offset = leb(in data, inout c, true);
+        if next_byte(in data, inout c) != 11
+            || (table && mode == 2 && next_byte(in data, inout c) != 0)
+        {
+            c.valid = false;
+            return 0;
+        }
+        let count = leb(in data, inout c, false);
+        if !c.valid || offset > size || count > size -% offset || count > c.end -% c.pos {
+            c.valid = false;
+            return 0;
+        }
+        let start = c.pos;
+        if table {
+            for _ in 0..count {
+                let index = leb(in data, inout c, false);
+                if !c.valid || index >= funcs {
+                    c.valid = false;
+                    return 0;
+                }
+            }
+        } else {
+            c.pos = c.pos +% count;
+        }
+        let base = HEADER +% (used +% i) *% STEP;
+        let _kind = rows.try_set(base, if table { 1 } else { 0 });
+        let _dest = rows.try_set(base +% 1, offset);
+        let _count = rows.try_set(base +% 2, count);
+        let _start = rows.try_set(base +% 3, start);
+        let _end = rows.try_set(base +% 4, c.pos);
+    }
+    used +% total
+}
+
+fn stamp(inout rows: Slice[u64], at: u64, r: Range) {
+    let _present = rows.try_set(at, if r.present { 1 } else { 0 });
+    let _initial = rows.try_set(at +% 1, r.initial);
+    let _ceiling = rows.try_set(at +% 2, r.ceiling);
+}
+
+// Caller publishes only the nonzero prefix returned, after engine validation.
+// Element segments precede data segments. Later writes may legally overlap.
+pub fn plan(in data: Slice[u8], pages: u64, slots: u64, inout rows: Slice[u64]) -> u64 {
+    if rows.len() < HEADER
+        || data.len() < 8
+        || data.len() > 8388608
+        || pages > MAX_PAGES
+        || slots > MAX_SLOTS
+        || data.try_read_u64_le(0).unwrap_or(0) != 0x000000016d736100
+    {
+        return 0;
+    }
+    let mut c = Cursor { pos: 8, end: data.len(), valid: true };
+    let mut memory = empty();
+    let mut table = empty();
+    let mut last = 0u64;
+    let mut funcs = 0u64;
+    let mut bodies = 0u64;
+    let mut used = 0u64;
+    let mut sections = 0u64;
+    while c.pos < data.len() {
+        sections = sections +% 1;
+        let id = next_byte(in data, inout c);
+        let size = leb(in data, inout c, false);
+        if !c.valid
+            || sections > 4096
+            || size > data.len() -% c.pos
+            || id > 11
+            || (id > 0 && id <= last)
+            || id == 8
+        {
+            return 0;
+        }
+        if id > 0 {
+            last = id;
+        }
+        c.end = c.pos +% size;
+        if id == 2 {
+            if leb(in data, inout c, false) != 0 {
+                return 0;
+            }
+        } else if id == 3 {
+            funcs = leb(in data, inout c, false);
+            if funcs > MAX_FUNCTIONS || funcs > c.end -% c.pos {
+                return 0;
+            }
+            for _ in 0..funcs {
+                let _type_index = leb(in data, inout c, false);
+            }
+        } else if id == 4 || id == 5 {
+            let grant = if id == 4 { slots } else { pages };
+            let range = match reserve(in data, inout c, id == 4, grant) {
+                Option::None => {
+                    return 0;
+                },
+                Option::Some(r) => r,
+            };
+            if id == 4 {
+                table = range;
+            } else {
+                memory = range;
+            }
+        } else if id == 9 {
+            used = initializers(in data, inout c, table, true, funcs, used, inout rows);
+        } else if id == 10 {
+            bodies = leb(in data, inout c, false);
+            if bodies != funcs {
+                return 0;
+            }
+            c.pos = c.end;
+        } else if id == 11 {
+            used = initializers(in data, inout c, memory, false, funcs, used, inout rows);
+        } else {
+            c.pos = c.end;
+        }
+        if !c.valid || c.pos != c.end {
+            return 0;
+        }
+        c.end = data.len();
+    }
+    if funcs != bodies {
+        return 0;
+    }
+    stamp(inout rows, 0, memory);
+    stamp(inout rows, 3, table);
+    let _func = rows.try_set(6, funcs);
+    let _count = rows.try_set(7, used);
+    let _section = rows.try_set(8, sections);
+    let _revision = rows.try_set(9, 1);
+    HEADER +% used *% STEP
+}

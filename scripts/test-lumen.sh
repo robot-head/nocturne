@@ -49,3 +49,6 @@ python3 scripts/test_lumen_agent.py
 check_impl_package lumen/crypto
 replay_package tests/webcrypto
 python3 scripts/test_lumen_crypto.py
+check_package lumen/sandbox
+replay_package tests/sandbox
+python3 scripts/test_wasm_plan.py
