@@ -3,10 +3,12 @@ use @nocturne/prism-endpoint::{
     DATA,
     FINISH,
     HITS,
+    MASK,
     OFFSETS,
     OPEN,
     READ,
     REJECT,
+    STREAM,
     TAG,
     accept,
     query,
@@ -113,6 +115,52 @@ fn full(width: u64) -> bool {
     accept(inout q, READ | at) == REJECT
 }
 
+fn stream() -> bool {
+    let mut q = query();
+    // aba / ababa. First hit in packet 1, second in packet 2.
+    if accept(inout q, STREAM | 0x503) != ACK
+        || accept(inout q, DATA | 0x62616261616261) != (MASK | 0x200007)
+        || accept(inout q, DATA | 0x61) != (MASK | 0x10008)
+        || accept(inout q, FINISH) != (HITS | 2)
+        || accept(inout q, FINISH) != REJECT
+        || accept(inout q, READ) != REJECT
+        || accept(inout q, STREAM | 0x100101) != REJECT
+        || accept(inout q, STREAM | 0x100000) != REJECT
+        || accept(inout q, STREAM | 0xa1) != REJECT
+        || accept(inout q, STREAM | 1) != ACK
+        || accept(inout q, DATA | 0x100) != REJECT
+        || accept(inout q, STREAM | 0x101) != ACK
+        || accept(inout q, FINISH) != REJECT
+        || accept(inout q, STREAM | 0x101) != ACK
+        || accept(inout q, DATA) != (MASK | 0x20002)
+        || accept(inout q, READ) != REJECT
+        || accept(inout q, STREAM | 1) != ACK
+        || accept(inout q, DATA) != (MASK | 1)
+        || accept(inout q, FINISH) != HITS
+        || accept(inout q, STREAM | 0x1000a0) != ACK
+    {
+        return false;
+    }
+    // The longest pattern and a full frame of NUL bytes. All 3937
+    // overlapping starts survive packet and 8-bit position boundaries.
+    let mut at = 0u64;
+    while at < 4256 {
+        let mut mask = 0u64;
+        for i in 0..7 {
+            if at < 4256 {
+                at = at +% 1;
+                if at >= 320 {
+                    mask = mask | (1u64 <<% i);
+                }
+            }
+        }
+        if accept(inout q, DATA) != (MASK | (mask <<% 16) | at) {
+            return false;
+        }
+    }
+    accept(inout q, FINISH) == (HITS | 3937)
+}
+
 fn main() -> u64 {
     if !small() {
         return 1;
@@ -122,6 +170,9 @@ fn main() -> u64 {
     }
     if !full(1) || !full(160) {
         return 3;
+    }
+    if !stream() {
+        return 4;
     }
     42
 }

@@ -1,6 +1,6 @@
 // One search per stream. Each packet fits the 63 data bits of a
 // capability endpoint. Neither party ever names memory in the other.
-use @nocturne/prism-literal::scan;
+use @nocturne/prism-literal::{advance, prepare, scan};
 
 pub const TAG: u64 = 0x8000000000000000;
 pub const KIND: u64 = 0x7f00000000000000;
@@ -11,11 +11,18 @@ pub const READ: u64 = 0x0400000000000000;
 pub const ACK: u64 = 0x0500000000000000;
 pub const HITS: u64 = 0x0600000000000000;
 pub const OFFSETS: u64 = 0x0700000000000000;
+// STREAM sends the pattern first. Each DATA reply carries the new
+// byte position and a seven-bit mask of match ends in this packet.
+pub const STREAM: u64 = 0x0800000000000000;
+pub const MASK: u64 = 0x0900000000000000;
 pub const REJECT: u64 = 0x7f00000000000000;
 
 pub struct Query {
     raw: [u8; 320],
     offsets: [u8; 160],
+    links: [u16; 160],
+    stream: bool,
+    prefix: u64,
     length: u64,
     width: u64,
     received: u64,
@@ -24,7 +31,18 @@ pub struct Query {
 }
 
 pub fn query() -> Query {
-    Query { raw: [0; 320], offsets: [0; 160], length: 0, width: 0, received: 0, count: 0, next: 0 }
+    Query {
+        raw: [0; 320],
+        offsets: [0; 160],
+        links: [0; 160],
+        stream: false,
+        prefix: 0,
+        length: 0,
+        width: 0,
+        received: 0,
+        count: 0,
+        next: 0,
+    }
 }
 
 fn release(inout q: Query, reply: u64) -> u64 {
@@ -34,6 +52,9 @@ fn release(inout q: Query, reply: u64) -> u64 {
     for i in 0..160 {
         store(inout q.offsets[0..160], i, 0);
     }
+    clear(inout q.links[0..160]);
+    q.prefix = 0;
+    q.stream = false;
     q.length = 0;
     q.width = 0;
     q.received = 0;
@@ -42,8 +63,51 @@ fn release(inout q: Query, reply: u64) -> u64 {
     reply
 }
 
+fn clear(inout links: Slice[u16]) {
+    for i in 0..links.len() {
+        let _ = links.try_set(i, 0);
+    }
+}
+
 fn store(inout dst: Slice[u8], index: u64, byte: u8) {
     let _ok = dst.try_set(index, byte);
+}
+
+// Only the pattern, KMP prefix links and current match length persist.
+// A run may span many packets. The text never enters q.raw.
+fn stream_word(inout q: Query, value: u64) -> u64 {
+    let stop = q.length +% q.width;
+    if q.width == 0 || q.received >= stop {
+        return release(inout q, REJECT);
+    }
+    let mut mask = 0u64;
+    let mut rest = value;
+    for i in 0..7 {
+        if q.received < stop {
+            let b = wrapping_u8(rest);
+            rest = rest >>% 8;
+            if q.received < q.width {
+                store(inout q.raw[0..320], q.received, b);
+                if q.received +% 1 == q.width {
+                    prepare(in q.raw[0..q.width], inout q.links[0..160]);
+                }
+            } else {
+                let n = advance(in q.raw[0..q.width], in q.links[0..160], q.prefix, b);
+                if n == q.width {
+                    q.count = q.count +% 1;
+                    mask = mask | (1u64 <<% i);
+                    q.prefix = widen_u64(q.links[0..160].try_get(n -% 1).unwrap_or(0));
+                } else {
+                    q.prefix = n;
+                }
+            }
+            q.received = q.received +% 1;
+        }
+    }
+    if rest != 0 {
+        return release(inout q, REJECT);
+    }
+    MASK | (mask <<% 16) | q.received
 }
 
 fn collect(inout q: Query, value: u64) -> u64 {
@@ -108,16 +172,27 @@ pub fn accept(inout q: Query, request: u64) -> u64 {
     if request >= TAG {
         return release(inout q, REJECT);
     }
-    if op == OPEN {
+    if op == OPEN || op == STREAM {
         let n = value >>% 8;
         let m = value & 255;
         let _cleared = release(inout q, 0);
-        if n > 160 || m == 0 || m > 160 {
+        if n > 4096 || (op == OPEN && n > 160) || m == 0 || m > 160 {
             return REJECT;
         }
+        q.stream = op == STREAM;
         q.length = n;
         q.width = m;
         return ACK;
+    }
+    if q.stream {
+        if op == DATA {
+            return stream_word(inout q, value);
+        }
+        if request == FINISH && q.received == q.length +% q.width {
+            let result = HITS | q.count;
+            return release(inout q, result);
+        }
+        return release(inout q, REJECT);
     }
     if op == DATA {
         return collect(inout q, value);
