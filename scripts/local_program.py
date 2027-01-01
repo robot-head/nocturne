@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import tomllib
 
-from local_library import _compiler_digest, _identity
+from local_library import _compiler_digest, _identity, assets
 from rv64 import ROOT, VESPER
 
 
@@ -24,6 +24,7 @@ def sources(package):
         doc = tomllib.loads(manifest.read_text())
         yield manifest
         yield from sorted((path/"src").rglob("*.ves"))
+        yield from assets(path)
         for envelope in doc.get("vsys", {}).values():
             yield path/envelope["path"]
         for requirement in doc.get("dependencies", {}).values():

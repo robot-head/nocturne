@@ -28,6 +28,11 @@ def _identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def assets(base):
+    """Additional inputs to include_str and include_bytes in Loom packages."""
+    return sorted(item for item in (base/"data").rglob("*") if item.is_file())
+
+
 def load(package, name, exports, dependencies=()):
     compiler = shutil.which(VESPER)
     if compiler is None:
@@ -38,7 +43,7 @@ def load(package, name, exports, dependencies=()):
     for path in (package, *dependencies):
         base = ROOT / path
         inputs.extend([base / "Loom.toml", *sorted((base / "src").rglob("*.ves")),
-                       *sorted((base / "src").rglob("*.vsys"))])
+                       *sorted((base / "src").rglob("*.vsys")), *assets(base)])
     key = hashlib.sha256(json.dumps([name, exports, platform.machine(), platform.system(),
                                      os.environ.get("CC", "cc")], sort_keys=True).encode())
     # Every bridge depends on the same large executable. Reuse its hash
