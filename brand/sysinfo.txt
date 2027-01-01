@@ -1,0 +1,13 @@
+          ...::::   ::::...            matt@nocturne-pod0
+       .::                 ::.         ==================
+     .::    @@@@########     ::.       OS:       Nocturne 0.1.0 (Modal Framekernel)
+   .::    @@@###     ^    #    ::.     ISA:      RV64-RVA23 | AArch64-v9.4 | x86_64-FRED
+  .::   @@@##       /|\         ::.    Nucleus:  6.8 KLoC (0 @trusted outside ArchHal)
+  .:   @@@##     <-=(*)=->       :.    Proofs:   Logos42 (0 sorryAx) + Sundance QF_UFBV
+       @@@##        \|/                Shell:    vesh + conduit (@choreography session)
+  .:   @@@##         v           :.    CoreCLI:  Prism 24-tool AoSoA SIMD (Isa[P])
+  .::---@@@##-------------------::.    Packages: Astral BLAKE3 (148 .vpkg, FaultPolicy)
+   .::====@@@###==========#====::.     Desktop:  VesperGlass 120 Hz (Vello GPU + X-Ray)
+     .::----@@@@########-----::.       Browser:  Lumen (Origin Capsule + Unute Wasm)
+       .::                 ::.         IDE:      Atelier / Folio (SumTree + Hole[T])
+          ...::::   ::::...            Wallet:   [cwd:rw | net:broker | cxl:pod0-ok]

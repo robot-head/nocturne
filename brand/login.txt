@@ -1,0 +1,5 @@
+    .::   ::.
+  .: @@### ^ :.    Nocturne 0.1.0 [Logos42: verified]
+  : @@# <-(*)->:   vesh @ pod0  •  wallet [cwd:rw | net:broker]
+  .:=@@###=v=:.
+    '::   ::'

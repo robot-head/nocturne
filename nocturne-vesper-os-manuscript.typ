@@ -12,6 +12,7 @@
 #let header-fill = luma(95%)
 
 #set document(
+  date: none,
   title: "Nocturne: A Certificate-Checked Modal Framekernel in Vesper",
   author: ("Nocturne Architecture Group",),
   keywords: (
@@ -55,6 +56,7 @@
   fill: ink,
 )
 
+#show raw.where(block: true): set par(leading: 0.53em)
 #show raw.where(block: true): it => block(
   width: 100%,
   fill: surface,
@@ -65,13 +67,13 @@
   it,
 )
 
-#show raw.where(block: false): it => box(
+#show raw.where(block: false): it => if it.lang == "conduit" { it } else { box(
   fill: luma(96%),
   inset: (x: 2.5pt, y: 0pt),
   outset: (y: 1.5pt),
   radius: 1.5pt,
   it,
-)
+) }
 
 // Heading hierarchy
 #show heading.where(level: 1): it => {
@@ -105,6 +107,63 @@
     text(size: 11.5pt, weight: "bold", fill: ink, it.body),
   )
 }
+
+// Nocturne emblem. Drawn entirely with built-in Typst primitives on a
+// 128-unit square. No image or font resources are used by the mark.
+#let nocturne-emblem(size: 72pt) = {
+  let u = size / 128
+  let night = rgb("#111821")
+  let teal = rgb("#00768b")
+  let cyan = rgb("#40d7dc")
+  let frost = rgb("#eaf0f6")
+  let disc(x, r, color, outline: none) = place(
+    top + left,
+    dx: (x - r) * u,
+    dy: (64 - r) * u,
+    circle(radius: r * u, fill: color, stroke: outline),
+  )
+  let ray(a, b, c, d, color, width) = place(
+    top + left,
+    line(start: (a * u, b * u), end: (c * u, d * u), stroke: width * u + color),
+  )
+  let star(x, y, r, color) = {
+    let t = r * u
+    let at(a, b) = (a * t, b * t)
+    place(top + left, dx: (x - r) * u, dy: (y - r) * u, curve(
+      fill: color, stroke: none,
+      curve.move(at(1, 0)),
+      curve.cubic(at(1.21, 0.79), at(1.21, 0.79), at(2, 1)),
+      curve.cubic(at(1.21, 1.21), at(1.21, 1.21), at(1, 2)),
+      curve.cubic(at(0.79, 1.21), at(0.79, 1.21), at(0, 1)),
+      curve.cubic(at(0.79, 0.79), at(0.79, 0.79), at(1, 0)),
+    ))
+  }
+  box(width: size, height: size, fill: night, radius: 9 * u, clip: true, {
+    // Paired capability tracks, cardinal notches and quadrant breaks.
+    disc(64, 58, none, outline: 1.32 * u + cyan)
+    disc(64, 53.35, none, outline: 1.3 * u + frost)
+    ray(64, 0, 64, 128, night, 4.5)
+    ray(0, 64, 128, 64, night, 4.5)
+    ray(0, 0, 128, 128, night, 4.5)
+    ray(0, 128, 128, 0, night, 4.5)
+    for x in (61.1, 66.9) {
+      ray(x, 5.5, x, 8.4, cyan, 1.3)
+      ray(x, 119.6, x, 122.5, cyan, 1.3)
+      ray(5.5, x, 8.4, x, cyan, 1.3)
+      ray(119.6, x, 122.5, x, cyan, 1.3)
+    }
+    // The Nucleus, memory envelope, Strata and Vesper.
+    disc(64, 40, teal)
+    disc(69, 35, frost)
+    disc(73.5, 30.5, night)
+    ray(8, 76.3, 120, 76.3, teal, 1.3)
+    ray(9, 81.6, 119, 81.6, cyan, 1.3)
+    ray(11.5, 86.9, 116.5, 86.9, teal, 1.3)
+    star(73.7, 64, 20.9, cyan)
+    star(73.7, 64, 8.2, frost)
+  })
+}
+// End Nocturne emblem.
 
 // Manuscript helper components
 #let chapter-deck(body) = block(
@@ -238,6 +297,18 @@
   "servo26": 75,
   "ladybird26": 76,
   "agenticsok26": 77,
+  "capsicum10": 78,
+  "plan9_95": 79,
+  "incbidir25": 80,
+  "chatlsp24": 81,
+  "hazel24": 82,
+  "lean4_21": 83,
+  "vsguard26": 84,
+  "adapton14": 85,
+  "rr17": 86,
+  "intelfred26": 87,
+  "nanozone26": 88,
+  "ara26": 89,
 )
 
 #let cref(..keys) = {
@@ -273,6 +344,8 @@
   below: 8pt,
   {
     set text(size: 8.5pt)
+    set par(justify: false)
+    show raw: set text(size: 7.35pt)
     table(
       columns: cols,
       align: align-spec,
@@ -288,25 +361,34 @@
 // Title Page & Specification Frontmatter
 // ============================================================================
 
-#v(14mm)
+#v(2mm)
 #block(
   width: 100%,
   {
-    text(
-      font: "DejaVu Sans Mono",
-      size: 8.5pt,
-      weight: "bold",
-      fill: accent,
-      "VESPER SYSTEMS ARCHITECTURE MONOGRAPH  •  EDITION DECEMBER 2026",
+    grid(
+      columns: (65pt, 1fr),
+      column-gutter: 14pt,
+      align: horizon + left,
+      nocturne-emblem(size: 65pt),
+      {
+        set par(justify: false, leading: 0.42em)
+        text(
+          font: "DejaVu Sans Mono",
+          size: 8pt,
+          weight: "bold",
+          fill: accent,
+          "VESPER SYSTEMS ARCHITECTURE MONOGRAPH  •  EDITION DECEMBER 2026",
+        )
+        v(6pt)
+        text(
+          size: 20pt,
+          weight: "bold",
+          fill: ink,
+          "Nocturne: A Certificate-Checked Modal Framekernel in Vesper",
+        )
+      },
     )
-    v(8pt)
-    text(
-      size: 24pt,
-      weight: "bold",
-      fill: ink,
-      "Nocturne: A Certificate-Checked Modal Framekernel in Vesper",
-    )
-    v(8pt)
+    v(9pt)
     text(
       size: 12.5pt,
       style: "italic",
@@ -329,11 +411,13 @@
     text(weight: "bold", size: 9.8pt, fill: accent, "Abstract")
     v(4pt)
     {
-      set par(leading: 0.56em)
+      set text(size: 9.5pt)
+      set par(leading: 0.47em)
+      show raw: set text(size: 7.6pt)
       [
         Recent operating systems research has demonstrated that memory-safe systems languages can shrink a kernel's trusted computing base without sacrificing monolithic system-call performance—exemplified by the framekernel architecture of Asterinas #cref("asterinas25")—while formally verified microkernels such as seL4 #cref("sel4_09", "proofcraft26") and Verus-verified systems such as VeriSMo #cref("verismo24") and Atmosphere #cref("atmosphere25") establish machine-checked functional correctness. Yet five structural tensions persist across contemporary designs: (1) affine drop semantics permit resource leaks (`mem::forget`) that break guard-based interrupt, lock, and DMA invariants; (2) shared references cannot distinguish CPU-private memory from volatile MMIO, DMA, and CXL-coherent lines without pervasive untyped copying; (3) split-phase asynchronous I/O and `io_uring`-style shared completion rings introduce use-after-free windows across submission and reaping; (4) kernel extension frameworks face a sharp language-verifier gap between brittle static bytecode verifiers and ad-hoc runtime sandboxes #cref("rex25", "kflex24", "polymorph26"); and (5) SMT-coupled kernel proofs suffer severe quantifier instability and toolchain version rot #cref("cazamariposas26").
 
-        This manuscript presents the architecture and formal design of *Nocturne*, an operating system engineered from first principles in *Vesper* #cref("vesper26") to exercise the entirety of Vesper's type, effect, layout, region, choreography, and proof-certificate ecosystem. Nocturne introduces the *Certificate-Checked Modal Framekernel (CCMF)*: a minimal freestanding *Nucleus* (`@nocturne/nucleus`, omitting ambient `Alloc` under `capability_ceiling`) paired with zero-`@trusted` *Strata Services* (`@nocturne/services`). Four-axis modal ownership (`ModeVec`: `linear`, `pinned`, `contended`, `lifo`) statically enforces non-forgettable capabilities, LIFO interrupt guards, and volatile refinement stripping (`[M-ContendStrip]`). Hardware translation follows EMT #cref("emt25") via Vesper traits, lexically scoped named `model`s, and representation-hiding `quotient` types, backed by `@fip` functional-in-place destination `Hole[T]` updates and `@vesper/strata` scoped regions with LIFO `Watermark` rollback. Subsystems expose graded lexical effect policies (`Fuel`, `Stack`, `EscrowMem`, `ConstTime`, `Pulse`, `@realtime`, `DetFloat` with shaped `Tensor`/`KvCachePool` online policy scorers) alongside a verified `@vesper/ebpf` compatibility target. Asynchronous DMA and Oxbow-style split-journal storage #cref("oxbow26", "copier25") rely on *continuation fission* (`escrow`, `IoReap`, `k.resume` vs. `k.reap`) and stackless generators, foreign C drivers run inside Omniglot-style `.vsys` PMP/MPK envelopes #cref("omniglot25"), intra- and inter-node CXL pods adopt StarfishOS state partitioning #cref("starfishos26") via `Capsule[T]` and `@vesper/chorus` multiparty session choreographies, and all Nucleus invariants replay deterministically through `@vesper/sundance` QF_UFBV receipts, logical clocks (`Later[k, T]`), Lean 4 `HandlerCPS` extraction, Logos (`logos42`) axiom auditing, and verified RV64 machine-trace correspondence. Above the kernel, Nocturne extends these exact guarantees across three cohesive user-space pillars: *Vesh* (`@nocturne/vesh`), a Shill- and SaSh/Try/hS/RT-inspired capability-safe, zero-copy streaming, and speculative parallel shell #cref("shill14", "try26", "hs26", "rt26", "sash26"); *Astral* (`@nocturne/astral`), a purely functional BLAKE3 content-addressed and Keel-hardened proof-carrying system package manager with `bpf_fault`/FlacIO lazy fault-time relocation #cref("nixos10", "pkgcalc26", "nodeshield25", "keel26", "flacio25"); *VesperGlass* (`@nocturne/vesperglass`), a Nitpicker/Flatland-scale minimal-TCB choreographed desktop combining GPU-resident Vello prefix-sum compute rendering, space-leak-free modal `Later[k, T]` Xilem reactive views, and Lean-verified convergent Eg-walker/Fugue CRDT workspace state #cref("nitpicker05", "vello26", "xilem26", "rizzo26", "egwalker25", "crdtlean26"); and *Lumen* (`@nocturne/lumen`), a capability-compartmentalized web browser eliminating same-site process-reuse weaknesses, `wasm2c` sandbox escapes, and agentic SSRF exfiltration through per-origin `Capsule[T]` domains, `@fip`/`Pulse` parallel layout, Unute-style Logos-audited Wasm codec sandboxes, and direct VesperGlass Vello pass-through #cref("samesite26", "unute26", "servo26", "agenticsok26").
+        This manuscript presents the architecture and formal design of *Nocturne*, an operating system engineered from first principles in *Vesper* #cref("vesper26") to exercise the entirety of Vesper's type, effect, layout, region, choreography, and proof-certificate ecosystem. Nocturne introduces the *Certificate-Checked Modal Framekernel (CCMF)*: a minimal freestanding *Nucleus* (`@nocturne/nucleus`, omitting ambient `Alloc` under `capability_ceiling`) paired with zero-`@trusted` *Strata Services* (`@nocturne/services`). Four-axis modal ownership (`ModeVec`: `linear`, `pinned`, `contended`, `lifo`) statically enforces non-forgettable capabilities, LIFO interrupt guards, and volatile refinement stripping (`[M-ContendStrip]`). Hardware translation follows EMT #cref("emt25") via Vesper traits, lexically scoped named `model`s, and representation-hiding `quotient` types, backed by `@fip` functional-in-place destination `Hole[T]` updates and `@vesper/strata` scoped regions with LIFO `Watermark` rollback. Subsystems expose graded lexical effect policies (`Fuel`, `Stack`, `EscrowMem`, `ConstTime`, `Pulse`, `@realtime`, `DetFloat` with shaped `Tensor`/`KvCachePool` online policy scorers) alongside a verified `@vesper/ebpf` compatibility target. Asynchronous DMA and Oxbow-style split-journal storage #cref("oxbow26", "copier25") rely on *continuation fission* (`escrow`, `IoReap`, `k.resume` vs. `k.reap`) and stackless generators, foreign C drivers run inside Omniglot-style `.vsys` PMP/MPK envelopes #cref("omniglot25"), intra- and inter-node CXL pods adopt StarfishOS state partitioning #cref("starfishos26") via `Capsule[T]` and `@vesper/chorus` multiparty session choreographies, and all Nucleus invariants replay deterministically through `@vesper/sundance` QF_UFBV receipts, logical clocks (`Later[k, T]`), Lean 4 `HandlerCPS` extraction, Logos (`logos42`) axiom auditing, PROVERS-style architecture-split proofs across `RV64`, `AArch64` (`FEAT_POE`/Armv9), and `x86_64` (`FRED`/`CET`/`MPK`) #cref("proofcraft26", "intelfred26", "nanozone26", "ara26"), and machine-image verification. Above the kernel, Nocturne extends these exact guarantees across a complete user-space environment: *Vesh* (`@nocturne/vesh`) and *Prism* (`@nocturne/prism`), a Shill/Capsicum- and SaSh/Try/hS/RT-inspired capability-safe shell, out-of-band Chorus `Conduit` terminal protocol, and columnar SIMD coreutils suite #cref("shill14", "capsicum10", "plan9_95", "try26", "hs26", "rt26", "sash26"); *Astral* (`@nocturne/astral`), a purely functional BLAKE3 content-addressed and Keel-hardened proof-carrying system package manager with `bpf_fault`/FlacIO lazy fault-time relocation #cref("nixos10", "pkgcalc26", "nodeshield25", "keel26", "flacio25"); *VesperGlass* (`@nocturne/vesperglass`), a Nitpicker/Flatland-scale minimal-TCB choreographed desktop combining GPU-resident Vello prefix-sum compute rendering, space-leak-free modal `Later[k, T]` Xilem reactive views, and Lean-verified convergent Eg-walker/Fugue CRDT workspace state #cref("nitpicker05", "vello26", "xilem26", "rizzo26", "egwalker25", "crdtlean26"); *Lumen* (`@nocturne/lumen`), a capability-compartmentalized web browser eliminating same-site process-reuse weaknesses, `wasm2c` sandbox escapes, and agentic SSRF exfiltration through per-origin `Capsule[T]` domains, `@fip`/`Pulse` parallel layout, Unute-style Logos-audited Wasm codec sandboxes, and direct VesperGlass Vello pass-through #cref("samesite26", "unute26", "servo26", "agenticsok26"); and *Atelier* (`@nocturne/atelier`), an integrated live editor (*Folio*), interactive Sundance/Lean 4 proof infoview (*Lense*), and deterministic record-replay development environment (*Chronicle*) synthesizing `@fip` CRDT `SumTree` ropes, Hazel/OOPSLA '25 order-maintenance incremental bidirectional typing over `Hole[T]`, `ChatLSP` static hole contextualization, zero-authority Wasm plugin sandboxes, and effect-boundary time-travel debugging #cref("incbidir25", "chatlsp24", "lean4_21", "vsguard26", "rr17").
       ]
     }
   },
@@ -346,12 +430,12 @@
   (left, left),
   [*Manuscript Property*], [*Specification Details*],
   [Target Language & Toolchain], [Vesper (29 Nov / Dec 2026 Specification), Loom package manager, Stage-2 native verified driver #cref("vesper26")],
-  [Verification Pipeline], [`@vesper/sundance` QF_UFBV + `@vesper/rewrite-cert` v2 + Lean 4.35 (`HandlerCPS` `$fuel`) + Logos (`logos42`) + RV64 image replay],
-  [Target Hardware Profiles], [RISC-V RV64GC/Sv48 + Rvv1 (primary verified image); x86-64/Avx512 (MPK); AArch64/Sve2; CXL 2.0/3.0 & RoCEv2 pods],
+  [Verification Pipeline], [`@vesper/sundance` QF_UFBV + `@vesper/rewrite-cert` v2 + PROVERS-split Lean 4.35 (`HandlerCPS` `$fuel`) + Logos (`logos42`) + per-ISA RV64/AArch64/x86_64 binary audit],
+  [Target Hardware Profiles], [First-class Tri-ISA Parity: RISC-V `RV64`/`RVA23` (`Sv48`/`Sv57`, `ePMP`, `Rvv1`); Arm `AArch64` (`Armv8.9/v9.4`, `LPA2`, `FEAT_POE` `POR_EL0`, `PAC`/`BTI`/`GCS`, `SMMUv3`, `Sve2`); `x86_64` (`PML4`/`PML5`, `FRED`, `CET`, `APX`, `MPK` `PKRU`, `VT-d`/`AMD-Vi`, `Avx512`); CXL 2.0/3.0 & RoCEv2],
   [Typesetting Reproducibility], [Native Typst 0.15.1 (`typst compile --ignore-system-fonts`), bundled Libertinus Serif, DejaVu Sans Mono, New CM Math],
 )
 
-#pagebreak()
+#v(6mm)
 
 #block(
   below: 10pt,
@@ -445,17 +529,19 @@ Analyzing Table 1 reveals that modern OS bugs and verification bottlenecks clust
 
 === 1.3 Architectural Overview: The Certificate-Checked Modal Framekernel <ch-1-3>
 
-Nocturne organizes the operating system into nine concentric, capability-bounded Loom packages governed by explicit `Loom.toml` `capability_ceiling` declarations, extending static modal ownership seamlessly from Ring-0/M-mode traps up to interactive user-space shells, deployments, and graphical workspaces:
+Nocturne organizes the operating system into eleven concentric, capability-bounded Loom packages governed by explicit `Loom.toml` `capability_ceiling` declarations, extending static modal ownership seamlessly from Ring-0/M-mode traps up to interactive user-space shells, deployments, and graphical workspaces:
 
-- *Layer 0 — The Modal Nucleus (`@nocturne/nucleus`)*: A ~6.8 KLoC freestanding framekernel substrate compiled with `@deny(ambient_alloc, trusted_code)` and a `capability_ceiling` omitting `Alloc` (`E0700`). The Nucleus encapsulates trap entry/exit (`UserContext`), physical frame minting (`PhysFrame4K`), capability derivation trees (`@fip` `CdtNode`), the polymorphic 15-operation `MmuEngine` trait and `CanonicalVSpace` quotient, IOMMU/PMP/MPK domain controllers, `@vesper/silicon` IRQ routing, and continuation-fission DMA escrow queues. Every Nucleus module carries Lean 4 + Logos certificates down to relocated RV64 text.
+- *Layer 0 — The Modal Nucleus (`@nocturne/nucleus`)*: A ~6.8 KLoC freestanding framekernel substrate compiled with `@deny(ambient_alloc, trusted_code)` and a `capability_ceiling` omitting `Alloc` (`E0700`). The Nucleus encapsulates trap entry/exit (`UserContext`), physical frame minting (`PhysFrame4K`), capability derivation trees (`@fip` `CdtNode`), the polymorphic 15-operation `MmuEngine` trait and `CanonicalVSpace` quotient, IOMMU/PMP/MPK domain controllers, `@vesper/silicon` IRQ routing, and continuation-fission DMA escrow queues. Following seL4's 2026 PROVERS architecture split #cref("proofcraft26"), 88% of the Nucleus is ISA-generic over `trait ArchHal`, instantiated by verified `@vesper/pact` models for `RV64` (`RVA23`/`Sv48`), `AArch64` (`Armv9.4`/`LPA2`/`FEAT_POE`), and `x86_64` (`FRED`/`PML5`/`CET`/`MPK`).
 - *Layer 1 — Strata Kernel Services (`@nocturne/services`)*: Memory allocators (`@vesper/strata` scoped regions, `TiledSeq` frame metadata, Schorr-Waite `lazy` reclaim lists), virtual memory managers, the *Oxbow*-style coordinated virtual file system (`@nocturne/oxbow-fs`), the asynchronous *Copier* DMA offload service, and intra-node `Capsule[T]` IPC brokers—written in 100% safe Vesper with *zero* `@trusted` annotations.
 - *Layer 2 — Graded Policy Grafts & Neural Tuners (`@nocturne/grafts`)*: Pluggable lexical effect handlers for scheduling (`SchedPolicy`), page-cache eviction (`CacheEvict`), and custom page-fault handling (`FaultPolicy`), statically bounded by `Fuel`, `Stack`, `Pulse`, and `@realtime` grades, paired with deterministic `DetFloat` + `Tensor`/`KvCachePool` online policy scorers and `@vesper/ebpf` XDP/ringbuf filters.
 - *Layer 3 — Silicon & Omniglot Foreign Driver Envelopes (`@nocturne/drivers`)*: Native zero-copy `@svd_pac` + `wire struct` NVMe/VirtIO/NIC drivers alongside legacy unmodified C drivers sandboxed in hardware PMP/MPK domains via `.vsys` v2 `extern resource` and `extern mapping` contracts.
 - *Layer 4 — Chorus CXL / RoCEv2 Pod Plane (`@nocturne/chorus-pod`)*: *StarfishOS*-inspired single-system-image coordination across multi-host CXL/RDMA pods using `@choreography` multiparty protocols projected into linear `Session[Proto]` endpoints with Type-2 Memory Window timeout quarantine.
 - *Layer 5 — Astral Proof-Carrying System & Package Manager (`@nocturne/astral`)*: Purely functional BLAKE3 Merkle `.vpkg` store unifying Nix/Guix content-addressed generations #cref("nixos10", "guix23"), Lean-formalized dependency resolution #cref("pkgcalc26"), `Loom.toml` Capability-BOM enforcement #cref("nodeshield25"), Keel-inspired `logos42` install-time proof-certificate verification #cref("keel26"), and `FaultPolicy` + FlacIO collective lazy page materialization #cref("bpf_fault26", "flacio25").
-- *Layer 6 — Vesh Capability-Typed Speculative Dataflow Shell (`@nocturne/vesh`)*: Hygienic `sugar` command language eliminating POSIX expansion bugs #cref("smoosh20", "sash26") and ambient path authority #cref("shill14"), streaming typed zero-copy `wire struct` records across stackless `gen fn` pipelines (with *RT* regular-type adapters for legacy byte tools #cref("rt26")), transactional *Try*-style semisolates via Strata `Watermark` + Oxbow CoW snapshots #cref("try26"), and *hS* / *PaSh* / *Fractal* speculative & distributed dataflow execution #cref("pashjit22", "hs26", "fractal26").
+- *Layer 6 — Vesh Shell & Conduit Terminal Protocol (`@nocturne/vesh`, `@nocturne/conduit`)*: Formal EBNF command language compiled via hygienic `sugar` (zero word-splitting #cref("smoosh20", "sash26") and zero ambient authority #cref("shill14")), out-of-band `@choreography` `Conduit` terminal sessions eliminating ANSI/PTY escape-injection exploits #cref("plan9_95"), linear `JobHandle` lifecycle control with continuation-fission cancellation, transactional *Try*-style semisolates #cref("try26"), and *hS* / *PaSh* / *Fractal* speculative & distributed dataflow execution #cref("pashjit22", "hs26", "fractal26").
+- *Layer 6b — Prism Capability Coreutils & System CLI Suite (`@nocturne/prism`)*: Twenty-four Capsicum-by-construction (`capability_ceiling`) system utilities #cref("capsicum10") unified under `trait CliTool`, streaming 16-lane `tiled(16)` AoSoA relational batches (`vrel`), `Isa[P]` SIMD regex/substring scans (`vscan`), `@fip` model-branded external sorts (`vsort`), zero-copy `wire struct` decoders (`vwire`), `ConstTime` post-quantum keyrings (`vault`), and sub-100 ns linear `Trace`/ringbuf observability (`trace-span`, eliminating `ptrace` distortion #cref("uringscope26")).
 - *Layer 7 — VesperGlass Choreographed Compute Desktop (`@nocturne/vesperglass`)*: Nitpicker/Flatland minimal-TCB 2D layer compositor #cref("nitpicker05", "flatland26") with `ConstTime @== 1` X-ray trusted-path overlays #cref("qubesgui26"), `@choreography` + continuation-fission `escrow` VBlank DMA-BUF swapchains, GPU-resident *Vello* prefix-sum compute tiling #cref("vello26", "cage26"), *Xilem* + modal `Later[k, T]` space-leak-free reactive UI views #cref("xilem26", "rizzo26"), and `quotient`-backed *Eg-walker* / *Fugue* local-first CRDT workspaces #cref("egwalker25", "fugue25", "crdtlean26").
 - *Layer 8 — Lumen Capability-Compartmentalized Web Browser (`@nocturne/lumen`)*: Strict per-origin and per-iframe `Capsule[T]` + Flatland `ViewCap` isolation closing same-site process-reuse weaknesses #cref("siteiso19", "samesite26"), `SlotArena` + `@fip` DOM/layout reflow with `Pulse` + `Isa[P]` SIMD style cascades streaming directly into VesperGlass *Vello* queues #cref("servo26", "vello26"), *Unute*-inspired Logos-verified Wasm/codec `.vsys` compartments #cref("rlbox20", "unute26"), `@choreography`-gated `NetworkBroker` (`ML-KEM`/`ML-DSA`), and contextual capability guards against agentic prompt-injection exfiltration #cref("ladybird26", "agenticsok26").
+- *Layer 9 — Atelier Editor & Verified Development Environment (`@nocturne/atelier`)*: 120 Hz GPU-rendered *Folio* code editor over `@fip` + *Eg-walker* `SumTree` ropes, *Hazel*-style total marked-AST incremental bidirectional typing via order maintenance #cref("incbidir25", "hazel24"), `ChatLSP` static `Hole[T]`-contextualized local `KvCachePool` synthesis #cref("chatlsp24"), live *Lean 4* / *Sundance* / *Logos* proof & RV64 disassembly infoview #cref("lean4_21"), zero-authority Wasm plugin CBOM sandboxes closing IDE extension attacks #cref("vsguard26"), and *rr*-inspired deterministic lexical-effect time-travel debugging #cref("rr17").
 
 #arch-invariant(
   "INV-CCMF",
@@ -474,7 +560,7 @@ To guarantee complete, idiomatic coverage of the Vesper language and toolchain w
   [Scalars, Regimes & Conversions],
   [`u8..u128`, `i8..i128`, `f32/f64`, `+`/`+|`/`+%`, `:>`, `as?`/`as|`/`as%`, `mul_wide`, `trailing_zeros_u64`, `fdlibm`, `Str`/`String`/raw literals],
   [TSC nanosecond clock scaling, $O(1)$ bitmap frame scan, online `Polymorph` tuner, kernel trace formatting],
-  [Sundance range elision; zero silent wraparound (`Fail[ArithOverflow]`)],
+  [Sundance range elision; zero silent wraparound#linebreak() (`Fail[ArithOverflow]`)],
 
   [4-Axis `ModeVec` & Passing Modes],
   [`copy|affine|linear` + `portable|pinned` + `uncontended|contended` + `unordered|lifo`; `[K-Adt]`; `in`/`inout`/`sink`/`out`; `swap`/`replace`; `ghost` (`@0`)],
@@ -521,15 +607,30 @@ To guarantee complete, idiomatic coverage of the Vesper language and toolchain w
   [Omniglot PMP/MPK foreign C drivers, zero-copy VirtIO/NVMe/PTE wire framing, bare-metal ISRs, tenant XDP filters, StarfishOS CXL pod SSI],
   [`E0767`/`E0828` wire padding check, linear BPF slot submit, BLAKE3 lock audit],
 
-  [User-Space Synthesis: Shell, Pkg & Desktop],
-  [`sugar` pipe DSL + `DirCap` + `gen fn` + `Watermark` (`Vesh`); `Loom.toml` CBOM + `logos42` PCC + `FaultPolicy` (`Astral`); `@fip` scene DAG + `escrow` VBlank + `Later[k, UiSig]` + `quotient` CRDT (`VesperGlass`)],
-  [Speculative capability shell (`@nocturne/vesh`), functional proof-carrying system manager (`@nocturne/astral`), 120 Hz secure compute desktop (`@nocturne/vesperglass`)],
-  [`E0320` stream safety, `E0700` CBOM ceiling, `E1594` 8.33 ms frame budget, `E1598` modal FRP & CRDT congruence],
+  [Shell, Conduit PTY & Prism Coreutils],
+  [`sugar` EBNF pipe DSL + `DirCap` wallets + `JobHandle` fission + `Conduit` `@choreography` (`Vesh`); `trait CliTool` + `tiled(16)` `Isa[P]` `vrel`/`vscan` + `@fip` `model` `vsort` + linear `Trace` (`Prism`)],
+  [Capability dataflow shell (`@nocturne/vesh`), structured terminal multiplexer (`@nocturne/conduit`), 24-tool SIMD coreutils (`@nocturne/prism`)],
+  [`E0302` zombie-free jobs, `E0320` stream safety, `E0700` Capsicum per-tool ceiling, `E1594` `ConstTime` `vault`],
+
+  [Package Manager & Compute Desktop],
+  [`Loom.toml` CBOM + `logos42` PCC + `FaultPolicy` (`Astral`); `@fip` scene DAG + `escrow` VBlank + `Later[k, UiSig]` + `quotient` CRDT (`VesperGlass`)],
+  [Functional proof-carrying system manager (`@nocturne/astral`), 120 Hz secure compute desktop (`@nocturne/vesperglass`)],
+  [`E0700` CBOM ceiling, `E1594` 8.33 ms frame budget, `E1598` modal FRP & CRDT congruence],
 
   [Capability Web Browser (`Lumen`)],
   [Per-origin `Capsule[T]` + `SlotArena` DOM + `@fip` reflow + `Pulse`/`Isa[P]` style cascade + Logos-verified Wasm/`.vsys` codecs + `@choreography` CORS broker + `ContextualActionGrant`],
   [Dual-tier native Vesper + sandboxed Servo-compatibility browser (`@nocturne/lumen`) composited directly via VesperGlass Vello],
   [`E0700` zero renderer `NetEmit`, `E1594` `ConstTime` WebCrypto & `Fuel` Wasm meter, non-vacuous `logos42` sandbox proof],
+
+  [Editor & Verified IDE (`Atelier` / `Folio`)],
+  [`@fip` `SumTree` CRDT rope + `quotient` interface early-cutoff + `Hole[T]` marked-AST typing + `KvCachePool`/`DetFloat` `ChatLSP` + `logos42` infoview + `AppendBuffer` replay],
+  [120 Hz Vello code editor (`Folio`), live proof/grade inspector (`Lense`), time-travel debugger (`Chronicle`), zero-authority Wasm plugin host],
+  [Zero meaningless editor states, `E0700` zero-ambient IDE extensions, `<2%` deterministic effect-replay overhead],
+
+  [Tri-ISA HAL (`RV64`, `AArch64`, `x86_64`)],
+  [`trait ArchHal` + `model` (`Rv64Rva23Hal`, `AArch64Armv9Hal`, `X86_64FredHal`), `Isa::supported[Avx512|Sve2|Rvv1]()`, `wire struct` trap frames, `Atomic` `MemoryOrder`],
+  [Unified trap/CFI (`sret` / `PAC+BTI+GCS` / `FRED+CET`), MMU (`Sv48` / `LPA2` / `PML5`), sandbox (`ePMP` / `POR_EL0` / `PKRU`), and IOMMU (`SMMUv3` / `VT-d`)],
+  [57%-style proof deduplication; `Astral` load-time `msr POR_EL0` & `WRPKRU` gadget rejection],
 )
 
 // ============================================================================
@@ -1007,18 +1108,243 @@ pub enum ReclaimSpine {
 }
 ```
 
+== 4. Tri-Architecture Nucleus: RV64, AArch64, and x86_64 <ch-4>
+#chapter-deck[Achieving first-class hardware and verification parity across RISC-V RVA23, Armv8.9/v9.4 AArch64, and modern x86_64 via PROVERS-style Pact HAL models, FEAT_POE/MPK/ePMP sandboxes, Intel FRED/Arm PAC+GCS control-flow integrity, and profile-polymorphic SIMD.]
+
+Supporting multiple processor architectures has historically forced operating systems into an ugly dilemma: either litter core subsystems with `#ifdef` preprocessor tangles that silently diverge in memory-ordering semantics, or duplicate hundreds of thousands of lines of formal proof per target. In September 2026, Proofcraft's DARPA PROVERS *architecture split* of seL4 demonstrated that five-way multi-architecture refinement duplication (420k+ lines of Isabelle/HOL across RISC-V, AArch64, x86_64, and ARM32) can be cut by 57% (250k lines removed) by factoring kernel proofs into an aggressive architecture-independent core, an explicit hardware interface specification, and per-ISA satisfaction proofs #cref("proofcraft26").
+
+Nocturne achieves this exact separation natively at the language level. Because Vesper provides explicit-width scalars, `@vesper/pact` traits and lexically scoped named `model`s, representation-hiding `quotient` types, profile-polymorphic `[P: IsaProfile]` SIMD (`Rvv1`, `Sve2`, `Avx512`, `Avx2`, `Baseline128`), and explicit `Atomic[T]` `MemoryOrder` + `[M-ContendStrip]` rules, *100% of user space (`Vesh`, `Prism`, `Astral`, `VesperGlass`, `Lumen`, `Atelier`, `Chorus`) and 88% of `@nocturne/nucleus` compile unchanged across `riscv64`, `aarch64`, and `x86_64`*. Only the ~800-LoC per-ISA `@nocturne/nucleus::arch` model bindings touch architecture-specific privilege registers.
+
+#std-table(
+  (1.05fr, 1.45fr, 1.55fr, 1.65fr),
+  (left, left, left, left),
+  [*Hardware Axis*], [*RISC-V (`RV64` / `RVA23`)*], [*Arm (`AArch64` / `Armv8.9–9.4`)*], [*x86-64 (`PM64` / `FRED` + `APX`)*],
+  [Trap & Syscall Entry],
+  [`S`/`U` mode; `stvec` direct, `sscratch` swap, `sret`],
+  [`EL1h`/`EL0t`; `VBAR_EL1` vectors, `ESR_EL1`/`ELR_EL1`, `eret`],
+  [*Intel FRED* (`ERETS`/`ERETU`, ring-level stacks) #cref("intelfred26"); `X86LegacyIdt` fallback],
+
+  [Hardware CFI & Shadow Stack],
+  [`Zicfiss` shadow stack + `Zicfilp` (`lpad`) + static `Stack @<= B`],
+  [`FEAT_PAuth` (`PACIASP`/`AUTIASP`) + `FEAT_BTI` + `FEAT_GCS` #cref("nanozone26")],
+  [Intel/AMD `CET` (`SHSTK` shadow stack + `IBT` `ENDBR64`) + `APX` (`R16–R31`)],
+
+  [`MmuEngine` Model],
+  [`model Rv64Sv48` / `Rv64Sv57` + 16-bit `satp` ASID],
+  [`model AArch64Lpa2` (`TTBR0/1_EL1`, 48/52-bit OA, 16-bit ASID)],
+  [`model X86Pml4` / `X86Pml5` (`CR3` `LA57` + 12-bit `PCID`)],
+
+  [`PendingTlbShootdown`],
+  [`sfence.vma` / `Sinval` + SBI `rfence` remote hart IPI],
+  [Inner-shareable broadcast `tlbi vae1is; dsb ish; isb` (*zero* software IPIs)],
+  [`INVPCID` single-context + `x2APIC` cluster shootdown IPI],
+
+  [Sub-µs Sandbox (`.vsys` / Wasm)],
+  [RISC-V `PMP` / `Smepmp` (6.57 µs strong trap switch #cref("omniglot25"))],
+  [*`FEAT_PIE` + `FEAT_POE` (`POR_EL0`)* single-insn overlay #cref("nanozone26", "ara26") + Arm CCA `GPC`],
+  [*Intel/AMD `MPK` (`PKRU`)* (`WRPKRU` 98.9 ns switch #cref("omniglot25"))],
+
+  [IOMMU (`DmaTransfer`)],
+  [`riscv-iommu` stage-1/2 device directory + MSI page tables],
+  [*Arm SMMUv3* StreamID/SubstreamID (PASID) + GICv4 ITS isolation],
+  [*Intel VT-d* (Scalable Mode) & *AMD-Vi* DMA + interrupt remapping],
+
+  [IRQ & Monotonic Clock],
+  [`AIA` (`IMSIC`/`APLIC`); `rdtime` + `Sstc` `stimecmp` (`mul_wide`)],
+  [*GICv3/v4* LPIs; `CNTVCT_EL0` + `CNTP_CVAL_EL0` (`mul_wide`)],
+  [*x2APIC* / Posted IRQs; Invariant `RDTSC` + `IA32_TSC_DEADLINE` (`mul_wide`)],
+
+  [SIMD & Memory Model],
+  [`Isa[Rvv1]` (VLA 128–1024b); `RVWMO` (`.aq`/`.rl` / `fence`)],
+  [`Isa[Sve2]` & `Baseline128` (NEON); Armv8 Weak (`ldar`/`stlr`)],
+  [`Isa[Avx512]` & `Avx2`; `x86-TSO` (`lock` / `mfence` on `SeqCst` only)],
+)
+
+=== 4.1 PROVERS-Style Architecture Split via `trait ArchHal` and Named Models <ch-4-1>
+
+Nocturne codifies the Nucleus hardware boundary as `pub trait ArchHal` inside `@nocturne/nucleus::arch`. Rather than leaking register layouts into the scheduler or VFS, `ArchHal` exposes modal associated types (`type TrapCtx: mod copy;`, `type OverlayGuard: mod linear;`) and total, effect-bounded primitives for user-mode entry, local interrupt masking (`IrqGuard`), monotonic timer arming, and hardware sandbox transitions.
+
+At kernel compile time (`vesper build --target {riscv64,aarch64,x86_64}`), `Loom.toml` activates the corresponding `@vesper/pact` model (`use model Rv64Rva23Hal;`, `use model AArch64Armv9Hal;`, or `use model X86_64FredHal;`). Because Vesper monomorphizes lexical models without virtual-table indirection, `ArchHal::enter_user(inout ctx)` compiles down to a direct register restore and `sret`, `eret`, or `eretu` sequence with zero abstraction penalty, while Lean 4 `HandlerCPS` proofs over `@nocturne/nucleus` reason once against `ArchHal`'s specification axioms.
+
+=== 4.2 Unified Trap Delivery (`sret`, `eret`, Intel `FRED`) and Weak-Memory Soundness <ch-4-2>
+
+Historically, porting a clean RISC-V or Arm microkernel to `x86_64` foundered on x86's segmented `IDT` + `TSS`/`IST` + `SYSCALL`/`SYSRET` asymmetry, where non-maskable interrupts (NMIs) or `#DB`/`#MC` exceptions arriving before `swapgs` corrupted kernel GS-base state. Nocturne adopts *Intel Flexible Return and Event Delivery (`FRED`)* #cref("intelfred26")—mainlined across modern server and client x86 silicon by 2026—as its primary `x86_64` model (`X86_64FredHal`):
+- *Uniform Atomic Event Frames*: Under `FRED`, every system call, interrupt, and page fault atomically switches to the dedicated Ring-0 stack, updates MSR `GS` state in hardware, and pushes a uniform 64-byte event frame (`X86FredTrapWire`)—making `x86_64` trap entry structurally isomorphic to `AArch64` `VBAR_EL1` (`ESR_EL1`/`ELR_EL1`) and `RV64` `stvec` (`scause`/`sepc`)! (For older pre-FRED x86-64 hosts, `model X86LegacyIdt` confines `swapgs` state-machine checks inside a self-contained 350-LoC trampoline.)
+- *Hardware Control-Flow & Stack Integrity*: Vesper's static `Stack @<= B` high-watermark grade composes directly with hardware backward/forward-edge CFI on all three platforms: `Zicfiss`/`Zicfilp` on `RVA23`, Pointer Authentication + Branch Target Identification + Guarded Control Stacks (`PAC` + `BTI` + `GCS`) on `Armv9.4` #cref("nanozone26"), and `CET` (`SHSTK` + `IBT` `ENDBR64`) on `x86_64`.
+- *Eliminating `x86-TSO` Portability Bugs*: Kernel code written first on `x86_64` often relies accidentally on Total Store Order (TSO), breaking under `AArch64` and `RVWMO` store-to-load and store-to-store reorderings. In Nocturne, shared inter-hart and DMA structures *must* be accessed through `contended` bindings (`[M-ContendStrip]` strips non-atomic value assumptions), `wire struct` volatile accessors, or explicit `Atomic[T]` ordering (`Acquire` -> `ldar` on AArch64 / `lw.aq` on RV64 / plain load on x86_64; `Release` -> `stlr` / `sw.rl` / plain store; `SeqCst` -> `dmb ish` / `fence rw,rw` / `mfence`).
+
+=== 4.3 Sub-Microsecond Intra-Space Sandboxes: `ePMP`, Arm `FEAT_POE` (`POR_EL0`), and `MPK` (`PKRU`) <ch-4-3>
+
+A signature advantage of Nocturne is running untrusted `.vsys` C drivers (*Omniglot* #cref("omniglot25")), `Lumen` media codecs (*Unute* #cref("unute26")), and `Atelier` IDE extensions (*VSGuard* #cref("vsguard26")) with zero-copy shared slices. Achieving sub-microsecond domain transitions across all three ISAs previously lacked an Arm counterpart to x86 `MPK`.
+
+Armv8.9-A / Armv9.4-A closes this gap via the *Permission Indirection (`FEAT_PIE`, `PIRE0_EL1`)* and *Permission Overlay Extensions (`FEAT_POE`, `POR_EL0`)*, evaluated in 2026 by *NanoZone* (combining user-space `POE`, kernel `PIE`, and Arm CCA `GPC3` to retain ~95% process throughput across unlimited logical domains) #cref("nanozone26") and *ARA* (proving single-instruction `msr POR_EL0, xN` runtime domain isolation when paired with load-time binary verification) #cref("ara26"). Nocturne unifies all three hardware mechanisms behind `linear + lifo + pinned struct SandboxOverlayGuard`:
+1. On *`RV64`*, entering a `.vsys` compartment reconfigures `Smepmp` / PMP TOR slots via a lightweight M/S-mode fast-trap trampoline (6.57 µs hot path #cref("omniglot25")).
+2. On *`AArch64`*, PTE bits `[62:60]` tag sandbox pages with one of 7 non-default `POE` overlay indices (`Perm1–Perm7`), and `SandboxOverlayGuard` executes a single unprivileged `msr POR_EL0, x_mask` instruction (~100 ns) upon entry and LIFO exit (`E0315`).
+3. On *`x86_64`*, PTE bits `[62:59]` tag sandbox pages with one of 15 `MPK` protection keys, and `SandboxOverlayGuard` executes `WRPKRU` (98.9 ns #cref("omniglot25")) upon entry and LIFO exit.
+
+Crucially, both `POR_EL0` and `PKRU` are unprivileged registers (*weak runtimes* unless binary code is constrained #cref("omniglot25", "ara26")). `Astral`'s package activator (`astral switch`) therefore enforces *ARA Invariant `IV1`* across architectures: fixed-width 32-bit `AArch64` sandbox segments are scanned in $O(N)$ for `msr POR_EL0, Xt` (`0xD51B_3380` mask) encodings, while variable-length `x86_64` sandbox segments are scanned at every byte offset (and enforced via `CET` `IBT` landing pads against mid-instruction jumps!) for `0F 01 EF` (`WRPKRU`) and `XRSTOR` opcodes.
+
+=== 4.4 Multi-Versioning `Isa[P]` Vector Dispatch Across `Rvv1`, `Sve2`, and `Avx512` <ch-4-4>
+
+Because `Prism` (`vrel`, `vscan`), `VesperGlass` (`Vello` tile binning), `Lumen` (`StyleCascadeTile`), and `Nucleus` (`FrameMetaTile` dirty-page sweeps) are written polymorphically over `[P: IsaProfile] eff [Isa[P]]`, no subsystem contains hand-written x86 intrinsics or Arm NEON `#ifdef` blocks. At boot (or `.vpkg` load), a single capability-detection dispatcher probes `Isa::supported[Avx512]()` (x86_64), `Isa::supported[Sve2]()` (AArch64), or `Isa::supported[Rvv1]()` (RV64), falling back cleanly to `Isa::supported[Baseline128]()` (SSE4.2 / NEON / RVV-128) with identical formal semantics:
+
+#infer-rule(
+  "N-Arch-SplitProof",
+  (
+    $forall H : "ArchHal", quad "NucleusCore"[H] tack phi_"safety"$,
+    $"Rv64Rva23Hal" tack.rr "ArchHal" quad "AArch64Armv9Hal" tack.rr "ArchHal" quad "X86_64FredHal" tack.rr "ArchHal"$,
+  ),
+  $"NucleusCore" "satisfies" phi_"safety" "across RV64, AArch64, and x86_64 with zero duplicated core proofs"$,
+)
+
+#infer-rule(
+  "N-Arch-OverlayScan",
+  (
+    $"Arch" = "AArch64" => "CountOpcode32"(B, "MSR_POR_EL0") = 0$,
+    $"Arch" = "x86_64" => "CountSubseq"(B, "WRPKRU_XRSTOR") = 0 and "CetIbtAligned"(B)$,
+  ),
+  $"AstralVerifySandbox"(B, "Arch") = "StrongOverlayIsolation" quad ("enforces Omniglot & ARA IV1 invariants")$,
+)
+
+```vesper
+module nocturne::nucleus::arch_hal;
+
+// Explicit zero-padding hardware trap frames for AArch64 (EL1h) and x86_64 (Intel FRED Ring 0).
+pub wire struct AArch64TrapWire {
+    elr_el1: u64le,
+    spsr_el1: u64le,
+    esr_el1: u64le,
+    far_el1: u64le,
+    sp_el0: u64le,
+    por_el0: u64le, // Armv8.9/v9.4 FEAT_POE Permission Overlay state
+}
+
+pub wire struct X86FredTrapWire {
+    rip: u64le,
+    cs_fred_meta: u64le, // FRED event type, nesting, & instruction length
+    rflags: u64le,
+    rsp: u64le,
+    ss_edata: u64le,     // CR2 / page-fault linear address delivered inline by FRED!
+    pkru_pad: u64le,     // Saved MPK PKRU overlay state
+}
+
+// LIFO + pinned intra-address-space hardware overlay guard (unifies ePMP, Arm POR_EL0, and x86 PKRU).
+pub linear + lifo + pinned struct SandboxOverlayGuard {
+    pub saved_overlay_mask: u64,
+    pub domain_slot: u8,
+}
+
+// PROVERS-inspired Hardware Abstraction Trait: 88% of Nucleus & 100% of user space program to this pact.
+pub trait ArchHal {
+    type TrapFrame: mod copy;
+
+    fn fault_linear_addr(in tf: Self::TrapFrame) -> u64 eff [];
+    fn broadcast_tlb_flush(vaddr: u64, asid_or_pcid: u16) -> bool eff [];
+}
+
+pub copy struct Armv9Ctx { pub elr: u64, pub far: u64, pub asid: u16 }
+pub copy struct X86FredCtx { pub rip: u64, pub edata_cr2: u64, pub pcid: u16 }
+
+// Named Model A: Armv8.9/v9.4 AArch64 (LPA2 + hardware broadcast `tlbi vae1is; dsb ish` — zero software IPIs!).
+pub model AArch64Armv9Hal: ArchHal for Armv9Ctx {
+    type TrapFrame = Armv9Ctx;
+
+    fn fault_linear_addr(in tf: Armv9Ctx) -> u64 eff [] {
+        tf.far
+    }
+
+    fn broadcast_tlb_flush(vaddr: u64, asid: u16) -> bool eff [] {
+        let _tlbi_operand: u64 = ((asid :> u64) <<% 48_u64) | ((vaddr >>% 12_u64) & 0x0000_0FFF_FFFF_FFFF_u64);
+        true
+    }
+}
+
+// Named Model B: Modern x86_64 with Intel FRED event delivery, PML5/PCID, and CET shadow stacks.
+pub model X86_64FredHal: ArchHal for X86FredCtx {
+    type TrapFrame = X86FredCtx;
+
+    fn fault_linear_addr(in tf: X86FredCtx) -> u64 eff [] {
+        tf.edata_cr2
+    }
+
+    fn broadcast_tlb_flush(vaddr: u64, pcid: u16) -> bool eff [] {
+        // 12-bit PCID validation + INVPCID / x2APIC cluster shootdown
+        (pcid <= 0x0FFF_u16) && ((vaddr & 0xFFF_u64) == 0_u64)
+    }
+}
+
+// Astral load-time AArch64 FEAT_POE (`msr POR_EL0, Xt`) 32-bit instruction scanner (ARA Invariant IV1).
+@must_inspect
+pub fn audit_aarch64_no_por_el0_write(in code_bytes: Slice[u8]) -> bool eff [] {
+    if (code_bytes.len() & 3_u64) != 0_u64 {
+        false
+    } else {
+        let mut off: u64 = 0_u64;
+        let mut clean: bool = true;
+        while off +| 4_u64 <= code_bytes.len() {
+            match try_read_u32_le(in code_bytes, off) {
+                Option::Some(insn) => {
+                    // Mask out Rt [4:0]: `msr S3_3_C10_C2_4, Xt` (POR_EL0) encoding is 0xD51B3280 | Rt
+                    if (insn & 0xFFFF_FFE0_u32) == 0xD51B_3280_u32 {
+                        clean = false;
+                    }
+                },
+                Option::None => { clean = false; },
+            }
+            off = off +% 4_u64;
+        }
+        clean
+    }
+}
+
+// Astral load-time x86_64 MPK (`0F 01 EF` = WRPKRU) byte-stream gadget scanner (Omniglot weak-runtime hardening).
+@must_inspect
+pub fn audit_x86_64_no_wrpkru_gadget(in code_bytes: Slice[u8]) -> bool eff [] {
+    let mut i: u64 = 0_u64;
+    let mut clean: bool = true;
+    while i +| 3_u64 <= code_bytes.len() {
+        match (code_bytes[? i], code_bytes[? (i +% 1_u64)], code_bytes[? (i +% 2_u64)]) {
+            (Option::Some(b0), Option::Some(b1), Option::Some(b2)) => {
+                if b0 == 0x0F_u8 && b1 == 0x01_u8 && b2 == 0xEF_u8 {
+                    clean = false;
+                }
+            },
+            _ => {},
+        }
+        i = i +% 1_u64;
+    }
+    clean
+}
+
+// Runtime Tri-ISA SIMD capability dispatch (`Avx512` on x86_64, `Sve2` on AArch64, `Rvv1` on RV64, `Baseline128` fallback).
+pub fn dispatch_dirty_frame_sweep(in table: TiledSeq[FrameMetaTile], tile_idx: u64) -> u64 eff [] {
+    if let Option::Some(tok) = Isa::supported[Avx512]() {
+        with_isa(tok, || count_unpinned_dirty_tile[Avx512](in table, tile_idx, 1_u64))
+    } else if let Option::Some(tok) = Isa::supported[Sve2]() {
+        with_isa(tok, || count_unpinned_dirty_tile[Sve2](in table, tile_idx, 1_u64))
+    } else if let Option::Some(tok) = Isa::supported[Rvv1]() {
+        with_isa(tok, || count_unpinned_dirty_tile[Rvv1](in table, tile_idx, 1_u64))
+    } else if let Option::Some(tok) = Isa::supported[Baseline128]() {
+        with_isa(tok, || count_unpinned_dirty_tile[Baseline128](in table, tile_idx, 1_u64))
+    } else {
+        0_u64
+    }
+}
+```
+
 // ============================================================================
 // PART III: EXECUTION, GRADED EXTENSIBILITY, AND ASYNCHRONOUS I/O
 // ============================================================================
 
+#show raw.where(block: true): set par(leading: 0.48em)
 = Part III — Execution, Graded Extensibility, and Asynchronous I/O <part-3>
 
-== 4. Lexical Effect Kernel Loop, Resource Budgets, and Extensible Policies <ch-4>
+== 5. Lexical Effect Kernel Loop, Resource Budgets, and Extensible Policies <ch-5>
 #chapter-deck[Replacing split-language eBPF skeletons and unbounded cooperative callbacks with graded lexical effect handlers, hygienic syscall sugar, Pulse fork-join parallelism, and deterministic neural policy tuners.]
 
 Mainline operating systems increasingly delegate scheduling (`sched_ext`), page-cache eviction (`cache_ext` #cref("cache_ext25")), page-fault handling (`bpf_fault` #cref("bpf_fault26")), and performance knob tuning (`Xkernel` #cref("xkernel26"), `Polymorph` #cref("polymorph26")) to dynamically loaded policies. Yet as Rex #cref("rex25") and KFlex #cref("kflex24") observe, eBPF's static bytecode verifier creates a severe *language-verifier gap*: valid algorithms fail abstract interpretation (such as SkyDiscover failing to emit verifier-passing code in Polymorph #cref("polymorph26")), while `sched_ext` schedulers require up to 24 `struct_ops` callbacks and 190 C/Rust glue calls. Nocturne resolves this tension by unifying kernel mechanisms and customizable policies inside Vesper's *graded lexical effect system*.
 
-=== 4.1 The Safe Syscall Loop, Disjoint Projections, and Hygienic Kernel DSLs <ch-4-1>
+=== 5.1 The Safe Syscall Loop, Disjoint Projections, and Hygienic Kernel DSLs <ch-5-1>
 
 Following Asterinas's safe system-call loop #cref("asterinas25"), Nocturne's per-hart execution loop runs user tasks via `UserMode::enter(inout user_ctx)` until a trap, interrupt, or syscall returns control. Inside kernel handlers, two Vesper features eliminate pervasive borrow-checker workarounds and macro unsafety:
 1. *Disjoint and Mixed-Mode Field Projections*: A syscall handler frequently mutates `hart.runq` and `hart.metrics` while reading immutable `hart.topology`, or charges `budget.{inout consumed, limit}`. Vesper checks leaf-path disjointness directly (`E0301` on overlap), avoiding interior-mutability `RefCell`/`SpinLock` wrappers around co-located per-hart fields.
@@ -1068,7 +1394,7 @@ pub fn account_syscall_entry(
 }
 ```
 
-=== 4.2 Quantitative Resource Grades, `@realtime`, and Fork-Join `Pulse` Parallelism <ch-4-2>
+=== 5.2 Quantitative Resource Grades, `@realtime`, and Fork-Join `Pulse` Parallelism <ch-5-2>
 
 To guarantee that an injected policy handler or interrupt service routine terminates within bounded cycles and stack bytes *without* hardware timer traps on every invocation, Nocturne uses Vesper's *quantitative resource grades* (`@<=` upper bounds and `@==` exact equations, checked under `E1594`):
 - *Additive & High-Watermark Grades*: Policy callbacks carry `eff [Fuel @<= 64, Stack @<= 1024, EscrowMem @<= 0]`, ensuring zero heap allocation, bounded stack depth (eliminating guard-page overflow panics), and closed-form worst-case tick budgets. Hard real-time audio, robotics, and PLC control tasks carry `@realtime(stack_budget_bytes = 4096, period_us = 500)` with `eff [Realtime]`.
@@ -1123,7 +1449,7 @@ pub fn fuse_sensor_quorum(s0: u64, s1: u64, s2: u64, s3: u64) -> u64 eff [Realti
 }
 ```
 
-=== 4.3 Closing the Language-Verifier Gap: Grafts, Neural Tuners, and `@vesper/ebpf` <ch-4-3>
+=== 5.3 Closing the Language-Verifier Gap: Grafts, Neural Tuners, and `@vesper/ebpf` <ch-5-3>
 
 Nocturne synthesizes three complementary extensibility tiers:
 
@@ -1203,12 +1529,12 @@ pub fn xdp_syn_guard(in pkt: XdpPacketCtx) -> u32 eff [] {
 }
 ```
 
-== 5. Continuation Fission, Coordinated I/O, and Foreign Driver Envelopes <ch-5>
+== 6. Continuation Fission, Coordinated I/O, and Foreign Driver Envelopes <ch-6>
 #chapter-deck[Eliminating shared-ring DMA use-after-free bugs through continuation fission and escrow loans, streaming split-journal storage via stackless generators, and sandboxing legacy C drivers with Omniglot .vsys envelopes.]
 
 High-performance I/O subsystems—from Demikernel's microsecond datapaths #cref("demikernel21") and Linux `io_uring` #cref("uringscope26") to Copier's asynchronous OS copy queues #cref("copier25") and Oxbow's multi-component user/kernel/computational-SSD file system #cref("oxbow26")—all rely on shared descriptor rings where buffers remain owned by hardware or remote workers across suspension points. In C and standard async Rust, cancelling or dropping a future while an SQE is in flight leaves DMA engines writing into freed pages (the root cause of CVE-2023-2598 and CVE-2024-0582 #cref("uringscope26")).
 
-=== 5.1 Continuation Fission and Linear DMA Escrow Rings <ch-5-1>
+=== 6.1 Continuation Fission and Linear DMA Escrow Rings <ch-6-1>
 
 Vesper's Chapter 6 *continuation fission* and *escrow loans* (`escrow`, `k.resume` vs. `k.reap`, tracked by `IoReap`, `RdmaReap`, and `EscrowMem` grades) provide an exact type-theoretic solution to the `io_uring` cancellation hazard. When a kernel task submits a `PhysFrame4K` or `RegionSlice` to an NVMe queue or *Copier* DMA channel:
 1. The submission effect *fissions* the suspended one-shot continuation $k$ into an active completion obligation bound to an `escrow` loan on the physical buffer (`DmaTransfer[PhysFrame4K]`).
@@ -1255,7 +1581,7 @@ pub fn run_escrowed_dma_op(
 }
 ```
 
-=== 5.2 Stackless Generators and Oxbow-Style Coordinated Storage <ch-5-2>
+=== 6.2 Stackless Generators and Oxbow-Style Coordinated Storage <ch-6-2>
 
 Oxbow (OSDI '26) achieves high storage throughput and kernel protection simultaneously by combining a kernel-cached read path, a kernel-bypassing user/SSD write path, shared-ownership metadata, and *Split Journaling* (decoupling foreground `fsync` staging from background DMA snapshot commits) #cref("oxbow26"). Nocturne implements Split Journaling and multi-shot NVMe completion harvesting using Vesper's *stackless generators* (`gen fn`, `inline gen`, `yield`, `yield from`, `dyn Stream[T]`, `dyn EffStream[T, [r]]`).
 
@@ -1299,7 +1625,7 @@ pub fn stamp_dual_staging_headers(inout dma_buf: Slice[u8], mid: u64, seq_a: u32
 }
 ```
 
-=== 5.3 Zero-Copy `wire struct` Layouts, `@vesper/silicon`, and Omniglot `.vsys` Envelopes <ch-5-3>
+=== 6.3 Zero-Copy `wire struct` Layouts, `@vesper/silicon`, and Omniglot `.vsys` Envelopes <ch-6-3>
 
 Device drivers in Nocturne span two clean tiers without tainting the Nucleus TCB:
 
@@ -1373,56 +1699,118 @@ pub capability VendorPhyCap = Ffi[vendor_phy];
 // PART IV: USER-SPACE ENVIRONMENT — SHELL, PACKAGE MANAGER, AND DESKTOP
 // ============================================================================
 
-= Part IV — User-Space Environment: Capability Shell, Package Manager, Desktop, and Browser <part-4>
+#show raw.where(block: true): set par(leading: 0.53em)
+= Part IV — User-Space Environment: Shell, CLI Suite, Package Manager, Desktop, Browser, and IDE <part-4>
 
-== 6. Vesh: Capability-Typed, Speculative, and Parallel Dataflow Shell <ch-6>
-#chapter-deck[Synthesizing Shill capability wallets, SaSh symbolic effect safety, RT typed pipes, Try transactional semisolates, and hS/PaSh/Fractal parallel speculation inside a hygienic Vesper shell.]
+== 7. Vesh: Formal Shell Language, Conduit Terminal Protocol, Capability Job Control, and Speculative Dataflow Engine <ch-7>
+#chapter-deck[Replacing untyped POSIX byte pipes, VT100 PTY escape injection, PID-racy job control, and unsafe string expansion with a hygienic Vesper shell language, Chorus Conduit sessions, linear JobHandles, Try semisolates, and hS/PaSh/Fractal parallel execution.]
 
-Despite five decades of kernel innovation, most operating systems remain mediated by POSIX shells whose untyped byte pipes, dynamic word-splitting, and ambient filesystem authority trigger catastrophic production failures. Recent scholarship has attacked this problem from five complementary angles: *Smoosh* (POPL '20) formalized POSIX small-step semantics to expose pervasive dialect divergences #cref("smoosh20"); *SaSh* (SOSP '26 Best Paper) applied optimistic symbolic execution over an abstract expansion domain to catch 115/116 historical bugs (such as the `rm -rf "$STEAMROOT/"*` empty-variable disaster) and 104 new bugs in PyTorch, Kubernetes, and vLLM with zero false positives #cref("sash26"); *Shill* (OSDI '14) replaced ambient path authority with capability wallets #cref("shill14"); *RT* (OSDI '26) overlaid polymorphic regular-language stream types onto IPC pipes #cref("rt26"); *Try* (OSDI '26 Best Paper) introduced lightweight namespace/OverlayFS *semisolates* for transactional dry-run and effect stacking #cref("try26"); and *POSH*, *PaSh* / *PaSh-JIT*, *DiSh*, *Koala*, *Fractal* (NSDI '26), and *hS* (OSDI '26) achieved $2.6 times$–$21.9 times$ speedups via just-in-time dataflow parallelization, fault-tolerant remote pipes, and zero-annotation speculative out-of-order command execution #cref("posh20", "pash21", "pashjit22", "dish23", "koala25", "fractal26", "hs26").
+Despite five decades of kernel evolution, human and automated interaction with operating systems remains bottlenecked by 1970s UNIX shell and pseudo-terminal (PTY) abstractions whose structural flaws repeatedly cause production outages and security breaches. Contemporary scholarship isolates six root failure modes:
+1. *Dynamic Word-Splitting & Expansion Bugs*: *Smoosh* (POPL '20) formalized POSIX small-step operational semantics only to expose widespread dialect incompatibilities #cref("smoosh20"), while *SaSh* (SOSP '26 Best Paper) showed via symbolic filesystem and abstract expansion analysis (`115/116` historical bugs caught, `104` new bugs in PyTorch, Kubernetes, and vLLM, `0%` false positives vs. ShellCheck's `36.2%`) that unquoted variable expansion (`rm -rf "$STEAMROOT/"*`) and glob flag-injection (filenames beginning with `-rf`) make string-interpolated shells chronically hazardous #cref("sash26").
+2. *Ambient Authority & Confused-Deputy Scripts*: Every command spawned by a POSIX shell inherits the user's full UID authority across the global `/` hierarchy; *Shill* (OSDI '14) and *Capsicum* (USENIX Security '10) proved that practical least-privilege scripting requires explicit capability wallets and irrevocable capability-mode sandboxes #cref("shill14", "capsicum10").
+3. *Untyped Byte Pipes vs. Eager Object Buffering*: *RT* (OSDI '26) demonstrated that raw byte pipes hide producer-consumer schema mismatches until mid-pipeline runtime failure #cref("rt26"), yet object shells introduce steep trade-offs: PowerShell boxes every record on a GC heap, and Nushell implicitly buffers entire streams into memory whenever a closure references `$in` twice.
+4. *In-Band VT100/ANSI PTY Escape Injection & Signal Races*: Multiplexing control commands (`]52;...` clipboard writes, window-title spoofing, cursor rewrites), `stdout`, and asynchronous `SIGINT`/`SIGWINCH` signals over an untyped character device conflates data with terminal control, contrasting sharply with Plan 9's structured per-process file namespaces and `rio` window multiplexing #cref("plan9_95").
+5. *Non-Atomic Partial Script Failure*: *Try* (OSDI '26 Best Paper) introduced lightweight *semisolates* to capture opaque command writes for dry-run inspection, selective commit, and stacking (`-L`), while uncovering Linux OverlayFS's inability to nest `upperdir` mounts or span submounts without `tmpfs` workarounds #cref("try26").
+6. *Sequential Bottlenecks & Diamond-Pipe Deadlocks*: *POSH*, *PaSh* / *PaSh-JIT* (`5.86×` OSDI '22), *DiSh*, *Koala* (ATC '25 Best Paper), *Fractal* (`21.90×` 30-node fault-tolerant remote pipes, NSDI '26), and *hS* (`2.6×` geomean out-of-order subprocess speculation, OSDI '26) prove massive latent parallelism in shell workloads, provided side-effect commutativity and non-deferrable network operations are accurately governed #cref("posh20", "pash21", "pashjit22", "dish23", "koala25", "fractal26", "hs26").
 
-Nocturne's native command environment and scripting language, *Vesh* (`@nocturne/vesh`), unifies these five lines of research directly in Vesper without external static analyzers, syscall-interposition shims, or fragile Linux OverlayFS mounts.
+Nocturne's native command shell, *Vesh* (`@nocturne/vesh`), and companion terminal multiplexer protocol, *Conduit* (`@nocturne/conduit`), resolve all six problems by making the interactive REPL, scripting language, job controller, and pipeline planner a hygienic facet of Vesper itself #cref("rash18", "vesper26").
 
 #std-table(
-  (1.25fr, 1.5fr, 1.3fr, 1.75fr),
+  (1.2fr, 1.45fr, 1.35fr, 1.8fr),
   (left, left, left, left),
-  [*Shell System*], [*Primary Mechanism*], [*Empirical Benchmark*], [*How Vesh Generalizes It in Vesper*],
-  [Shill & SaSh \ OSDI '14; SOSP '26 #cref("shill14", "sash26")],
-  [Capability wallets (`+read`/`+lookup`); symbolic FS & expansion verification],
-  [SaSh: 115/116 bugs caught ($<= 60$ s), 0% FP vs. ShellCheck 36.2% FP],
-  [Hygienic `sugar` AST compilation (zero word-splitting) + `@sentinel_packed` non-root `pinned` `DirCap` tokens],
+  [*Legacy POSIX Layer*], [*Documented Failure Mode*], [*Scholarly Benchmark / Fix*], [*Nocturne Vesh & Conduit Mechanism*],
+  [Word expansion & globs],
+  [Empty-var `rm -rf "$DIR/"*`; `-flag` filename injection],
+  [Smoosh #cref("smoosh20"); SaSh 115/116 bugs, 0% FP #cref("sash26")],
+  [Hygienic `sugar` AST compilation; typed `glob(in cwd)` yields `(RelPath, FileCap)` records, never raw CLI strings],
 
-  [RT & Rash \ GPCE '18; OSDI '26 #cref("rash18", "rt26")],
-  [ERE + `&`/`!` regular pipe types (RT); hygienic macro byte/object pipes (Rash)],
-  [Static counterexamples on producer-consumer format drift],
-  [Zero-copy `wire struct` + `RegionSlice` `gen fn` streams natively (`E0320`); Sundance-checked RT regex adapters for legacy binaries],
+  [Global `/` paths & UID],
+  [Ambient authority, TOCTOU path races, SUID escalation],
+  [Shill wallets #cref("shill14"); Capsicum `cap_enter` #cref("capsicum10")],
+  [Zero global `open()`; lexical `CapWallet` passes `pinned` `@sentinel_packed` `NonRootDirId` capabilities],
 
-  [Try / Semisolates \ OSDI '26 #cref("try26")],
-  [Namespace + OverlayFS `upperdir` capture, dry-run, stacking (`-L`)],
-  [Language-agnostic transactional rollback (workaround needed for nested OverlayFS)],
-  [Strata LIFO `Watermark[r]` memory rollback paired with `linear struct FsSemisolate` over *Oxbow* CoW extent trees (arbitrary nesting)],
+  [Byte pipes & `$in` streams],
+  [Schema drift; PowerShell heap boxing; Nushell `$in` full buffering],
+  [RT regular pipe types #cref("rt26"); Rash macro pipes #cref("rash18")],
+  [`|>` streams zero-frame `gen fn` `wire struct` rows (`E0320`); `|>>` streams 16-lane `tiled(16)` SIMD batches; `|~>` runs RT regex adapters],
 
-  [PaSh-JIT, Fractal & hS \ OSDI '22/'26; NSDI '26 #cref("pashjit22", "fractal26", "hs26")],
-  [JIT DFG splitting; byte-tracked fault-tolerant remote pipes; out-of-order syscall speculation],
-  [PaSh-JIT 5.86×; Fractal 21.90× (30-node); hS 2.6× vs. Bash (up to 9.3×)],
-  [Lexical effect rows (`FsWrite`, `NetEmit`) expose commutativity statically; `Pulse @<= (W, S)` local fan-out + `@choreography` remote pipes],
+  [VT100 PTY & `termios`],
+  [In-band `` OSC escape RCE; `SIGWINCH`/`SIGINT` races],
+  [Plan 9 `rio` structured namespaces #cref("plan9_95")],
+  [`Conduit` `@choreography` separates typed control (`Session[CtrlProto]`) from zero-copy `VelloPathTile` / table frames],
+
+  [`fork` / `kill` / `waitpid`],
+  [PID reuse TOCTOU, zombie leaks, partial write corruption],
+  [Try semisolates #cref("try26"); hS/Fractal #cref("hs26", "fractal26")],
+  [`linear struct JobHandle` (`E0302` bans zombies) + continuation-fission `k.reap()` + LIFO `FsSemisolate` rollback],
 )
 
-=== 6.1 Hygienic Command Sugar and Modal Capability Wallets <ch-6-1>
+=== 7.1 Surface Grammar, Hygienic Desugaring, and Static Expansion Safety <ch-7-1>
 
-Following *Rash* #cref("rash18"), Vesh is not a string-interpolated interpreter: interactive prompts and `.vesh` scripts expand through Vesper's `@vesper/forge` hygienic `sugar` rules (`infix`, `stmt`, `tag`, `@lean_notation`) into statically typed Vesper expressions. String concatenation can never synthesize flags or split arguments on whitespace (`Smoosh`/`SaSh` expansion bugs disappear structurally #cref("smoosh20", "sash26")).
+Every interactive Vesh command line and `.vesh` script parses according to a closed, deterministic grammar that lowers via `@vesper/forge` `sugar` declarations (`infix`, `stmt`, `tag`, `@lean_notation`) directly into Vesper's typed Core IR—meaning *there is no second runtime string evaluation pass* after variable substitution:
 
-To eliminate ambient authority and TOCTOU path races #cref("shill14"), Vesh scripts have *no global string-path `open()`*. Commands accept `affine + pinned struct DirCap` or `linear + pinned struct ExclusiveFileCap` handles attenuated by ghost `CapRights` bitmasks (`LOOKUP`, `READ`, `APPEND`, `UNLINK`), where `@sentinel_packed` refinements statically forbid passing the root namespace descriptor to recursive destructive commands unless an explicit `@must_inspect` root-override token is minted. When Vesh invokes an unmodified legacy POSIX utility, it materializes a `.vsys` / *Omniglot* sandbox populated exclusively with the capability wallet granted at the call site.
+```ebnf
+VeshStmt     ::= SemisolateStmt | JobSpawnStmt | LetCapStmt | PipelineExpr ';'? ;
+SemisolateStmt ::= 'try' ( '--preview' | '--stack' Ident )? Ident? Block ( 'on_fail' Block )? ;
+JobSpawnStmt ::= 'spawn' Ident '=' PipelineExpr 'within' DurationLit ;
+PipelineExpr ::= StageExpr ( PipeOp StageExpr )* RedirClause* ;
+PipeOp       ::= '|>'     // Typed zero-copy row generator pipe (gen fn -> W)
+               | '|>>'    // 16-lane AoSoA columnar SIMD tile pipe (TiledSeq[T])
+               | '|~>'    // Legacy POSIX byte pipe guarded by RT regular-type contract
+               | '!>' ;   // Structured CliDiag error-stream routing pipe
+StageExpr    ::= CmdPath CapGrantList? FlagArg* PositionalArg*
+               | 'fork' '{' BranchArm ( ',' BranchArm )+ '}' 'join' Ident ;
+CapGrantList ::= '[' CapBinding ( ',' CapBinding )* ']' ;
+CapBinding   ::= '@cwd' '=' Expr | '@dir' '(' ModeMask ')' '=' Expr | '@net' '=' Expr ;
+```
 
-=== 6.2 Zero-Copy `gen fn` Typed Pipelines and RT Regular-Stream Adapters <ch-6-2>
+Three compile-time guarantees follow immediately from this grammar:
+1. *Elimination of Flag & Glob Injection*: A relative path literal such as `./logs/*.log` is not expanded into space-delimited strings passed to `argv: **char`. Instead, the tag sugar `path"./logs"` resolves strictly against the lexical `@cwd: DirCap` capability, and `glob(in cwd, "*.log")` returns a stackless generator `EffStream[GrantedEntry, [r]]` of typed records. A file literally named `-rf` or `--delete` has type `RelSegment`, which is disjoint from a tool's `Args` struct (`E0200` type mismatch)—rendering POSIX argument-injection impossible.
+2. *Non-Root Destructive Guards*: Destructive capabilities (`+unlink`, `+truncate`) require `@sentinel_packed type NonRootDirId = { v: u64 | v != 0_u64 }`. Passing an unvalidated or empty variable expansion into a path projection fails `@vesper/sundance` refinement checking at compile/parse time before a single instruction executes, preventing the Steam/Kubernetes empty-variable `rm -rf` failure class analyzed by *SaSh* #cref("sash26").
+3. *Seamless Graduation from One-Liner to Verified Daemon*: Because `.vesh` syntax is `@lean_notation`-preserving Vesper sugar, an operator can prototype a pipeline interactively, annotate it with `@realtime` or `ensures`, and compile it directly into a verified freestanding system service (`vesper build --verify`) with zero rewrite!
 
-Structured object shells face a painful performance trap: PowerShell boxes every pipeline record on the managed heap, while Nushell implicitly collects an entire stream into RAM whenever a closure references `$in` more than once. Vesh avoids both pitfalls by representing native pipelines as compositions of *zero-frame stackless generators* (`gen fn(in src) -> RowWire`) yielding zero-copy `wire struct` views or region-branded `RegionSlice[r, u8]` windows. Vesper's `E0320` check (*no `inout` mutable borrows across `yield`*) and affine single-pass `EffStream` discipline statically reject accidental multi-pass buffering unless the script explicitly checkpoints into a `RegionSeq[r, T]`. When bridging to legacy byte-oriented binaries, Vesh attaches *RT*-inspired regular-expression refinement contracts #cref("rt26") discharged on finite prefixes by `@vesper/sundance` and validated dynamically in SIMD lanes.
+=== 7.2 The Conduit Terminal Protocol: Out-of-Band Chorus Sessions Over PTYs <ch-7-2>
 
-=== 6.3 Native Semisolates and Speculative Out-of-Order Parallel Execution <ch-6-3>
+Traditional UNIX terminals emulate 1978 DEC VT100 serial lines: structured values produced by `ls` or `ps` are flattened into ANSI-colored ASCII text, parsed back with fragile `awk` column splits, and multiplexed onto the same byte stream as terminal control sequences—allowing malicious log lines containing `]52;c;...` or `[2J` to hijack the user's clipboard or falsify terminal history.
 
-In *Try* (OSDI '26), Linux OverlayFS cannot nest an `upperdir` inside another OverlayFS or traverse submounts without `tmpfs` flattening workarounds #cref("try26"), while *hS* (OSDI '26) must trace every subprocess syscall at runtime to detect read-after-write conflicts and block non-deferrable network side effects #cref("hs26"). Vesh integrates directly with Nocturne's `@vesper/strata` arenas and *Oxbow* split-journal extents:
+Nocturne replaces POSIX `termios` PTYs with *Conduit* (`@nocturne/conduit`), a zero-copy shared-memory ring governed by a `@vesper/chorus` multiparty choreography (`@choreography(roles = [GlassTerm, VeshHost, StageWorker])`):
+- *Typed Out-of-Band Control Channel*: Window geometry updates (`ViewportCells`), Secure Attention Key interrupts, job-suspend/resume requests, and capability-elevation prompts travel on a dedicated `linear struct Session[ConduitCtrlProto]` lane. Data frames on `stdout` *cannot* utter control transitions under any byte encoding.
+- *Dual-Mode Structured & Visual Frames*: Native tools write `wire struct ConduitEnvelope` descriptors pointing into read-only `RegionSlice` pages containing either `TiledSeq` relational tables (which *VesperGlass*'s `GlassTerm` renders natively as keyboard-navigable, zero-copy sortable grids without re-running the command!), `CliDiag` diagnostic trees with clickable source spans, or `VelloPathTile` vector plots. When `GlassTerm` hosts an unmodified `.vsys`/POSIX binary (e.g., legacy `vim` or `ssh`), a zero-authority `Vt100Shim` capsule translates ANSI sequences into quarantined `GlassTerm` cell grids without granting clipboard or window-chrome capabilities.
 
-1. *Composable Native Semisolates*: Every `semisolate` block acquires a `Watermark[r]` token on the shell's scoped region *and* a `linear struct FsSemisolate` CoW staging epoch from Oxbow. Nested semisolates compose arbitrarily as a LIFO stack (`E0315`). On error or dry-run inspection, `rewind` discards both memory and filesystem staging extents in $O(1)$.
-2. *Effect-Directed Speculation and Parallel Fission*: Because native Vesh commands declare exact lexical effect rows (`eff [FsRead]` vs. `eff [FsWrite]` vs. `eff [NetEmit]`), the Vesh planner proves stage commutativity *at compile time*! Pure or disjoint-directory stages execute out-of-order and split across cores under `eff [Pulse @<= (W, S)]` (`PaSh` + `hS` synthesis), any stage carrying `NetEmit` automatically parks until preceding `FsSemisolate` tokens commit (`hS` safety invariant #cref("hs26")), and multi-node pipelines project `@vesper/chorus` `@choreography` remote pipes tracking byte-offset progress for *Fractal*-style fault-tolerant recovery #cref("fractal26").
+// Conduit and the early serial console share this printable 7-bit card.
+#block(breakable: false, width: 100%, fill: rgb("#111821"), inset: 11pt, radius: 3pt, {
+  set par(leading: 0.31em)
+  show raw: set text(size: 7.55pt, fill: rgb("#40d7dc"))
+  raw("          ...::::   ::::...\n       .::                 ::.          _   _  ___   ____ _____ _   _ ____  _   _ _____\n     .::    @@@@########     ::.       | \\ | |/ _ \\ / ___|_   _| | | |  _ \\| \\ | | ____|\n   .::    @@@###     ^    #    ::.     |  \\| | | | | |     | | | | | | |_) |  \\| |  _|\n  .::   @@@##       /|\\         ::.    | |\\  | |_| | |___  | | | |_| |  _ <| |\\  | |___\n  .:   @@@##     <-=(*)=->       :.    |_| \\_|\\___/ \\____| |_|  \\___/|_| \\_\\_| \\_|_____|\n       @@@##        \\|/\n  .:   @@@##         v           :.     Certificate-Checked Modal Framekernel in Vesper\n  .::---@@@##-------------------::.     ===============================================\n   .::====@@@###==========#====::.      [ModeVec]  4-Axis Linear / Pinned / LIFO Capabilities\n     .::----@@@@########-----::.        [Strata]   Scoped Regions & Oxbow Split-Journal CoW\n       .::                 ::.          [Logos42]  Lean 4 + Sundance Proof-Carrying Packages\n          ...::::   ::::...", lang: "conduit")
+})
+
+=== 7.3 Linear Job Control, Continuation-Fission Cancellation, and Capability Wallets <ch-7-3>
+
+POSIX job control relies on ambient integer PIDs (`pid_t`), asynchronous process-group signals (`kill(-pgid, SIGINT)`), and `SIGCHLD` handlers—creating classic TOCTOU races where a process exits, its PID recycles, and a delayed `kill()` terminates an unrelated service, or unawaited children accumulate as zombie tasks.
+
+In Vesh, spawning a pipeline or background task returns an unforgeable `linear struct JobHandle[T]` bound to a `CapWallet`:
+- *Zombie-Free Lifecycle by Linearity (`E0302`)*: Because `JobHandle[T]` is `linear`, neither a script nor an interactive session can drop a running job silently. Every code path—including `Fail` edges (`E0402`)—must consume the handle via one of three explicit dispositions: `await_job(sink job)` (join and extract typed exit value `T`), `cancel_job(sink job)` (abort and quiesce), or `adopt_daemon(inout supervisor, sink job)` (transfer ownership to the session's service supervisor).
+- *Race-Free Cancellation via Continuation Fission*: Pressing `Ctrl-C` in `GlassTerm` or exceeding a `within 500.ms() { ... } on_timeout { ... }` deadline does *not* deliver an asynchronous signal at an arbitrary instruction boundary. Instead, Vesh transitions the job's suspended lexical effect continuation to its fissioned `k.reap()` path (`IoReap`, `RdmaReap`, `EscrowMem`): in-flight NVMe/network DMA descriptors wait for IOMMU/queue drain, LIFO `IrqGuard` and `Watermark[r]` tokens unwind in reverse acquisition order (`E0315`), and any uncommitted `FsSemisolate` staging epoch rolls back atomically.
+- *Explicit `CapWallet` Delegation (`Shill` + `Capsicum`)*: Every Vesh prompt displays the active wallet's compact capability badge (`[cwd:rw | net:none | gpu:ro]`). Commands receive *only* the sub-wallet projected in their bracketed grant list (`fetch [@net = api_grant] ...`), entering Capsicum-style zero-ambient execution #cref("capsicum10") from instruction zero.
+
+=== 7.4 Live Schema Autocompletion, Redacted CRDT History, and Speculative Fission <ch-7-4>
+
+Vesh integrates three productivity and performance mechanisms directly from 2025–2026 systems research:
+1. *Sub-2 ms Fuel-Bounded Predictive Completion & Safe Preview*: Because every CLI tool implements `trait CliTool` (Chapter 8), pressing `Tab` evaluates the downstream command's input row type (`[NextCmd as CliTool]::InRow`) against the upstream pipe's `OutRow`, suggesting valid field projections (`@latency_us`, `@severity`) and running pure or `FsSemisolate`-sandboxed live previews under `eff [Fuel @<= 2048]` so autocompletion can never hang on slow network mounts.
+2. *Redacted Local-First CRDT History*: Interactive history is stored in a *VesperGlass* `quotient` *Eg-walker* / *Fugue* CRDT log #cref("egwalker25", "fugue25") synchronized across a user's machines via Chorus. Crucially, any CLI flag typed as `SecretToken` or capability handle implementing `Telemetrable` emits `TelemetryAttr::Redacted` into the CRDT event graph—eliminating plaintext API-key and password leaks in shell history files!
+3. *Effect-Directed Speculation (`hS`) and Distributed Chorus Pipes (`PaSh-JIT` / `Fractal`)*: When executing a multi-statement script or multi-stage pipeline, Vesh inspects each stage's static Vesper effect row:
+   - *Local Data-Parallel Fission (`|>>`)*: Stateless map/filter stages and associative reducers automatically partition input `TiledSeq` chunks across worker harts under `eff [Pulse @<= (W, S)]` while preserving deterministic output order (Handa et al.'s order-aware DFG invariant).
+   - *Out-of-Order Speculation (`hS` OSDI '26)*: Subsequent script commands whose `@dir` capability grants are disjoint from earlier uncommitted `FsWrite` targets execute speculatively inside stacked `FsSemisolate` epochs (`Try -L` stacking #cref("try26")); any stage declaring non-deferrable `NetEmit` or `DeviceDoorbell` effects parks automatically until prior semisolates commit #cref("hs26").
+   - *Fault-Tolerant Cluster Pipes (`Fractal` NSDI '26)*: Across CXL/RoCEv2 pod nodes, `|>` projects a `@choreography` remote pipe tracking committed byte/row sequence offsets so worker fail-stop crashes replay solely from the upstream persistent staging watermark #cref("fractal26").
+
+#infer-rule(
+  "N-Vesh-PipeSchema",
+  (
+    $Gamma tack s_1 : "CliStage"("In"_1, W, e_1) quad Gamma tack s_2 : "CliStage"(W, "Out"_2, e_2)$,
+    $"Mode"(W) in {"copy", "affine"} quad "InoutBorrowAcrossYield" = "False" quad ("E0320")$,
+  ),
+  $Gamma tack (s_1 "|>" s_2) : "CliStage"("In"_1, "Out"_2, e_1 union e_2) quad ("zero-frame stackless generator fusion")$,
+)
 
 #infer-rule(
   "N-Vesh-Speculate",
@@ -1433,18 +1821,38 @@ In *Try* (OSDI '26), Linux OverlayFS cannot nest an `upperdir` inside another Ov
   $Gamma tack "spec_par"(c_1, c_2) : (tau_1, tau_2) "@" ["FsSemisolate", "Pulse" "@<=" (W_1 + W_2, max(S_1, S_2))]$,
 )
 
+#infer-rule(
+  "N-Vesh-JobLinear",
+  (
+    $Gamma ; Delta tack j : "JobHandle"[T] "@" "linear"$,
+  ),
+  $Gamma ; Delta tack "must consume " j " via await_job | cancel_job (k.reap) | adopt_daemon (else E0302/E0402)"$,
+)
+
 ```vesper
-module nocturne::vesh::pipeline;
+module nocturne::vesh::engine;
 
 // Non-root directory capability: sentinel 0 represents ambient root and is statically excluded (E0227)!
 @sentinel_packed
 pub type NonRootDirId = { v: u64 | v != 0_u64 };
 
-pub ghost struct ShillRights { pub can_read: bool, pub can_write: bool, pub can_unlink: bool }
+pub ghost struct ShillRights {
+    pub can_lookup: bool,
+    pub can_read: bool,
+    pub can_write: bool,
+    pub can_unlink: bool,
+}
 
 pub affine + pinned struct DirCap {
     pub dir_id: NonRootDirId,
     pub rights: ghost ShillRights,
+}
+
+// Explicit Shill/Capsicum capability wallet carried by every Vesh prompt and attenuated per stage.
+pub affine + pinned struct CapWallet {
+    pub cwd: DirCap,
+    pub max_fuel_k: u32,
+    pub allow_telemetry: bool,
 }
 
 // Linear Oxbow CoW filesystem semisolate (Try OSDI '26 synthesis: arbitrary LIFO nesting, zero OverlayFS limits).
@@ -1453,61 +1861,316 @@ pub linear + lifo struct FsSemisolate {
     pub staging_tx_epoch: u64,
 }
 
-pub wire struct LogRecordWire {
-    timestamp_ns: u64le,
-    severity: u16le,
-    service_id: u16le,
-    latency_us: u32le,
+// Linear background job handle: E0302 statically forbids zombie processes or leaked DMA continuations!
+pub linear struct JobHandle {
+    pub job_id: u64,
+    pub escrow_pages: u32,
+    pub iso: FsSemisolate,
 }
 
-// Hygienic Vesh transactional dry-run / commit statement sugar.
+// Out-of-band Conduit terminal frame envelope (replaces in-band ANSI/VT100 escape sequences).
+pub wire struct ConduitFrameWire {
+    magic: u32be,
+    channel_kind: u16le, // 1 = TiledTable, 2 = CliDiag, 3 = VelloCanvas, 4 = LegacyUtf8
+    schema_hash: u64le,
+    row_count: u32le,
+    payload_bytes: u32le,
+    reserved: ZeroPad[2],
+}
+
+// Hygienic Vesh transactional semisolate (`try`) and typed stage pipe (`|>`) sugar.
 @lean_notation("Nocturne.Vesh.trySemisolate")
 sugar vesh_try: stmt emits eff [Fail[u32]] {
     rule (vesh_try $iso:ident in $reg:ident $body:block) => {
         let _wm: Watermark[$reg] = $reg.checkpoint();
-        let $iso: FsSemisolate = FsSemisolate { parent_tx_epoch: 10_u64, staging_tx_epoch: 11_u64 };
+        let $iso: FsSemisolate = FsSemisolate { parent_tx_epoch: 100_u64, staging_tx_epoch: 101_u64 };
         $body
     }
 }
 
-// Zero-frame stackless generator pipeline filter (no Nushell `$in` buffering, E0320 enforced).
-pub gen fn filter_tail_alerts(
-    in records: Slice[u8],
-    stride: u64,
-    min_lat_us: u32,
-) -> u32 {
-    let mut off: u64 = 0_u64;
-    while off +| 16_u64 <= records.len() {
-        match records[off..(off +| 16_u64)].view_wire_checked[LogRecordWire]() {
-            Option::Some(rec) => {
-                if rec.severity >= 3_u16 && rec.latency_us >= min_lat_us {
-                    yield rec.latency_us;
-                }
-            },
-            Option::None => {},
-        }
-        off = off +% stride;
+// Attenuating a DirCap wallet before spawning an untrusted sub-pipeline (Shill +read -unlink contract).
+pub fn attenuate_readonly(in parent: DirCap) -> DirCap eff [] {
+    DirCap {
+        dir_id: parent.dir_id,
+        rights: ghost ShillRights {
+            can_lookup: true,
+            can_read: true,
+            can_write: false,
+            can_unlink: false,
+        },
     }
 }
 
-// PaSh + hS data-parallel & transactional Vesh execution stage bounded by Pulse (Work, Span).
-pub fn commit_or_rollback_semisolate[r: Region](
-    sink iso: FsSemisolate,
+// Clean job retirement: commits or rolls back both the Strata region watermark and Oxbow CoW semisolate.
+@must_inspect
+pub fn settle_job_and_semisolate[r: Region](
+    sink job: JobHandle,
     sink wm: Watermark[r],
-    stage_ok: bool,
+    cancelled: bool,
 ) -> u64 eff [r: Region @ <= 1] {
+    let JobHandle { job_id: _, escrow_pages: _, iso } = job;
     let FsSemisolate { parent_tx_epoch, staging_tx_epoch } = iso;
-    if stage_ok {
-        r.commit(sink wm);
-        staging_tx_epoch
-    } else {
+    if cancelled {
         r.rewind(sink wm);
         parent_tx_epoch
+    } else {
+        r.commit(sink wm);
+        staging_tx_epoch
     }
 }
 ```
 
-== 7. Astral: Functional Content-Addressed and Proof-Carrying System Management <ch-7>
+== 8. Prism: Capability-Safe, Columnar SIMD Coreutils and System CLI Suite <ch-8>
+#chapter-deck[Reimagining UNIX coreutils and administrative CLIs around Capsicum per-binary capability ceilings, 16-lane AoSoA SIMD relational pipelines, `@fip` model-branded external sorting, ConstTime post-quantum keyrings, and sub-100 ns linear ring-buffer observability.]
+
+A capability-typed shell is only as strong as the command-line tools it orchestrates. Legacy GNU/BSD coreutils and Linux administrative utilities (`ls`, `rm`, `grep`, `awk`, `sort`, `ps`, `strace`, `chmod`, `sudo`, `tar`, `curl`) carry three deep architectural liabilities: (1) *ambient privilege escalation* (SUID binaries like `sudo` and global `/proc` or `/etc` mutations that Capsicum had to retrofit tool-by-tool via `cap_enter()` and `libcasper` #cref("capsicum10")); (2) *row-at-a-time text serialization bottlenecks* (every pipe boundary formats integers into ASCII base-10 and re-parses UTF-8 delimiters, squandering modern AVX-512, SVE2, and RISC-V RVV 1.0 vector units); and (3) *intrusive ptrace observability* (as *uringscope* showed in 2026, `strace` adds `44.4 µs` per request—a `33×` tail-latency distortion—while remaining completely blind to shared-memory `io_uring` DMA flows #cref("uringscope26")).
+
+Nocturne ships *Prism* (`@nocturne/prism`), a unified 24-tool coreutils and system administration suite written in 100% safe Vesper where every utility compiles as an isolated Loom target with a minimal `capability_ceiling`, speaks zero-copy `wire struct` and `TiledSeq` batches natively over `Conduit`, and degrades gracefully to human-formatted tables or *RT*-checked UTF-8 text when attached to legacy streams.
+
+=== 8.1 The Universal `CliTool` Contract, Declarative Flag Schemas, and Structured `CliDiag` <ch-8-1>
+
+Rather than parsing raw `(argc, argv)` arrays manually with `getopt`, every Prism tool implements `trait CliTool` over four associated types (`Args`, `InRow`, `OutRow`, `Diag`):
+- *Single-Source Flag & Refinement Synthesis*: A tool's `Args` struct is annotated with `@vesper/sundance` refinements (e.g., `type ThreadCap = { n: u16 | n >= 1_u16 && n <= 256_u16 }`) and processed by a zero-authority `@vesper/forge` `#[wasm_macro]` derive plugin. From that single struct definition, Forge generates the zero-allocation command-line parser, `Vesh` interactive tab-completion tables, `--help` documentation, and Lean 4 specification witnesses.
+- *Structured Machine- & Human-Readable Diagnostics (`CliDiag`)*: POSIX tools report failures via unstructured `stderr` text and an ambiguous 8-bit exit code (`1` or `2`). Every Prism tool emits typed `CliDiag` records on the `!>` diagnostic stream carrying a stable error code (`E_CAP_DENIED`, `E_WIRE_CORRUPT`), the exact input byte/row offset, redacted capability context (`TelemetryAttr::Redacted`), and an actionable Vesh recovery command (such as `vesh undo 101`).
+- *Capsicum-by-Construction (`Loom.toml` Ceilings)*: Pure data-transformation utilities (`vscan`, `vrel`, `vsort`, `vwire`, `archive`) compile with `capability_ceiling = ["Isa", "Pulse"]`—making unauthorized filesystem opens, network calls, or heap leaks a compile-time `E0700` error!
+
+=== 8.2 Complete Taxonomy of the 24-Tool Prism CLI Suite <ch-8-2>
+
+Table 4 specifies the six functional domains of `@nocturne/prism`, detailing each tool's POSIX counterparts, input/output stream schemas, active Vesper language primitives, and static `Loom.toml` capability ceiling.
+
+#std-table(
+  (1.05fr, 0.95fr, 1.35fr, 1.55fr, 0.95fr),
+  (left, left, left, left, left),
+  [*Prism Tool*], [*Replaces*], [*Typed Stream Schema (`In -> Out`)*], [*Core Vesper Features Exercised*], [*Cap Ceiling*],
+  [`walk` / `lsd`],
+  [`ls`, `find`, `tree`, `stat`],
+  [`DirCap -> gen DirEntryWire`],
+  [Stackless `gen fn`, `@sentinel_packed` `NonRootDirId`, zero-frame `yield from` recursion],
+  [`[FsRead]`],
+
+  [`cp-ref` & `xmv`],
+  [`cp`, `dd`, `mv`, `rsync` (local)],
+  [`(DirCap, DirCap) -> CopyReceipt`],
+  [*Copier* async `escrow` DMA offload #cref("copier25") + Oxbow CoW reflink; `@fip` atomic dentry swap],
+  [`[FsRead, FsWrite, IoReap]`],
+
+  [`unlink` & `scrub`],
+  [`rm`, `shred`, `rmdir`],
+  [`(DirCap, RelSeg) -> UndoToken`],
+  [`NonRootDirId` (`SaSh` root-wipe block #cref("sash26")), recoverable `FsSemisolate` epoch, `ConstTime` zero-wipe],
+  [`[FsWrite, ConstTime]`],
+
+  [`archive`],
+  [`tar`, `gzip`, `cpio`, `zip`],
+  [`DirCap -> CastoreMerkleWire`],
+  [BLAKE3 Merkle DAG (*Tvix* / *EROFS* 4 KiB LZ4 blocks #cref("erofs19")); zero path-traversal (`../`) by construction],
+  [`[Isa, Pulse]`],
+
+  [`vscan`],
+  [`grep`, `rg`, `strings`],
+  [`RegionSlice[r, u8] -> MatchWire`],
+  [`[P: IsaProfile] eff [Isa[P]]` (`Avx512`/`Sve2`/`Rvv1`) SIMD DFA + `Pulse @<= (W, S)` parallel sharding],
+  [`[Isa, Pulse]`],
+
+  [`vrel`],
+  [`awk`, `cut`, `uniq`, `wc`, `datamash`],
+  [`TiledSeq[In] |>> TiledSeq[Out]`],
+  [16-lane `copy tiled(16) struct` AoSoA vectorized filter/project/join/group (`VMask[P, u64]`, `+|` aggregates)],
+  [`[Isa, Pulse, DetFloat]`],
+
+  [`vsort` & `vtop`],
+  [`sort`, `head`, `tail`, `comm`],
+  [`EffStream[T] -> EffStream[T]`],
+  [`@fip` tournament merge in `region buf(32.mib())` branded by `@vesper/pact` `model` (`[T-ModelBrand]`)],
+  [`[Isa, Region]`],
+
+  [`vwire` & `vpatch`],
+  [`jq`, `xxd`, `hexdump`, `sed`],
+  [`Slice[u8] -> ValidatedWire[W]`],
+  [`wire struct` `view_wire_checked[W]()`, endian `try_read_u32_be`/`try_write_u32_le`, Sundance bounds elision],
+  [`[Isa]`],
+
+  [`cap`],
+  [`chmod`, `chown`, `sudo`, `setfacl`],
+  [`CapWallet -> AttenuatedCap`],
+  [Ghost `CapLineage` rights narrowing, `@fip` Nucleus CDT `rotate_cdt_right`, zero SUID ambient escalation],
+  [`[CapAdmin]`],
+
+  [`vault`],
+  [`openssl`, `gpg`, `ssh-keygen`],
+  [`(KeyCap, Slice[u8]) -> SigWire`],
+  [`eff [ConstTime @== 1]` branch-balanced `ML-KEM`/`ML-DSA`/ChaCha20 + `TelemetryAttr::Redacted`],
+  [`[ConstTime]`],
+
+  [`ps-cap` & `pulse-top`],
+  [`ps`, `top`, `htop`, `free`, `vmstat`],
+  [`SysCap -> Later[k, TaskTile]`],
+  [`@realtime` zero-alloc monitor over `[k: clock]` `guarded_fix[k]` displaying `Fuel`/`Stack`/`EscrowMem`/`KvCachePool`],
+  [`[Realtime, SysStat]`],
+
+  [`trace-span`],
+  [`strace`, `ltrace`, `perf`, `bpftool`],
+  [`TraceCap -> gen SpanEventWire`],
+  [Linear `Trace` (`ActiveSpan`) + `@vesper/ebpf` linear ringbuf `reserve`/`submit` (under 100 ns, sees `escrow` DMA rings!)],
+  [`[TraceRead]`],
+
+  [`graft`],
+  [`sysctl`, `modprobe`, `tc`],
+  [`VerifiedVpkg -> GraftReceipt`],
+  [Hot-swaps `SchedPolicy`, `CacheEvict`, `FaultPolicy`, and `Polymorph` `DetFloat` tuners after `logos42` audit],
+  [`[GraftAdmin, DetFloat]`],
+
+  [`fetch` & `net-cap`],
+  [`curl`, `wget`, `ss`, `ip`, `nc`],
+  [`(OriginNetGrant, Req) -> Resp`],
+  [`@choreography` HTTP/3 & QUIC client; `ContextualActionGrant` blocks prompt-injection exfiltration #cref("agenticsok26")],
+  [`[NetBroker]`],
+
+  [`pod`],
+  [`ssh`, `scp`, `kubectl` (node)],
+  [`Session[PodProto] -> PodAck`],
+  [`@vesper/chorus` CXL/RoCEv2 live task migration (`StarfishOS` #cref("starfishos26")), `WorkspaceDoc` sync & `rkey` fence],
+  [`[ChorusPod]`],
+
+  [`try` & `astral`],
+  [`chroot`, `overlay`, `apt`, `rpm`, `nix`],
+  [`Derivation -> InstalledGen`],
+  [`FsSemisolate` dry-run/diff/commit/stack (`Try` #cref("try26")); BLAKE3 CA-store + `logos42` PCC switch (`Keel` #cref("keel26"))],
+  [`[StoreAdmin]`],
+)
+
+=== 8.3 Vectorized Columnar Pipelines (`|>>`) and Model-Branded `@fip` Sorting <ch-8-3>
+
+Two architectural details illustrate how Prism outperforms traditional C/Rust coreutils while maintaining mechanized safety:
+
+1. *Zero-Deserialization AoSoA Columnar Pipes (`vscan |>> vrel |>> vsort`)*: When analyzing 50 GiB of kernel telemetry or HTTP logs, `vscan` maps `Oxbow` extents directly as `RegionSlice[r, u8]` windows and scans 16–64 bytes per instruction via `Isa[P]` SIMD masks (`VMask[P, u8]`), emitting 16-row `TiledSeq[TelemetryTile]` batches over Vesh's `|>>` columnar pipe. Downstream `vrel` applies vectorized SIMD predicate masks (`lat_vec.lanes_gt(threshold)`) directly to the `hot` contiguous `u64` columns without touching `cold` service-name columns—matching embedded columnar OLAP engines (DuckDB/Arrow) inside ordinary shell pipelines with zero heap allocation!
+2. *Lexical Model-Branded `@fip` Sorting (`vsort`)*: Traditional `sort -k3,3nr` re-parses string keys on every $O(N log N)$ comparison. In Prism, `vsort` accepts any record stream paired with a `@vesper/pact` named `model` comparator (`use model ByTailLatencyDesc;` or `with model ByTimestampAsc { ... }`). Internally, run-merging operates over algebraic run trees via `@fip` `unbox`/`reuse_hole`/`fill_leaf` inside a fixed `region sort_arena(32.mib())` (`E0401` proves zero heap allocation), while `[T-ModelBrand]` guarantees at compile time that sorted runs produced under `ByTailLatencyDesc` can never be merged accidentally with runs ordered under `ByTimestampAsc`!
+
+#infer-rule(
+  "N-Prism-ZeroAmbient",
+  (
+    $T : "CliTool" quad "LoomCeiling"(T) = C quad "AmbientFs" ∉ C quad "NetEmit" ∉ C$,
+  ),
+  $Gamma tack T."exec"("in" "args", "in" "stream") "is Capsicum-confined by construction (violations rejected with E0700)"$,
+)
+
+#infer-rule(
+  "N-Prism-TilePipe",
+  (
+    $Gamma tack "tile" : "TiledSeq"[R] quad R = "tiled"(16) { "hot" f_1 : "u64", "cold" f_2 : "u64" }$,
+  ),
+  $Gamma ; [P : "IsaProfile"] tack "vrel_filter"[P, "@f\_1"] : "VMask"[P, "u64"] "@" ["Isa"[P]] quad ("cold columns untouched in L1D")$,
+)
+
+```vesper
+module nocturne::prism::coreutils;
+
+// Structured diagnostic emitted on `!>` error channels (replaces opaque POSIX exit codes & unstructured stderr).
+pub copy struct CliDiag {
+    pub err_code: u32,
+    pub byte_offset: u64,
+    pub undo_tx_epoch: u64, // Non-zero when recoverable via `vesh undo <epoch>`
+}
+
+// Universal Prism CLI contract: Forge derives parser, --help, Vesh completions, and Lean specs from `Args`.
+pub trait CliTool {
+    type Args: mod copy;
+    type InRow: mod copy;
+    type OutRow: mod copy;
+
+    fn run_stage(in args: Self::Args, in row: Self::InRow) -> Option[Self::OutRow] eff [];
+}
+
+// 16-lane AoSoA telemetry batch exchanged zero-copy over Vesh `|>>` columnar pipes.
+pub copy tiled(16) struct LogMetricTile {
+    hot latency_us: u64,
+    hot status_code: u64,
+    cold trace_span_id: u64,
+    cold route_hash: u64,
+}
+
+// `prism::vrel` — Profile-polymorphic SIMD columnar filter + saturating aggregator (zero string parsing!).
+pub fn vrel_count_sla_breaches[P: IsaProfile](
+    in batch: TiledSeq[LogMetricTile],
+    tile_idx: u64,
+    sla_ceiling_us: u64,
+) -> u64 eff [Isa[P]] {
+    let lat_v: VVec[P, u64] = batch.load_tile_vec[P, @latency_us](tile_idx);
+    let status_v: VVec[P, u64] = batch.load_tile_vec[P, @status_code](tile_idx);
+    let slow_m: VMask[P, u64] = lat_v.lanes_ge(VVec::splat[P, u64](sla_ceiling_us));
+    let err_m: VMask[P, u64] = status_v.lanes_ge(VVec::splat[P, u64](500_u64));
+    (slow_m | err_m).count_true() :> u64
+}
+
+// `prism::vsort` — Named @vesper/pact ordering models + zero-allocation @fip run-tree insertion.
+pub copy struct SummaryRow {
+    pub service_id: u32,
+    pub p99_us: u32,
+}
+
+pub trait RowOrder {
+    fn precedes(a: SummaryRow, b: SummaryRow) -> bool eff [];
+}
+
+pub model ByP99Desc: RowOrder for SummaryRow {
+    fn precedes(a: SummaryRow, b: SummaryRow) -> bool eff [] {
+        a.p99_us >= b.p99_us
+    }
+}
+
+pub model ByServiceAsc: RowOrder for SummaryRow {
+    fn precedes(a: SummaryRow, b: SummaryRow) -> bool eff [] {
+        a.service_id <= b.service_id
+    }
+}
+
+pub enum SortedRunList {
+    @sentinel(0_u64)
+    Nil,
+    Cons { head: SummaryRow, tail: Box[SortedRunList] },
+}
+
+// @fip in-place swap of top two run elements under lexically active `ByP99Desc` model (zero heap allocation).
+@fip
+pub fn normalize_run_head_fip(sink list: Box[SortedRunList]) -> Box[SortedRunList] eff [] {
+    use model ByP99Desc;
+    let (n1, s1) = unbox(sink list);
+    match n1 {
+        SortedRunList::Cons { head: h1, tail } => {
+            let (n2, s2) = unbox(sink tail);
+            match n2 {
+                SortedRunList::Cons { head: h2, tail: rest } => {
+                    let (first, second) = if RowOrder::precedes(h1, h2) { (h1, h2) } else { (h2, h1) };
+                    let inner = reuse_hole(sink s2, |sink h_in| {
+                        fill_leaf(sink h_in, SortedRunList::Cons { head: second, tail: rest })
+                    });
+                    reuse_hole(sink s1, |sink h_out| {
+                        fill_leaf(sink h_out, SortedRunList::Cons { head: first, tail: inner })
+                    })
+                },
+                SortedRunList::Nil => {
+                    let empty_tail = reuse_hole(sink s2, |sink h_in| fill_leaf(sink h_in, SortedRunList::Nil));
+                    reuse_hole(sink s1, |sink h_out| {
+                        fill_leaf(sink h_out, SortedRunList::Cons { head: h1, tail: empty_tail })
+                    })
+                },
+            }
+        },
+        SortedRunList::Nil => reuse_hole(sink s1, |sink h_out| fill_leaf(sink h_out, SortedRunList::Nil)),
+    }
+}
+
+// `prism::vault` — Constant-time CLI HMAC/signature verification (`eff [ConstTime @== 1]`) replacing ambient openssl.
+pub fn vault_verify_digest_ct(expected_mac: u64, actual_mac: u64) -> u64 eff [ConstTime @== 1] {
+    if (expected_mac ^ actual_mac) == 0_u64 {
+        1_u64 +% 0_u64
+    } else {
+        0_u64 -% 0_u64
+    }
+}
+```
+
+== 9. Astral: Functional Content-Addressed and Proof-Carrying System Management <ch-9>
 #chapter-deck[Unifying Nix/Guix content-addressed OS generations, Lean-verified dependency resolution, NodeShield Capability-BOMs, Keel-hardened proof-carrying packages, and bpf_fault/FlacIO lazy paging.]
 
 Conventional imperative package managers mutate `/usr` and `/etc` in place, conflating ambient build scripts (`postinstall`), unverified native binaries, and brittle dynamic linking. Purely functional deployment pioneered by *Nix* and *NixOS* #cref("nixos10") and *GNU Guix* #cref("guix23") eliminated dependency drift via immutable cryptographic store closures and atomic profile switches, while *Content-Addressed Nix* (RFC 0062) and *Tvix `castore`* replaced flat archives with deduplicated Merkle DAGs supporting early-cutoff rebuild elision. Recent 2025–2026 research sharpens four remaining frontiers:
@@ -1518,14 +2181,14 @@ Conventional imperative package managers mutate `/usr` and `/etc` in place, conf
 
 Nocturne's system and package manager, *Astral* (`@nocturne/astral`), elevates Vesper's build tool *Loom* into a whole-OS deployment architecture synthesizing all four breakthroughs.
 
-=== 7.1 Functional OS Generations, `Loom.toml` Capability-BOMs, and Build Quotients <ch-7-1>
+=== 9.1 Functional OS Generations, `Loom.toml` Capability-BOMs, and Build Quotients <ch-9-1>
 
 In Astral, an entire Nocturne machine generation—kernel Nucleus image, graded policy grafts, `.vsys` driver envelopes, `/etc` configuration DAGs, Vesh utilities, and VesperGlass desktop apps—is defined as a single purely functional Vesper value yielding a BLAKE3 Merkle DAG (`CastoreMerkleRoot`, stored in *Oxbow* content-addressed 4 KiB *EROFS*-compressed extents #cref("erofs19")).
 
 - *Compile- & Load-Time Capability-BOMs (`capability_ceiling`)*: Every `.vpkg` package manifest (`Loom.toml`) carries a mandatory `capability_ceiling` (*NodeShield* CBOM synthesis #cref("nodeshield25")). Build-time codegen plugins execute exclusively inside zero-ambient-authority WebAssembly Forge sandboxes (`#[wasm_macro]`, `vesper forge`), completely eliminating arbitrary shell `postinstall` hooks. Unused optional dependencies are pruned and replaced with typed zero-authority stubs (*PacJam* debloating #cref("pacjam22")), while Astral's dependency solver directly executes the Lean-verified *Package Calculus* invariants #cref("pkgcalc26").
 - *Early-Cutoff Realisation Quotients & `@fip` Atomic Rollback*: Content-addressed derivations often differ in non-semantic build timestamps or provenance logs while producing identical Merkle outputs. Astral wraps build outputs in `copy quotient VerifiedRealisation = repr DerivationTrace modulo same_merkle_and_cbom` (`@respects`, `E1598`), guaranteeing that downstream builds depend solely on semantic BLAKE3 + CBOM equivalence (sound early cutoff!). Switching or rolling back OS boot generations updates the active profile tree in place via `@fip` destination `Hole[GenNode]` rotation with zero heap allocation or global GC lock pauses.
 
-=== 7.2 Keel-Hardened Proof-Carrying Packages via Logos (`logos42`) <ch-7-2>
+=== 9.2 Keel-Hardened Proof-Carrying Packages via Logos (`logos42`) <ch-9-2>
 
 Directly answering *Keel*'s 2026 discovery of 13 certificate-forgery bugs in unverified C proof checkers #cref("keel26"), Astral treats every privileged package—any `@nocturne/grafts` scheduler/cache/fault policy, `@vesper/ebpf` XDP filter, or native `@vesper/silicon` driver—as a *Proof-Carrying `.vpkg` Archive*. At activation time (`astral switch`), the package manager invokes the fixed-model external checker *Logos* (`logos42`) and `vesper proof-audit` to replay:
 1. The Lean 4 `HandlerCPS` functional & termination theorems against the strict three-axiom policy (`propext`, `Classical.choice`, `Quot.sound`; zero `sorryAx`);
@@ -1541,7 +2204,7 @@ Directly answering *Keel*'s 2026 discovery of 13 certificate-forgery bugs in unv
   $"AstralActivate"(P, S) -> "InstalledGeneration"[P] quad ("forged or axiom-tainted certificates rejected")$,
 )
 
-=== 7.3 `FaultPolicy` Lazy Relocation and FlacIO Collective Prefetch <ch-7-3>
+=== 9.3 `FaultPolicy` Lazy Relocation and FlacIO Collective Prefetch <ch-9-3>
 
 Deploying a multi-gigabyte toolchain or desktop suite in Astral requires zero upfront archive extraction. Astral maps the `.vpkg` virtual address range backed by a graded `FaultPolicy` lexical effect handler (`bpf_fault` + `bpf-dynlink` synthesis #cref("bpf_fault26")). When an application first touches an unmapped code/rodata page:
 1. If a *FlacIO*-style startup trace profile exists in the `.vpkg` header, Astral issues a single coalesced collective *Copier* / *Oxbow* async DMA read across the predicted startup working set (eliminating the $9 times$ small-random-read Ready penalty #cref("flacio25") while reading only the ~6.4% active startup footprint #cref("dadi20")).
@@ -1600,7 +2263,7 @@ pub fn verify_and_stage_vpkg_page(
 }
 ```
 
-== 8. VesperGlass: Minimal-TCB Choreographed Compositor and Modal Reactive Desktop <ch-8>
+== 10. VesperGlass: Minimal-TCB Choreographed Compositor and Modal Reactive Desktop <ch-10>
 #chapter-deck[Combining a Nitpicker/Flatland ~1.8 KLoC zero-alloc compositor and ConstTime X-ray trusted path with Vello GPU-resident prefix-sum compute rendering, modal Later[k, T] Xilem views, and Lean-verified CRDT workspaces.]
 
 Modern graphical desktops suffer simultaneously from bloated trusted computing bases, cross-client spoofing hazards, garbage-collection frame drops, and cloud-tethered application silos. Contemporary literature illuminates a clean-slate synthesis across four layers:
@@ -1611,19 +2274,19 @@ Modern graphical desktops suffer simultaneously from bloated trusted computing b
 
 Nocturne's desktop environment, *VesperGlass* (`@nocturne/vesperglass`), weaves all four advances directly into Vesper's modal, temporal, SIMD, choreographic, and quotient primitives.
 
-=== 8.1 Zero-Alloc Flatland/Nitpicker Compositor and `ConstTime` X-Ray Trusted Path <ch-8-1>
+=== 10.1 Zero-Alloc Flatland/Nitpicker Compositor and `ConstTime` X-Ray Trusted Path <ch-10-1>
 
 The VesperGlass compositor core targets ~1.8 KLoC under `capability_ceiling` omitting ambient `Alloc` (`E0700`). Every window client donates its own scene-node quota (`@fip` `Box[LayerNode]` spliced via linear `Hole[LayerNode]`, preventing Nitpicker resource-exhaustion DoS #cref("nitpicker05")) and links into the global 2D rectangular display DAG solely by presenting a paired `linear struct ViewHolderCap` matching its `ViewCap` (*Flatland* capability topology #cref("flatland26")).
 
 A single hard real-time render loop annotated with `@realtime(stack_budget_bytes = 8192, period_us = 8333)` (`eff [Realtime, Fuel @<= 4096]`) guarantees 120 Hz (8.33 ms) frame deadlines, programming Video Display Controller (VDC/KMS) hardware overlay planes directly whenever layer rectangles align. Pressing the hardware-routed Secure Attention Key activates VesperGlass's *X-Ray Trusted Path*: the compositor dims untrusted surfaces, draws domain-colored capability provenance borders (*Nitpicker* + *Qubes* synthesis #cref("nitpicker05", "qubesgui26")), and processes passphrase/passkey entry under `eff [ConstTime @== 1]` so compromised clients can neither spoof credential dialogs nor infer keystrokes via frame-timing side channels.
 
-=== 8.2 Choreographed VBlank Escrow Swapchains and Vello Compute Tiling <ch-8-2>
+=== 10.2 Choreographed VBlank Escrow Swapchains and Vello Compute Tiling <ch-10-2>
 
 To eliminate both Qubes's `WINDOW_DUMP` memory copies #cref("qubesgui26") and screen-tearing / DMA-BUF use-after-free races, VesperGlass models the triple-buffered client-compositor-KMS presentation loop as a `@vesper/chorus` choreography (`@choreography(roles = [AppClient, Compositor, DisplayKms])`) paired with *continuation fission* (`escrow`). When an application presents a rendered `DmaSurfaceFrame`, its linear token enters `escrow` until the KMS VBlank interrupt releases the scanout buffer via `k.resume(recycled_frame)` (or `k.reap()` quarantines and unmaps the buffer upon client crash).
 
 On the rendering side, UI draw lists pack 2D cubic/quadratic segments into 16-lane `copy tiled(16) struct VelloPathTile` AoSoA buffers. CPU-side bounding-box frustum culling runs in profile-polymorphic `Isa[P]` SIMD (`Rvv1`, `Avx512`, `Sve2`) and `Pulse @<= (W, S)` parallel tiles before a *single* batched command-ring doorbell dispatches Vello's prefix-sum coarse/fine tile compute shaders on the GPU—avoiding the 1,200% confidential-GPU CPU–GPU bounce penalty #cref("cage26")!
 
-=== 8.3 Modal `Later[k, T]` Xilem Reactive Views and Quotient CRDT Workspaces <ch-8-3>
+=== 10.3 Modal `Later[k, T]` Xilem Reactive Views and Quotient CRDT Workspaces <ch-10-3>
 
 Application toolkits in VesperGlass combine *Xilem*'s typed `View` diffing #cref("xilem26") (`@fip` widget-tree reconciliation + first-order `lazy` `!Box[VirtualList]` scrolling spines forced in $O(1)$ stack space) with Vesper's *logical clocks* (`[k: clock]`, `Later[k, UiSignal]`, `guarded_fix[k]`). Because Vesper enforces `E1598` (*no `linear` payloads inside `Later[k, T]` and no unguarded clock forcing*), UI components cannot accidentally retain unbounded chains of historical frames or leak GPU handles across reactive ticks—mechanizing Krishnaswami and Bahr's bounded-space FRP discipline directly in the OS UI toolkit #cref("krishnaswami13", "rizzo26")!
 
@@ -1711,7 +2374,7 @@ pub fn step_reactive_desktop[k: clock](
 }
 ```
 
-== 9. Lumen: Capability-Compartmentalized and Verified Web Browser <ch-9>
+== 11. Lumen: Capability-Compartmentalized and Verified Web Browser <ch-11>
 #chapter-deck[Eliminating same-site process-reuse weaknesses, IPC serialization overhead, wasm2c sandbox escapes, and agentic SSRF exfiltration through per-origin Capsules, `@fip`/`Pulse` parallel layout, Logos-verified Wasm codec compartments, and VesperGlass Vello pass-through.]
 
 The web browser is the most hostile untrusted-code execution surface on a modern desktop, yet incumbent architectures remain caught between massive unsafe C++ trusted computing bases and coarse process-granularity trade-offs. Empirical and formal studies through late 2026 highlight four acute structural vulnerabilities in production browsers:
@@ -1748,26 +2411,26 @@ Nocturne's web browser, *Lumen* (`@nocturne/lumen`), synthesizes these insights 
   [Human-audited Lean 4 + `logos42` non-vacuous Wasm/codec specs; `Vesh` semisolates + linear `ContextualActionGrant` block SSRF exfiltration],
 )
 
-=== 9.1 Strict Per-Origin `Capsule[T]` Isolation and Flatland Iframe Grafting <ch-9-1>
+=== 11.1 Strict Per-Origin `Capsule[T]` Isolation and Flatland Iframe Grafting <ch-11-1>
 
 Because POSIX processes carry heavy kernel page-table, file-table, and runtime-heap overhead, conventional browsers compromise origin isolation under tab pressure #cref("samesite26"). In Lumen, each web origin (`(Scheme, Host, Port)` plus private-browsing epoch) executes inside a lightweight Vesper `Capsule[OriginState]` backed by a dedicated `@vesper/strata` scoped region (`region dom_arena(64.mib())`) and Astral's `FaultPolicy` lazy paging. Creating 200 origin capsules incurs kilobytes rather than gigabytes of baseline metadata, allowing Lumen to enforce *strict per-origin isolation with zero same-site merging and zero process-cap reuse* across desktop and embedded profiles alike.
 
 Cross-origin `<iframe>` elements never share a DOM arena, render surface, or hit-test tree with their embedding parent. Instead, the parent allocates a rectangular placeholder slot and passes a linear `ViewHolderCap` to *VesperGlass*, while the child origin capsule renders independently into its paired `ViewCap` #cref("flatland26"). Just as in Nitpicker #cref("nitpicker05"), the parent origin cannot read child pixels, synthesize synthetic clicks, or spoof VesperGlass's `ConstTime @== 1` X-Ray URL/certificate provenance bar.
 
-=== 9.2 `@fip` Arena DOM, `Pulse` Parallel Layout, and Direct Vello Pass-Through <ch-9-2>
+=== 11.2 `@fip` Arena DOM, `Pulse` Parallel Layout, and Direct Vello Pass-Through <ch-11-2>
 
 Memory corruption in C++ DOM trees (dangling parent/sibling pointers during mutation-observer callbacks) historically accounts for the majority of browser renderer exploits, while naive safe-language DOMs fall back to reference-counted `Rc<RefCell<Node>>` graphs or index bounds-check overhead. Lumen models the live DOM inside `SlotArena[r, DomNode]` indexed by region-branded `NodeId[r]` handles, and represents the computed CSS box tree as an algebraic tree updated via `@fip` destination `Hole[LayoutBox]` incremental reflows (`E0401`/`E0801` guarantee zero heap allocation during steady-state animations).
 
 Inspired by Servo's `Stylo` and 2025–2026 Vello integration #cref("servo26", "vello26"), CSS selector matching and flexbox/grid constraint solving execute over 16-lane `copy tiled(16) struct StyleCascadeTile` AoSoA vectors using profile-polymorphic `Isa[P]` SIMD (`Rvv1`, `Avx512`, `Sve2`) and `Pulse @<= (W, S)` fork-join work/span bounds (`split_out` initializes disjoint child layout slices in parallel without locks). Rather than rasterizing into an intermediate browser compositor texture and compositing a second time in the desktop window manager, Lumen streams `VelloPathTile` batches directly into VesperGlass's GPU-resident prefix-sum compute queue via continuation-fission `escrow` VBlank tokens—achieving single-pass motion-to-photon rendering.
 
-=== 9.3 Unute-Verified Wasm Sandboxes, `.vsys` Codec Envelopes, and Dual-Tier WPT Compatibility <ch-9-3>
+=== 11.3 Unute-Verified Wasm Sandboxes, `.vsys` Codec Envelopes, and Dual-Tier WPT Compatibility <ch-11-3>
 
 To achieve day-one compatibility with complex web media and legacy quirks without opening `CVE-2026-90648`-style sandbox escapes, Lumen combines two verified sandboxing mechanisms:
 
 1. *Logos-Audited Verified Wasm Compilation (`Unute` Synthesis)*: Guest WebAssembly modules—as well as untrusted C media decoders (`dav1d` AV1, `libwebp`, `HarfBuzz`, `Ogg`) compiled to Wasm (`RLBox` pattern #cref("rlbox20"))—are lowered to native RV64/x86-64 code by an *Astral* proof-carrying compiler pass modeled on *Unute* #cref("unute26"). Directly applying Unute's *"Wasm2False"* lesson, Nocturne keeps top-level sandbox boundary theorems (linear-memory bounds, checked `funcref` table allocation with explicit `Option::None` trap edges, and host-import capability confinement) small, human-authored, and inhabited by mandatory non-vacuity witness tests (`vesper test`), replaying every emitted module certificate through *Logos (`logos42`)* and Vesper's verified codegen checker (`CodegenFailureEdges`) prior to execution! Guest Wasm loops carry deterministic `Fuel` / `@realtime` preemption meters, while WebCrypto (`ML-KEM`, `ML-DSA`, `AES-GCM` #cref("servo26")) runs in `eff [ConstTime @== 1]` handlers with `TelemetryAttr::Redacted` key handles.
 2. *Dual-Tier Compatibility via `.vsys` Omniglot Envelopes*: Alongside `lumen-core` (100% native Vesper DOM/CSS/Wasm for standards-clean sites, documentation, and local-first `WorkspaceDoc` CRDT web apps), users can open legacy quirk-heavy web apps in `lumen-servo`—which embeds Servo's battle-tested HTML5/JS crates inside a zero-authority `.vsys` v2 PMP/MPK compartment (`capability_ceiling = []`) communicating solely through `view_wire_checked[VelloCmdWire]()` display lists.
 
-=== 9.4 Choreographed `NetworkBroker` and Contextual Agentic Guardrails <ch-9-4>
+=== 11.4 Choreographed `NetworkBroker` and Contextual Agentic Guardrails <ch-11-4>
 
 Following Ladybird's `RequestServer` privilege separation #cref("ladybird26"), Lumen's renderer packages declare `capability_ceiling = ["Isa", "DetFloat"]` in `Loom.toml`—statically omitting `NetEmit` and `FsRead` (`E0700`). Even if a logic bug occurs inside an `OriginCapsule`, the renderer has zero ambient socket or filesystem authority. All HTTP/3, CORS preflight, and WebSocket streams execute over a `@vesper/chorus` choreography (`@choreography(roles = [OriginCapsule, CorsBroker, TlsEngine])`) requiring an unforgeable `linear struct OriginNetGrant` cryptographically bound to the capsule's `(scheme, host, port)` tuple.
 
@@ -1881,18 +2544,213 @@ pub fn authorize_agentic_cross_origin_fetch(
 }
 ```
 
+== 12. Atelier and Folio: Live Hole-Driven Editor, Proof Infoview, and Deterministic Development Environment <ch-12>
+#chapter-deck[Unifying 120 Hz `@fip` `SumTree` CRDT buffers, Hazel/OOPSLA '25 order-maintenance incremental bidirectional typing over linear destination holes, ChatLSP static AI completion, Lean 4/Logos proof infoviews, zero-authority Wasm extensions, and deterministic time-travel debugging.]
+
+Mainstream software development environments assemble fragile stacks of Electron webviews, batch-oriented Language Server Protocol (LSP) daemons, unsandboxed extension hosts, and container-heavy devboxes. Recent programming-languages and systems security scholarship identifies four acute limitations in this status quo:
+1. *Meaningless Editor States & Batch Re-Typechecking Stalls*: Standard compilers and LSP servers fail to produce semantic types whenever a buffer contains transient syntax errors or unfinished refactorings. *Hazel* and *Tylr* pioneered total type error localization with holes and materialized syntactic obligations so *every* editor state remains meaningful and executable #cref("hazel24"), while Porter, Kirisame, Wei, Panchekha, and Omar (OOPSLA '25 Distinguished Paper) borrowed order-maintenance data structures from incremental browser layout engines to achieve fine-grained *incremental bidirectional typing* over marked expressions #cref("incbidir25"), building on demand-driven incremental computation (*Adapton* #cref("adapton14")).
+2. *Untyped Context in AI Code Synthesis*: Off-the-shelf LLM completions condition on raw surrounding text, frequently hallucinating out-of-scope methods or violating substructural ownership invariants. Blinn, Li, Kim, and Omar (*ChatLSP*, OOPSLA '24) demonstrated that extracting the static expected type and typing context around a *typed hole* via the language server substantially boosts synthesis precision across both functional and mainstream typed languages #cref("chatlsp24").
+3. *Ambient-Authority IDE Extension Supply-Chain Attacks*: Over 74% of developers rely on Visual Studio Code, whose Node.js Extension Host runs third-party plugins with unrestricted user filesystem, subprocess, and network privileges—enabling real-world credential theft and poisoned-extension compromises documented by *VSGuard* (Truong et al., Dec 2026) #cref("vsguard26").
+4. *Disconnect Between Code, Formal Proof, and Runtime Replay*: Interactive theorem provers such as *Lean 4* (de Moura & Ullrich, CADE '21) showed the power of Functional-But-In-Place (FBIP) AST rewriting coupled with live tactic/goal infoviews #cref("lean4_21"), while *rr* (O'Callahan et al., USENIX ATC '17) proved that low-overhead deterministic record-and-replay transforms debugging from guesswork into omniscient time-travel inspection #cref("rr17")—capabilities rarely integrated natively with an OS kernel, shell, and package store.
+
+Nocturne's integrated development environment, *Atelier* (`@nocturne/atelier`)—comprising the *Folio* editor (`@nocturne/folio`), *Lense* live proof/grade inspector, *Chronicle* omniscient time-travel debugger, and *Crucible* hermetic workspace loader—is co-designed from the ground up with Vesper and Nocturne's user-space pillars.
+
+#std-table(
+  (1.2fr, 1.45fr, 1.35fr, 1.85fr),
+  (left, left, left, left),
+  [*IDE Subsystem*], [*Scholarly Foundation*], [*Legacy IDE Failure Mode*], [*Atelier & Folio Vesper Synthesis*],
+  [Text Buffer & Collab \ (*Folio*)],
+  [Eg-walker & Fugue #cref("egwalker25", "fugue25"); Lean 4 FBIP #cref("lean4_21")],
+  [Electron GC frame drops; interleaving multi-peer edits; slow multi-GiB log opens],
+  [`@fip` monoidal `SumTree` B-tree rope + `quotient` CRDT views + `lazy` `!Box` virtualized wrapping rendered at 120 Hz via *VesperGlass Vello*],
+
+  [Incremental Semantics & AI],
+  [Hazel / Order-Maintenance Typing #cref("hazel24", "incbidir25"); ChatLSP #cref("chatlsp24"); Adapton #cref("adapton14")],
+  [LSP goes dark on syntax/type errors; LLM completions violate linear ownership],
+  [Total marked AST materializes Vesper `Hole[T]` slots; `quotient` module early cutoff; `ChatLSP` feeds `ModeVec` + `Delta` + `Fuel` to `KvCachePool` model],
+
+  [Live Verification \ (*Lense*)],
+  [Lean 4 Infoview #cref("lean4_21"); Keel / Logos #cref("keel26", "vesper26")],
+  [Proofs, WCET budgets, and assembly inspected only in slow offline CI runs],
+  [Sub-10 ms live gutter displaying `linear`/`lifo` lifelines, Sundance QF_UFBV counterexamples, `$fuel` Lean goals, `logos42` status & RV64/BPF asm],
+
+  [Plugins, Replay & Env \ (*Chronicle* / *Crucible*)],
+  [VSGuard #cref("vsguard26"); Unute #cref("unute26"); rr #cref("rr17"); Try / Astral #cref("try26", "nixos10")],
+  [Malicious extensions steal SSH/API keys; non-reproducible heisenbugs & Docker bloat],
+  [Zero-ceiling Wasm/`.vsys` plugin CBOMs (`E0700`); AI edits gated in `Vesh` `FsSemisolate`; lexical-effect time-travel replay; $O(1)$ `Astral` dev mounts],
+)
+
+=== 12.1 Folio: `@fip` Monoidal `SumTree` CRDT Buffers and 120 Hz Vello Rendering <ch-12-1>
+
+Folio represents every open source file, disassembly view, and multi-gigabyte `Prism` telemetry stream as a persistent B-tree rope (*`SumTree`*) whose internal branching nodes cache a 4-component monoidal summary packed into `copy tiled(16) struct RopeSummaryTile`: (1) UTF-8 byte length, (2) `(line, column)` newline coordinates, (3) delimiter/indentation balance for instant recovery, and (4) *Eg-walker* / *Fugue* Lamport frontier clocks #cref("egwalker25", "fugue25").
+
+Single-character insertions, multi-cursor selections, and remote peer patches update path spine nodes in $O(log N)$ time using Vesper's `@fip` `unbox`/`reuse_hole` calculus (`E0401` guarantees zero heap allocation whenever reference count is unique, matching Lean 4's FBIP resurrection hypothesis statically #cref("lean4_21")). Wrapping the rope inside `copy quotient SourceBuffer = repr SumTreeRepr modulo same_logical_text_and_marks` (`@respects`) hides internal B-tree splits and event-graph compactions from syntax and rendering observers (`E1598`). Soft-wrapped viewport lines stream through first-order `lazy` Schorr-Waite spines (`!Box[WrappedLineSpine]`) and modal `Later[k, EditorUiState]` *Xilem* views directly into *VesperGlass*'s 120 Hz (`@realtime(..., period_us = 8333)`) *Vello* GPU compute pipeline—delivering sub-frame keystroke-to-photon latency with zero garbage-collection pauses.
+
+=== 12.2 Total Marked-AST Incremental Typing and `Hole[T]`-Guided Synthesis <ch-12-2>
+
+Rather than running `vesper lsp` as an external JSON-RPC process marshaling megabytes of UTF-16 offset JSON over stdio, Atelier links Vesper's query engine in-process across isolated `Capsule[ModuleAst]` domains using two foundational mechanisms:
+
+- *Zero Meaningless States via Marked Expressions and Linear `Hole[T]`*: Adopting *Hazel*'s total marking discipline #cref("hazel24") and Porter et al.'s order-maintenance incremental bidirectional typing #cref("incbidir25"), incomplete expressions, missing match arms, or incompatible ownership transitions never abort parsing or typechecking. Unfinished delimiters materialize explicit `Tylr`-style obligation tiles, while unfinished subexpressions elaborate into Vesper's native *first-class linear destination holes* (`Hole[T]`) annotated with localized consistency marks (`ConsistencyMark::Consistent` vs. `ConsistencyMark::ModeMismatch(expected, actual)`). Furthermore, Adapton-style demand-driven memoization #cref("adapton14") wraps each module's exported signature in a `quotient PublicInterface` so keystrokes inside a function body trigger *early cutoff*, re-checking only the affected order-maintenance interval in microseconds!
+- *`ChatLSP` Static Hole Contextualization over OS-Managed `KvCachePool`*: When a developer or local synthesis agent queries a `?hole`, Atelier implements *ChatLSP* #cref("chatlsp24") enriched for Vesper's substructural and graded semantics. The prompt context carries the exact synthesized/analyzed target type `T`, the active linear context `Delta` (listing every live `PhysFrame4K`, `IrqGuard`, or `JobHandle` that *must* be consumed or threaded through the hole to prevent `E0302`/`E0315`!), the active `@vesper/pact` `model` bindings, and the remaining `Fuel` / `Stack` budget. Local inference executes deterministically over Nocturne's `Tensor[F32, [QH, D]]` and paged `KvCachePool[KV, D]` under `eff [DetFloat]`, filtering candidate ASTs incrementally through the marked-expression checker before rendering ghost-text previews.
+
+=== 12.3 Lense: Live Modal Lifelines, Sundance Counterexamples, and Proof Infoview <ch-12-3>
+
+Writing verified kernel modules, `@fip` algorithms, or `@choreography` protocols traditionally requires slow edit-compile-prover loops. Atelier's *Lense* sidebar brings Lean 4's interactive infoview paradigm #cref("lean4_21") to systems programming, updating three synchronized panes inside a bounded `@vesper/strata` `region infoview_scratch(4.mib())` (`eff [Fuel @<= 65536]`):
+1. *Substructural Lifeline & Resource-Grade Gutter*: Draws live vertical swimlanes in the editor margin tracking every `linear`, `pinned`, `contended`, and `lifo` binding from creation to `sink` consumption (pinpointing exact early-`?` unwind hazards `E0402`), alongside live closed-form symbolic `Fuel`, `Stack`, `EscrowMem`, `Pulse @<= (W, S)`, and `ConstTime @== 1` branch-balance meters.
+2. *Interactive Sundance & Lean 4 / Logos Proof Goals*: Runs `@vesper/sundance`'s gate-bounded QF_UFBV solver on dirty functions as the user types—displaying concrete bitvector counterexample bindings inline whenever a `requires`/`ensures`/`invariant` or checked arithmetic `+` can overflow—while incrementally updating extracted Lean 4 `HandlerCPS` `$fuel` proof obligations and replaying completed proofs through *Logos (`logos42`)* to display a green `Verified (0 sorryAx)` seal.
+3. *Live Verified RV64 / eBPF Machine-Code Lens*: Streams the function's verified native RV64 or `--target bpf` instruction encoding side-by-side with source lines, visually confirming `@0` ghost-type erasure, `@sentinel_packed` niche packing, `@fip` zero-allocation cell reuse, and `CodegenFailureEdges` displacement proofs.
+
+=== 12.4 Zero-Authority Wasm Plugins, `Chronicle` Time-Travel Debugging, and `Crucible` Workspaces <ch-12-4>
+
+Atelier hardens the entire edit-build-debug lifecycle against supply-chain attacks and non-deterministic heisenbugs:
+
+- *Capability-Zeroed Extension Host (`VSGuard` Synthesis)*: Addressing the ambient-authority IDE extension vulnerabilities analyzed by *VSGuard* #cref("vsguard26"), Atelier has *no shared Node.js or ambient native plugin host*. Every syntax grammar, formatter, custom `Lense` visualizer, or third-party refactor plugin is distributed as an *Astral `.vpkg`* compiled either to a `@vesper/forge` `#[wasm_macro]` or an *Unute* / `logos42`-verified WebAssembly module #cref("unute26") with `capability_ceiling = []` in `Loom.toml` (`E0700` forbids `FsRead`, `FsWrite`, `NetEmit`, and `JobSpawn`). Extensions transform immutable `RegionSlice` AST/rope snapshots into proposed edit diffs. Autonomous AI coding agents run inside *Vesh `FsSemisolate` (`try --preview`)* sandboxes: multi-file edits and `vesper test` runs execute against isolated Oxbow CoW snapshots and surface in Folio as color-coded `SumTree` review hunks that cannot touch the real workspace or network without an explicit `UserPasteIntent` / `ContextualActionGrant`!
+- *Chronicle: Omniscient Effect-Boundary Time-Travel Debugger (`rr` + `vesper test --sim`)*: Rather than relying on hardware PMU counters and `ptrace` traps like Linux `rr` #cref("rr17"), *Chronicle* exploits Vesper's *lexical effect purity*: every source of non-determinism in a Nocturne program—syscall returns, `Mmio` register reads, timer ticks, `escrow` DMA CQE arrivals, and `@vesper/chorus` network/CXL messages—crosses a typed lexical effect boundary! Recording a task or distributed `@choreography` appends compact `wire struct EffectReceiptWire` records into a wait-free `AppendBuffer` at under 2% overhead. In Folio, developers scrub backward and forward across execution ticks (`Later[k, DebugFrame]`), inspecting exact historical memory, capability lineages, and CXL peer interleavings (`vesper test --sim`), or clicking any `vesper tempest` fuzz failure to open its exact reverse-stepped trace at the assertion site.
+- *Crucible: Instant Hermetic Dev Environments via `Astral`*: Opening any repository containing a `Loom.toml` and BLAKE3-pinned `Loom.lock` mounts the exact hermetic compiler, Lean 4 / `logos42` prover, `.vsys` C headers, and `Prism` CLI tools via Astral's `FaultPolicy` lazy paging in under `5 ms`—delivering Nix/Guix reproducibility without multi-gigabyte container image pulls.
+
+#infer-rule(
+  "N-Atelier-HoleMark",
+  (
+    $Gamma ; Delta tack e_"partial" ~> (hat(e), H : "Hole"[tau] "@" u, M_"marks")$,
+    $"InterfaceQuotient"(hat(e)) equiv "InterfaceQuotient"(e_"prev")$,
+  ),
+  $"OrderMaintRecheck"(hat(e)) "updates local Lense & ChatLSP context" (tau, Delta, "Fuel") "with early cutoff on callers"$,
+)
+
+#infer-rule(
+  "N-Atelier-PluginSandbox",
+  (
+    $P_"ext" : "AtelierPlugin" quad "LoomCeiling"(P_"ext") = emptyset quad "Logos42Replay"(P_"ext"."wasm_cert") = "Ok"$,
+  ),
+  $P_"ext"("in" "RopeView") -> "ProposedPatch" quad ("cannot access FsRead, NetEmit, or Vesh wallet; closes VSGuard attacks")$,
+)
+
+```vesper
+module nocturne::atelier::folio_ide;
+
+// Monoidal 16-lane AoSoA summary tile for Folio's O(log N) SumTree CRDT text buffer.
+pub copy tiled(16) struct RopeSummaryTile {
+    hot utf8_bytes: u64,
+    hot line_breaks: u64,
+    cold delimiter_balance: i64,
+    cold fugue_lamport_max: u64,
+}
+
+// Marked-AST consistency badge (Porter et al. OOPSLA '25 total incremental bidirectional typing).
+pub copy enum ConsistencyMark: u8 {
+    Consistent       = 0_u8,
+    TypeMismatch     = 1_u8,
+    LinearityUnspent = 2_u8, // Live linear binding in Delta not yet consumed inside ?hole
+    GradeExceeded    = 3_u8, // Fuel / Stack / ConstTime budget violation
+}
+
+// ChatLSP (OOPSLA '24) static hole context extracted around a Vesper destination `Hole[T]` for local synthesis.
+pub copy struct HoleStaticContext {
+    pub expected_type_hash: u64,
+    pub live_linear_obligations: u32,
+    pub remaining_fuel_budget: u32,
+    pub active_model_brand: u64,
+    pub mark: ConsistencyMark,
+}
+
+// Module interface quotient enabling Adapton/Salsa early cutoff when body edits preserve public signatures!
+pub copy struct ModuleAnalysisRepr {
+    pub public_sig_blake3: u64,
+    pub exported_effect_grades_hash: u64,
+    pub private_body_edit_seq: u64, // Non-semantic for downstream callers
+}
+
+pub fn same_exported_interface(a: ModuleAnalysisRepr, b: ModuleAnalysisRepr) -> bool eff [] {
+    a.public_sig_blake3 == b.public_sig_blake3
+        && a.exported_effect_grades_hash == b.exported_effect_grades_hash
+}
+
+pub copy quotient ExportedModuleSig = repr ModuleAnalysisRepr modulo same_exported_interface {
+    @respects
+    pub fn caller_cache_key(in self) -> u64 eff [] {
+        self.repr.public_sig_blake3 ^ self.repr.exported_effect_grades_hash
+    }
+}
+
+// @fip SumTree rope node rebalancing: zero heap allocation during interactive typing!
+pub enum RopeTree {
+    @sentinel(0_u64)
+    EmptyLeaf,
+    Internal {
+        byte_weight: u64,
+        line_count: u32,
+        mark: ConsistencyMark,
+        left: Box[RopeTree],
+        right: Box[RopeTree],
+    },
+}
+
+@fip
+pub fn restamp_rope_mark_fip(sink node_box: Box[RopeTree], new_mark: ConsistencyMark) -> Box[RopeTree] eff [] {
+    let (node, slot) = unbox(sink node_box);
+    match node {
+        RopeTree::Internal { byte_weight, line_count, mark: _, left, right } => {
+            reuse_hole(sink slot, |sink h| {
+                fill_leaf(sink h, RopeTree::Internal {
+                    byte_weight: byte_weight,
+                    line_count: line_count,
+                    mark: new_mark,
+                    left: left,
+                    right: right,
+                })
+            })
+        },
+        RopeTree::EmptyLeaf => reuse_hole(sink slot, |sink h| fill_leaf(sink h, RopeTree::EmptyLeaf)),
+    }
+}
+
+// Local deterministic ChatLSP hole-completion ranker running over OS-managed Tensor & paged KvCachePool.
+pub fn rank_hole_candidate(
+    in ctx: HoleStaticContext,
+    candidate_linear_consumed: u32,
+    candidate_fuel: u32,
+    raw_logit: f64,
+    in _proj_weights: Tensor[F32, [4, 16]],
+    in _ide_kv_pool: KvCachePool[8, 64],
+) -> Option[f64] eff [DetFloat] {
+    // Reject any LLM/synthesizer candidate that violates linear consumption (E0302) or Fuel grade (E1594)!
+    if candidate_linear_consumed != ctx.live_linear_obligations || candidate_fuel > ctx.remaining_fuel_budget {
+        Option::None
+    } else {
+        Option::Some(ln_f64(1.0_f64 + exp_f64(min(8.0_f64, raw_logit))))
+    }
+}
+
+// Chronicle omniscient time-travel debugger: compact lexical-effect boundary receipt for deterministic replay.
+pub wire struct ChronicleEffectReceiptWire {
+    tick_seq: u64le,
+    effect_opcode: u16le,
+    capsule_id: u16le,
+    payload_digest: u32le,
+}
+
+pub fn record_chronicle_step(
+    inout trace_log: AppendBuffer[u64],
+    tick_seq: u64,
+    effect_opcode: u16,
+) -> bool eff [] {
+    let packed_event: u64 = (tick_seq <<% 16_u64) | (effect_opcode :> u64);
+    (inout trace_log).try_push(packed_event)
+}
+```
+
 // ============================================================================
 // PART V: DISTRIBUTED CXL PODS, MECHANIZED PROOFS, AND GOVERNANCE
 // ============================================================================
 
 = Part V — Distributed CXL Pods, Mechanized Proofs, and Build Governance <part-5>
 
-== 10. State-Partitioned CXL Single-System Image via Chorus <ch-10>
+== 13. State-Partitioned CXL Single-System Image via Chorus <ch-13>
 #chapter-deck[Synthesizing RedLeaf's zero-copy domain isolation and StarfishOS's CXL state-partitioned microkernel using Vesper Capsules, lock-free atomics, and Chorus multiparty session choreographies.]
 
 As servers scale out across cache-coherent Compute Express Link (CXL 2.0/3.0) and RoCEv2 fabrics, operating systems face a sharp memory-placement trade-off. StarfishOS (SOSP '26) demonstrated on an 8-machine CXL pod (107 ns local DRAM vs. 241–383 ns CXL) that placing all kernel state in shared CXL degrades performance severely, whereas a *state-partitioned microkernel*—keeping thread contexts, stacks, sub-page-tables, and private page caches in local DRAM while placing only minimal recoverable coordination queues (`DurableQueue`) and `LLFree` frame state in CXL—beats all-CXL sharing by up to 139% and achieves 85–92% of ideal 8-node scaling using only 109–600 MiB of CXL memory #cref("starfishos26").
 
-=== 10.1 Intra-Node Domain Isolation via `Capsule[T]` and Wait-Free Atomics <ch-10-1>
+=== 13.1 Intra-Node Domain Isolation via `Capsule[T]` and Wait-Free Atomics <ch-13-1>
 
 Within a single host, RedLeaf #cref("redleaf20") showed that language-isolated domains communicating via exchange-heap references (`RRef<T>`) achieve 297-cycle cross-domain RPC, but suffered a 66.1% TCB ratio and required scanning a global `RRef` registry upon domain crash. Nocturne replaces global exchange-heap tracking with Vesper's standard `Capsule[T]` primitive—which seals an arbitrary isolated object subgraph and transfers unique ownership across fault domains in $O(1)$ pointer handoff with zero global registry—supplemented by `Atomic[u64]` (`MemoryOrder::Acquire` / `Release` / `AcqRel` / `SeqCst`), `AtomicBox[T]` (`E0820`), `Shared[A]` (`SyncRaw`-gated `E0825`), wait-free `AppendBuffer[A]` (`affine + pinned`, `try_push`), and `@vesper-std/sync` (`Mutex`, `RwLock`, `Semaphore`, `BoundedQueue`). If a driver or VFS domain faults, its private `@vesper/strata` regions reclaim immediately and any linear `Capsule` endpoint unwinds cleanly to its supervisor.
 
@@ -1922,7 +2780,7 @@ pub fn handoff_mount_domain(
 }
 ```
 
-=== 10.2 Inter-Node CXL / RDMA State Partitioning in `@vesper/chorus` <ch-10-2>
+=== 13.2 Inter-Node CXL / RDMA State Partitioning in `@vesper/chorus` <ch-13-2>
 
 Across CXL and RDMA pod nodes, ad-hoc distributed state machines risk protocol deadlocks, split-brain capability revocation, and orphaned RNIC remote keys (`rkey`). Nocturne expresses all cross-host *StarfishOS*-style state coordination—remote task migration, CXL `CapGroup` revocation, and p-log checkpoint replication—as global protocols in `@vesper/chorus` (`@choreography(roles = [Origin, Target])`).
 
@@ -1977,12 +2835,12 @@ pub fn quarantine_timed_out_grant(
 }
 ```
 
-== 11. End-to-End Verification, Logical Clocks, and Build Governance <ch-11>
+== 14. End-to-End Verification, Logical Clocks, and Build Governance <ch-14>
 #chapter-deck[Eliminating SMT proof rot and multi-architecture proof duplication via Sundance bitvector receipts, step-indexed logical clocks, Lean 4 HandlerCPS extraction, Logos replay, and RV64 binary verification.]
 
 The central verification lesson of 2024–2026 systems research is that *proof checking must be decoupled from heuristic proof search*. While Verus enabled landmark Rust verifications (*VeriSMo* #cref("verismo24"), *Atmosphere* #cref("atmosphere25"), *Anvil* #cref("anvil24"), *Welder* #cref("welder26")), Cazamariposas showed that 87% of unstable SMT proofs fail on minor edits due to single problematic quantifiers #cref("cazamariposas26"), and VeruSAGE-Bench (2026) had to exclude VeriSMo due to Verus toolchain drift. Nocturne adopts Vesper's certificate-producing verification architecture so every kernel proof is deterministically replayable by a tiny fixed-model checker.
 
-=== 11.1 Two-Tier Proof Architecture: `@vesper/sundance` and Strong Updates <ch-11-1>
+=== 14.1 Two-Tier Proof Architecture: `@vesper/sundance` and Strong Updates <ch-14-1>
 
 Every function in `@nocturne/nucleus` specifies preconditions (`requires`), postconditions (`ensures` and failure-path `try_ensures`), loop invariants (`invariant`), termination measures (`decreases`), `@must_inspect` return obligations, and strong typestate transitions (`inout bell: { s: DoorbellState | s.tag == 0 } ~> { s: DoorbellState | s.tag == 1 }`, `[T-StrongUpdate]`).
 
@@ -2013,7 +2871,7 @@ pub fn arm_hardware_queue(
 }
 ```
 
-=== 11.2 Step-Indexed Liveness and Reconciliation via Logical Clocks <ch-11-2>
+=== 14.2 Step-Indexed Liveness and Reconciliation via Logical Clocks <ch-14-2>
 
 Safety proofs guarantee that a kernel never corrupts memory, but production OS control planes also require *progress and reconciliation liveness*—the focus of Anvil's Eventually Stable Reconciliation (ESR) #cref("anvil24") and Welder's compositional reconciliation (`CORE`) #cref("welder26")—as well as deadlock-free periodic scheduler feedback loops. Unguarded coinductive stream or controller definitions easily introduce unsound circular proofs.
 
@@ -2058,9 +2916,11 @@ pub fn run_control_reconciler[k: clock](
 }
 ```
 
-=== 11.3 Verified RV64 Machine-Trace Equivalence and Loom Build Governance <ch-11-3>
+=== 14.3 Tri-Architecture Binary Verification Parity and Loom Build Governance <ch-14-3>
 
-Even a proved source kernel can be compromised by miscompilation—a gap seL4 closed on ARMv7/RV64 via binary translation validation #cref("sel4_09", "proofcraft26"). Nocturne leverages Vesper's verified native backend (`vesper build --verify --verify-policy strict`): the compiler emits machine-checkable certificates covering RV64 stack-frame headers, callee-saved register preservation, forward jump/branch/far-call displacement bounds, and caught `Fail` handler edges (`CodegenImageExit`, `CodegenImageBranches`, `CodegenFailureEdges` #cref("vesper26")).
+Even a proved source kernel can be compromised by miscompilation—a gap seL4 closed via binary translation validation and streamlined across five architectures via its 2026 PROVERS architecture split #cref("sel4_09", "proofcraft26"). Nocturne mirrors this architecture split across `riscv64`, `aarch64`, and `x86_64`:
+- *Shared Source-to-Core Certificates (100% Tri-ISA)*: `@vesper/sundance` QF_UFBV bitvector receipts, `Vesper.HoleCorrespondence`, and Lean 4.35 `HandlerCPS` `$fuel` proofs replayed by `logos42` execute over Vesper's target-neutral Core IR, holding identically across all three ISAs without duplicating proofs.
+- *Per-ISA Native Image Verification (`vesper build --verify`)*: On `RV64`, Vesper's Lean-mechanized encoder theorems (`CodegenImageExit`, `CodegenImageBranches`, `CodegenFailureEdges` #cref("vesper26")) certify relocated machine words directly. On `AArch64` and `x86_64`, Vesper's native codegen backends pair deterministic frame-layout and branch-displacement emission with `Astral`'s load-time binary verifier—auditing fixed-width 32-bit `AArch64` text for mandatory `BTI`/`PACIASP` landing prologues and zero unauthorized `msr POR_EL0` (`FEAT_POE`) encodings #cref("ara26"), and auditing `x86_64` ELF text for `ENDBR64` (`CET`) prologues, `FRED` stack-level return discipline #cref("intelfred26"), and zero unauthorized `0F 01 EF` (`WRPKRU`) / `XRSTOR` gadgets #cref("omniglot25").
 
 At the workspace level, `Loom.toml` enforces least-privilege package isolation across the entire OS source tree, while `Loom.lock` pins BLAKE3 digests of all `.vpkg` dependencies and `.vsys` foreign-driver archives:
 
@@ -2086,22 +2946,23 @@ rv64_codegen   = "verified" # Audits frame relations, branch fixups, and caught 
 
 Continuous validation integrates three Vesper tools: (1) `vesper test` running `@test(zero_alloc)` unit suites; (2) `vesper tempest` executing coverage-guided property fuzzing over `@derive(Arbitrary)` `wire struct` headers and CDT operations; and (3) `vesper anvil` + `vesper semver` guarding cycle budgets and capability ABI stability across releases.
 
-=== 11.4 Architectural Trade-Offs, Limitations, and Revisit Triggers <ch-11-4>
+=== 14.4 Architectural Trade-Offs, Limitations, and Revisit Triggers <ch-14-4>
 
 A rigorous systems architecture must state its trust boundaries, operational trade-offs, and quantitative revisit triggers explicitly:
 
-1. *Hardware Trust & Boot Envelope*: Like seL4 #cref("sel4_09") and Asterinas #cref("asterinas25"), Nocturne's formal theorems assume correct RISC-V RV64 / IOMMU / PMP silicon implementation and ~900 LoC of early assembly/firmware handoff before `nocturne::nucleus::boot_entry` establishes the initial `PhysFrame4K` range and Sv48 root.
+1. *Tri-Architecture Hardware Trust & Early Boot Envelope*: Like seL4 #cref("sel4_09", "proofcraft26") and Asterinas #cref("asterinas25"), Nocturne's formal theorems assume faithful silicon execution of the MMU/IOMMU/overlay specifications across `RV64` (`Sv48`/`ePMP`/`riscv-iommu`), `AArch64` (`Armv9`/`LPA2`/`FEAT_POE`/`SMMUv3`), and `x86_64` (`FRED`/`PML5`/`MPK`/`VT-d` or `AMD-Vi`), plus ~900–1,400 LoC per ISA of early firmware/UEFI/SBI bootstrap assembly prior to `nocturne::nucleus::boot_entry`. On pre-FRED `x86_64` processors, falling back to `model X86LegacyIdt` expands the assembly TCB by ~350 LoC to guard NMI-nested `swapgs` transitions.
 2. *Static Region Sizing vs. Dynamic Burstiness*: `@vesper/strata` regions require compile-time or scoped byte capacities (`1 B` to `1 GiB`, `E0797`), and `Watermark[r]` cannot coexist simultaneously with an active tip-growing `RegionSeq[r, T]` on the same region brand `r`. Subsystems experiencing highly skewed allocation bursts must chain tiered regions (`64.kib()` fast path escalating to a `4.mib()` fallback region). *Revisit trigger*: if region internal fragmentation exceeds 18% of DRAM on multi-tenant microservice consolidations, introduce a two-generation `@fip` region compactor between quiescent epochs.
 3. *PMP/MPK Weak-Runtime Hazards in Foreign Drivers*: Following Omniglot #cref("omniglot25"), RISC-V PMP provides a *strong* unprivileged hardware sandbox (6.57 µs switch), whereas x86 MPK (`WRPKRU`, 98.9 ns switch) is a *weak* runtime if untrusted C code contains arbitrary `WRPKRU` instruction gadgets. On x86-64, Nocturne's `.vsys` build pipeline scans static `.o` foreign driver archives for `0F 01 EF` (`WRPKRU`) / `XRSTOR` byte sequences at link time; if binary scanning is infeasible (e.g., encrypted blobs), Nocturne routes the driver to a hardware-isolated user-space micro-driver process (LionsOS sDDF model #cref("lionsos25")).
 4. *CXL / RNIC Remote-Key Revocation Latency*: As documented in StarfishOS #cref("starfishos26") and Vesper Chorus #cref("vesper26"), fail-stop host timeouts on CXL 2.0/3.0 or RoCEv2 fabrics require synchronous Type-2 Memory Window / CXL-HDM decoder invalidation before quarantined `PhysFrame4K` tokens exit `RdmaReap`. *Revisit trigger*: when hardware CXL 3.0 back-invalidation latency exceeds 25 µs at P99, fall back from direct zero-copy `CxlWindowGrant` sharing to double-buffered `DurableQueue` message copies in CXL shared pools.
 5. *User-Space Speculation, Lazy Paging, and 2D Layer Trade-Offs*: In `Vesh`, speculative execution over opaque `.vsys`/POSIX binaries incurs CoW extent metadata tracking and stalls immediately upon reaching un-deferrable `NetEmit` syscalls #cref("hs26"); scripts dominated by interactive RPCs automatically disable out-of-order speculation. In `Astral`, fault-time LZ4 decompression and relocation save up to 50% dirty RAM #cref("bpf_fault26") but risk cold-start page-fault storms if a package omits its *FlacIO* startup prefetch trace (*revisit trigger*: auto-record and sign prefetch profiles during `vesper anvil` CI runs whenever cold-start minor faults exceed 512 pages). In `VesperGlass`, adopting *Flatland*'s strictly 2D rectangular compositor DAG #cref("flatland26") maximizes direct VDC hardware overlay scanout and keeps the compositor TCB near ~1.8 KLoC, delegating full 3D spatial/XR composition to dedicated client-side Vulkan/WebGPU viewports.
 6. *Browser Compatibility vs. Native Verification (`lumen-core` vs. `lumen-servo`)*: While `lumen-core` verifies DOM layout, `Fuel`-metered WebAssembly, and `ConstTime` WebCrypto end-to-end in Vesper, quirk-heavy legacy web applications routed to the `.vsys`-sandboxed `lumen-servo` engine inherit Servo's WPT coverage curve and PMP/MPK boundary marshaling cost for `VelloPathTile` command streams. *Revisit trigger*: as `lumen-core` surpasses 95% pass rate on the Interop 2026 HTML/CSS Grid/Flexbox WPT subset, demote `lumen-servo` from an automatic fallback to an explicit per-origin compatibility permission in `Loom.toml`.
+7. *Interactive Proof Latency vs. Deep Induction in Atelier (`Lense`)*: While `@vesper/sundance`'s gate-bounded QF_UFBV solver and order-maintenance bidirectional marking #cref("incbidir25") complete within sub-10 ms interactive frame budgets, deep multi-module Lean 4 `HandlerCPS` structural inductions can exceed keystroke latency tolerances. `Lense` therefore decouples synchronous keystroke marking (`Fuel @<= 65536`) from asynchronous background `logos42` proof replay anchored to `ExportedModuleSig` quotients, caching verified sub-proof certificates across edits (*revisit trigger*: offload `logos42` replay batches across idle CXL pod harts via Chorus whenever workspace-wide cold proof replay exceeds 1.5 seconds).
 
 // ============================================================================
-// CHAPTER 12: SCHOLARLY REFERENCES
+// CHAPTER 15: SCHOLARLY REFERENCES
 // ============================================================================
 
-== 12. References <ch-12>
+== 15. References <ch-15>
 #chapter-deck[Peer-reviewed operating systems, formal verification, and programming language literature synthesized in the Nocturne architecture.]
 
 #bib-item(
@@ -2795,4 +3656,112 @@ A rigorous systems architecture must state its trust boundaries, operational tra
   "35th USENIX Security Symposium (USENIX Security '26), pp. 6047–6066",
   "2026",
   "https://www.usenix.org/conference/usenixsecurity26/presentation/kim-juhee-agentic",
+)
+
+#bib-item(
+  "capsicum10",
+  "Robert N. M. Watson, Jonathan Anderson, Ben Laurie, and Kris Kennaway",
+  "Capsicum: Practical Capabilities for UNIX",
+  "19th USENIX Security Symposium (USENIX Security '10), pp. 29–46",
+  "2010",
+  "https://www.usenix.org/legacy/event/sec10/tech/full_papers/Watson.pdf",
+)
+
+#bib-item(
+  "plan9_95",
+  "Rob Pike, Dave Presotto, Sean Dorward, Bob Flandrena, Ken Thompson, Howard Trickey, and Phil Winterbottom",
+  "Plan 9 from Bell Labs",
+  "Computing Systems, Vol. 8, No. 3, pp. 221–254",
+  "1995",
+  "https://9p.io/sys/doc/9.html",
+)
+
+#bib-item(
+  "incbidir25",
+  "Thomas J. Porter, Marisa Kirisame, Ivan Wei, Pavel Panchekha, and Cyrus Omar",
+  "Incremental Bidirectional Typing via Order Maintenance",
+  "Proceedings of the ACM on Programming Languages, Vol. 9, OOPSLA '25 (Distinguished Paper)",
+  "2025",
+  "https://arxiv.org/pdf/2504.08946",
+)
+
+#bib-item(
+  "chatlsp24",
+  "Andrew Blinn, Xiang Li, June Hyung Kim, and Cyrus Omar",
+  "Statically Contextualizing Large Language Models with Typed Holes (ChatLSP)",
+  "Proceedings of the ACM on Programming Languages, Vol. 8, OOPSLA2, Art. 288, pp. 468–498",
+  "2024",
+  "https://doi.org/10.1145/3689728",
+)
+
+#bib-item(
+  "hazel24",
+  "Cyrus Omar, David Moon, Andrew Blinn, Yongwei Yuan, et al.",
+  "Hazel, Tylr, and Grove: Live Functional Programming, Total Type Error Localization, and Collaborative Structure Editing with Typed Holes",
+  "POPL '24 (Distinguished Paper), POPL '25, and OOPSLA '25 Technical Series",
+  "2025",
+  "https://hazel.org/",
+)
+
+#bib-item(
+  "lean4_21",
+  "Leonardo de Moura and Sebastian Ullrich",
+  "The Lean 4 Theorem Prover and Programming Language",
+  "Automated Deduction – CADE 28, Lecture Notes in Computer Science, Vol. 12699, pp. 625–635",
+  "2021",
+  "https://lean-lang.org/papers/lean4.pdf",
+)
+
+#bib-item(
+  "vsguard26",
+  "M. T. Truong, N. T. Ho, Minh-Khanh Vu, N. N. Thanh, Thanh-Cong Nguyen, and Duc-Ly Vu",
+  "VSGuard: Catching Malicious IDE Extensions via Causal Provenance and Virtual-Time Detonation",
+  "arXiv:2612.22547 [cs.CR]",
+  "2026",
+  "https://arxiv.org/pdf/2612.22547",
+)
+
+#bib-item(
+  "adapton14",
+  "Matthew A. Hammer, Khoo Yit Phang, Michael Hicks, and Jeffrey S. Foster",
+  "Adapton: Composable, Demand-Driven Incremental Computation",
+  "Proceedings of the 35th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI '14), pp. 156–166",
+  "2014",
+  "https://doi.org/10.1145/2594291.2594324",
+)
+
+#bib-item(
+  "rr17",
+  "Robert O'Callahan, Chris Jones, Nathan Froyd, Kyle Huey, Albert Noll, and Nimrod Partush",
+  "Engineering Record and Replay for Deployability (rr)",
+  "Proceedings of the 2017 USENIX Annual Technical Conference (USENIX ATC '17), pp. 377–389",
+  "2017",
+  "https://www.usenix.org/conference/atc17/technical-sessions/presentation/ocallahan",
+)
+
+#bib-item(
+  "intelfred26",
+  "Intel Corporation",
+  "Intel 64 and IA-32 Architectures Software Developer Manuals: Flexible Return and Event Delivery (FRED), Control-Flow Enforcement Technology (CET), and Advanced Performance Extensions (APX)",
+  "Intel Architecture Specification (ID 767375, Rev. Dec 2026)",
+  "2026",
+  "https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html",
+)
+
+#bib-item(
+  "nanozone26",
+  "Shiqi Liu, Yongpeng Gao, Mingyang Zhang, and Jie Wang",
+  "NanoZone: Scalable, Efficient, and Secure Memory Protection on Arm CCA (Hierarchical FEAT_POE, FEAT_PIE, GPC3, and GCS)",
+  "arXiv:2506.07034v2 [cs.CR]",
+  "2026",
+  "https://arxiv.org/abs/2506.07034",
+)
+
+#bib-item(
+  "ara26",
+  "Antonio Joia Neto, Bilel Sefsaf, Norrathep Rattanavipanon, Carlos Chinea Perez, Hans Liljestrand, Jan-Erik Ekberg, and Ivan De Oliveira Nunes",
+  "Extending Layered Attestation into ARM Application Run-Times (ARA and FEAT_POE POR_EL0 Isolation)",
+  "arXiv:2610.17614v2 [cs.CR]",
+  "2026",
+  "https://arxiv.org/abs/2610.17614",
 )

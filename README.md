@@ -2,14 +2,15 @@
 
 **A Certificate-Checked Modal Framekernel in Vesper**
 
-Architecture and formal design manuscript, December 2026. This is a research/design specification, not a claim of a released kernel or an independently verified implementation.
+Experimental implementation and December 2026 architecture monograph. The manuscript describes the target system. The local tests below establish the scope of the implementation.
 
 - **[Read the manuscript website](https://robot-head.github.io/nocturne/)**
-- **[Compiled PDF](nocturne.pdf)** — 47 pages, 12 chapters, 77 reference entries
+- **[Compiled PDF](nocturne.pdf)** — 62 pages, 15 chapters, 89 reference entries
 - **[Buildable Typst source](nocturne-vesper-os-manuscript.typ)**
+- **[Revised supplied text](nocturne_vesper_os_manuscript_typ_v2.txt)** — byte-for-byte preserved
 - **[Original supplied text](nocturne_vesper_os_manuscript_typ.txt)** — byte-for-byte preserved
 
-The manuscript spans modal ownership and hardware state, scoped regions and lexical effects, asynchronous I/O, Vesh, Astral, VesperGlass, Lumen, distributed CXL pods and certificate-backed verification. See the [Vesper language repository](https://github.com/robot-head/vesper) for the language context.
+The revision covers RV64, AArch64 and x86-64, scoped regions, effect handlers, storage and drivers, Vesh and Conduit, Prism, Astral, VesperGlass, Lumen, Atelier and Folio, CXL pods and proof replay. See the [Vesper language repository](https://github.com/robot-head/vesper) for the language context.
 
 ## Build and test from Vesper main
 
@@ -31,7 +32,7 @@ location. You can also supply `VESPER` directly. Every test runs locally.
 
 ## Nucleus
 
-`nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, 3.1–3.2, 4.1 and 5.1. Its `capability_ceiling = []` omits ambient allocation and external host effects.
+`nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, 3.1–3.2, 5.1 and 6.1. Its `capability_ceiling = []` omits ambient allocation and external host effects.
 
 - Provision a validated physical extent of 1–64 4 KiB frames, with a nonzero region identity and recognized read/write/execute rights.
 - Select the lowest free frame using a bit scan, move its linear token out of the pool, attenuate rights without escalation, return tokens only to their original pool, and refuse pool retirement with outstanding frames.
@@ -79,6 +80,12 @@ sh scripts/test-rv64.sh
 python3 scripts/rv64.py build --harts 2
 ```
 
+## Memory services
+
+The [Strata services guide](services/README.md) covers mount lookup,
+transactional copy-on-write splits, SIMD dirty-page scans and lazy
+reclamation. Run `sh scripts/test-services.sh` for the local checks.
+
 ## Rebuild the manuscript
 
 Install [Typst 0.15.1](https://github.com/typst/typst/releases/tag/v0.15.1) and run from the repository root:
@@ -87,8 +94,20 @@ Install [Typst 0.15.1](https://github.com/typst/typst/releases/tag/v0.15.1) and 
 typst compile --ignore-system-fonts nocturne-vesper-os-manuscript.typ nocturne.pdf
 ```
 
-The manuscript requires no external Typst packages. The repository includes the compiled PDF and a static website; GitHub Pages serves the root of `main`. The cover image can be regenerated from page one of the PDF.
+The document is self-contained, including the [Nocturne mark](brand/README.md)
+and the Conduit card. With Poppler and Python 3 installed, run
+`python3 scripts/manuscript.py` to verify the code listings, bibliography,
+PDF, emblem and chapter links. Add `--write` to regenerate the PDF, cover,
+SVG and reader navigation. GitHub Pages serves the root of `main`.
 
 ## Source preservation
 
-The original upload is preserved without edits, SHA-256 `e4e3bbbd721504a223a7a1882a8ffd6de7a6697d95318c92cd0e42c18e496a96`. The buildable `.typ` version makes only typesetting repairs: decodes HTML-escaped heading labels, separates italic terms around slashes to avoid Typst comment delimiters, replaces unsupported `notin` spellings with the membership symbol, normalizes Markdown-style bold markers, and restores the intended abstract paragraph break. Technical prose, code listings and bibliography remain intact. Citations and technical claims are as supplied in the manuscript; they have not been independently verified here.
+The SHA-256 digests of the two raw uploads are
+
+- Original `e4e3bbbd721504a223a7a1882a8ffd6de7a6697d95318c92cd0e42c18e496a96`
+- Revision `a595948b9c8db6bbc74a51432922b2415452a942dbdf7b05c0f6cb2eb86509f2`
+
+The buildable revision decodes HTML entities, repairs Typst syntax and
+math notation, fits the abstract and tables, and incorporates the supplied
+emblem design and ASCII splash. The manuscript's code examples remain
+as supplied. Its technical claims and references are author-provided.

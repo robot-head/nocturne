@@ -1,0 +1,6 @@
+*.pdf binary
+*.png binary
+brand/boot.txt text eol=lf
+brand/login.txt text eol=lf
+brand/sysinfo.txt text eol=lf
+nocturne_vesper_os_manuscript_typ*.txt -text

@@ -1,4 +1,4 @@
-// §5.1. Fixed IOMMU and command-queue metadata. This module never mints a
+// §6.1. Fixed IOMMU and command-queue metadata. This module never mints a
 // frame. The Nucleus pairs each live entry with a private linear transfer.
 pub const TO_DEVICE: u8 = 1;
 pub const FROM_DEVICE: u8 = 2;
