@@ -37,6 +37,20 @@ To reuse a locally bootstrapped second-pass compiler, set
 checks its SHA-256 and upstream source revision before cache lookup.
 Native workers continue to use `VESPER`.
 
+### Check and update the distribution
+
+The generated [Loom root](Loom.toml) describes the release set. It has
+no executable. Its permissions cover all linked packages. Each component
+retains its own checked source manifest, including the [Nucleus](nucleus/Loom.toml)
+with an empty ceiling. The [lock](Loom.lock) binds the BLAKE3 digest of
+[Loom.sources](Loom.sources) in the distribution version. See the
+[release checks](tools/loom.md) for the exact inventory and update process.
+
+```sh
+sh scripts/test-loom.sh
+python3 scripts/loom.py --sbom build/nocturne.cdx.json
+```
+
 ## Nucleus
 
 `nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, 3.1–3.2, 5.1 and 6.1. Its `capability_ceiling = []` omits ambient allocation and external host effects.
