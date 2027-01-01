@@ -1,0 +1,91 @@
+use @nocturne/vesh-syntax::scan;
+
+fn expected(in raw: Slice[u8], in kinds: Slice[u8]) -> bool {
+    let mut result = [0u8; 384];
+    if scan(in raw, inout result[0..384]) != kinds.len() {
+        return false;
+    }
+    let rows = result[0..384];
+    let mut last = 0u64;
+    for i in 0..kinds.len() {
+        let at = i *% 12;
+        let kind = rows.try_read_u32_le(at).unwrap_or(0);
+        let start = widen_u64(rows.try_read_u32_le(at +% 4).unwrap_or(0));
+        let end = widen_u64(rows.try_read_u32_le(at +% 8).unwrap_or(0));
+        if kind != widen_u32(kinds.try_get(i).unwrap_or(0))
+            || start < last
+            || end <= start
+            || end > raw.len()
+        {
+            return false;
+        }
+        last = end;
+    }
+    true
+}
+
+pub fn main() -> u64 {
+    let mut records = [0u8; 384];
+    // walk [@cwd = cwd] path"./--delete" |>> vrel --gt=42 !> vwire # note
+    let a0: [u8; 68] = [
+        119, 97, 108, 107, 32, 91, 64, 99, 119, 100, 32, 61, 32, 99, 119, 100, 93, 32, 112, 97, 116,
+        104, 34, 46, 47, 45, 45, 100, 101, 108, 101, 116, 101, 34, 32, 124, 62, 62, 32, 118, 114,
+        101, 108, 32, 45, 45, 103, 116, 61, 52, 50, 32, 33, 62, 32, 118, 119, 105, 114, 101, 32, 35,
+        32, 110, 111, 116, 101, 10,
+    ];
+    let k0: [u8; 15] = [2, 20, 2, 26, 2, 21, 5, 11, 2, 6, 26, 2, 13, 2, 1];
+    if !expected(in a0[0..68], in k0[0..15]) {
+        return 1;
+    }
+    // let name = "a b"; fetch --token=secret"value" $name
+    let a1: [u8; 51] = [
+        108, 101, 116, 32, 110, 97, 109, 101, 32, 61, 32, 34, 97, 32, 98, 34, 59, 32, 102, 101, 116,
+        99, 104, 32, 45, 45, 116, 111, 107, 101, 110, 61, 115, 101, 99, 114, 101, 116, 34, 118, 97,
+        108, 117, 101, 34, 32, 36, 110, 97, 109, 101,
+    ];
+    let k1: [u8; 10] = [2, 2, 26, 3, 1, 2, 6, 26, 7, 4];
+    if !expected(in a1[0..51], in k1[0..10]) {
+        return 2;
+    }
+    // try { a |> b |~> c >> path"logs" }
+    let a2: [u8; 34] = [
+        116, 114, 121, 32, 123, 32, 97, 32, 124, 62, 32, 98, 32, 124, 126, 62, 32, 99, 32, 62, 62,
+        32, 112, 97, 116, 104, 34, 108, 111, 103, 115, 34, 32, 125,
+    ];
+    let k2: [u8; 10] = [2, 22, 2, 10, 2, 12, 2, 15, 5, 23];
+    if !expected(in a2[0..34], in k2[0..10]) {
+        return 3;
+    }
+    let b0: [u8; 8] = [36, 118, 97, 114, 47, 116, 109, 112];
+    if (scan(in b0[0..8], inout records[0..384]) >> 32) != 6 {
+        return 10;
+    }
+    let b1: [u8; 5] = [36, 40, 105, 100, 41];
+    if (scan(in b1[0..5], inout records[0..384]) >> 32) != 4 {
+        return 11;
+    }
+    let b2: [u8; 5] = [96, 99, 119, 100, 96];
+    if (scan(in b2[0..5], inout records[0..384]) >> 32) != 2 {
+        return 12;
+    }
+    let b3: [u8; 5] = [34, 111, 112, 101, 110];
+    if (scan(in b3[0..5], inout records[0..384]) >> 32) != 3 {
+        return 13;
+    }
+    let b4: [u8; 8] = [119, 97, 108, 107, 32, 124, 32, 120];
+    if (scan(in b4[0..8], inout records[0..384]) >> 32) != 2 {
+        return 14;
+    }
+    let b5: [u8; 5] = [97, 27, 91, 50, 74];
+    if (scan(in b5[0..5], inout records[0..384]) >> 32) != 1 {
+        return 15;
+    }
+    let b6: [u8; 12] = [112, 97, 116, 104, 34, 111, 110, 101, 34, 116, 119, 111];
+    if (scan(in b6[0..12], inout records[0..384]) >> 32) != 6 {
+        return 16;
+    }
+    if (scan(in a0[0..4], inout records[0..11]) >> 32) != 5 {
+        return 20;
+    }
+    42
+}
