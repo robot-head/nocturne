@@ -13,6 +13,7 @@ python3 scripts/test_stream.py
 python3 scripts/test_runtime.py
 python3 scripts/test_terminal.py
 python3 scripts/test_history.py
+check_package services/preview/lane
 check_package services/preview
 replay_package tests/preview
 cp -R services/preview "$scratch/tight"

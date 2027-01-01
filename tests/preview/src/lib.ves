@@ -1,5 +1,7 @@
 use @nocturne/preview::{preview, suggest};
 
+use @nocturne/preview-lane::{candidates64, matches64};
+
 fn main() -> i64 {
     let mut page = [0u64; 64];
     page[0] = 1;
@@ -22,6 +24,14 @@ fn main() -> i64 {
         || preview(in page[0..63], 1, 4) != 0
     {
         return 2;
+    }
+    for i in 1..5 {
+        let shape = 1u64 <<% (i -% 1);
+        if candidates64(in page[0..64], shape, i) != suggest(in page[0..64], shape, i)
+            || matches64(in page[0..64], i, i) != preview(in page[0..64], i, i)
+        {
+            return 3;
+        }
     }
     42
 }

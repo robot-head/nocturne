@@ -1,0 +1,110 @@
+// Native shared-library entry points for the same finite comparisons.
+// Eight independent groups of eight lanes cost at most 8 * 256 fuel.
+pub fn allowed(entry: u64, shape: u64, wallet: u64) -> u64
+    eff [Fuel @<= 12, Stack @<= 1, EscrowMem @<= 0] {
+    if (entry & shape) != 0 && ((entry >> 4) & ~wallet) == 0 {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn selected(x: u64, op: u64, value: u64) -> u64
+    eff [Fuel @<= 16, Stack @<= 1, EscrowMem @<= 0] {
+    let yes = if op == 1 {
+        x == value
+    } else if op == 2 {
+        x > value
+    } else if op == 3 {
+        x >= value
+    } else {
+        x < value
+    };
+    if yes { 1 } else { 0 }
+}
+
+fn group(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, op: u64, value: u64) -> u64
+    eff [Fuel @<= 256] {
+    selected(a, op, value)
+        | (selected(b, op, value) <<% 1)
+        | (selected(c, op, value) <<% 2)
+        | (selected(d, op, value) <<% 3)
+        | (selected(e, op, value) <<% 4)
+        | (selected(f, op, value) <<% 5)
+        | (selected(g, op, value) <<% 6)
+        | (selected(h, op, value) <<% 7)
+}
+
+fn choices(
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+    e: u64,
+    f: u64,
+    g: u64,
+    h: u64,
+    shape: u64,
+    wallet: u64,
+) -> u64 eff [Fuel @<= 256] {
+    allowed(a, shape, wallet)
+        | (allowed(b, shape, wallet) <<% 1)
+        | (allowed(c, shape, wallet) <<% 2)
+        | (allowed(d, shape, wallet) <<% 3)
+        | (allowed(e, shape, wallet) <<% 4)
+        | (allowed(f, shape, wallet) <<% 5)
+        | (allowed(g, shape, wallet) <<% 6)
+        | (allowed(h, shape, wallet) <<% 7)
+}
+
+fn at(in page: Slice[u64], i: u64) -> u64 eff [] {
+    page.try_get(i).unwrap_or(0)
+}
+
+pub fn candidates64(in page: Slice[u64], shape: u64, wallet: u64) -> u64 eff [] {
+    if page.len() != 64 || shape == 0 || shape > 8 || (shape & (shape -% 1)) != 0 {
+        return 0;
+    }
+    let mut bits = 0u64;
+    for i in 0..8 {
+        let j = i *% 8;
+        let mask = choices(
+            at(in page, j),
+            at(in page, j +% 1),
+            at(in page, j +% 2),
+            at(in page, j +% 3),
+            at(in page, j +% 4),
+            at(in page, j +% 5),
+            at(in page, j +% 6),
+            at(in page, j +% 7),
+            shape,
+            wallet,
+        );
+        bits = bits | (mask <<% j);
+    }
+    bits
+}
+
+pub fn matches64(in page: Slice[u64], op: u64, value: u64) -> u64 eff [] {
+    if page.len() != 64 || op == 0 || op > 4 {
+        return 0;
+    }
+    let mut bits = 0u64;
+    for i in 0..8 {
+        let j = i *% 8;
+        let mask = group(
+            at(in page, j),
+            at(in page, j +% 1),
+            at(in page, j +% 2),
+            at(in page, j +% 3),
+            at(in page, j +% 4),
+            at(in page, j +% 5),
+            at(in page, j +% 6),
+            at(in page, j +% 7),
+            op,
+            value,
+        );
+        bits = bits | (mask <<% j);
+    }
+    bits
+}
