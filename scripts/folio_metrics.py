@@ -30,9 +30,10 @@ ZERO = Summary(*(0,)*9)
 def engine():
     return local_library.load("folio/summary", "rope", {
         "leaf": ("bytes", "u64", "word_buffer"),
+        "changed": ("words", "u64", "words", "word_buffer"),
         "branch": ("words", "word_buffer"),
         "offset": ("bytes", "u64", "u64"),
-    }, ("folio/metrics",))
+    }, ("folio/metrics", "folio/nodes"))
 
 
 def leaf(data, tick=0):
@@ -67,3 +68,13 @@ def offset(data, mode, point):
     if not value:
         raise ValueError("offset outside text or inside a character")
     return value-1
+
+
+def changed(rows, at, child):
+    if type(at) is not int or not 0 <= at < len(rows) <= WIDTH:
+        raise ValueError("invalid child index")
+    data = b"".join(WORDS.pack(*item) for item in rows)
+    result = bytearray(WORDS.size)
+    if not engine().call("changed", data, at, WORDS.pack(*child), result):
+        raise ValueError("invalid branch replacement")
+    return Summary(*WORDS.unpack(result))

@@ -1,4 +1,5 @@
 use @nocturne/rope-metrics::{Summary, append, consistent, locate, measure, zero};
+use @nocturne/rope-nodes::{aggregate, applied, make, propagate};
 
 // One tile per branch of a 16-way SumTree. Scans of the common metrics
 // need only the hot columns. Each row is a complete child summary.
@@ -90,4 +91,40 @@ pub fn branch(in words: Slice[u64], inout dest: Slice[u64]) -> u64 {
         sum = append(sum, s);
     }
     save(sum, inout dest)
+}
+
+fn decode(in words: Slice[u64], first: u64) -> Summary eff [] {
+    Summary {
+        utf8_bytes: field(in words, first),
+        scalars: field(in words, first +% 1),
+        units: field(in words, first +% 2),
+        line_breaks: field(in words, first +% 3),
+        column: field(in words, first +% 4),
+        column16: field(in words, first +% 5),
+        delimiter_balance: field(in words, first +% 6) as% i64,
+        trough: field(in words, first +% 7) as% i64,
+        fugue_lamport_max: field(in words, first +% 8),
+    }
+}
+
+// One complete path step. Materialize the donated cell here at the
+// snapshot boundary. The transformation itself is checked @fip.
+pub fn changed(in words: Slice[u64], at: u64, in child: Slice[u64], inout dest: Slice[u64]) -> u64 {
+    let n = words.len() / STRIDE;
+    if n < 2 || n > 16 || words.len() % STRIDE != 0 || child.len() != STRIDE {
+        return 0;
+    }
+    let mut rows = [zero(0); 16];
+    for i in 0..n {
+        rows[i & 15] = decode(in words, i *% STRIDE);
+    }
+    let old = match make(in rows, n) {
+        Option::Some(node) => node,
+        Option::None => return 0,
+    };
+    let Box(fresh) = propagate(Box::new(old), at, decode(in child, 0));
+    if !applied(in fresh) {
+        return 0;
+    }
+    save(aggregate(in fresh), inout dest)
 }

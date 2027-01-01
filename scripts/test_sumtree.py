@@ -51,6 +51,17 @@ class Rope(unittest.TestCase):
         with self.assertRaises(IndexError):
             rope.at(0, 2)
 
+    def test_local_path(self):
+        source = "x"*(301*LEAF)
+        tree = SumTree.from_text(source)
+        before = {id(leaf) for leaf in leaves(tree.root)}
+        updated = tree.splice(109*LEAF+5, 6, "π")
+        after = {id(leaf) for leaf in leaves(updated.root)}
+        self.assertEqual(len(before-after), 1)
+        self.assertEqual(updated.text(), source[:109*LEAF+5]+"π"+source[109*LEAF+11:])
+        self.assertEqual(updated.summary.clock, 1)
+        self.assertEqual(updated.summary.size, len(source)-4)
+
     def test_persistence(self):
         source = "x"*(301*LEAF)
         tree = SumTree.from_text(source)

@@ -6,3 +6,4 @@ capability_ceiling = ["Alloc", "Isa", "Pulse", "DetFloat"]
 
 [dependencies]
 "@nocturne/rope-metrics" = { version = "^0.1", path = "../metrics" }
+"@nocturne/rope-nodes" = { version = "^0.1", path = "../nodes" }

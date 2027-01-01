@@ -1,7 +1,7 @@
 import random
 import unittest
 
-from folio_metrics import BYTES, SCALAR, UTF16, LINES, LEAF, Summary, ZERO, leaf, branch, offset
+from folio_metrics import BYTES, SCALAR, UTF16, LINES, LEAF, Summary, ZERO, leaf, branch, changed, offset
 
 
 def reference(text, clock=0):
@@ -29,6 +29,17 @@ class Metrics(unittest.TestCase):
             self.assertEqual(actual, branch([branch([a, b]), c]))
             self.assertEqual(actual, branch([a, branch([b, c])]))
             self.assertEqual(actual, branch([ZERO, actual, ZERO]))
+
+    def test_propagation(self):
+        rows = [leaf(("}"+"π\n("*i).encode(), i) for i in range(16)]
+        next_row = leaf("🌟[]".encode(), 40)
+        for n in range(2, 17):
+            for i in range(n):
+                self.assertEqual(changed(rows[:n], i, next_row),
+                                 branch(rows[:i]+[next_row]+rows[i+1:n]))
+        for size, at, row in ((1, 0, next_row), (2, 2, next_row), (16, 15, ZERO)):
+            with self.assertRaises(ValueError):
+                changed(rows[:size], at, row)
 
     def test_byte_rules(self):
         for data in (b"\xf0\x9f", b"\xc0\x80", b"\xff", b"\x80", b"\xed\xa0\x80",

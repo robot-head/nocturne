@@ -6,7 +6,7 @@ Vesper validates every leaf and computes the cached monoidal summaries.
 """
 from dataclasses import dataclass
 
-from folio_metrics import BYTES, SCALAR, UTF16, LINES, LEAF, WIDTH, ZERO, Summary, branch, leaf, offset
+from folio_metrics import BYTES, SCALAR, UTF16, LINES, LEAF, WIDTH, ZERO, Summary, branch, changed, leaf, offset
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +128,29 @@ def _join(left, right):
     if right is None:
         return left
     return _branch(_stitch(left, right))
+
+
+def _update(node, start, erase, data, tick):
+    """Try one donated cell per ancestor. Fall back on split or rebalance."""
+    if not node.height:
+        a = offset(node.data, SCALAR, start)
+        b = a if not erase else offset(node.data, SCALAR, start+erase)
+        size = len(node.data)-(b-a)+len(data)
+        if not LEAF//4 <= size <= LEAF:
+            return None
+        return _leaf(node.data[:a]+data+node.data[b:], tick)
+    for i, child in enumerate(node.children):
+        if start+erase <= child.summary.chars:
+            fresh = _update(child, start, erase, data, tick)
+            if fresh is None:
+                return None
+            children = node.children[:i]+(fresh,)+node.children[i+1:]
+            metrics = changed([c.summary for c in node.children], i, fresh.summary)
+            return Branch(children, metrics, node.height)
+        if start < child.summary.chars:
+            return None
+        start -= child.summary.chars
+    return None
 
 
 def _split(node, at):
@@ -258,6 +281,12 @@ class SumTree:
         clock = self.clock+1 if tick is None else tick
         if type(clock) is not int or not self.clock <= clock < 1 << 64:
             raise ValueError("nonmonotone edit clock")
+        if type(text) is not str:
+            raise TypeError("expected text")
+        if self.root and self.root.height and len(text) <= LEAF:
+            updated = _update(self.root, start, erase, text.encode(), clock)
+            if updated is not None:
+                return SumTree(updated, clock)
         added = SumTree.from_text(text, clock)
         left, rest = _split(self.root, start)
         _, right = _split(rest, erase)
