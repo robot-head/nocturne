@@ -29,6 +29,20 @@ class ExternalReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _setup(source, tool, lean, dict(data, **{key: other}))
 
+    def test_reconcile(self):
+        roots = tuple("Reconcile."+name for name in (
+            "splitHorizon", "exactHorizon", "monotone", "progress", "eventuallyStable",
+            "durablePlan", "noWrap", "liveGroup", "rankDecreases", "decreases", "liveQueue",
+            "quiescent", "bounded", "durableTick", "faithful", "stableTrace", "attainable",
+            "eventual",
+        ))
+        proof = certify("Reconcile", roots, large=True)
+        self.assertEqual(proof.audit.theorems, tuple(sorted(roots)))
+        self.assertEqual(proof.closure.roots, roots)
+        self.assertGreater(proof.closure.checked, len(roots))
+        self.assertEqual(proof.closure.controls, 42)
+        self.assertNotIn("sorryAx", proof.audit.axioms)
+
     def test_workspace(self):
         result = certify("Workspace", THEOREMS)
         self.assertEqual(result.audit.theorems, tuple(sorted(THEOREMS)))

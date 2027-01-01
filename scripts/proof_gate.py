@@ -75,6 +75,54 @@ def validate(report, root, module, names, lean):
     return result
 
 
+def kernel_model(lean, models, out, module, roots):
+    # The Vesper CLI caps wall-clock time at 300 seconds. Use its exact
+    # upstream Lean auditor directly for large dependency graphs.
+    auditor = models.parent/"tools/proof-audit/Audit.lean"
+    prefix = Path(subprocess.check_output([lean, "--print-prefix"], text=True).strip()).resolve()
+    program = file_id(auditor)
+    library = (prefix/"lib/lean").resolve()
+
+    def inventory():
+        entries = {}
+        for f in sorted(out.iterdir()):
+            require(f.is_file() and not f.is_symlink() and f.suffix == ".olean")
+            entries[f.name] = file_id(f)
+        return entries
+
+    files = inventory()
+    request = dict(schema_version=1, module=module, root=str(out.resolve()),
+                   toolchain_prefix=str(prefix), theorems=sorted(roots), expected_types=[])
+    with tempfile.TemporaryDirectory() as work:
+        policy = Path(work)/"request.json"
+        policy.write_text(json.dumps(request, sort_keys=True))
+        result = subprocess.run([lean, "-j1", "-M8192", "--run", auditor, policy],
+                                env=dict(os.environ, LEAN_PATH=""), cwd=work,
+                                capture_output=True, check=True, timeout=3600)
+    tag = b"VESPER_PROOF_AUDIT_V1:"
+    require(result.stdout.startswith(tag) and files == inventory() and program == file_id(auditor))
+    report = read_report(result.stdout[len(tag):])
+    require(report["schema_version"] == 1 and report["kernel_replayed"] is True)
+    n = report["checked_constants"]
+    require(type(n) is int and n >= len(roots) > 0)
+    modules = set()
+    for row in report["modules"]:
+        path = Path(row["path"]).resolve(strict=True)
+        if not path.is_relative_to(library):
+            require(path.parent == out.resolve() and path.name in files)
+            require(path.name == row["name"]+".olean")
+            modules.add(row["name"])
+    require(module in modules)
+    names, used = [], set()
+    for row in report["theorems"]:
+        require(row["type_repr"] and type(row["axioms"]) is list)
+        names.append(row["name"])
+        used.update(row["axioms"])
+    require(sorted(names) == sorted(roots) and used <= AXIOMS)
+    digest = blake3(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    return Audit(module, digest, n, tuple(sorted(names)), tuple(sorted(used)), program)
+
+
 def replay_artifact(lean, directory, module, names):
     cli = shutil.which(os.environ.get("VESPER_AUDIT", VESPER))
     if not cli:

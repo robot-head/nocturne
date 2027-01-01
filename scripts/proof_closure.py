@@ -11,7 +11,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import logos
-from proof_gate import ASTRAL, Audit, file_id, read_report, replay_artifact, require
+from proof_gate import ASTRAL, Audit, file_id, kernel_model, read_report, replay_artifact, require
 from rv64 import ROOT
 
 ADAPTER = ROOT/"tools/ProofClosure.lean"
@@ -123,7 +123,7 @@ def check(lean, tool, directory, module, roots, model, controls):
         return Closure(*hashes, *files, tuple(roots), len(rows), controls)
 
 
-def certify(module, roots, *, source_text=None):
+def certify(module, roots, *, source_text=None, large=False):
     """Compile one closed model with Lean, audit the artifact and check its terms."""
     _, source, tool, lean = logos.configured()
     receipt = read_report((tool/"setup-receipt.json").read_bytes())
@@ -135,7 +135,12 @@ def certify(module, roots, *, source_text=None):
         model = base/(module+".lean")
         model.write_bytes((ROOT/"proofs"/model.name).read_bytes() if source_text is None else source_text)
         _run([lean, "-j1", "-DwarningAsError=true", "-R", base, "-o", target/(module+".olean"), model])
-        audit = replay_artifact(lean, target, module, roots)
+        if large:
+            subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD", "--", "tools/proof-audit"],
+                           cwd=source, check=True)
+            audit = kernel_model(lean, source/"lean", target, module, roots)
+        else:
+            audit = replay_artifact(lean, target, module, roots)
         closure = check(lean, tool, target, module, roots, model, controls)
         require(audit.theorems == tuple(sorted(closure.roots)))
         return Certificate(audit, closure)

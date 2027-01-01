@@ -184,3 +184,18 @@ progress. A timeout grants no additional rights.
 The [Vesper clock](../services/reconcile/src/lib.ves) carries only
 copyable counts. The [ledger](ledger/src/lib.ves) computes distance from
 the durable queue and refuses overflow.
+
+The [Lean model](../proofs/Reconcile.lean)
+proves saturation, split horizons, bounded work and termination for every
+schedule of successful repairs with no new work. It abstracts the
+provider fences and uses the number of outstanding acknowledgements.
+It assumes durable writes and a conforming provider. It cannot ensure
+that a faulty device eventually responds. The ledger tests check the
+rank change against the actual bitmap at each reachable transition.
+Use the environment from scripts/test-certified.sh to replay all 18
+theorems with Vesper's Lean auditor, followed by the separate Logos
+kernel and its 42 controls.
+
+~~~sh
+PYTHONPATH=scripts python3 -m unittest test_proof_closure.ExternalReplay.test_reconcile
+~~~
