@@ -1,0 +1,90 @@
+// Public-client trace adapter for the Lineage model. All node observations
+// come from owner-authorized lookups. No private CDT fields are exposed.
+use @nocturne/nucleus::cdt::{
+    CapKey,
+    CdtNode,
+    RetypeRequest,
+    cdt_root,
+    derive_cap,
+    live_nodes,
+    lookup_cap,
+    revoke_cap,
+};
+
+fn word(in data: Slice[u64], at: u64) -> u64 {
+    data.try_get(at).unwrap_or(0)
+}
+
+fn observe(inout log: Slice[u64], start: u64, row: CdtNode) {
+    let _a = log.try_set(start +% 2, row.owner);
+    let _b = log.try_set(start +% 3, row.epoch);
+    let _c = log.try_set(start +% 4, row.parent);
+    let _d = log.try_set(start +% 5, row.ancestors);
+    let _e = log.try_set(start +% 6, row.pages);
+    let _f = log.try_set(start +% 7, row.delegated);
+    let _g = log.try_set(start +% 8, widen_u64(row.rights));
+    let _h = log.try_set(start +% 9, widen_u64(row.kind));
+}
+
+pub fn replay(in data: Slice[u64], inout log: Slice[u64]) -> u64 {
+    let count = data.len() / 9;
+    if count == 0 || count > 32768 || count *% 9 != data.len() || count *% 10 != log.len() {
+        return 0;
+    }
+    let mut tree = cdt_root(7, 1, u64::MAX, 7);
+    for i in 0..count {
+        let at = i *% 9;
+        let dst = i *% 10;
+        for offset in 0..10 {
+            let _blank = log.try_set(dst +% offset, 0);
+        }
+        let op = word(in data, at);
+        let actor = word(in data, at +% 1);
+        let key = CapKey {
+            region_id: word(in data, at +% 2),
+            slot: word(in data, at +% 3),
+            epoch: word(in data, at +% 4),
+        };
+        let a = word(in data, at +% 5);
+        let b = word(in data, at +% 6);
+        let c = word(in data, at +% 7);
+        let d = word(in data, at +% 8);
+        let mut result = 0u64;
+        if op == 0 {
+            match lookup_cap(in tree, actor, key) {
+                Option::Some(row) => {
+                    result = key.slot +% 1;
+                    observe(inout log, dst, row);
+                },
+                Option::None => {},
+            }
+        } else if op == 1 && c < 256 && d < 256 {
+            let request = RetypeRequest {
+                owner: a,
+                pages: b,
+                rights: wrapping_u8(c),
+                kind: wrapping_u8(d),
+            };
+            match derive_cap(inout tree, actor, key, request) {
+                Option::Some(issued) => {
+                    if issued.region_id != 7 {
+                        return 0;
+                    }
+                    result = issued.slot +% 1;
+                    let _epoch = log.try_set(dst +% 3, issued.epoch);
+                },
+                Option::None => {},
+            }
+        } else if op == 2 {
+            let child = CapKey { region_id: a, slot: b, epoch: c };
+            if revoke_cap(inout tree, actor, key, child, d) {
+                result = 1;
+            }
+        } else {
+            return 0;
+        }
+        let _result = log.try_set(dst, result);
+        let _live = log.try_set(dst +% 1, widen_u64(live_nodes(in tree)));
+    }
+    count
+}

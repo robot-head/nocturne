@@ -14,6 +14,8 @@ check_package nucleus/tests/public-api
 check_package tests/extent
 test "$("$vesper" run tests/extent)" = 42
 replay_package tests/donation
+check_package tests/lineage
+python3 scripts/test_lineage.py
 replay_package tests/mmu
 replay_package tests/boot
 check_package nucleus/dispatcher

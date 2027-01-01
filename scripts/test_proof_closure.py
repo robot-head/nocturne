@@ -29,6 +29,22 @@ class ExternalReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _setup(source, tool, lean, dict(data, **{key: other}))
 
+    def test_lineage(self):
+        roots = tuple("Lineage."+name for name in (
+            "parent", "pathSound", "pathComplete", "attenuation", "acyclic", "rootSafe",
+            "freshKey", "oldRow", "newRow", "growEdge", "unchanged", "noOverlap", "growSafe",
+            "exactCut", "noLoan", "keptAbove", "donorSurvives", "pruneEdge", "preservedEdge",
+            "pruneSafe", "reclaimed", "revoked", "invariant", "monotone", "grantOrigin",
+            "pruneOrigin", "provenance", "noResurrection", "revokedForever", "uniqueOwner",
+            "bootAuthority", "rooted", "rootUnchanged", "noAmplification",
+        ))
+        proof = certify("Lineage", roots, large=True)
+        self.assertEqual(proof.audit.theorems, tuple(sorted(roots)))
+        self.assertEqual(proof.closure.roots, roots)
+        self.assertGreater(proof.closure.checked, len(roots))
+        self.assertEqual(proof.closure.controls, 42)
+        self.assertNotIn("sorryAx", proof.audit.axioms)
+
     def test_reconcile(self):
         roots = tuple("Reconcile."+name for name in (
             "splitHorizon", "exactHorizon", "monotone", "progress", "eventuallyStable",

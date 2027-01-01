@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.8765e1b694ae156e1ca47aa25e4067494beae97c0fc84b1decd54f8446ae0381"
+version = "0.1.0+blake3.db406660207c0af58704e6b0a9be65ff8c29415cf982dae2996b42b032a4dc94"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -69,6 +69,7 @@ forbid_unsafe_ffi = false
 "@nocturne/kv-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/layout-box-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/layout-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/lineage-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/literal-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/lumen-envelope" = { version = "=0.1.0", effects = ["Alloc", "Ffi[DisplayPipe]"] }
 "@nocturne/lumen-gate" = { version = "=0.1.0", effects = [] }

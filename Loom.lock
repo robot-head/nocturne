@@ -1433,7 +1433,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.8765e1b694ae156e1ca47aa25e4067494beae97c0fc84b1decd54f8446ae0381",
+          "version": "0.1.0+blake3.db406660207c0af58704e6b0a9be65ff8c29415cf982dae2996b42b032a4dc94",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1905,6 +1905,12 @@
             "features": []
           },
           "@nocturne/layout-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/lineage-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -3874,6 +3880,32 @@
             "optional": false,
             "features": [],
             "path": "../../vesperglass/layout"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/lineage-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus"
           }
         },
         "build-sandbox": null,
