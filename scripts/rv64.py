@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
+SPLASH = ROOT / "brand/boot.txt"
 BOARD = ROOT / "nucleus/rv64"
 ARCH = BOARD / "arch"
 NEGATIVE = ROOT / "tests/rv64/no-handler.S"
@@ -75,7 +76,9 @@ def audit(image):
 
 def link(work, harts, init, image, disk=False):
     objects = [work / "rv64.o"]
-    options = ["-DDISK_TEST"] if disk else []
+    options = [f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}"]
+    if disk:
+        options.append("-DDISK_TEST")
     for path in [ARCH / "start.S", ARCH / "trap.S", ARCH / "disk.S", init]:
         target = work / f"{path.stem}-{harts}-{disk}.o"
         if not target.exists():
@@ -103,7 +106,7 @@ def boot(image, harts, negative=False, disk=None):
     output = result.stdout.decode("ascii")
     print(output, end="\n" if negative else "", flush=True)
     require(result.returncode == (14 if negative else 0), f"exit status {result.returncode}")
-    greeting = f"Nocturne  RV64 Sv48  harts={harts}\n"
+    greeting = SPLASH.read_text("ascii") + f"Nocturne  RV64 Sv48  harts={harts}\n"
     normal = ("Init  capability checks passed\n"
               "Init  unmap and protection faults delivered\n"
               "Init  timer and register round trip passed\n"

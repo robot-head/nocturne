@@ -208,6 +208,8 @@ active_root: .dword 0
 .balign 64
 mailboxes: .space HARTS * 64
 .section .rodata,"a"
-greeting: .asciz "Nocturne  RV64 Sv48  harts="
+greeting:
+    .incbin NOCTURNE_SPLASH
+    .asciz "Nocturne  RV64 Sv48  harts="
 line_end: .asciz "\n"
 success: .asciz "Nucleus  donation retired\n"
