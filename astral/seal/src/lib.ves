@@ -1,0 +1,154 @@
+// Only Vesper's verified Linux word-result executable profile. Keep the
+// capsule loader independent: its first 4 KiB must remain non-executable.
+use @nocturne/astral::image::acceptable;
+
+wire struct VerifiedElf {
+    const magic: u32le = 0x464c457f,
+    const class: u32le = 0x00010102,
+    const abi: u64le = 0,
+    const kind: u16le = 2,
+    machine: u16le,
+    const revision: u32le = 1,
+    const entry: u64le = 0x400080,
+    const phoff: u64le = 64,
+    const shoff: u64le = 0,
+    const flags: u32le = 0,
+    const header: u16le = 64,
+    const phsize: u16le = 56,
+    const count: u16le = 1,
+    const shsize: u16le = 64,
+    const sections: u32le = 0,
+    const load: u32le = 1,
+    const rx: u32le = 5,
+    const offset: u64le = 0,
+    const base: u64le = 0x400000,
+    const physical: u64le = 0x400000,
+    size: u64le,
+    memory: u64le,
+    const alignment: u64le = 4096,
+    const padding: u64le = 0,
+}
+
+fn word(in code: Slice[u8], at: u64) -> u64 eff [] {
+    widen_u64(code.try_read_u32_le(at).unwrap_or(0))
+}
+
+fn displacement(at: u64, encoded: u64, sign: u64) -> u64 eff [] {
+    let value = (encoded ^ sign) -% sign;
+    at +% value
+}
+
+fn branch(at: u64, op: u64) -> u64 eff [] {
+    let offset = ((op >>% 31) <<% 12)
+        | ((op <<% 4) & 0x800)
+        | ((op >>% 20) & 0x7e0)
+        | ((op >>% 7) & 0x1e);
+    displacement(at, offset, 4096)
+}
+
+fn jump(at: u64, op: u64) -> u64 eff [] {
+    let offset = ((op >>% 31) <<% 20)
+        | (op & 0xff000)
+        | ((op >>% 9) & 0x800)
+        | ((op >>% 20) & 0x7fe);
+    displacement(at, offset, 0x100000)
+}
+
+fn landing(in code: Slice[u8], target: u64) -> bool eff [] {
+    target < code.len() && (target & 3) == 0 && (word(in code, target) & 127) != 0x67
+}
+
+fn prologue(in code: Slice[u8], target: u64) -> bool eff [] {
+    landing(in code, target)
+        && word(in code, target) == 0xff010113
+        && word(in code, target +% 4) == 0x113423
+        && word(in code, target +% 8) == 0x813023
+        && word(in code, target +% 12) == 0x10413
+}
+
+fn epilogue(in code: Slice[u8], at: u64) -> bool eff [] {
+    at >= 16
+        && word(in code, at -% 16) == 0x40113
+        && word(in code, at -% 12) == 0x13403
+        && word(in code, at -% 8) == 0x813083
+        && word(in code, at -% 4) == 0x1010113
+}
+
+// An independent post-emission check on the sealed policy profile. All
+// direct targets stay in text. Calls have an AUIPC ra / JALR ra pair and
+// save ra and fp. A return must restore both and the caller's sp.
+pub fn frames(in code: Slice[u8]) -> u64 eff [] {
+    if code.is_empty() || code.len() > 65536 || (code.len() & 3) != 0 {
+        return 0;
+    }
+    let mut at = 0u64;
+    let mut calls = 0u64;
+    let mut returns = 0u64;
+    while at < code.len() {
+        let op = word(in code, at);
+        let tag = op & 127;
+        if tag == 0x17 {
+            let second = word(in code, at +% 4);
+            if (op & 4095) != 0x97 || (second & 0xfffff) != 0x80e7 {
+                return 0;
+            }
+            let near = displacement(at, op & 0xfffff000, 0x80000000);
+            let target = displacement(near, second >>% 20, 2048);
+            if !prologue(in code, target) {
+                return 0;
+            }
+            calls = calls +% 1;
+            at = at +% 4;
+        } else if tag == 0x67 {
+            if op != 0x8067 || !epilogue(in code, at) {
+                return 0;
+            }
+            returns = returns +% 1;
+        } else if tag == 0x63 {
+            if !landing(in code, branch(at, op)) {
+                return 0;
+            }
+        } else if tag == 0x6f {
+            if (op & 4095) != 0x6f || !landing(in code, jump(at, op)) {
+                return 0;
+            }
+        } else if tag == 0x13 || tag == 0x33 {
+            if ((op >>% 7) & 31) == 2 && op != 0x40113 && (op & 0xffffff) != 0x10113 {
+                return 0;
+            }
+        } else if tag != 3 && tag != 0x23 && op != 0x73 {
+            return 0;
+        }
+        at = at +% 4;
+    }
+    if calls == 0 || returns == 0 { 0 } else { calls }
+}
+
+// This parser checks structural obligations in addition to exact byte
+// equality with a fresh certified build. Never execute its input alone.
+pub fn text(arch: u64, in data: Slice[u8]) -> u64 {
+    if arch == 0 || arch > 3 || data.len() <= 128 || data.len() > 65664 {
+        return 0;
+    }
+    let elf = match data.view_wire_checked[VerifiedElf]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let machine = if arch == 1 {
+        243u16
+    } else if arch == 2 {
+        183u16
+    } else {
+        62u16
+    };
+    if elf.machine != machine || elf.size != data.len() || elf.memory != elf.size {
+        return 0;
+    }
+    let code = data[128..data.len()];
+    if !acceptable(arch as% u8, in code, 0, false) || (arch == 1 && frames(in code) == 0) {
+        return 0;
+    }
+    data.len() -% 128
+}

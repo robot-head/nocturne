@@ -1,0 +1,29 @@
+use @nocturne/seal::{frames, text};
+
+fn put(inout page: Slice[u8], index: u64, op: u32) {
+    let _written = page.try_write_u32_le(index *% 4, op);
+}
+
+fn main() -> i64 {
+    let words = [
+        0x97u32, 0x008080e7, 0xff010113, 0x113423, 0x813023, 0x10413,
+        0x40113, 0x13403, 0x813083, 0x1010113, 0x8067,
+    ];
+    let mut data = [0u8; 44];
+    for i in 0..11 {
+        put(inout data[0..44], i, words[i]);
+    }
+    if frames(in data[0..44]) != 1 || frames(in data[0..40]) != 0 || text(1, in data[0..44]) != 0 {
+        return 1;
+    }
+    data[7] = 1;
+    if frames(in data[0..44]) != 0 {
+        return 2;
+    }
+    data[7] = 0;
+    data[25] = 0;
+    if frames(in data[0..44]) != 0 {
+        return 3;
+    }
+    42
+}
