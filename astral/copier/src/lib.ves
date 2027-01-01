@@ -1,0 +1,46 @@
+// Single bounded request on stdin. The reaper grades stay at the executable
+// boundary because native shared-library exports cannot carry IoReap.
+use @nocturne/collective::transfer;
+use sys::stdio::{getchar, putchar};
+
+fn word() -> u64 eff [Ffi[BatchPipe]] {
+    let mut value = 0u64;
+    for i in 0..8 {
+        let byte = getchar();
+        if byte < 0 {
+            return 0;
+        }
+        value = value | ((byte as% u64) <<% (i *% 8));
+    }
+    value
+}
+
+pub fn main() -> u64 eff [Ffi[BatchPipe], IoReap @<= 32, EscrowMem @<= 24] {
+    let domain = word();
+    let epoch = word();
+    let size = word();
+    if domain == 0 || epoch == 0 || size == 0 || size > 32768 || size % 4096 != 0 {
+        return 1;
+    }
+    let mut src = ChunkSeq::with_capacity[u8](size);
+    let mut dst = ChunkSeq::with_capacity[u8](size);
+    for _ in 0..size {
+        let c = getchar();
+        if c < 0 {
+            return 2;
+        }
+        src.push(c as% u8);
+        dst.push(0);
+    }
+    if getchar() >= 0
+        || transfer(domain, epoch, in src.as_slice(), inout dst.as_slice_mut()) != size
+    {
+        return 3;
+    }
+    for byte in dst.as_slice() {
+        if putchar(byte as% i32) < 0 {
+            return 4;
+        }
+    }
+    0
+}

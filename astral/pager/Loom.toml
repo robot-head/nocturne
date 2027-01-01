@@ -1,0 +1,11 @@
+[package]
+name = "@nocturne/pager"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/nucleus" = { version = "^0.1", path = "../../nucleus" }
+"@nocturne/engines" = { version = "^0.1", path = "../../engines" }
+"@nocturne/grafts" = { version = "^0.1", path = "../../grafts" }
+"@nocturne/astral" = { version = "^0.1", path = ".." }

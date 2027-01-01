@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/collective"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+
+[dependencies]
+"@nocturne/nucleus" = { version = "^0.1", path = "../../nucleus" }
+"@nocturne/copier" = { version = "^0.1", path = "../../services/copier" }

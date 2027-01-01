@@ -1,0 +1,81 @@
+use @nocturne/astral::image::acceptable;
+use @nocturne/engines::{MmuEngine, Sv48Radix, create};
+use @nocturne/grafts::policy::{Graft, Offer, RANKED, resolve};
+use @nocturne/nucleus::{EXECUTE, READ, WRITE};
+use @nocturne/nucleus::mmu::{PtePerms, RADIX};
+
+const PAGE: u64 = 4096;
+
+// The policy proposes one of the offered read sizes. It cannot choose
+// addresses, bypass leaf checks or change the rights of the mapping.
+pub fn choose(domain: u64, epoch: u64, predicted: u64, fuel: u64) -> u64 {
+    if predicted > 256 {
+        return 0;
+    }
+    let g = Graft { domain, epoch, mode: RANKED, proposed: 0, fuel };
+    let candidates = Offer { domain, epoch, eligible: 1, baseline: 0, ranked: 0 };
+    let mut actions = candidates;
+    if predicted > 0 {
+        actions.eligible = 3;
+        actions.ranked = 1;
+    }
+    match resolve(g, candidates, actions) {
+        Option::Some((_, decision)) => decision.index +% 1,
+        Option::None => 0,
+    }
+}
+
+// Rehydrate one 16-row translation block. The caller owns the frames and
+// carries the immutable rows between mapping operations. A successful PTE
+// is software translation state, never a board donation or a machine PFN.
+pub fn install(root: u64, isa: u64, in rows: Slice[u64], in page: Slice[u8]) -> u64 {
+    use model Sv48Radix;
+    if isa < 1
+        || isa > 3
+        || page.len() != PAGE
+        || rows.is_empty()
+        || rows.len() % 3 != 0
+        || rows.len() > 48
+    {
+        return 0;
+    }
+    let mut space = match create(root, 1, RADIX) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 0;
+        },
+    };
+    let mut i = 0u64;
+    while i < rows.len() {
+        let va = rows.try_get(i).unwrap_or(0);
+        let pfn = rows.try_get(i +% 1).unwrap_or(0);
+        let rights = rows.try_get(i +% 2).unwrap_or(0);
+        if va < PAGE || pfn == 0 || (rights != 1 && rights != 5) {
+            return 0;
+        }
+        let mut j = 0u64;
+        while j < i {
+            if pfn == rows.try_get(j +% 1).unwrap_or(0) {
+                return 0;
+            }
+            j = j +% 3;
+        }
+        let last = i +% 3 == rows.len();
+        if last && rights == 5 && !acceptable(isa as% u8, in page, 0, false) {
+            return 0;
+        }
+        let perms = PtePerms { rights: rights as% u8, user: true };
+        if space.map_leaf(va, pfn, perms).is_none()
+            || space.resolve(va, READ, true) != Option::Some(pfn <<% 12)
+            || space.resolve(va, WRITE, true).is_some()
+            || space.resolve(va, EXECUTE, true).is_some() != (rights == 5)
+        {
+            return 0;
+        }
+        if last {
+            return space.inspect(va).unwrap_or(0);
+        }
+        i = i +% 3;
+    }
+    0
+}

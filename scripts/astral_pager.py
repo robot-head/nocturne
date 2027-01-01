@@ -1,0 +1,169 @@
+"""Fault-driven reads of immutable Oxbow extents into private address spaces."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import lru_cache
+import itertools
+import struct
+import subprocess
+from threading import RLock
+
+from astral_fault import ARCH, frame
+from astral_manifest import check
+from castore import PAGE, canonical
+
+import local_library
+import local_program
+
+
+@lru_cache(maxsize=1)
+def engine():
+    return local_library.load("astral/pager", "pager", {
+        "choose": ("u64", "u64", "u64", "u64"),
+        "install": ("u64", "u64", "words", "bytes"),
+    }, ("nucleus", "engines", "grafts", "astral"))
+
+
+@lru_cache(maxsize=1)
+def worker():
+    return local_program.build("astral/copier")
+
+
+# A non-reused software IOMMU domain and increasing queue epochs per mapping.
+_domains = itertools.count(1)
+REQUEST = struct.Struct("<QQQ")
+ROW = struct.Struct("<QQQ")
+
+
+@dataclass(frozen=True)
+class Mapping:
+    address: int
+    pfn: int
+    rights: int
+    pte: int
+    page: bytes
+
+
+class Pager:
+    """One pinned file. No dictionary or mapping survives the address space."""
+
+    def __init__(self, store, target="current", *, path=None, base=0x400000, fuel=2):
+        self.store = store
+        self.package = store.package(target)
+        item = self.package.manifest
+        self.path = item.entry if path is None else canonical(path)
+        self.file = self.package.tree.index.entries.get(self.path)
+        if not self.file or self.file.directory or not self.file.size:
+            raise FileNotFoundError("no file to map")
+        self.arch = store.arch
+        limit = 1 << (38 if self.arch == "rv64" else 47)
+        check(type(base) is int and base % PAGE == 0 and PAGE <= base <= limit-self.file.size)
+        check(type(fuel) is int and 0 <= fuel < 1 << 64)
+        self.base, self.domain = base, next(_domains)
+        self._epoch = 0
+        self._records = self.package.header.records
+        self._pages, self._blocks, self._packed = {}, {}, {}
+        self._lock = RLock()
+        self._pending = None
+        self._closed = False
+        self.batches = self.transferred = self.collectives = 0
+        startup = item.startup if self.path == item.entry else ()
+        mode = engine().call("choose", self.domain, self.package.number, len(startup), fuel)
+        check(mode in (1, 2))
+        self._predicted = startup if mode == 2 else ()
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oxbow-fault")
+
+    def _copy(self, raw):
+        result = bytearray()
+        for offset in range(0, len(raw), 8*PAGE):
+            block = raw[offset:offset+8*PAGE]
+            self._epoch += 1
+            request = REQUEST.pack(self.domain, self._epoch, len(block))
+            output = subprocess.run([worker()], input=request+block, capture_output=True, timeout=30)
+            check(output.returncode == 0 and len(output.stdout) == len(block), "Copier did not drain")
+            self.batches += 1
+            self.transferred += len(block)//PAGE
+            result.extend(output.stdout)
+        return bytes(result)
+
+    def _key(self, index):
+        if self._closed:
+            raise ValueError("closed address space")
+        if type(index) is not int or not 0 <= index < len(self.file.leaves):
+            raise IndexError("page outside mapping")
+        return self._records[self.file.leaves[index]]
+
+    def begin(self, index):
+        """Start the collective. Completion alone gives no access to a frame."""
+        with self._lock:
+            key = self._key(index)
+            if index in self._pages or key in self._packed or self._pending is not None:
+                return
+            keys = [key, *(self._key(i) for i in self._predicted)]
+            self._predicted = ()
+            self._pending = self._pool.submit(self.store.shards.collect, keys, transfer=self._copy)
+            self.collectives += 1
+
+    def _publish(self, index, page, va, rights):
+        block = va >> 16
+        pfn = index+1
+        rows = self._blocks.get(block, b"")+ROW.pack(va, pfn, rights)
+        pte = engine().call("install", self.domain, ARCH[self.arch], rows, page)
+        check(pte, "page permissions or translation refused")
+        mapping = Mapping(va, pfn, rights, pte, page)
+        self._blocks[block] = rows
+        self._pages[index] = mapping
+        return mapping
+
+    def _decode(self, index, record):
+        data = frame(record, self.file.leaves[index], self.arch, self.base, self.file.size, index*PAGE)
+        return data, self.base+index*PAGE, 1
+
+    def fault(self, index, checkpoint=lambda: None):
+        with self._lock:
+            key = self._key(index)
+            checkpoint()
+            if index in self._pages:
+                return self._pages[index]
+            while key not in self._packed:
+                self.begin(index)
+                request = self._pending
+                try:
+                    self._packed.update(request.result())
+                finally:
+                    self._pending = None
+                checkpoint()
+            page, va, rights = self._decode(index, self._packed[key])
+            checkpoint()
+            mapped = self._publish(index, page, va, rights)
+            del self._packed[key]
+            return mapped
+
+    def read(self, start, length, *, checkpoint=lambda: None):
+        with self._lock:
+            check(not self._closed and type(start) is int and type(length) is int)
+            check(0 <= start <= self.file.size and 0 <= length <= self.file.size-start)
+            result = bytearray()
+            while len(result) < length:
+                i, skip = divmod(start+len(result), PAGE)
+                data = self.fault(i, checkpoint).page
+                result.extend(data[skip:skip+length-len(result)])
+            return bytes(result)
+
+    @property
+    def resident(self):
+        return len(self._pages)*PAGE
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._pool.shutdown(wait=True, cancel_futures=True)
+            self._pending = None
+            self._packed.clear()
+            self._blocks.clear()
+            self._pages.clear()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

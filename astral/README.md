@@ -105,3 +105,26 @@ pins. [The Lean checker](../proofs/Astral.lean) and [its Vesper
 counterpart](calculus/src/lib.ves) must both accept the same ordered graph.
 The correspondence between the host's extracted graph and the source
 metadata remains part of the trusted adapter.
+
+## Demand paging
+
+[Pager](../scripts/astral_pager.py) pins one file from an authenticated
+index. `begin(i)` starts a background collective for the first page and its
+signed startup hints. `fault(i)` joins the outstanding operation and publishes
+a read-only leaf only after data delivery and verification. A one-unit policy
+budget uses single-page demand reads. One collective can span multiple
+physical runs. Each contiguous run takes one positional read, then passes
+through the bounded [software copier](collective/src/lib.ves) in batches of
+up to eight pages. The host runs a fresh Vesper worker per batch with two
+streams and no path arguments. Queue completion and both IOTLB fences are
+required before returning a destination to the fault handler.
+
+The [Vesper materializer](fault/src/lib.ves) uses a 4 KiB region for a raw
+or LZ4 block. The separate upstream BLAKE3 context uses allocation. A frame
+is filled only after checking the uncompressed domain-separated leaf and all
+relative relocations. This profile accepts sorted ELF64 RELA entries with a
+zero symbol index, an aligned in-page target and a nonnegative addend inside
+the same image. The final short page is zero-padded. No writable executable
+mapping is allowed. A successful software translation does not grant access
+to physical machine frames. Closing the address space joins the worker and
+drops all stored records and mappings.

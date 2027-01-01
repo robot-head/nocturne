@@ -1,0 +1,55 @@
+"""Build a local Vesper worker with a content key over its Loom dependency closure."""
+import hashlib
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+import tomllib
+
+from local_library import _compiler_digest, _identity
+from rv64 import ROOT, VESPER
+
+
+def sources(package):
+    pending = [(ROOT / package).resolve()]
+    visited = set()
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        visited.add(path)
+        manifest = path/"Loom.toml"
+        doc = tomllib.loads(manifest.read_text())
+        yield manifest
+        yield from sorted((path/"src").rglob("*.ves"))
+        for envelope in doc.get("vsys", {}).values():
+            yield path/envelope["path"]
+        for requirement in doc.get("dependencies", {}).values():
+            pending.append((path/requirement["path"]).resolve())
+
+
+def build(package):
+    compiler = shutil.which(VESPER)
+    if compiler is None:
+        raise FileNotFoundError("Vesper compiler unavailable")
+    compiler = Path(compiler)
+    key = hashlib.sha256()
+    key.update(_compiler_digest(compiler, _identity(compiler.stat())))
+    for text in (str(compiler), platform.system(), platform.machine(), os.environ.get("CC", "cc")):
+        key.update(os.fsencode(text)+b"\0")
+    for source in (Path(__file__), ROOT/"tools/vesper.rev", *sources(package)):
+        key.update(os.fsencode(source)+b"\0")
+        key.update(hashlib.sha256(source.read_bytes()).digest())
+    directory = ROOT/"build/native"
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    path = directory/f"{Path(package).name}-{key.hexdigest()}"
+    if not path.is_file():
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            dst = Path(tmp)/"worker"
+            subprocess.run([compiler, "build", ROOT/package, "--simple", "-o", dst],
+                           stdout=subprocess.DEVNULL, check=True)
+            dst.chmod(0o700)
+            os.replace(dst, path)
+    return path

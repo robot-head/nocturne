@@ -1,0 +1,6 @@
+sys module stdio capability BatchPipe;
+
+link system "c";
+
+fn getchar() -> i32;
+fn putchar(c: i32) -> i32;

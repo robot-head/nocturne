@@ -1,0 +1,99 @@
+use @nocturne/copier::{
+    Buffers,
+    Channel,
+    Returned,
+    Ticket,
+    acknowledge,
+    close,
+    collect,
+    fences,
+    open,
+    poll,
+    submit,
+};
+use @nocturne/nucleus::dma::QueueKey;
+
+const PAGE: u64 = 4096;
+
+fn finish(inout c: Channel, ticket: Ticket, at: u64, inout dst: Slice[u8]) -> bool
+    eff [IoReap @<= 2, EscrowMem @<= 24] {
+    if poll(inout c, ticket, PAGE) != Option::Some(PAGE) {
+        return false;
+    }
+    match fences(in c, ticket) {
+        Option::Some(f) => {
+            if !acknowledge(inout c, f.read) || !acknowledge(inout c, f.write) {
+                return false;
+            }
+        },
+        Option::None => {
+            return false;
+        },
+    }
+    match collect(inout c, ticket) {
+        Option::Some(Returned::Completed(pair)) => {
+            for i in 0..PAGE {
+                let _put = dst.try_set(at +% i, pair.target.try_get(i).unwrap_or(0));
+            }
+            true
+        },
+        _ => false,
+    }
+}
+
+// Eight hardware slots. Complete all submissions before the first poll.
+// PFNs 1..16 are local to this software IOMMU domain and never escape.
+fn batch(inout c: Channel, in src: Slice[u8], inout dst: Slice[u8]) -> bool
+    eff [IoReap @<= 16, EscrowMem @<= 24] {
+    let none: Option[Ticket] = Option::None;
+    let mut tickets = [none; 8];
+    for i in 0..8 {
+        let at = i *% PAGE;
+        if at < src.len() {
+            let mut source = ChunkSeq::with_capacity[u8](PAGE);
+            let mut target = ChunkSeq::with_capacity[u8](PAGE);
+            target.resize(PAGE, 0);
+            for j in 0..PAGE {
+                source.push(src.try_get(at +% j).unwrap_or(0));
+            }
+            let pair = Buffers { source, target };
+            let pfn = (i *% 2) +% 1;
+            match submit(inout c, sink pair, pfn, pfn +% 1, PAGE) {
+                Result::Ok(t) => {
+                    tickets[i] = Option::Some(t);
+                },
+                Result::Err(_) => {
+                    return false;
+                },
+            }
+        }
+    }
+    for i in 0..8 {
+        match tickets[i] {
+            Option::None => {},
+            Option::Some(t) => {
+                if !finish(inout c, t, i *% PAGE, inout dst) {
+                    return false;
+                }
+            },
+        }
+    }
+    true
+}
+
+pub fn transfer(domain: u64, epoch: u64, in src: Slice[u8], inout dst: Slice[u8]) -> u64
+    eff [IoReap @<= 32, EscrowMem @<= 24] {
+    if src.is_empty() || src.len() > 32768 || src.len() % PAGE != 0 || dst.len() != src.len() {
+        return 0;
+    }
+    let key = QueueKey { domain, epoch, sqid: 1 };
+    let mut c = match open(key, 0x100000) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 0;
+        },
+    };
+    let success = batch(inout c, in src, inout dst);
+    let closed = close(sink c);
+    if success && closed { src.len() } else { 0 }
+}

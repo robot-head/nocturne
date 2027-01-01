@@ -1,0 +1,43 @@
+use @nocturne/collective::transfer;
+use @nocturne/pager::{choose, install};
+
+pub fn main() -> u64 eff [IoReap @<= 32, EscrowMem @<= 24] {
+    if choose(0, 1, 1, 2) != 0
+        || choose(1, 1, 257, 2) != 0
+        || choose(1, 1, 0, 2) != 1
+        || choose(1, 1, 2, 1) != 1
+        || choose(1, 1, 2, 2) != 2
+    {
+        return 1;
+    }
+    let mut src = [0u8; 4096];
+    let mut dst = [2u8; 4096];
+    src[4095] = 55;
+    if transfer(7, 9, in src[0..4096], inout dst[0..4096]) != 4096
+        || dst[0] != 0
+        || dst[4095] != 55
+    {
+        return 2;
+    }
+    let mut leaves = [4096u64, 11, 1, 8192, 12, 5];
+    if install(9, 1, in leaves[0..3], in dst[0..4096]) != ((11u64 <<% 10) | 19)
+        || install(9, 1, in leaves[0..6], in dst[0..4096]) != ((12u64 <<% 10) | 27)
+    {
+        return 3;
+    }
+    leaves[5] = 7;
+    if install(9, 3, in leaves[0..6], in dst[0..4096]) != 0 {
+        return 4;
+    }
+    leaves[5] = 5;
+    leaves[4] = 11;
+    if install(9, 2, in leaves[0..6], in dst[0..4096]) != 0 {
+        return 5;
+    }
+    leaves[4] = 12;
+    leaves[3] = 4096;
+    if install(9, 1, in leaves[0..6], in dst[0..4096]) != 0 {
+        return 6;
+    }
+    42
+}

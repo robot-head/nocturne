@@ -35,3 +35,8 @@ python3 scripts/test_astral_cli.py
 check_package astral/fault
 replay_package tests/fault
 python3 scripts/test_astral_fault.py
+check_package astral/collective
+check_package astral/copier
+check_package astral/pager
+replay_package tests/pager
+python3 scripts/test_astral_pager.py

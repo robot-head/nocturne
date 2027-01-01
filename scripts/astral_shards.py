@@ -151,7 +151,7 @@ class Shards:
     def read(self, key):
         return self.collect([key])[key]
 
-    def collect(self, keys):
+    def collect(self, keys, *, transfer=None):
         # Coalesce maximal physically consecutive ranges per shard.
         groups = defaultdict(list)
         for key in dict.fromkeys(keys):
@@ -169,6 +169,9 @@ class Shards:
                     while j < len(items) and items[j][0] == items[j-1][0]+1:
                         j += 1
                     raw = exact(fd, (j-i)*PAGE, items[i][0]*PAGE)
+                    if transfer is not None:
+                        raw = transfer(raw)
+                        check(len(raw) == (j-i)*PAGE)
                     self.reads += 1
                     self.pages += j-i
                     for k in range(i, j):
