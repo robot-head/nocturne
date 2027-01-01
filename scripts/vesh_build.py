@@ -8,6 +8,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from blake3 import blake3
+
 from native import compile_object
 from prism_columns import OPS
 from prism_schema import CliDiag
@@ -71,12 +73,21 @@ def record(fields):
     return '\n'.join(lines)
 
 
+def predicates(pipe):
+    """Resolve projected field names back to the input tile once."""
+    names = pipe.stages[0].output.names
+    for stage in pipe.stages[1:]:
+        for op in OPS:
+            if op in stage.args:
+                yield names.index(stage.args["field"]), op, int(stage.args[op])
+
+
 def specialize(text, package):
     generate(plan(text), package, guest=False)
 
 
 def generate(pipe, package, *, guest):
-    scan, *rest = pipe.stages
+    scan = pipe.stages[0]
     names = scan.output.names
     setup = ""
     literal = scan.args.get("arg_needle")
@@ -98,18 +109,14 @@ def generate(pipe, package, *, guest):
         return f"tile.try_get({16 * names.index(name)}u64 +% lane).unwrap_or(0)"
 
     filters, clauses = [], []
-    for stage in rest:
-        for op, code in OPS.items():
-            if op in stage.args:
-                offset = 16 * names.index(stage.args["field"])
-                value = int(stage.args[op])
-                if guest:
-                    # The isolated worker has integer context only. Keep the
-                    # same tile order without probing for SIMD facilities.
-                    operator = {"eq": "==", "gt": ">", "ge": ">=", "lt": "<"}[op]
-                    clauses.append(f" && ({cell(stage.args['field'])} {operator} {value}u64)")
-                else:
-                    filters.append(f"mask = mask & select(in tile, {offset}, n, {code}, {value}u64);")
+    for index, op, value in predicates(pipe):
+        if guest:
+            # The isolated worker has integer context only. Keep the
+            # same tile order without probing for SIMD facilities.
+            operator = {"eq": "==", "gt": ">", "ge": ">=", "lt": "<"}[op]
+            clauses.append(f" && ({cell(names[index])} {operator} {value}u64)")
+        else:
+            filters.append(f"mask = mask & select(in tile, {16 * index}, n, {OPS[op]}, {value}u64);")
     args = pipe.stages[-1].args
     summary = ""
     reduce = "count" in args or "sum" in args
@@ -152,7 +159,7 @@ def validate(path, arch, kind):
         raise ValueError("compiler returned an unexpected object")
 
 
-def build(text, output, arch, *, relocatable=False):
+def build(text, output, arch, *, relocatable=False, verify_reduction=False):
     # Place the generated package at a fixed depth relative to the
     # repository so no user path ever enters a manifest or compiler flag.
     if os.path.lexists(output):
@@ -162,7 +169,12 @@ def build(text, output, arch, *, relocatable=False):
     with TemporaryDirectory(dir=directory) as temp:
         work = Path(temp)
         package = work/"pipeline"
-        specialize(text, package)
+        pipe = plan(text)
+        report = None
+        if verify_reduction:
+            from reduction_proof import verify
+            report = verify(pipe)
+        generate(pipe, package, guest=False)
         triple, target, _ = TARGETS[arch]
         obj = compile_object(package, work, "service", EXPORT, triple, quiet=True)
         validate(obj, arch, 1)
@@ -182,9 +194,16 @@ def build(text, output, arch, *, relocatable=False):
         # existing dangling symlink prevents replacement of a user's file.
         with TemporaryDirectory(dir=output.parent) as folder:
             staged = Path(folder)/"image"
-            staged.write_bytes(result.read_bytes())
+            data = result.read_bytes()
+            if report is not None:
+                report.update(artifact=blake3(data).hexdigest(), target=arch,
+                              kind="object" if relocatable else "executable",
+                              source=blake3(text.encode() if isinstance(text, str) else text).hexdigest(),
+                              generated=blake3((package/"src/lib.ves").read_bytes()).hexdigest())
+            staged.write_bytes(data)
             staged.chmod(0o600 if relocatable else 0o700)
             os.link(staged, output)
+        return report
 
 
 def command(argv):
@@ -194,20 +213,25 @@ def command(argv):
     parser.add_argument("-o", "--output", required=True, type=Path, help="new file")
     parser.add_argument("--target", choices=TARGETS, default=platform.machine())
     parser.add_argument("--object", action="store_true", help="emit only the freestanding service object")
+    parser.add_argument("--verify-reduction", action="store_true",
+                        help="check the numeric reduction model in Lean and Logos and print JSON evidence")
     args = parser.parse_args(argv)
     if args.target not in TARGETS:
         parser.error("select a supported target")
     try:
         with args.file.open("rb") as source:
             text = source.read(65537)
-        build(text, args.output, args.target, relocatable=args.object)
+        report = build(text, args.output, args.target, relocatable=args.object,
+                       verify_reduction=args.verify_reduction)
+        if report is not None:
+            print(json.dumps(report, sort_keys=True, separators=(",", ":")))
     except CliDiag as err:
         print(err, file=sys.stderr)
         return 2
     except FileExistsError:
         print("vesh: output already exists", file=sys.stderr)
         return 1
-    except (OSError, subprocess.CalledProcessError, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError):
         print("vesh: could not build service", file=sys.stderr)
         return 1
     return 0

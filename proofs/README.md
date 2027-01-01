@@ -122,3 +122,34 @@ PYTHONPATH=scripts python3 -m unittest -v test_proof_closure.ExternalReplay.test
 The test compiles a fresh module, checks all 25 named roots with
 Vesper's Lean auditor, then replays the exported dependency closure with
 the external Logos kernel and checks all 42 controls.
+
+## Vesh numeric reductions
+
+[Reduction.lean](Reduction.lean) defines an unsigned reference query over
+decoded rows and a streaming implementation with saturating registers.
+It proves that early and late saturation agree, any partition into tiles
+gives the reference result, successive filters fuse, column selection
+respects projection, a count fits its frame, and splitting a sum into
+two ordered 32-bit words is lossless.
+
+```sh
+bin/vesh --build examples/vesh/slow.vesh --verify-reduction -o build/verified-slow
+python3 scripts/test_reduction_proof.py
+```
+
+[The adapter](../scripts/reduction_proof.py) resolves each field
+against the source schema shared with the emitter. It specializes
+two further theorems using only bounded column ordinals, unsigned
+decimal constants and four fixed comparisons. The first proves
+equivalence of the separate and fused predicates. The second equates
+the tiled reduction to a count and sum over the staged filters for
+every input partition. A count-only query uses a zero measure.
+
+The command checks the 19 named roots and runs the Logos controls
+before invoking the native compiler. A failure publishes no executable.
+On success its JSON report identifies the source, generated Vesper
+entry and output file by BLAKE3, alongside the model and proof evidence.
+These identifiers are local build records. The proof starts at numeric
+rows and ends at aggregate registers. It assumes correct parsing, field
+binding and ordered input. It excludes scanner correctness, native code
+generation, platform startup, IPC delivery and timing.

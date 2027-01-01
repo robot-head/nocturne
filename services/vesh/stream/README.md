@@ -80,3 +80,8 @@ on failure and start the next stream with fresh state.
 Run `python3 scripts/test_vesh_build.py` to compare host and compiled
 output, test the borrowed-slice export and check all three ELF targets.
 The cross-target cases also execute with QEMU user mode when installed.
+
+For pipelines ending in a count or sum, `--verify-reduction` requires
+[Lean and Logos](../../../proofs/#vesh-numeric-reductions). It replays
+the numeric model specialized to this plan and prints a JSON build
+record on success. It leaves no executable if verification fails.
