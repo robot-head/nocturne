@@ -1,0 +1,26 @@
+use @nocturne/cadence::{UiFrameState, deadline, step_reactive_desktop};
+
+// Invert floor(tick * 10^9 / 120), including a tick exactly on the
+// truncated boundary. Splitting out seconds avoids a long-uptime wrap.
+pub fn elapsed(ns: u64) -> u64 {
+    let seconds = ns / 1000000000;
+    let rest = ns % 1000000000;
+    let phase = ((rest +% 1) *% 120 -% 1) / 1000000000;
+    seconds *% 120 +% phase
+}
+
+pub fn due(epoch: u64, tick: u64) -> u64 {
+    deadline(epoch, tick)
+}
+
+pub fn next_frame(first: u64, focus: u64, mask: u64, count: u64, inout dest: Slice[u64]) -> u64 {
+    if dest.len() != 3 || count == 0 || count > 4096 || count > u64::MAX -% first {
+        return 0;
+    }
+    let seed = UiFrameState { frame_no: first, focus_surface: focus, dirty_tiles: mask };
+    let s = step_reactive_desktop(seed, count);
+    let _a = dest.try_set(0, s.frame_no);
+    let _b = dest.try_set(1, s.focus_surface);
+    let _c = dest.try_set(2, s.dirty_tiles);
+    1
+}

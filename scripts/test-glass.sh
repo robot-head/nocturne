@@ -49,3 +49,8 @@ check_package tests/tile-scan
 native_package tests/tile-scan
 check_package vesperglass/tiler
 python3 scripts/test_glass_art.py
+check_package vesperglass/frame
+check_package tests/frame-clock
+test "$("$vesper" run tests/frame-clock)" = 42
+native_package tests/frame-clock
+python3 scripts/test_glass_clock.py
