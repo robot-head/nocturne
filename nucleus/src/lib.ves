@@ -242,6 +242,70 @@ fn finish_shootdown(inout table: Table, sink pending: PendingTlbShootdown) -> Sh
     ShootdownFinish::Reclaimed(frame)
 }
 
+// A transport timeout initiates local page-table revocation. The private
+// frame remains inside both obligations until the last fence is observed.
+use self::quarantine::{Retirement, WindowId, advance, drained, hold};
+
+linear struct CxlWindowGrant {
+    window: WindowId,
+    leaf: MappedLeaf,
+}
+
+linear struct RdmaReap {
+    gate: Retirement,
+    tlb: PendingTlbShootdown,
+}
+
+linear struct RemoteFence {
+    window: WindowId,
+    event: u8,
+}
+
+fn quarantine_timed_out_grant(
+    inout table: Table,
+    sink grant: CxlWindowGrant,
+    in count: Atomic[u64],
+) -> Result[RdmaReap, CxlWindowGrant] {
+    let gate = match hold(grant.window) {
+        Option::Some(state) => state,
+        Option::None => {
+            return Result::Err(grant);
+        },
+    };
+    let CxlWindowGrant { window, leaf } = grant;
+    match unmap_leaf(inout table, sink leaf) {
+        Result::Err(mapped) => Result::Err(CxlWindowGrant { window, leaf: mapped }),
+        Result::Ok(tlb) => {
+            let _old = count.fetch_add(1u64, MemoryOrder::AcqRel);
+            Result::Ok(RdmaReap { gate, tlb })
+        },
+    }
+}
+
+// Only the provider adapter supplies a completion, never the timed-out peer.
+fn acknowledge_remote(inout held.{gate}: RdmaReap, sink ack: RemoteFence) -> bool {
+    let RemoteFence { window, event } = ack;
+    advance(inout held.gate, window, event)
+}
+
+fn finish_rdma_reap(
+    inout table: Table,
+    sink held: RdmaReap,
+    in count: Atomic[u64],
+) -> Result[PhysFrame4K, RdmaReap] {
+    if !drained(held.gate) {
+        return Result::Err(held);
+    }
+    let RdmaReap { gate, tlb } = held;
+    match finish_shootdown(inout table, sink tlb) {
+        ShootdownFinish::Waiting(pending) => Result::Err(RdmaReap { gate, tlb: pending }),
+        ShootdownFinish::Reclaimed(frame) => {
+            let _old = count.fetch_sub(1u64, MemoryOrder::AcqRel);
+            Result::Ok(frame)
+        },
+    }
+}
+
 // §§2.1–2.2. A closed syscall vocabulary. Unknown wire words are rejected
 // before dispatch. The caller cannot pass a widened value and truncate it.
 pub copy enum SyscallOp: repr u16 {

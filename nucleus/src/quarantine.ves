@@ -1,0 +1,59 @@
+// Remote registration generations are wider than transport rkeys. This
+// state machine checks required evidence. It carries no frame authority.
+pub const TYPE2: u8 = 1;
+pub const HDM: u8 = 2;
+pub const INVALIDATE: u8 = 1;
+pub const DRAIN: u8 = 2;
+
+pub copy struct WindowId {
+    pub fabric: u64,
+    pub target: u64,
+    pub group: u64,
+    pub generation: u64,
+    pub key: u32,
+    pub kind: u8,
+    pub through: u64,
+}
+
+pub copy struct Retirement {
+    window: WindowId,
+    phase: u8,
+}
+
+pub fn hold(window: WindowId) -> Option[Retirement] {
+    if window.fabric == 0
+        || window.target >= 64
+        || window.group == 0
+        || window.generation == 0
+        || window.key == 0
+        || (window.kind != TYPE2 && window.kind != HDM)
+        || window.through == 0
+    {
+        return Option::None;
+    }
+    Option::Some(Retirement { window, phase: 0 })
+}
+
+fn same(a: WindowId, b: WindowId) -> bool {
+    a.fabric == b.fabric
+        && a.target == b.target
+        && a.group == b.group
+        && a.generation == b.generation
+        && a.key == b.key
+        && a.kind == b.kind
+        && a.through == b.through
+}
+
+pub fn advance(inout state.{phase, window}: Retirement, window: WindowId, event: u8) -> bool {
+    // An early completion cannot cover writes still accepted before the
+    // remote fence. Order, full generation and drain watermark all matter.
+    if !same(state.window, window) || event != state.phase +% 1 || event > DRAIN {
+        return false;
+    }
+    state.phase = event;
+    true
+}
+
+pub fn drained(state: Retirement) -> bool {
+    state.phase == DRAIN
+}

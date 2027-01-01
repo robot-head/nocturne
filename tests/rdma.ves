@@ -1,0 +1,148 @@
+use self::quarantine::{DRAIN, HDM, INVALIDATE, TYPE2};
+
+fn dispose_test_reap(sink held: RdmaReap) {
+    let RdmaReap { gate: _, tlb } = held;
+    dispose_test_pending(sink tlb);
+}
+
+fn remote_fence(window: WindowId, event: u8) -> RemoteFence {
+    RemoteFence { window, event }
+}
+
+fn reject_stale(inout held.{gate}: RdmaReap, window: WindowId) -> bool {
+    let mut older = window;
+    older.generation = window.generation -% 1;
+    let mut delayed = window;
+    delayed.through = window.through -% 1;
+    let mut alias = window;
+    alias.key = window.key ^ 65536;
+    !acknowledge_remote(inout held, sink remote_fence(window, DRAIN))
+        && !acknowledge_remote(inout held, sink remote_fence(older, INVALIDATE))
+        && !acknowledge_remote(inout held, sink remote_fence(alias, INVALIDATE))
+        && acknowledge_remote(inout held, sink remote_fence(window, INVALIDATE))
+        && !acknowledge_remote(inout held, sink remote_fence(window, INVALIDATE))
+        && !acknowledge_remote(inout held, sink remote_fence(delayed, DRAIN))
+}
+
+fn finish_test_window(
+    inout table: Table,
+    sink held: RdmaReap,
+    window: WindowId,
+    in count: Atomic[u64],
+) -> Option[PhysFrame4K] {
+    let mut item = held;
+    let mapping = item.tlb.id;
+    let early = window.kind == TYPE2;
+    let ok = count.load(MemoryOrder::Acquire) == 1
+        && acknowledge_hart(inout item.tlb, sink fence(mapping, 0))
+        && reject_stale(inout item, window);
+    let first = if early {
+        acknowledge_hart(inout item.tlb, sink fence(mapping, 2))
+    } else {
+        acknowledge_remote(inout item, sink remote_fence(window, DRAIN))
+    };
+    let mut pending = match finish_rdma_reap(inout table, sink item, in count) {
+        Result::Err(waiting) => waiting,
+        Result::Ok(frame) => {
+            dispose_test_frame(sink frame);
+            return Option::None;
+        },
+    };
+    let second = if early {
+        acknowledge_remote(inout pending, sink remote_fence(window, DRAIN))
+    } else {
+        acknowledge_hart(inout pending.tlb, sink fence(mapping, 2))
+    };
+    if !ok
+        || !first
+        || !second
+        || count.load(MemoryOrder::Acquire) != 1
+        || acknowledge_remote(inout pending, sink remote_fence(window, DRAIN))
+    {
+        dispose_test_reap(sink pending);
+        return Option::None;
+    }
+    match finish_rdma_reap(inout table, sink pending, in count) {
+        Result::Ok(frame) => Option::Some(frame),
+        Result::Err(waiting) => {
+            dispose_test_reap(sink waiting);
+            Option::None
+        },
+    }
+}
+
+fn exercise_window(
+    inout table: Table,
+    inout pool.{available, base, pages, region_id}: FramePool,
+    sink frame: PhysFrame4K,
+    kind: u8,
+) -> bool {
+    let perms = PtePerms { rights: READ | WRITE, user: true };
+    let leaf = match map_leaf(inout table, PAGE_BYTES, sink frame, perms) {
+        Result::Ok(mapped) => mapped,
+        Result::Err(refused) => {
+            dispose_test_frame(sink refused);
+            return false;
+        },
+    };
+    let count = Atomic::new(0u64);
+    let window = WindowId {
+        fabric: 1,
+        target: 1,
+        group: 42,
+        generation: 65538,
+        key: 0x80010002,
+        kind,
+        through: 8,
+    };
+    let grant = CxlWindowGrant { window, leaf };
+    match quarantine_timed_out_grant(inout table, sink grant, in count) {
+        Result::Err(returned) => {
+            let CxlWindowGrant { window: _, leaf: retained } = returned;
+            dispose_test_mapping(sink retained);
+            false
+        },
+        Result::Ok(waiting) => {
+            let held = !can_retire(in table) && pool.available == 0;
+            match finish_test_window(inout table, sink waiting, window, in count) {
+                Option::Some(reclaimed) => {
+                    let same = frame_pfn(in reclaimed) == 20
+                        && count.load(MemoryOrder::Acquire) == 0;
+                    release_ok(inout pool, sink reclaimed) && held && same
+                },
+                Option::None => false,
+            }
+        },
+    }
+}
+
+fn test_remote_quarantine(kind: u8) -> bool {
+    let mut table = match new_table(9, 3, RADIX) {
+        Option::Some(t) => t,
+        Option::None => {
+            return false;
+        },
+    };
+    if !activate(inout table, 0) || !activate(inout table, 2) {
+        return false;
+    }
+    match provision_boot_pool(20, 1, 1, READ | WRITE) {
+        Option::Some(initial) => {
+            let mut pool = initial;
+            let ok = match allocate(inout pool, READ | WRITE) {
+                Option::Some(frame) => exercise_window(inout table, inout pool, sink frame, kind),
+                Option::None => false,
+            };
+            retire_ok(sink pool) && ok && can_retire(in table)
+        },
+        Option::None => false,
+    }
+}
+
+pub fn main() -> u64 {
+    if test_remote_quarantine(TYPE2) && test_remote_quarantine(HDM) {
+        42
+    } else {
+        1
+    }
+}

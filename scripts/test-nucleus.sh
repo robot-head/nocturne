@@ -33,7 +33,18 @@ cat tests/cdt.ves tests/dma.ves tests/translation.ves tests/replay.ves > "$scrat
 fixture replay "$scratch/replay.ves"
 replay_package "$scratch/replay"
 
-for name in forget_frame duplicate_frame forget_shootdown forget_doorbell forget_fence forget_dma early_dma reversed_irq; do
+# Only this test harness constructs the atomic counter. The production
+# kernel takes a borrowed counter and still has an empty ceiling.
+{
+    cat tests/cdt.ves tests/dma.ves tests/translation.ves
+    sed '/^pub fn main(/,$d' tests/replay.ves
+    cat tests/rdma.ves
+} > "$scratch/rdma.ves"
+fixture rdma "$scratch/rdma.ves"
+sed 's/^capability_ceiling = .*/capability_ceiling = ["Alloc"]/' nucleus/Loom.toml > "$scratch/rdma/Loom.toml"
+replay_package "$scratch/rdma"
+
+for name in forget_frame duplicate_frame forget_shootdown forget_window forget_rdma_reap forget_doorbell forget_fence forget_dma early_dma reversed_irq; do
     fixture "$name" "tests/negative/$name.ves"
     case "$name" in
         duplicate_frame|early_dma) code=E0303 ;;

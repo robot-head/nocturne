@@ -1,0 +1,3 @@
+pub fn forget_quarantine(sink held: RdmaReap) -> u64 {
+    0
+}

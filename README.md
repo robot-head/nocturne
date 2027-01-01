@@ -40,6 +40,7 @@ location. You can also supply `VESPER` directly. Every test runs locally.
 - Decode closed syscall words, scale Q32 timer ticks with saturation, and keep nested interrupt guards pinned and linear.
 - Index 16-leaf translation blocks by a bit-sliced Sv48 radix, a two-bank cuckoo table with overflow stash, or a sorted flat map. Compare architectural mappings exactly, independently of physical slot order.
 - Move a frame into a mapping, quarantine both slot and address at unmap, and recover the original frame only after matching the root incarnation, mapping serial, slot, address, ASID and each affected hart exactly once.
+- Keep a timed-out Type-2 or HDM window in a linear `RdmaReap` until the adapter supplies exact, ordered invalidation and drain evidence and every local hart has acknowledged the translation change. The borrowed counter measures outstanding work. Only the test host constructs an atomic.
 - Escrow frames in a 16-entry DMA queue. A matching CQE or queue drain permits removal of the IOVA. An independent IOTLB fence releases the frame. A timed-out task receives no notification. The linear transfer holds its frame while a fission handler resumes or reaps the 24-byte notification cell.
 
 Run the reproducible positive and negative controls from the repository root using a current Vesper compiler and Python 3 (for strict lint-report validation):
