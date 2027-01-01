@@ -1,0 +1,116 @@
+// Only the donor has Alloc. The rotation belongs to the empty-ceiling kernel.
+use @nocturne/nucleus::cdt::{
+    CapKey,
+    RetypeRequest,
+    PAGE,
+    PAGE_TABLE,
+    cdt_root,
+    derive_cap,
+    live_nodes,
+    pack_slot,
+    lookup_cap,
+    root_key,
+    revoke_cap,
+};
+use @nocturne/nucleus::index::{CdtTree, rotate_cdt_right};
+
+fn empty() -> Box[CdtTree] {
+    Box::new(CdtTree::Empty)
+}
+
+fn branch(slot: u64, sink left: Box[CdtTree], sink right: Box[CdtTree]) -> Box[CdtTree] {
+    let key = CapKey { region_id: 7, slot, epoch: slot +% 1 };
+    Box::new(CdtTree::Branch(key, left, right))
+}
+
+fn leaf(slot: u64) -> Box[CdtTree] {
+    branch(slot, sink empty(), sink empty())
+}
+
+fn top(in tree: Box[CdtTree]) -> u64 {
+    match tree {
+        Box(CdtTree::Empty) => 0,
+        Box(CdtTree::Branch(k, _, _)) => k.slot,
+    }
+}
+
+fn packed_word(raw: u64) -> u64 {
+    match pack_slot(raw) {
+        Option::Some(slot) => slot,
+        Option::None => u64::MAX,
+    }
+}
+
+fn saturation() -> bool {
+    let mut tree = cdt_root(9, 1, u64::MAX, 3);
+    let root = root_key(in tree);
+    let wrong = RetypeRequest { owner: 2, kind: PAGE_TABLE, rights: 1, pages: 1 };
+    if derive_cap(inout tree, 1, root, wrong).is_some() {
+        return false;
+    }
+    let mut last = root;
+    for i in 0..63 {
+        let req = RetypeRequest {
+            owner: 2,
+            kind: PAGE,
+            rights: 1,
+            pages: wrapping_shl_u64(1, wrapping_u32(i)),
+        };
+        match derive_cap(inout tree, 1, root, req) {
+            Option::Some(k) => {
+                last = k;
+            },
+            Option::None => {
+                return false;
+            },
+        }
+    }
+    let high = RetypeRequest { owner: 2, kind: PAGE, rights: 1, pages: 0x8000000000000000 };
+    let parent_id = match lookup_cap(in tree, 2, last) {
+        Option::Some(node) => node.parent,
+        Option::None => u64::MAX,
+    };
+    let parent = packed_word(parent_id);
+    if parent != 0
+        || last.slot != 63
+        || live_nodes(in tree) != 64
+        || derive_cap(inout tree, 1, root, high).is_some()
+        || !revoke_cap(inout tree, 1, root, last, u64::MAX)
+    {
+        return false;
+    }
+    match derive_cap(inout tree, 1, root, high) {
+        Option::Some(k) =>
+            k.epoch != last.epoch && k.slot == last.slot && live_nodes(in tree) == 64,
+        Option::None => false,
+    }
+}
+
+pub fn main() -> u64 {
+    if !saturation() || packed_word(64) != u64::MAX || packed_word(63) != 63 {
+        return 3;
+    }
+    let left = branch(2, sink leaf(1), sink leaf(3));
+    let root = branch(4, sink left, sink leaf(5));
+    let tree = rotate_cdt_right(sink root);
+    let kept = rotate_cdt_right(sink leaf(6));
+    let blank = rotate_cdt_right(sink empty());
+    match tree {
+        Box(CdtTree::Branch(k, low, Box(CdtTree::Branch(r, middle, high)))) => {
+            if top(in blank) == 0
+                && top(in kept) == 6
+                && k.slot == 2
+                && k.epoch == 3
+                && top(in low) == 1
+                && r.slot == 4
+                && top(in middle) == 3
+                && top(in high) == 5
+            {
+                42
+            } else {
+                1
+            }
+        },
+        _ => 2,
+    }
+}

@@ -1,0 +1,50 @@
+# Common assertions for the Vesper package replays. Call after setting
+# vesper and a private scratch directory in the caller.
+check_package() {
+    "$vesper" check "$1" --json
+    if ! "$vesper" lint "$1" --json > "$scratch/lint.json"; then
+        cat "$scratch/lint.json" >&2
+        return 1
+    fi
+    python3 scripts/check_lint.py "$1" "$scratch/lint.json" || {
+        cat "$scratch/lint.json" >&2
+        return 1
+    }
+    echo "checked and linted $1"
+}
+
+replay_package() {
+    check_package "$1"
+    for engine in run jit; do
+        actual=$("$vesper" "$engine" "$1")
+        if test "$actual" != 42; then
+            echo "$engine failed for $1, expected 42, got $actual" >&2
+            return 1
+        fi
+    done
+    "$vesper" build "$1" --simple -o "$scratch/replay-native"
+    status=0
+    "$scratch/replay-native" || status=$?
+    if test "$status" != 42; then
+        echo "native replay failed for $1, expected 42, got $status" >&2
+        return 1
+    fi
+    echo "replayed $1 in evaluator, JIT and native executable"
+}
+
+reject() {
+    if "$vesper" check "$1" --json > "$scratch/diagnostics" 2> "$scratch/error"; then
+        echo "unexpected acceptance of $1" >&2
+        return 1
+    fi
+    if ! python3 -c '
+import json, sys
+errors = json.load(sys.stdin)
+if not errors or any(d["code"] != sys.argv[1] for d in errors):
+    sys.exit(1)
+' "$2" < "$scratch/diagnostics"; then
+        cat "$scratch/diagnostics" "$scratch/error" >&2
+        return 1
+    fi
+    echo "rejected $1 ($2)"
+}

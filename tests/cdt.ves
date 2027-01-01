@@ -1,0 +1,84 @@
+// Build a two-level delegation, hold a real frame, and try to revoke
+// the subtree. A stale leaf must stay dead even when its slot is reused.
+fn exercise_tree(
+    inout space.{pool.available, pool.base, pool.pages, pool.region_id, pool.rights, tree}: CapSpace
+) -> bool {
+    let root = root_key(in space.tree);
+    let rights = READ | WRITE;
+    let grant = RetypeRequest { owner: 2, pages: 6, rights, kind: UNTYPED };
+    let leaf = RetypeRequest { owner: 3, pages: 4, rights: READ, kind: PAGE };
+    if cap_retype(inout space, 7, root, grant).is_some() {
+        return false;
+    }
+    let branch = match cap_retype(inout space, 1, root, grant) {
+        Option::Some(key) => key,
+        Option::None => {
+            return false;
+        },
+    };
+    let page = match cap_retype(inout space, 2, branch, leaf) {
+        Option::Some(key) => key,
+        Option::None => {
+            return false;
+        },
+    };
+    let denied = cap_retype(inout space, 2, branch, leaf).is_none()
+        && cap_retype(inout space, 1, root, leaf).is_none()
+        && cap_retype(inout space, 3, page, grant).is_none()
+        && rejected_frame(cap_take_page(inout space, 1, page, READ))
+        && rejected_frame(cap_take_page(inout space, 3, page, WRITE))
+        && !cap_revoke(inout space, 1, root, page)
+        && !cap_revoke(inout space, 2, root, branch)
+        && live_nodes(in space.tree) == 3;
+    let taken = match cap_take_page(inout space, 3, page, READ) {
+        Option::Some(frame) => {
+            let held = frame_pfn(in frame) == 34
+                && !cap_revoke(inout space, 1, root, branch)
+                && !cap_revoke(inout space, 2, branch, page)
+                && rejected_frame(cap_take_page(inout space, 3, page, READ));
+            release_ok(inout space.pool, sink frame) && held
+        },
+        Option::None => false,
+    };
+    if !cap_revoke(inout space, 1, root, branch) || live_nodes(in space.tree) != 1 {
+        return false;
+    }
+    let next = match cap_retype(inout space, 1, root, grant) {
+        Option::Some(key) => key,
+        Option::None => {
+            return false;
+        },
+    };
+    let fresh = next.slot == branch.slot
+        && next.epoch != branch.epoch
+        && !cap_revoke(inout space, 1, root, branch)
+        && cap_retype(inout space, 2, branch, leaf).is_none()
+        && rejected_frame(cap_take_page(inout space, 3, page, READ));
+    cap_revoke(inout space, 1, root, next) && denied && taken && fresh
+}
+
+fn test_derivation_tree() -> bool {
+    match provision_boot_pool(32, 3, 7, READ | WRITE) {
+        Option::Some(initial) => {
+            match install_cspace(sink initial, 1) {
+                Result::Ok(value) => {
+                    let mut space = value;
+                    let ok = exercise_tree(inout space);
+                    match uninstall_cspace(sink space) {
+                        Result::Ok(pool) => retire_ok(sink pool) && ok,
+                        Result::Err(busy) => {
+                            let CapSpace { pool, tree: _ } = busy;
+                            dispose_test_pool(sink pool);
+                            false
+                        },
+                    }
+                },
+                Result::Err(pool) => {
+                    dispose_test_pool(sink pool);
+                    false
+                },
+            }
+        },
+        Option::None => false,
+    }
+}

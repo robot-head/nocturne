@@ -1,0 +1,200 @@
+// §2.3. A fixed array donated with the address space stores the derivation
+// tree. Rows describe authority, but only the Nucleus can apply a row to
+// a FramePool. A selector is meaningful only for its owner and incarnation.
+pub const UNTYPED: u8 = 1;
+pub const PAGE: u8 = 2;
+pub const PAGE_TABLE: u8 = 3;
+pub const THREAD: u8 = 4;
+pub const ENDPOINT: u8 = 5;
+const SLOTS: u64 = 64;
+const SLOT_MASK: u64 = 63;
+
+@sentinel_packed
+pub type CapSlotId = {
+    v: u64 | v != u64::MAX
+};
+
+pub copy struct CapKey {
+    pub region_id: u64,
+    pub slot: u64,
+    pub epoch: u64,
+}
+
+pub copy struct CdtNode {
+    pub owner: u64,
+    pub epoch: u64,
+    pub parent: u64,
+    pub ancestors: u64,
+    pub pages: u64,
+    pub delegated: u64,
+    pub rights: u8,
+    pub kind: u8,
+}
+
+pub struct Cdt {
+    region_id: u64,
+    live: u64,
+    serial: u64,
+    nodes: [CdtNode; 64],
+}
+
+pub copy struct RetypeRequest {
+    pub owner: u64,
+    pub pages: u64,
+    pub rights: u8,
+    pub kind: u8,
+}
+
+fn slot_bit(slot: u64) -> u64 {
+    wrapping_shl_u64(1, wrapping_u32(slot))
+}
+
+// The caller takes these parameters from a validated, unique boot pool.
+pub fn cdt_root(region_id: u64, owner: u64, pages: u64, rights: u8) -> Cdt {
+    let root = CdtNode {
+        owner,
+        epoch: 1,
+        parent: 0,
+        ancestors: 0,
+        pages,
+        delegated: 0,
+        rights,
+        kind: UNTYPED,
+    };
+    Cdt { region_id, live: 1, serial: 1, nodes: [root; 64] }
+}
+
+pub fn root_key(in tree: Cdt) -> CapKey {
+    CapKey { region_id: tree.region_id, slot: 0, epoch: 1 }
+}
+
+pub fn live_nodes(in tree: Cdt) -> u32 {
+    count_ones_u64(tree.live)
+}
+
+fn present(in tree: Cdt, key: CapKey) -> bool {
+    key.region_id == tree.region_id
+        && key.slot < SLOTS
+        && (tree.live & slot_bit(key.slot)) != 0
+        && tree.nodes[key.slot & SLOT_MASK].epoch == key.epoch
+}
+
+// Sentinel-packed optional ABI slot, validated before packing.
+pub fn pack_slot(slot: u64) -> Option[CapSlotId] {
+    if slot != u64::MAX && slot < SLOTS {
+        Option::Some(slot)
+    } else {
+        Option::None
+    }
+}
+
+pub fn lookup_cap(in tree: Cdt, actor: u64, key: CapKey) -> Option[CdtNode] {
+    if !present(in tree, key) {
+        return Option::None;
+    }
+    let node = tree.nodes[key.slot & SLOT_MASK];
+    if actor == 0 || actor != node.owner {
+        return Option::None;
+    }
+    Option::Some(node)
+}
+
+fn fits(parent: CdtNode, request: RetypeRequest) -> bool {
+    if parent.kind != UNTYPED
+        || request.owner == 0
+        || request.pages == 0
+        || (request.pages & (parent.pages & ~parent.delegated)) != request.pages
+        || request.rights == 0
+        || (request.rights & parent.rights) != request.rights
+    {
+        return false;
+    }
+    // A concrete kernel object consumes exactly one donated page. Only
+    // normal pages and untyped regions can carry execute authority.
+    if request.kind == UNTYPED {
+        return true;
+    }
+    if count_ones_u64(request.pages) != 1 {
+        return false;
+    }
+    request.kind == PAGE
+        || (request.kind >= PAGE_TABLE && request.kind <= ENDPOINT && request.rights == 3)
+}
+
+// Test all preconditions before touching the donor. New nodes can have
+// only existing ancestors, so an edge cannot close a cycle. Never wrap
+// the serial, including after revocation or a slot's reuse.
+pub fn derive_cap(
+    inout tree: Cdt,
+    actor: u64,
+    parent_key: CapKey,
+    request: RetypeRequest,
+) -> Option[CapKey] {
+    if tree.live == u64::MAX || tree.serial == u64::MAX {
+        return Option::None;
+    }
+    let parent = match lookup_cap(in tree, actor, parent_key) {
+        Option::Some(node) => node,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    if !fits(parent, request) {
+        return Option::None;
+    }
+    let slot = trailing_zeros_u64(~tree.live) :> u64;
+    let epoch = tree.serial +% 1;
+    let child = CdtNode {
+        owner: request.owner,
+        epoch,
+        parent: parent_key.slot,
+        ancestors: parent.ancestors | slot_bit(parent_key.slot),
+        pages: request.pages,
+        delegated: 0,
+        rights: request.rights,
+        kind: request.kind,
+    };
+    let mut donor = parent;
+    donor.delegated = parent.delegated | request.pages;
+    tree.nodes[parent_key.slot & SLOT_MASK] = donor;
+    tree.nodes[slot & SLOT_MASK] = child;
+    tree.serial = epoch;
+    tree.live = tree.live | slot_bit(slot);
+    Option::Some(CapKey { region_id: tree.region_id, slot, epoch })
+}
+
+// Only a direct parent can revoke. Descendant page sets are subsets of the
+// child, so a single availability check includes mapped, DMA and TLB loans.
+// Ancestor bitsets allow one bounded scan, independent of tree depth.
+pub fn revoke_cap(
+    inout tree: Cdt,
+    actor: u64,
+    parent_key: CapKey,
+    child_key: CapKey,
+    available: u64,
+) -> bool {
+    if !present(in tree, child_key) || child_key.slot == 0 {
+        return false;
+    }
+    let child = tree.nodes[child_key.slot & SLOT_MASK];
+    if child.parent != parent_key.slot || (available & child.pages) != child.pages {
+        return false;
+    }
+    let mut parent = match lookup_cap(in tree, actor, parent_key) {
+        Option::Some(node) => node,
+        Option::None => {
+            return false;
+        },
+    };
+    let subtree = slot_bit(child_key.slot);
+    let mut dead = subtree;
+    for i in 0..64 {
+        if (tree.nodes[i].ancestors & subtree) != 0 {
+            dead = dead | slot_bit(i);
+        }
+    }
+    parent.delegated = parent.delegated & ~child.pages;
+    tree.nodes[parent_key.slot & SLOT_MASK] = parent;
+    tree.live = tree.live & ~dead;
+    true
+}

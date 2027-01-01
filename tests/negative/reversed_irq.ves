@@ -1,0 +1,6 @@
+pub fn reversed_irq(inout status: u64) {
+    let outer = mask_irqs(inout status);
+    let inner = mask_irqs(inout status);
+    restore_irqs(inout status, sink outer);
+    restore_irqs(inout status, sink inner);
+}

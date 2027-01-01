@@ -11,12 +11,14 @@ Architecture and formal design manuscript, December 2026. This is a research/des
 
 The manuscript spans modal ownership and hardware state, scoped regions and lexical effects, asynchronous I/O, Vesh, Astral, VesperGlass, Lumen, distributed CXL pods and certificate-backed verification. See the [Vesper language repository](https://github.com/robot-head/vesper) for the language context.
 
-## Nucleus: first implementation slice
+## Nucleus
 
 `nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, and 3.1. Its `capability_ceiling = []` omits ambient allocation and external host effects.
 
 - Provision a validated physical extent of 1–64 4 KiB frames, with a nonzero region identity and recognized read/write/execute rights.
-- Move linear frame tokens out of a fixed free bitmap, attenuate rights without escalation, return tokens only to their original pool, and refuse pool retirement with outstanding frames.
+- Select the lowest free frame using a bit scan, move its linear token out of the pool, attenuate rights without escalation, return tokens only to their original pool, and refuse pool retirement with outstanding frames.
+- Delegate disjoint masks from a donated, 64-slot capability derivation tree. Bind each operation to its region, owner and nonwrapping generation. Revoke whole subtrees only when all their frames are back. The optional per-task selector index rotates donated cells under `@fip`.
+- Decode closed syscall words, scale Q32 timer ticks with saturation, and keep nested interrupt guards pinned and linear.
 - Quarantine an existing frame in a linear pending-shootdown obligation, track each affected hart exactly once, and recover the same frame only after the pending mask is empty.
 
 Run the reproducible positive and negative controls from the repository root using a current Vesper compiler and Python 3 (for strict lint-report validation):
@@ -25,11 +27,9 @@ Run the reproducible positive and negative controls from the repository root usi
 VESPER=/path/to/vesper sh scripts/test-nucleus.sh
 ```
 
-The script checks and lints the nucleus package and external extent consumer, requires complete warning-free lint for the joined replay, and exercises the public pure boot-extent validator in an external consumer, and concatenates the *exact* implementation with a test-only white-box replay harness in a temporary directory. It requires result 42 from the evaluator, JIT and a native executable, plus E0302 (lost frame or shootdown), E0303 (duplicate frame) and E0112 (external use of internal authority types and operations). The harness contains test-only destructors and fault injection; none are compiled into the nucleus package.
+The script checks package-wide typed lint, runs an external boot-map consumer, and exercises the donated tree and private custody operations in the evaluator, JIT and native executable. Test-only destructors and fault injection live under `tests/`. The negative controls require the expected diagnostic for lost or duplicated authority, reversed IRQ restoration, and external access to private constructors.
 
-Current evidence uses the official Vesper Linux x86-64 `bootstrap-vesper-4` executable (SHA-256 `9221ead24b110205e5bc3f95bb6f670cf85be9a3c60835004060acae90adec38`). CI runs the same script on pull requests and pushes to `main` using the pinned official Linux x86-64 archive; both archive and executable SHA-256 are verified before execution. The lint gate rejects diagnostics, skipped or partial analysis, edits, suppressed/excluded diagnostics, malformed reports, and incomplete package file coverage. Intentional rejection fixtures remain separate checker tests. Canonical formatting and the checked nucleus lint passed without warnings or denies. The standalone replay avoids the pinned compiler's generic test runner limitation for linear test fixtures.
-
-**Boundary and limits:** this is an internal software transition implementation, not an exposed capability ABI, bootable kernel, MMU, or real hardware acknowledgement driver. Boot must provide unique region identities and nonoverlapping physical ranges from its trusted memory map. An architecture adapter must actually remove mappings and authenticate request-specific hardware acknowledgements; timeout alone must never count as acknowledgement. The pinned compiler exposes fields of ordinary exported structs, so all authority types and operations are module-private, with only constants and the pure extent predicate exported. Runtime lineage is not yet ghost-erased. No Lean, Logos or RV64 refinement certificate is claimed; capability derivation trees, page-table integration, and architecture-sealed acknowledgement tokens remain future slices.
+The runtime checks in the Nucleus complement the erased proof-only lineage definitions. Boot must supply non-overlapping ranges and unique region identities. The trusted trap path must supply the current actor. The architecture adapter must remove mappings and authenticate hardware completions. The replay does not establish a hardware or machine-code proof.
 
 ## Rebuild the manuscript
 

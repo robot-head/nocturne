@@ -1,0 +1,22 @@
+// Donated per-task search index over Cdt selectors, ordered by slot.
+// Rotations change the search path only. A selector still goes through
+// lookup_cap, including after its node has been revoked.
+use self::cdt::CapKey;
+
+pub enum CdtTree {
+    Empty,
+    Branch(CapKey, Box[CdtTree], Box[CdtTree]),
+}
+
+// Each arm reconstructs exactly the Box cells it opened. @fip checks that
+// the constructor destinations reuse the donated storage.
+@fip
+pub fn rotate_cdt_right(sink root: Box[CdtTree]) -> Box[CdtTree] eff [] {
+    match root {
+        Box(CdtTree::Branch(key, Box(CdtTree::Branch(pivot, low, middle)), right)) => {
+            let high = Box::new(CdtTree::Branch(key, middle, right));
+            Box::new(CdtTree::Branch(pivot, low, high))
+        },
+        unchanged => unchanged,
+    }
+}

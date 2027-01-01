@@ -7,56 +7,34 @@ vesper=${VESPER:-vesper}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 
-lint_checked() {
-    target=$1
-    if ! "$vesper" lint "$target" --json > "$scratch/lint.json"; then
-        cat "$scratch/lint.json"
-        return 1
-    fi
-    cat "$scratch/lint.json"
-    python3 scripts/check_lint.py "$target" "$scratch/lint.json"
-}
+. scripts/vesper.sh
 
-"$vesper" check nucleus --json
-lint_checked nucleus
-"$vesper" check tests/extent --json
-lint_checked tests/extent
+check_package nucleus
+check_package tests/extent
 test "$("$vesper" run tests/extent)" = 42
+replay_package tests/donation
 
-# White-box controls are concatenated with the exact implementation so they
-# can exercise internal authority transitions without exporting test destructors.
-cat nucleus/src/lib.ves tests/replay.ves > "$scratch/replay.ves"
-"$vesper" check "$scratch/replay.ves" --json
-lint_checked "$scratch/replay.ves"
-test "$("$vesper" run "$scratch/replay.ves")" = 42
-test "$("$vesper" jit "$scratch/replay.ves")" = 42
-"$vesper" build "$scratch/replay.ves" --simple -o "$scratch/replay-native"
-if "$scratch/replay-native"; then
-    status=0
-else
-    status=$?
-fi
-test "$status" = 42
-
-reject() {
-    target=$1
-    expected=$2
-    if "$vesper" check "$target" --json > "$scratch/diagnostics" 2> "$scratch/error"; then
-        echo "unexpected acceptance: $target" >&2
-        return 1
-    fi
-    actual=$(grep -o '"code":"[^"]*"' "$scratch/diagnostics" | sort -u)
-    test "$actual" = "\"code\":\"$expected\""
-    echo "rejected: $target ($expected)"
+# Use the real package manifest and sibling modules. A loose .ves file can
+# miss the capability ceiling and only get syntax lint for pinned guards.
+fixture() {
+    mkdir -p "$scratch/$1"
+    cp nucleus/Loom.toml "$scratch/$1/"
+    cp -R nucleus/src "$scratch/$1/"
+    cat "$2" >> "$scratch/$1/src/lib.ves"
 }
 
-for name in forget_frame duplicate_frame forget_shootdown; do
-    cat nucleus/src/lib.ves "tests/negative/$name.ves" > "$scratch/$name.ves"
+cat tests/cdt.ves tests/replay.ves > "$scratch/replay.ves"
+fixture replay "$scratch/replay.ves"
+replay_package "$scratch/replay"
+
+for name in forget_frame duplicate_frame forget_shootdown forget_doorbell reversed_irq; do
+    fixture "$name" "tests/negative/$name.ves"
     case "$name" in
         duplicate_frame) code=E0303 ;;
+        reversed_irq) code=E0315 ;;
         *) code=E0302 ;;
     esac
-    reject "$scratch/$name.ves" "$code"
+    reject "$scratch/$name" "$code"
 done
 reject tests/private-rejection E0112
 echo "Nocturne nucleus transition and rejection controls passed."

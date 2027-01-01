@@ -1,0 +1,15 @@
+// Proof-only lineage records never replace the runtime slot generation
+// checked at the syscall boundary.
+pub ghost struct CapLineage {
+    root_untyped_id: u64,
+    epoch: u64,
+    rights_mask: u8,
+}
+
+pub ghost fn derive_child_lineage(parent: CapLineage, epoch: u64, mask: u8) -> CapLineage {
+    CapLineage {
+        root_untyped_id: parent.root_untyped_id,
+        epoch,
+        rights_mask: parent.rights_mask & mask,
+    }
+}

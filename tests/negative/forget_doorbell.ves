@@ -1,0 +1,3 @@
+pub fn forget_doorbell(sink bell: DeviceDoorbell) -> u64 {
+    bell.seq
+}

@@ -306,8 +306,63 @@ fn check_completion(
     }
 }
 
+fn test_modal_guards() -> bool {
+    let mut status: u64 = 0x102;
+    let outer = mask_irqs(inout status);
+    let first_masked = status == 0x100;
+    let inner = mask_irqs(inout status);
+    status = status | 0x40;
+    restore_irqs(inout status, sink inner);
+    let still_masked = status == 0x140;
+    restore_irqs(inout status, sink outer);
+    let mut bell = DeviceDoorbell { mmio_pa: 0x8000, seq: u64::MAX };
+    advance_stride(inout bell, 3);
+    let (address, seq) = ring_and_retire(sink bell);
+    first_masked && still_masked && status == 0x142 && address == 0x8000 && seq == 2
+}
+
+fn pfn_word(raw: u64) -> u64 {
+    match non_null_pfn(raw) {
+        Option::Some(pfn) => pfn,
+        Option::None => 0,
+    }
+}
+
+fn syscall_word(raw: u64) -> u64 {
+    match decode_syscall(raw) {
+        Option::Some(op) => op.to_raw() :> u64,
+        Option::None => 0,
+    }
+}
+
+fn test_words_and_time() -> bool {
+    let mut receipt: RetypeReceipt = uninit;
+    init_retype_receipt(7, 5, 0xf0, out receipt);
+    syscall_word(1) == 1
+        && syscall_word(2) == 2
+        && syscall_word(3) == 3
+        && syscall_word(4) == 4
+        && syscall_word(5) == 5
+        && syscall_word(0) == 0
+        && syscall_word(6) == 0
+        && syscall_word(65537) == 0
+        && pfn_word(0) == 0
+        && pfn_word(1) == 1
+        && pfn_word(MAX_PFN +% 1) == 0
+        && receipt.base_pfn == 7
+        && receipt.frame_count == 2
+        && receipt.free_bitmap_pop == 4
+        && cycles_to_deadline_ns(3, 0x180000000, 1) == 5
+        && cycles_to_deadline_ns(u64::MAX, 0x80000000, 0) == 0x7fffffffffffffff
+        && cycles_to_deadline_ns(u64::MAX, 0x100000000, 1) == u64::MAX
+        && cycles_to_deadline_ns(u64::MAX, u64::MAX, 0) == u64::MAX
+}
+
 pub fn main() -> u64 {
-    if test_invalid_boot_extent_and_rights()
+    if test_derivation_tree()
+        && test_modal_guards()
+        && test_words_and_time()
+        && test_invalid_boot_extent_and_rights()
         && test_boundary_extent()
         && test_allocate_attenuate_and_reclaim()
         && test_wrong_pool_and_busy_retirement_preserve_custody()
