@@ -1,0 +1,11 @@
+[package]
+name = "@nocturne/planes"
+edition = "2026"
+version = "0.1.0"
+capability_ceiling = ["Ffi[DisplayPipe]"]
+
+[vsys.display]
+path = "src/display.vsys"
+
+[dependencies]
+"@nocturne/cadence" = { version = "^0.1", path = "../cadence" }

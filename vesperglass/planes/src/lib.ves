@@ -1,0 +1,54 @@
+// Plane picking has zero escrow. The KMS queue runs in a separate
+// process with live DMA fences and a different resource contract.
+use @nocturne/cadence::planes;
+use sys::display::{getchar, write};
+
+fn receive() -> u64 eff [Ffi[DisplayPipe]] {
+    let mut value = 0u64;
+    for i in 0..8 {
+        let byte = getchar();
+        if byte < 0 {
+            return 0;
+        }
+        value = value | ((byte as% u64) <<% (i *% 8));
+    }
+    value
+}
+
+fn send(value: u64) -> bool eff [Ffi[DisplayPipe]] {
+    let mut bytes = [0u8; 8];
+    for i in 0..8 {
+        bytes[i] = (value >>% (i *% 8)) as% u8;
+    }
+    write(1, in bytes[0..8]) == 8
+}
+
+fn choose(live: u64, aligned: u64, opaque: u64, covered: u64, protected: u64) -> u64 {
+    planes(live, aligned, opaque, covered, protected)
+}
+
+pub fn main() -> u64 eff [Ffi[DisplayPipe]] {
+    while true {
+        let mode = receive();
+        if mode == 0 {
+            return 0;
+        }
+        if mode > 2 {
+            return 1;
+        }
+        let live = receive();
+        let aligned = receive();
+        let opaque = receive();
+        let covered = receive();
+        let serial = receive();
+        if serial == 0 {
+            return 2;
+        }
+        let protected = if mode == 1 { 0u64 } else { u64::MAX };
+        let mask = choose(live, aligned, opaque, covered, protected);
+        if !send(serial) || !send(mask) {
+            return 3;
+        }
+    }
+    0
+}

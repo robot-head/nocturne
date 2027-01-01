@@ -54,3 +54,5 @@ check_package tests/frame-clock
 test "$("$vesper" run tests/frame-clock)" = 42
 native_package tests/frame-clock
 python3 scripts/test_glass_clock.py
+check_package vesperglass/planes
+python3 scripts/test_glass_planes.py
