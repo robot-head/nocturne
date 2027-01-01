@@ -32,3 +32,4 @@ check_package lumen/cascade
 check_package tests/cascade
 native_package tests/cascade
 python3 scripts/test_lumen_style.py
+python3 scripts/test_lumen_css.py

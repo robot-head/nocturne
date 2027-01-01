@@ -114,3 +114,12 @@ item's minimum. When the minimum widths and gutters exceed the container
 the parent must clip overflow. The test suite compares serial and parallel
 matching with an independent scalar implementation and exercises 500
 deterministic grid and flex configurations.
+
+The [host CSS adapter](../scripts/lumen_css.py) uses tinycss2 to tokenize
+embedded and inline declarations. It resolves type, wildcard, ID, and
+class selectors, with descendant and child chains up to four components.
+It applies specificity, declaration order, inline styles and `!important`
+before inheriting text styles from the parent. Supported properties include
+text size, color, weight, background color, outer and inner spacing, widths,
+equal grid columns, flex growth and gaps. Stylesheets cannot open URLs.
+The adapter bounds CSS input, selector count and total matching work.
