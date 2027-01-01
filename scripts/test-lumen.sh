@@ -12,3 +12,4 @@ check_package lumen/capsule
 replay_package tests/capsule
 reject tests/foreign-origin E1596
 check_package lumen/gate
+python3 scripts/test_lumen_origin.py
