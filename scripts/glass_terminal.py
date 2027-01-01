@@ -1,0 +1,233 @@
+"""Conduit client for VesperGlass. The UI thread never runs a Vesh job."""
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from dataclasses import dataclass
+from threading import Event, Lock
+from unicodedata import category
+
+from conduit import DataLane, Operation, Session, viewport
+from identity import login
+from prism_schema import CliDiag
+from prism_services import Services
+from prism_stream import Terminal
+from vesh_complete import Sample, candidates, lex
+from vesh_history import History
+from vesh_runtime import Runtime
+from vesh_syntax import Kind
+
+LINE = 4096
+SCROLLBACK = 1024
+
+
+def printable(text):
+    return "".join(c if category(c) not in ("Cc", "Cf", "Cs", "Zl", "Zp") else "�" for c in text)
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    text: str
+    style: str
+
+
+class Tape:
+    def __init__(self):
+        self.lock = Lock()
+        self.lines = deque(maxlen=SCROLLBACK)
+        self.pending = ""
+        self.style = "output"
+        self.revision = 1
+
+    def clear(self):
+        with self.lock:
+            self.lines.clear()
+            self.pending = ""
+            self.revision += 1
+
+    def put(self, text, style):
+        with self.lock:
+            if self.pending and self.style != style:
+                self.lines.append(Line(self.pending, self.style))
+                self.pending = ""
+            pieces = text.split("\n")
+            for i, piece in enumerate(pieces):
+                raw = self.pending+printable(piece.expandtabs(4))
+                while len(raw) > LINE:
+                    self.lines.append(Line(raw[:LINE], style))
+                    raw = raw[LINE:]
+                if i+1 < len(pieces):
+                    self.lines.append(Line(raw, style))
+                    self.pending = ""
+                else:
+                    self.pending = raw
+            self.style = style
+            self.revision += 1
+
+    def snapshot(self):
+        with self.lock:
+            suffix = (Line(self.pending, self.style),) if self.pending else ()
+            return self.revision, (*self.lines, *suffix)
+
+
+class Sink:
+    def __init__(self, tape, style):
+        self.tape, self.style = tape, style
+
+    def isatty(self):
+        return True
+
+    def write(self, data):
+        self.tape.put(bytes(data).decode("utf-8", "replace"), self.style)
+        return len(data)
+
+    def flush(self):
+        pass
+
+
+class DesktopServices(Services):
+    def __init__(self, stack, args, connections):
+        super().__init__(stack, args)
+        self.connections = connections
+
+    def facts(self):
+        return {**super().facts(), **self.connections()}
+
+
+class Console:
+    """Single foreground worker, bounded output and an independent control lane."""
+    def __init__(self, wallet, args, *, connections=lambda: {}, greet=True):
+        self.tape = Tape()
+        self.line = ""
+        self.cursor = self.scroll = 0
+        self.serial = 1
+        self.cancel = Event()
+        self.future = None
+        self.selection = None
+        self._stack = ExitStack()
+        with ExitStack() as stack:
+            self.session = Session()
+            stack.callback(self._close_session)
+            lane = stack.enter_context(DataLane())
+            self.terminal = Terminal(lane, Sink(self.tape, "output"), Sink(self.tape, "error"))
+            self.terminal.capture = Sample.capture
+            services = DesktopServices(stack, args, connections)
+            self.runtime = stack.enter_context(Runtime(wallet, self.terminal, services=services, history=History()))
+            self.worker = stack.enter_context(ThreadPoolExecutor(1, thread_name_prefix="conduit"))
+            if greet:
+                self.terminal.text(login(wallet))
+            self._stack = stack.pop_all()
+
+    def _close_session(self):
+        self.session.request(Operation.CLOSE)
+
+    def resize(self, columns, rows):
+        if self.session.dimensions != (columns, rows):
+            self.session.request(Operation.RESIZE, viewport(columns, rows))
+
+    @property
+    def busy(self):
+        return self.future is not None
+
+    def replace(self, start, end, text):
+        if self.busy or self.runtime.exit:
+            return False
+        if type(text) is not str or text != printable(text):
+            raise ValueError("the command line accepts one printable line")
+        if not 0 <= start <= end <= len(self.line):
+            raise IndexError("invalid input extent")
+        line = self.line[:start]+text+self.line[end:]
+        if len(line.encode()) > LINE:
+            raise ValueError("input exceeds the line quota")
+        self.line, self.cursor = line, start+len(text)
+        self.serial += 1
+        self.scroll = 0
+        self.selection = None
+        return True
+
+    def insert(self, text):
+        return self.replace(self.cursor, self.cursor, text)
+
+    def key(self, key):
+        if self.busy or self.runtime.exit:
+            return False
+        n = self.cursor
+        if key in ("home", "end", "left", "right"):
+            self.cursor = {"home": 0, "end": len(self.line), "left": max(0, n-1),
+                           "right": min(n+1, len(self.line))}[key]
+        elif key == "backspace":
+            self.replace(max(0, n-1), n, "")
+        elif key == "delete":
+            self.replace(n, min(n+1, len(self.line)), "")
+        elif key == "clear":
+            self.tape.clear()
+            self.scroll = 0
+        elif key == "erase":
+            self.replace(0, n, "")
+        elif key == "tab":
+            prefix = self.line[:n]
+            options = candidates(prefix, self.runtime.wallet, self.runtime.bindings)
+            if len(options) == 1:
+                begin = len(prefix)
+                while begin > 0 and prefix[begin-1] not in " \t|>;":
+                    begin -= 1
+                self.replace(begin, n, options[0])
+            elif options:
+                self.tape.put("   ".join(options)+"\n", "note")
+            elif self.terminal.sample:
+                result = self.terminal.sample.predict(prefix, self.runtime.wallet, self.runtime.bindings)
+                if result:
+                    self.tape.put(f"{result[0]} of {result[1]} sampled rows match\n", "note")
+        elif key == "return":
+            self.submit()
+        else:
+            return False
+        return True
+
+    def _run(self, line):
+        try:
+            self.runtime.run(line, cancel=self.cancel)
+            return 0
+        except CliDiag as err:
+            self.terminal.error(err)
+            return 2
+
+    def submit(self):
+        if self.busy or self.runtime.exit:
+            raise RuntimeError("foreground unavailable")
+        line = self.line
+        self.replace(0, len(line), "")
+        if not line.strip():
+            return
+        try:
+            echo = line if len(line.encode()) <= 2048 and not any(k == Kind.SECRET for k, *_ in lex(line.encode())) else "…"
+        except ValueError:
+            echo = "…"
+        self.tape.put(echo+"\n", "prompt")
+        self.cancel = Event()
+        self.future = self.worker.submit(self._run, line)
+
+    def poll(self, *, wait=False):
+        if not self.busy or not (wait or self.future.done()):
+            return None
+        task, self.future = self.future, None
+        return task.result()
+
+    def interrupt(self):
+        cols, rows = self.session.dimensions
+        self.session.request(Operation.ATTENTION)
+        self.cancel.set()
+        self._close_session()
+        self.session = Session(cols, rows)
+        if not self.busy:
+            self.replace(0, len(self.line), "")
+        self.tape.put("^C\n", "note")
+
+    def close(self):
+        self.cancel.set()
+        self._stack.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

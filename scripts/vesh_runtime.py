@@ -178,19 +178,21 @@ class Runtime:
             layer.close()
         self.layers.clear()
 
-    def run(self, text):
+    def run(self, text, *, cancel=None):
         compiler = Compiler(self.wallet, self.bindings)
         program = compiler.compile(text)
         if self.history is not None:
             self.history.append(program)
-        self.execute(program)
+        self.execute(program, cancel=cancel)
         self.bindings = compiler.bindings
 
-    def execute(self, program):
+    def execute(self, program, *, cancel=None):
         program.verify()
         if program.authority != self.wallet:
             raise CliDiag("E_CAP_DENIED", 0, "program belongs to a different wallet")
         self.foreground = Task(0)
+        if cancel is not None:
+            self.foreground.cancel = cancel
         try:
             self._block(program.body, self.mount, self.send)
         finally:
@@ -286,6 +288,7 @@ class Runtime:
         try:
             index = 0
             while index < len(statements):
+                self.foreground.check()
                 self._collect_daemons()
                 step = statements[index]
                 index += 1
