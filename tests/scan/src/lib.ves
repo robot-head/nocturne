@@ -1,0 +1,38 @@
+use @nocturne/prism-scan::{locate, telemetry};
+
+fn main() -> i64 {
+    let raw: [u8; 12] = [97, 98, 97, 98, 97, 98, 97, 98, 98, 97, 98, 97];
+    let pattern: [u8; 3] = [97, 98, 97];
+    let mut found = [0u64; 4];
+    if locate(in raw[0..12], in pattern[0..3], 0, 12, inout found[0..4]) != 4
+        || found[0] != 0
+        || found[1] != 2
+        || found[2] != 4
+        || found[3] != 9
+    {
+        return 1;
+    }
+    if locate(in raw[0..12], in pattern[0..3], 2, 4, inout found[0..1]) != 1 || found[0] != 2 {
+        return 2;
+    }
+    let repeated = [0u8; 129];
+    if locate(in repeated[0..129], in repeated[0..66], 0, 129, inout found[0..4]) != 64
+        || found[3] != 3
+    {
+        return 3;
+    }
+    let mut tiles = [0u64; 103];
+    tiles[0] = 6;
+    let csv: [u8; 12] = [49, 44, 50, 44, 51, 44, 52, 44, 53, 44, 54, 10];
+    if telemetry(in csv[0..12], inout tiles[0..103]) != 1
+        || tiles[7] != 1
+        || tiles[39] != 3
+        || tiles[87] != 6
+    {
+        return 4;
+    }
+    if telemetry(in csv[0..10], inout tiles[0..103]) != 4294967306 {
+        return 5;
+    }
+    42
+}

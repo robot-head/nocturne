@@ -76,3 +76,27 @@ using the selected ISA profile and intersect the comparison result with
 the active mask. Each selection has two bytes per tile. Integer sums
 saturate at the u64 maximum. The host bridge checks native word alignment,
 element counts, endianness and overlapping mutable borrows.
+
+## Scanning
+
+The [literal matcher](scan/src/lib.ves) accepts nonempty patterns of up
+to 4096 bytes. A SIMD mask skips impossible start positions. Prefix
+links retain overlapping matches. Each worker owns a half-open interval
+of start offsets and borrows up to one pattern length minus one after
+it. The [host adapter](../scripts/prism_scan.py) runs the native code
+on a bounded worker pool and emits completed windows in source order.
+The thread count is a maximum. The caller can checkpoint or cancel
+between windows.
+
+With no search literal, vscan emits byte offset, length and one-based
+line for each input line. With a literal, it reports those fields for
+every match. The `--metrics` mode reads six unsigned decimal CSV fields
+per line, without a header, directly into Conduit tiles.
+
+```text
+timestamp_us,service_id,latency_us,status_code,trace_span_id,route_hash
+```
+
+LF and CRLF are accepted, including a final record without a line
+ending. The first invalid byte, numeric overflow or overlong record
+produces a diagnostic at the original stream offset.

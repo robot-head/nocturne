@@ -1,0 +1,173 @@
+// SIMD first-byte filter plus a streaming prefix automaton. The failure
+// links handle overlaps without restarting a search at every candidate.
+const MAX_PATTERN: u64 = 4096;
+const BLOCK: u64 = 64;
+
+fn hits[P: IsaProfile](in raw: Slice[u8], start: u64, n: u64, first: u8) -> u64 eff [Isa[P]] {
+    let mut offset = 0u64;
+    let mut bits = 0u64;
+    let needle = VVec::splat[P, u8](first);
+    while offset < n {
+        let valid = P::active_mask[u8](offset, n);
+        let v = VVec::load_masked(in raw, start +% offset, valid, 0);
+        let found = v.simd_eq(needle).and(valid).to_bitmask64();
+        bits = bits | (found <<% offset);
+        offset = offset +% P::lanes[u8](valid);
+    }
+    bits
+}
+
+fn candidates(in raw: Slice[u8], start: u64, n: u64, first: u8) -> u64 {
+    if Isa::supported[Avx512]() {
+        return hits[Avx512](in raw, start, n, first);
+    }
+    if Isa::supported[Avx2]() {
+        return hits[Avx2](in raw, start, n, first);
+    }
+    if Isa::supported[Sve2]() {
+        return hits[Sve2](in raw, start, n, first);
+    }
+    if Isa::supported[Rvv1]() {
+        return hits[Rvv1](in raw, start, n, first);
+    }
+    if Isa::supported[Baseline128]() {
+        return hits[Baseline128](in raw, start, n, first);
+    }
+    let mut mask = 0u64;
+    for i in 0..n {
+        if raw.try_get(start +% i).unwrap_or(0) == first {
+            mask = mask | (1u64 <<% i);
+        }
+    }
+    mask
+}
+
+fn advance(in pattern: Slice[u8], in links: Slice[u16], state: u64, b: u8) -> u64 eff [] {
+    let mut q = state;
+    while q != 0 && pattern.try_get(q).unwrap_or(0) != b {
+        q = widen_u64(links.try_get(q -% 1).unwrap_or(0));
+    }
+    if pattern.try_get(q).unwrap_or(0) == b {
+        q +% 1
+    } else {
+        0
+    }
+}
+
+fn prepare(in pattern: Slice[u8], inout links: Slice[u16]) eff [] {
+    let mut previous = 0u64;
+    for i in 1..pattern.len() {
+        previous = advance(in pattern, in links, previous, pattern.try_get(i).unwrap_or(0));
+        let _ok = links.try_set(i, previous as% u16);
+    }
+}
+
+// Each shard owns start positions [lo, hi) and borrows at most m-1
+// further bytes. Concatenating shards in order yields the serial stream.
+pub fn locate(
+    in raw: Slice[u8],
+    in pattern: Slice[u8],
+    lo: u64,
+    hi: u64,
+    inout offsets: Slice[u64],
+) -> u64 {
+    if lo > hi || hi > raw.len() || pattern.is_empty() || pattern.len() > MAX_PATTERN {
+        return u64::MAX;
+    }
+    let mut links = [0u16; 4096];
+    prepare(in pattern, inout links[0..4096]);
+    let first = pattern.try_get(0).unwrap_or(0);
+    let reach = hi +| (pattern.len() -% 1);
+    let stop = if reach < raw.len() { reach } else { raw.len() };
+    let mut base = lo;
+    let mut count = 0u64;
+    let mut state = 0u64;
+    while base < stop {
+        let remaining = stop -% base;
+        let n = if remaining < BLOCK { remaining } else { BLOCK };
+        let bits = candidates(in raw, base, n, first);
+        let mut lane = 0u64;
+        while lane < n {
+            if state == 0 {
+                let pending = bits >>% lane;
+                if pending == 0 {
+                    break;
+                }
+                lane = lane +% widen_u64(trailing_zeros_u64(pending));
+            }
+            let b = raw.try_get(base +% lane).unwrap_or(0);
+            state = advance(in pattern, in links[0..4096], state, b);
+            lane = lane +% 1;
+            if state == pattern.len() {
+                let at = base +% lane -% state;
+                let _stored = offsets.try_set(count, at);
+                count = count +% 1;
+                state = widen_u64(links[0..4096].try_get(state -% 1).unwrap_or(0));
+            }
+        }
+        base = base +% n;
+    }
+    count
+}
+
+// Six unsigned decimal fields per record. The caller provides the
+// Conduit header and zeroed inactive lanes. An error returns its byte
+// offset in the low word, with 1 for syntax and 2 for overflow above it.
+fn bad(at: u64, code: u64) -> u64 eff [] {
+    (code <<% 32) | at
+}
+
+pub fn telemetry(in raw: Slice[u8], inout tiles: Slice[u64]) -> u64 eff [] {
+    if raw.len() > 1048576
+        || tiles.try_get(0).unwrap_or(0) != 6
+        || tiles.len() < 7
+        || (tiles.len() -% 7) % 96 != 0
+    {
+        return bad(0, 3);
+    }
+    let mut row = 0u64;
+    let mut i = 0u64;
+    while i < raw.len() {
+        let base = 7 +% (row >> 4) *% 96;
+        if base +% 96 > tiles.len() {
+            return bad(i, 3);
+        }
+        for field in 0u64..6u64 {
+            let start = i;
+            let mut value = 0u64;
+            while i < raw.len() {
+                let v = widen_u64(raw.try_get(i).unwrap_or(0)) -% 48;
+                if v > 9 {
+                    break;
+                }
+                if value > (u64::MAX -% v) / 10 {
+                    return bad(i, 2);
+                }
+                value = (value *% 10) +% v;
+                i = i +% 1;
+            }
+            if i == start {
+                return bad(i, 1);
+            }
+            let pos = base +% field *% 16 +% (row & 15);
+            let _stored = tiles.try_set(pos, value);
+            if field != 5 {
+                if raw.try_get(i).unwrap_or(0) != 44 {
+                    return bad(i, 1);
+                }
+                i = i +% 1;
+            }
+        }
+        if i < raw.len() {
+            if raw.try_get(i).unwrap_or(0) == 13 {
+                i = i +% 1;
+            }
+            if raw.try_get(i).unwrap_or(0) != 10 {
+                return bad(i, 1);
+            }
+            i = i +% 1;
+        }
+        row = row +% 1;
+    }
+    row
+}
