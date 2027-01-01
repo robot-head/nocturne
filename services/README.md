@@ -53,3 +53,18 @@ reverses incoming batches iteratively and joins batches by lazy
 concatenation. Popping a partial extent leaves the suffix queued. The
 stress case checks FIFO order, batch transfers and mid-drain enqueues
 on a 512 KiB stack.
+
+## Pulse page clearing
+
+`sh scripts/test-pulse.sh` uses the Vesper standard library from the
+recorded compiler revision. Set `VESPER_SOURCE` to an existing matching
+checkout to use it offline. The native build needs the companion Pulse
+runtime. Both worker arms receive disjoint `out` intervals of a byte
+slice. The ordinary entry accepts 1–16 whole pages. The deadline entry
+accepts an arbitrary whole-page range and checks a monotone clock at
+four-page intervals. It returns the count of completely cleared bytes
+and a separate timeout indicator. The owner must withhold the rest.
+
+This is cooperative cancellation. Clock durations use the caller's ticks.
+The test crosses clock wrap, checks the boundary of a partially completed
+operation and compares both exterior sentinel bytes after every run.

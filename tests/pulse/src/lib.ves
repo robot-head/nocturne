@@ -1,0 +1,60 @@
+use @nocturne/pulse::{ScrubClock, scrub, scrub_before};
+
+fn attempt(inout data: Slice[u8], budget: u64, expected: u64, timed: bool) -> bool {
+    let result = handle ScrubClock state now = u64::MAX in {
+        scrub_before(inout data, budget)
+    } with {
+        return (answer, _) => answer,
+        sample_ticks(value, resume) => resume(value, value +% 1),
+    };
+    match result {
+        Option::Some(r) => r.bytes == expected && r.timed_out == timed,
+        Option::None => false,
+    }
+}
+
+fn check(in data: Slice[u8], count: u64) -> bool {
+    let mut at = 0u64;
+    while at < data.len() {
+        let value = data.try_get(at).unwrap_or(255);
+        let expected = if at > 0 && at <= count { 0u8 } else { 165u8 };
+        if value != expected {
+            return false;
+        }
+        at = at +% 1;
+    }
+    true
+}
+
+pub fn main() -> u64 {
+    let mut data: [u8; 32770] = [165; 32770];
+    if scrub(inout data[1..1]) || scrub(inout data[1..8192]) || !check(in data[0..32770], 0) {
+        return 1;
+    }
+    if !attempt(inout data[1..4097], 0, 0, true)
+        || !attempt(inout data[1..4097], 1, 0, true)
+        || !check(in data[0..32770], 0)
+    {
+        return 5;
+    }
+    if !attempt(inout data[1..4097], 2, 4096, true) || !check(in data[0..32770], 4096) {
+        return 6;
+    }
+    if !scrub(inout data[1..4097]) || !check(in data[0..32770], 4096) {
+        return 2;
+    }
+    if !scrub(inout data[1..12289]) || !check(in data[0..32770], 12288) {
+        return 3;
+    }
+    if !attempt(inout data[1..32769], 2, 16384, true) || !check(in data[0..32770], 16384) {
+        return 8;
+    }
+    if !scrub(inout data[1..32769]) || !check(in data[0..32770], 32768) {
+        return 4;
+    }
+    data[7] = 23;
+    if !attempt(inout data[1..32769], 4, 32768, false) || !check(in data[0..32770], 32768) {
+        return 7;
+    }
+    42
+}

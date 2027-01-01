@@ -1,0 +1,14 @@
+// An ordinary mutable capture cannot be shared with the other worker.
+use @vesper-std/core::pulse::Pulse;
+
+pub fn main() -> u64 {
+    let mut published = 0u64;
+    let (_a, b) = Pulse::scope(
+        || {
+            published = 1;
+            0u64
+        },
+        || 12u64,
+    );
+    b
+}

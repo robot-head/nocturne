@@ -1,0 +1,57 @@
+// §5.2. Split on whole pages. Both scoped children join before the caller
+// regains its buffer. No uninitialized page can be observed by a worker.
+use @vesper-std/core::pulse::Pulse;
+
+pub linear effect ScrubClock {
+    fn sample_ticks() -> u64;
+}
+
+const PAGE: u64 = 4096;
+pub const BATCH: u64 = 16;
+
+fn zero(out pages: Slice[u8]) eff [Pulse @<= (pages.len(), pages.len())] {
+    pages.fill(0);
+}
+
+fn split(out pages: Slice[u8], k: u64) eff [Pulse @<= (2 * pages.len() + 4, pages.len() + 4)] {
+    let _joined = Pulse::scope(|| zero(out pages[0..k]), || zero(out pages[k..]));
+}
+
+pub fn scrub(inout data: Slice[u8]) -> bool {
+    let size = data.len();
+    if size == 0 || (size & 4095) != 0 || size > BATCH *% PAGE {
+        return false;
+    }
+    let boundary = (size >>% 13) *% PAGE;
+    split(out data[0..size], boundary);
+    true
+}
+
+pub copy struct Cleared {
+    pub bytes: u64,
+    pub timed_out: bool,
+}
+
+// Cancellation is cooperative. Publish only fully joined batches, including
+// the last one if the deadline expires at the final checkpoint.
+pub fn scrub_before(inout data: Slice[u8], duration: u64) -> Option[Cleared] eff [ScrubClock] {
+    let length = data.len();
+    if length == 0 || (length & 4095) != 0 {
+        return Option::None;
+    }
+    let mut done = 0u64;
+    if duration == 0 {
+        return Option::Some(Cleared { bytes: 0, timed_out: true });
+    }
+    let start = ScrubClock::sample_ticks();
+    let mut elapsed = ScrubClock::sample_ticks() -% start;
+    while done < length && elapsed < duration {
+        let limit = done +| (4 *% PAGE);
+        let end = if length < limit { length } else { limit };
+        let boundary = ((end -% done) >>% 13) *% PAGE;
+        split(out data[done..end], boundary);
+        done = end;
+        elapsed = ScrubClock::sample_ticks() -% start;
+    }
+    Option::Some(Cleared { bytes: done, timed_out: elapsed >= duration })
+}

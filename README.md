@@ -93,8 +93,10 @@ python3 scripts/ports.py build x86_64
 ## Memory services
 
 The [Strata services guide](services/README.md) covers mount lookup,
-transactional copy-on-write splits, SIMD dirty-page scans and lazy
-reclamation. Run `sh scripts/test-services.sh` for the local checks.
+transactional copy-on-write splits, SIMD dirty-page scans, lazy reclamation
+and bounded parallel page clearing. Run `sh scripts/test-services.sh` and
+`sh scripts/test-pulse.sh`. Set `VESPER_SOURCE` to a matching Vesper
+checkout to avoid fetching the standard library.
 
 ## Rebuild the manuscript
 
