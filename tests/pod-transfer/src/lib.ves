@@ -1,0 +1,31 @@
+use @nocturne/pod-transfer::{transfer, valid};
+
+pub fn main() -> u64 {
+    let mut src = [0u8; 4120];
+    src[0] = 78;
+    src[1] = 67;
+    src[2] = 88;
+    src[3] = 76;
+    src[4] = 3;
+    src[12] = 1;
+    src[16] = 7;
+    src[4119] = 42;
+    let mut dst = [0u8; 4120];
+    if valid(in src[0..4120], 3, 7) != 1
+        || valid(in src[0..4119], 3, 7) != 0
+        || valid(in src[0..4120], 3, 8) != 0
+        || valid(in src[0..4120], 4, 7) != 0
+    {
+        return 1;
+    }
+    if transfer(in src[0..4120], 3, 7, 1, inout dst[0..4120]) != 2 || dst[4119] != 0 {
+        return 2;
+    }
+    if transfer(in src[0..4120], 3, 7, 2, inout dst[0..4120]) != 3 || dst[4119] != 0 {
+        return 3;
+    }
+    if transfer(in src[0..4120], 3, 7, 0, inout dst[0..4120]) != 1 || dst[0] != 78 {
+        return 4;
+    }
+    dst[4119] :> u64
+}

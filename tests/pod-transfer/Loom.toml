@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/pod-transfer-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc", "Fail"]
+
+[dependencies]
+"@nocturne/pod-transfer" = { version = "^0.1", path = "../../pod/transfer" }

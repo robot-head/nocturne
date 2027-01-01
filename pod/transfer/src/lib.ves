@@ -1,0 +1,236 @@
+// The Chorus software RNIC. A successful transport completion alone
+// never authorizes migration. The separate target journal owns commit.
+use @vesper/chorus::rdma::{
+    InFlightRdmaWrite,
+    RdmaAbandonedRegion,
+    RdmaAbandonedWrite,
+    RdmaAccess,
+    RdmaDeregistered,
+    RdmaError,
+    RdmaFabric,
+    RdmaOutcome,
+    RdmaRegion,
+    RdmaWcStatus,
+    rdma_abandon_region,
+    rdma_abandon_write,
+    rdma_await_wc,
+    rdma_deregister,
+    rdma_fabric_new,
+    rdma_grant,
+    rdma_leaks,
+    rdma_local_key,
+    rdma_poll_recv,
+    rdma_post_write_with_imm,
+    rdma_progress,
+    rdma_read_remote,
+    rdma_register,
+    rdma_wr_id,
+    rdma_write_local,
+};
+
+pub wire struct CxlMigrateWireHdr {
+    const magic: u32be = 0x4e43584c,
+    cap_group_id: u64le,
+    page_count: u32le,
+    p_log_seq: u64le,
+}
+
+const PAGE: u64 = 4096;
+const HEADER: u64 = 24;
+
+pub fn valid(in bytes: Slice[u8], group: u64, sequence: u64) -> u64 {
+    if group == 0 || sequence == 0 || bytes.len() < HEADER {
+        return 0;
+    }
+    let h = match bytes.view_wire_checked[CxlMigrateWireHdr]() {
+        Result::Ok(h) => h,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let count = h.page_count :> u64;
+    if h.cap_group_id != group
+        || h.p_log_seq != sequence
+        || count == 0
+        || count > 16
+        || bytes.len() != HEADER +% count *% PAGE
+    {
+        return 0;
+    }
+    count
+}
+
+// A private fabric creates every handle below. On an impossible foreign
+// return, keep custody instead of dropping an outstanding linear resource.
+fn retain_region(inout f: RdmaFabric, sink region: RdmaRegion) {
+    match rdma_abandon_region(inout f, sink region) {
+        RdmaAbandonedRegion::RdmaRegionLeaked => {},
+        RdmaAbandonedRegion::RdmaRegionKept(other) => {
+            retain_region(inout f, sink other);
+        },
+    }
+}
+
+fn retain_lease(inout f: RdmaFabric, sink lease: InFlightRdmaWrite) {
+    match rdma_abandon_write(inout f, sink lease) {
+        RdmaAbandonedWrite::RdmaLeaseLeaked => {},
+        RdmaAbandonedWrite::RdmaLeaseKept(other) => {
+            retain_lease(inout f, sink other);
+        },
+    }
+}
+
+fn returned(sink response: Option[ChunkSeq[u8]]) -> bool {
+    match response {
+        Option::None => false,
+        Option::Some(_bytes) => true,
+    }
+}
+
+fn invalidate(inout fabric: RdmaFabric, sink region: RdmaRegion) -> Option[ChunkSeq[u8]] {
+    let grant = rdma_grant(in region);
+    match rdma_deregister(inout fabric, sink region) {
+        RdmaDeregistered::RdmaReturned(bytes) => {
+            if returned(rdma_read_remote(in fabric, grant)) {
+                return Option::None;
+            }
+            Option::Some(sink bytes)
+        },
+        RdmaDeregistered::RdmaKeptRegion(held, _) => {
+            retain_region(inout fabric, sink held);
+            Option::None
+        },
+    }
+}
+
+fn completion(inout f: RdmaFabric, sink lease: InFlightRdmaWrite, n: u64, revoked: bool) -> bool {
+    let id = rdma_wr_id(in lease);
+    match rdma_await_wc(inout f, sink lease) {
+        RdmaOutcome::RdmaDone(wc) => {
+            !revoked && wc.status == RdmaWcStatus::WcSuccess && wc.wr_id == id && wc.bytes == n
+        },
+        RdmaOutcome::RdmaFailed(e) => {
+            revoked && e == RdmaError::RdmaCompletion(RdmaWcStatus::WcRemoteInvalidKey)
+        },
+        RdmaOutcome::RdmaPending(pending) => {
+            retain_lease(inout f, sink pending);
+            false
+        },
+        RdmaOutcome::RdmaForeign(retained) => {
+            retain_lease(inout f, sink retained);
+            false
+        },
+    }
+}
+
+fn exchange(
+    inout f: RdmaFabric,
+    in local: RdmaRegion,
+    sink target: RdmaRegion,
+    in bytes: Slice[u8],
+    inout destination: Slice[u8],
+    immediate: u32,
+    fault: u64,
+) -> u64 {
+    let grant = rdma_grant(in target);
+    let n = bytes.len();
+    let lease = match rdma_post_write_with_imm(
+        inout f,
+        rdma_local_key(in local),
+        0,
+        n,
+        grant,
+        0,
+        immediate,
+    ) {
+        Result::Ok(write) => write,
+        Result::Err(_) => {
+            let _invalidated = invalidate(inout f, sink target);
+            return 0;
+        },
+    };
+    let busy = match rdma_write_local(inout f, in local, 0, in bytes) {
+        Result::Ok(_) => false,
+        Result::Err(e) => e == RdmaError::RdmaRegionBusy(1),
+    };
+    if fault == 1 {
+        // Peer timeout before the RNIC runs. Deregistration retires this
+        // incarnation. Only a failed completion can release the sender.
+        let retired = invalidate(inout f, sink target);
+        let done = completion(inout f, sink lease, n, true);
+        if returned(sink retired) && busy && done && rdma_poll_recv(inout f, 1).is_none() {
+            return 2;
+        }
+        return 0;
+    }
+    let delivered = rdma_progress(inout f, 1) == 1;
+    let done = completion(inout f, sink lease, n, false);
+    let recv = rdma_poll_recv(inout f, 1);
+    let retired = invalidate(inout f, sink target);
+    let Option::Some(arrival) = recv else {
+        return 0;
+    };
+    let Option::Some(stored) = retired else {
+        return 0;
+    };
+    if !busy
+        || !delivered
+        || !done
+        || arrival.from != 0
+        || arrival.bytes != n
+        || arrival.imm != immediate
+        || !stored.as_slice().eq(in bytes)
+    {
+        return 0;
+    }
+    if fault == 2 {
+        // The bytes arrived but the target never made them persistent.
+        return 3;
+    }
+    for i in 0..n {
+        let _copied = destination.try_set(i, stored.try_get(i).unwrap_or(0));
+    }
+    1
+}
+
+pub fn transfer(
+    in bytes: Slice[u8],
+    group: u64,
+    sequence: u64,
+    fault: u64,
+    inout destination: Slice[u8],
+) -> u64 {
+    if fault > 2 || valid(in bytes, group, sequence) == 0 || destination.len() != bytes.len() {
+        return 0;
+    }
+    let mut fabric = rdma_fabric_new(sequence, 2);
+    let local = match rdma_register(inout fabric, 0, in bytes, RdmaAccess { remote_write: false }) {
+        Result::Ok(region) => region,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let result = match rdma_register(
+        inout fabric,
+        1,
+        in destination,
+        RdmaAccess { remote_write: true },
+    ) {
+        Result::Ok(region) => exchange(
+            inout fabric,
+            in local,
+            sink region,
+            in bytes,
+            inout destination,
+            wrapping_u32(sequence),
+            fault,
+        ),
+        Result::Err(_) => 0,
+    };
+    let retired = invalidate(inout fabric, sink local);
+    let leaks = rdma_leaks(in fabric);
+    if !returned(sink retired) || leaks.leases != 0 || leaks.regions != 0 {
+        return 0;
+    }
+    result
+}

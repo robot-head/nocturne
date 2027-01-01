@@ -9,3 +9,7 @@ sh scripts/vesper-source.sh
 check_impl_package pod/domain
 check_package tests/domain
 native_package tests/domain
+check_package pod/transfer
+check_package tests/pod-transfer
+native_package tests/pod-transfer
+python3 scripts/test_pod_transport.py
