@@ -1,0 +1,20 @@
+// Nocturne • a frame on the evening clock
+copy struct Frame {
+    tick: u64,
+    layers: u64,
+}
+
+// Reuse the cell donated by the last frame.
+@fip
+fn advance(sink frame: Box[Frame]) -> Box[Frame] {
+    let (old, slot) = unbox(sink frame);
+    let layers = old.layers & (old.layers -| 1);
+    let fresh = Frame { tick: old.tick +| 1, layers };
+    reuse_hole(sink slot, |sink dst| fill_leaf(sink dst, fresh))
+}
+
+pub fn main() -> u64 {
+    let start = Frame { tick: 41, layers: 0b101 };
+    let Box(next) = advance(Box::new(start));
+    if next.layers == 4 { next.tick } else { 0 }
+}

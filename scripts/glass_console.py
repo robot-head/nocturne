@@ -1,0 +1,196 @@
+"""Keyboard, selection and Vello surface for the Conduit client."""
+from glass_art import TEAL, MOON, icon
+from glass_chrome import FAINT, MUTED, RED, TEXT, VIOLET, cell, label, mono
+from glass_terminal import Console
+from rv64 import ROOT
+
+CARD = tuple(row[:39] for row in (ROOT/"brand/sysinfo.txt").read_text().splitlines())
+GLYPH = tuple(row[:17].rstrip() for row in (ROOT/"brand/login.txt").read_text().splitlines())
+COLUMNS = 99
+
+
+class ConsoleApp:
+    label, domain, icon, accent = "Conduit", "@nocturne/conduit", "terminal", TEAL
+    note = "vesh"
+
+    def __init__(self, console: Console):
+        self.console = console
+        self.drag = self.chosen = None
+        self.page = ()
+        self.displayed = -1
+        self.stamp = self.state = None
+        self.counter = 0
+
+    def start(self):
+        self.console.insert("prism sysinfo")
+        self.console.submit()
+        if self.console.poll(wait=True) != 0:
+            raise RuntimeError("could not inspect the desktop session")
+
+    def version(self):
+        t = self.console
+        value = (t.tape.revision, t.serial, self.chosen)
+        if value != self.stamp:
+            self.counter += 1
+            self.stamp = value
+        return self.counter
+
+    def poll(self):
+        result = self.console.poll()
+        if result is not None:
+            self.chosen = self.drag = None
+        return result is not None or self.console.tape.revision != self.displayed
+
+    def badge(self):
+        return self.console.runtime.wallet.badge()
+
+    def has_selection(self):
+        if self.chosen is None:
+            return False
+        tick, a, b = self.chosen
+        return self.console.tape.revision == tick and a != b
+
+    def selection(self, at):
+        if self.version() != at or not self.has_selection():
+            return ""
+        tick, lines = self.console.tape.snapshot()
+        revision, a, b = self.chosen
+        if revision != tick:
+            return ""
+        (i, left), (j, right) = sorted((a, b))
+        return "\n".join(lines[k].text[left if k == i else 0:right if k == j else None]
+                         for k in range(i, j+1))
+
+    def paste(self, document):
+        # The clipboard never commits a command or supplies a line break.
+        return self.insert(document.text)
+
+    def insert(self, text):
+        self.chosen = None
+        return self.console.insert(text)
+
+    def scroll(self, amount):
+        self.console.scroll = max(0, min(self.console.scroll-amount, 2048))
+
+    def key(self, key, ctrl, shift):
+        term = self.console
+        if ctrl:
+            if key == "c":
+                term.interrupt()
+            elif key == "l":
+                term.key("clear")
+            elif key == "u":
+                term.key("erase")
+            elif key == "a":
+                term.key("home")
+            elif key == "e":
+                term.key("end")
+            else:
+                return False
+            return True
+        if key in ("pageup", "pagedown", "up", "down"):
+            self.scroll({"pageup": -10, "pagedown": 10, "up": -1, "down": 1}[key])
+            return True
+        self.chosen = None
+        return term.key(key)
+
+    def pointer(self, phase, x, y, *, ctrl=False, shift=False):
+        if not self.state or not self.page:
+            return
+        left, top, advance, step, last, prompt_x, first = self.state
+        if phase == "down" and y >= last:
+            self.drag = self.chosen = None
+            self.console.cursor = min(len(self.console.line), first+max(0, round((x-prompt_x)/advance)))
+            return
+        if phase == "down":
+            self.drag = self.chosen = None
+        if self.console.tape.revision != self.displayed:
+            self.drag = None
+            return
+        index = max(0, min(len(self.page)-1, (y-top)//step))
+        n, offset, text, style = self.page[index]
+        pos = max(0, min(len(text), round((x-left-(24 if style == "prompt" else 0))/advance)))
+        point = n, offset+pos
+        if phase == "down":
+            self.drag = point
+        if self.drag is not None:
+            self.chosen = (self.displayed, self.drag, point)
+        if phase == "up":
+            self.drag = None
+
+    def _rows(self, columns, height):
+        term = self.console
+        tick, lines = term.tape.snapshot()
+        if tick != self.displayed:
+            self.chosen = self.drag = None
+        self.displayed = tick
+        page = []
+        for i in range(len(lines)-1, -1, -1):
+            text, style = lines[i].text, lines[i].style
+            n = columns-4 if style == "prompt" else columns
+            for first in range(max(0, len(text)-1)//n*n, -1, -n):
+                page.append((i, first, text[first:first+n], style))
+            if len(page) >= height+term.scroll:
+                break
+        term.scroll = min(term.scroll, max(0, len(page)-height))
+        self.page = tuple(reversed(page[term.scroll:term.scroll+height]))
+
+    def _paint_line(self, scene, item, x, y, size):
+        i, offset, text, style = item
+        advance = cell(size)
+        if style == "prompt":
+            icon(scene, "terminal", x, y-size+1, size+1, TEAL)
+            x += 24
+        if self.has_selection():
+            _, a, b = self.chosen
+            (start, j), (end, k) = sorted((a, b))
+            if start <= i <= end:
+                lo = max(0, j-offset) if i == start else 0
+                hi = min(len(text), k-offset) if i == end else len(text)
+                if hi > lo:
+                    scene.rect(x+lo*advance, y-size, (hi-lo)*advance, size+5, "21495e", 1)
+        if style == "output" and text[:39] in CARD:
+            mono(scene, x, y, text[:39], TEAL, size)
+            right = text[39:]
+            if ":" in right and right.index(":") < 10:
+                mono(scene, x+39*advance, y, right[:10], "8cb7c7", size)
+                mono(scene, x+49*advance, y, right[10:], TEXT, size)
+            else:
+                mono(scene, x+39*advance, y, right, TEAL if right.startswith("=") else MOON, size)
+        elif style == "output" and text.startswith(GLYPH):
+            mono(scene, x, y, text[:18], TEAL, size)
+            mono(scene, x+18*advance, y, text[18:], TEXT, size)
+        else:
+            shade = {"prompt": MOON, "note": VIOLET, "error": RED}.get(style, TEXT)
+            mono(scene, x, y, text, shade, size)
+
+    def paint(self, scene, box, active, clock):
+        t = self.console
+        size = min(14, max(12, round((box.w-37)/cell(COLUMNS), 2)))
+        advance = cell(size)
+        step = round(size*1.47)
+        left = box.x+19
+        top = box.y+9
+        bottom = box.y+box.h-47
+        cols, rows = int((box.w-36)//advance), (bottom-top-6)//step
+        t.resize(cols, rows)
+        self._rows(cols, rows)
+        scene.rect(box.x, box.y, box.w, box.h, "0c1520")
+        for n, item in enumerate(self.page):
+            self._paint_line(scene, item, left, top+step*n+round(.78*step), size)
+        if t.scroll:
+            label(scene, box.x+box.w-84, bottom-8, f"↑ {t.scroll} lines", MUTED, 12)
+        scene.rect(box.x, bottom, box.w, 47, "121f2d")
+        scene.rect(box.x, bottom, box.w, 1, "2a3c4a")
+        icon(scene, "terminal", left, bottom+14, 18, TEAL)
+        mono(scene, left+27, bottom+29, "vesh", TEAL, size)
+        base = left+39+4*advance
+        scene.rect(base, bottom+16, 1, 16, "3c4c59")
+        x = base+14
+        count = int((box.x+box.w-23-x)//advance)
+        start = max(0, t.cursor-count+1)
+        value = "Running…" if t.busy else t.line[start:start+count]
+        mono(scene, x, bottom+29, value, FAINT if t.busy else MOON, size)
+        if active and not t.busy and clock:
+            scene.rect(x+(t.cursor-start)*advance, bottom+15, 2, 18, TEAL)
+        self.state = left, top, advance, step, bottom, x, start
