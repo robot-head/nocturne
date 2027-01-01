@@ -32,6 +32,7 @@ EXPORTS = {
     "select_changes": ("buffer", "bytes", "u64"),
     "lookup": ("bytes", "u64", "bytes"),
     "put": ("buffer", "u64", "bytes", "u64", "u64", "bytes"),
+    "reflink": ("buffer", "u64", "u64", "bytes", "u64"),
     "rename": ("buffer", "u64", "u64", "bytes"),
     "remove": ("buffer", "u64"),
 }
@@ -460,6 +461,34 @@ class Volume:
         if not 1 <= mode <= 7:
             raise ValueError("expected a directory permission mask in 1..7")
         return self._install(path, b"", mode | DIR)
+
+    def reflink(self, source, target, *, replace=False):
+        """Copy immutable page references. A later write diverges per block."""
+        with self._lock:
+            self._open()
+            entry = self.stat(source)
+            if entry.mode & DIR:
+                raise IsADirectoryError(source)
+            if not entry.mode & READ:
+                raise PermissionError("source is unreadable")
+            dst = _components(target)
+            parent = self._parent(dst)
+            old = self._core.call("lookup", self._current.data, parent.inode, dst[-1])
+            if old:
+                if old == entry.inode or not replace:
+                    raise FileExistsError(target)
+                prior = self._current.entries[old]
+                if prior.mode & DIR:
+                    raise IsADirectoryError(target)
+                if not prior.mode & WRITE:
+                    raise PermissionError("target is not writable")
+            elif len(self._current.entries) == 32:
+                raise OSError(errno.ENOSPC, "no directory slots")
+            root = bytearray(self._current.data)
+            copied = self._core.call("reflink", root, entry.inode, parent.inode, dst[-1],
+                                     int(bool(replace)))
+            _check(copied != 0, "volume rejected the clone")
+            return self._commit(root)
 
     def rename(self, source, target):
         with self._lock:

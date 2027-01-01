@@ -35,7 +35,8 @@ of an empty row. A failed edit never modifies the input root.
 | 16, 24 | Current and parent generation, u64 each |
 | 32, 36 | Parent CRC-32C and device block count, u32 each |
 | 40, 48 | Next inode and used row count, u64 each |
-| 56–123 | Reserved, zero |
+| 56 | Reflink feature, 0 or 1 |
+| 57–123 | Reserved, zero |
 | 124 | CRC-32C of the whole block with this u32 field zeroed |
 
 The next 31 rows are 128 bytes each. Each has an inode and parent at
@@ -44,8 +45,13 @@ offsets 0 and 8, a u32 file length at 16, mode and name length bytes at
 pair of u32 words identifies a data LBA and its full-block CRC-32C.
 Unused bytes and free rows must be zero. Mode bits 1, 2 and 4 mean read,
 write and execute. Bit 8 marks a directory. Directory entries must be
-rooted and acyclic. A name is unique within its parent and every live
-data LBA has one reference per root. Checksums cover accidental damage
+rooted and acyclic. A name is unique within its parent and data
+LBAs are unique unless the reflink bit is set. With sharing enabled,
+every reference to a given LBA must have the same checksum and file
+block index. A raw put cannot introduce aliases. Only a clone from
+a checked readable file can share existing pages. The first clone
+activates the feature. Older readers reject roots with this extension.
+Use a matching reader for recovery after enabling sharing. Checksums cover accidental damage
 and incomplete writes. They provide no origin authentication.
 
 ## Disposable image and recovery
@@ -60,6 +66,7 @@ bin/oxbow sample.oxbow new --blocks 256
 bin/oxbow sample.oxbow mkdir notes
 printf 'Vesper\n' | bin/oxbow sample.oxbow put notes/hello
 bin/oxbow sample.oxbow get notes/hello
+bin/oxbow sample.oxbow reflink notes/hello notes/copy
 bin/oxbow sample.oxbow list notes
 bin/oxbow sample.oxbow checkpoint
 bin/oxbow sample.oxbow info

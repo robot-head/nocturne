@@ -172,12 +172,25 @@ fn valid_row(in data: Slice[u8], at: u64) -> bool {
     valid_name(in name) && at_inode(in data, inode) == at && find(in data, parent, in name) == at
 }
 
+// Clone sharing is allowed only at the same logical file offset,
+// with the same immutable page and checksum. A previous owner of the
+// same address at another offset is never a valid witness.
+fn referenced(in root: Slice[u8], limit: u64, k: u64, pair: u64) -> bool {
+    for i in 0..limit {
+        if word(in root, entry(i) +% 64 +% k *% 8) == pair {
+            return true;
+        }
+    }
+    false
+}
+
 fn valid(in data: Slice[u8]) -> bool {
     if data.len() != BLOCK
         || word(in data, 0) != MAGIC
         || word(in data, 8) == 0
         || word(in data, 40) < 2
-        || !zeroed(in data, 56, CRC)
+        || byte(in data, 56) > 1
+        || !zeroed(in data, 57, CRC)
         || small(in data, CRC) != widen_u64(digest(in data, true))
     {
         return false;
@@ -213,7 +226,10 @@ fn valid(in data: Slice[u8]) -> bool {
                     return false;
                 }
                 if (occupied[chunk] & bit) != 0 {
-                    return false;
+                    let pair = word(in data, at +% 64 +% k *% 8);
+                    if byte(in data, 56) == 0 || !referenced(in data, i, k, pair) {
+                        return false;
+                    }
                 }
                 occupied[chunk] = occupied[chunk] | bit;
             }
@@ -276,15 +292,23 @@ fn wipe(inout target: Slice[u8], at: u64, n: u64) {
 // A new reference to an old LBA must describe the previous contents at
 // that same logical offset. The host also keeps older generations live
 // until their last checkpoint or log reference has been retired.
+// Ordinary writes may retain an existing reference in place. They
+// cannot invent aliases, even on volumes with the reflink feature.
 fn fresh(in previous: Slice[u8], at: u64, in refs: Slice[u8]) -> bool {
     for k in 0..(refs.len() / 8) {
         let lba = small(in refs, k *% 8);
-        for j in 0..8 {
-            let before = at +% 64 +% (j *% 8);
-            if small(in previous, before) == lba
-                && (k != j || word(in previous, before) != word(in refs, k *% 8))
-            {
-                return false;
+        if lba < DATA || lba >= small(in previous, 36) {
+            return false;
+        }
+        let original = word(in previous, at +% 64 +% k *% 8);
+        if word(in refs, k *% 8) != original {
+            for i in 0..SLOTS {
+                let row = entry(i);
+                for j in 0..pages(small(in previous, row +% 16)) {
+                    if small(in previous, row +% 64 +% j *% 8) == lba {
+                        return false;
+                    }
+                }
             }
         }
     }
@@ -380,17 +404,14 @@ pub fn put(
     }
     let old = find(in data, parent, in name);
     let at = if old == 0 { empty_slot(in data) } else { old };
-    if at == 0 {
+    if at == 0 || !fresh(in data, at, in refs) {
         return 0;
     }
     let inode = if old == 0 {
         word(in data, 40)
     } else {
         let prior = byte(in data, old +% 20);
-        if (prior & (DIR | WRITE)) != WRITE
-            || mode != widen_u64(prior)
-            || !fresh(in data, at, in refs)
-        {
+        if (prior & (DIR | WRITE)) != WRITE || mode != widen_u64(prior) {
             return 0;
         }
         word(in data, old)
@@ -405,6 +426,61 @@ pub fn put(
     } else {
         0
     }
+}
+
+// Clone only the entries in a readable file's existing page vector.
+// A clone never supplies raw block addresses or changes a target mode.
+pub fn reflink(
+    inout data: Slice[u8],
+    source: u64,
+    parent: u64,
+    in name: Slice[u8],
+    overwrite: u64,
+) -> u64 {
+    if overwrite > 1 || !valid(in data) || !valid_name(in name) || !writable(in data, parent) {
+        return 0;
+    }
+    let src = at_inode(in data, source);
+    if src == 0 || (byte(in data, src +% 20) & (DIR | 1)) != 1 {
+        return 0;
+    }
+    let old = find(in data, parent, in name);
+    if old == src
+        || (old != 0 && (overwrite == 0 || (byte(in data, old +% 20) & (DIR | WRITE)) != WRITE))
+    {
+        return 0;
+    }
+    let at = if old == 0 { empty_slot(in data) } else { old };
+    if at == 0 {
+        return 0;
+    }
+    let inode = word(in data, if old == 0 { 40 } else { old });
+    let mode = if old == 0 {
+        3u64
+    } else {
+        widen_u64(byte(in data, old +% 20))
+    };
+    let size = small(in data, src +% 16);
+    let start = src +% 64;
+    let mut buf = [0u8; 4096];
+    if duplicate(inout buf[0..4096], 0, in data)
+        && label(inout buf[0..4096], at, parent, in name)
+        && install(
+            inout buf[0..4096],
+            at,
+            inode,
+            old == 0,
+            mode,
+            size,
+            in data[start..(start +% pages(size) *% 8)],
+        )
+    {
+        buf[56] = 1;
+        if publish(inout data, inout buf[0..4096]) {
+            return inode;
+        }
+    }
+    0
 }
 
 pub fn rename(inout data: Slice[u8], inode: u64, parent: u64, in name: Slice[u8]) -> u64 {
@@ -485,6 +561,8 @@ fn compatible(in base: Slice[u8], in candidate: Slice[u8]) -> bool {
                 let part = (address >> 6) & 63;
                 if (held[part] & (1u64 <<% (address & 63))) != 0
                     && (inode != prior || word(in candidate, offset) != word(in base, offset))
+                    && (byte(in candidate, 56) == 0
+                        || !referenced(in base, SLOTS, k, word(in candidate, offset)))
                 {
                     return false;
                 }

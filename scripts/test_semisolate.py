@@ -108,6 +108,24 @@ class LayerTests(unittest.TestCase):
                 layer.commit()
             self.assertEqual(fs.read("work/new"), b"new")
 
+    def test_selective_reflink(self):
+        with self.mount() as fs:
+            wallet = Wallet.attach(fs, "work", DIRECTORY)
+            with Layer(fs) as layer:
+                child = layer.delegate(wallet)
+                readonly = child.project(RO, RO)
+                with self.assertRaises(PermissionError):
+                    child.reflink("x", readonly, "clone")
+                readonly.reflink("x", child, "clone")
+                child.write("x", b"new data")
+                self.assertEqual(child.read("clone"), b"x")
+                self.assertEqual(wallet.read("x"), b"x")
+                slot = next(c.slot for c in layer.diff() if c.new == b"work/clone")
+                layer.commit([slot])
+            self.assertEqual(wallet.stat("x").pages, wallet.stat("clone").pages)
+            wallet.write("clone", b"different")
+            self.assertEqual(wallet.read("x"), b"x")
+
     def test_stale_snapshot_stays_readable(self):
         with self.mount() as fs, Layer(fs) as waiting:
             waiting.write("work/candidate", b"later")

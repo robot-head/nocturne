@@ -168,6 +168,20 @@ class Wallet:
         with self._at(name, Right.UNLINK) as (image, target):
             return image.remove(target)
 
+    def reflink(self, source, destination, target, *, replace=False):
+        with self._at(source, RO) as (image, old):
+            if not destination._cwd or image is not destination._cwd.image:
+                raise ValueError("a reflink requires one volume")
+            with destination._at(target, Right.LOOKUP) as (_, new):
+                try:
+                    image.stat(new)
+                except FileNotFoundError:
+                    needed = Right.CREATE
+                else:
+                    needed = Right.TRUNCATE
+                destination._authorize(destination.rights, ALL, needed)
+                return image.reflink(old, new, replace=replace)
+
     def move(self, source, destination, target):
         with self._at(source, Right.UNLINK) as (image, old):
             if not destination._cwd or image is not destination._cwd.image:

@@ -87,6 +87,63 @@ class VolumeTest(unittest.TestCase):
             self.assertEqual(ctx.exception.errno, errno.ENOSPC)
             self.assertEqual(fs.read("file"), b"one")
 
+    def test_clone_blocks_and_recovery(self):
+        tiny = self.image.with_name("tiny")
+        format_volume(tiny, core=self.core, blocks=DATA+3)
+        blob = b"a"*BLOCK + b"b"
+        with self.mount(tiny) as fs:
+            fs.write("src", blob)
+            fs.reflink("src", "dst")
+            self.assertNotEqual(fs.stat("src").inode, fs.stat("dst").inode)
+            self.assertEqual(fs.stat("src").pages, fs.stat("dst").pages)
+            fs.write("dst", blob[:-1]+b"z")
+            self.assertEqual(fs.stat("src").pages[0], fs.stat("dst").pages[0])
+            self.assertNotEqual(fs.stat("src").pages[1], fs.stat("dst").pages[1])
+            fs.reflink("dst", "third")
+            self.assertEqual(len(fs._current.blocks), 3)
+            fs.checkpoint()
+        with self.mount(tiny) as fs:
+            self.assertEqual(fs.read("src"), blob)
+            self.assertEqual(fs.read("dst"), blob[:-1]+b"z")
+            fs.remove("dst")
+            fs.write("src", b"")
+            self.assertEqual(fs.read("third"), blob[:-1]+b"z")
+            fs.checkpoint()
+        with self.mount(tiny) as fs:
+            self.assertEqual(fs.read("third"), blob[:-1]+b"z")
+
+    def test_clone_grants_and_wire_rules(self):
+        with self.mount() as fs:
+            fs.write("a", b"A")
+            fs.write("b", b"B")
+            fs.write("readonly", b"R", mode=READ)
+            fs.write("unreadable", b"R", mode=EXEC)
+            fs.mkdir("dir")
+            fs.reflink("a", "copy")
+            inode = fs.stat("b").inode
+            fs.reflink("a", "b", replace=True)
+            self.assertEqual(fs.stat("b").inode, inode)
+            self.assertEqual(fs.read("b"), b"A")
+            generation = fs.generation
+            for src, dst, replace in (("a", "a", True), ("a", "b", False),
+                                      ("a", "readonly", True), ("unreadable", "c", False),
+                                      ("dir", "c", True), ("a", "dir", True)):
+                with self.assertRaises(OSError):
+                    fs.reflink(src, dst, replace=replace)
+            self.assertEqual(generation, fs.generation)
+            # Even when sharing is present, a raw put cannot invent aliases.
+            draft = bytearray(fs._current.data)
+            refs = struct.pack("<II", *fs.stat("a").pages[0])
+            self.assertEqual(self.core.call("put", draft, 1, b"forged", 3, 1, refs), 0)
+            self.assertEqual(draft, fs._current.data)
+            # Duplicate blocks need both the feature bit and identical CRCs.
+            for index in (56, 128*2+68):
+                damaged = bytearray(draft)
+                damaged[index] ^= 1
+                damaged[124:128] = bytes(4)
+                struct.pack_into("<I", damaged, 124, self.core.call("checksum", bytes(damaged)))
+                self.assertEqual(self.core.call("validate", bytes(damaged), fs.volume, fs.blocks), 0)
+
     def test_checkpoint_reclamation_under_pressure(self):
         tiny = self.image.with_suffix(".tiny")
         format_volume(tiny, blocks=DATA+2, core=self.core)

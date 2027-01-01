@@ -20,10 +20,10 @@ def main():
     actions.add_parser("info")
     actions.add_parser("checkpoint")
     actions.add_parser("list").add_argument("path", nargs="?", default="/")
-    for op in ("mkdir", "put", "get", "remove", "rename"):
+    for op in ("mkdir", "put", "get", "remove", "rename", "reflink"):
         action = actions.add_parser(op)
         action.add_argument("path")
-        if op == "rename":
+        if op in ("rename", "reflink"):
             action.add_argument("target")
     args = parser.parse_args()
     if args.op == "new":
@@ -42,6 +42,8 @@ def main():
             print(fs.write(args.path, sys.stdin.buffer.read(MAX_FILE+1)))
         elif args.op == "mkdir":
             print(fs.mkdir(args.path))
+        elif args.op == "reflink":
+            print(fs.reflink(args.path, args.target))
         elif args.op == "rename":
             print(fs.rename(args.path, args.target))
         elif args.op == "remove":
