@@ -29,3 +29,19 @@ upstream adapter. Neither route establishes that all host code refines
 the Lean models. Both trust the configured tool installation, the exporter,
 the OS and the local sources. The adapter never elaborates an archive's
 Lean payload. Only the host may supply models and theorem names.
+
+## Wasm descriptors
+
+[Sandbox.lean](Sandbox.lean) states memory and funcref table quotas,
+allocation failures, access bounds, host-import exclusion, segment
+ordering and fuel consumption. Its witnesses include overlapping writes,
+a successful zero-capacity table, and both short and absent allocations.
+The separate [module replay](../scripts/wasm_proof.py) regenerates the
+plan from the binary and appends a theorem about that exact descriptor
+to a private copy of the local source. The only variable inputs to Lean
+are checked natural numbers and booleans. A BLAKE3 binding covers the
+Wasm, resource limits, descriptor and image identity. The descriptor
+theorem proves successful instantiation under the stated allocations.
+The host must separately check actual allocations before entering a
+guest. The proof assumes a faithful parser and image binding. It covers
+the boundary model and leaves instruction selection to the compiler.

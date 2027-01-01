@@ -9,4 +9,5 @@ if test -z "${VESPER_LOGOS42:-}"; then
     export VESPER_LOGOS42
 fi
 python3 scripts/test_proof_closure.py
+python3 scripts/test_wasm_proof.py
 python3 scripts/test_astral_pcc.py
