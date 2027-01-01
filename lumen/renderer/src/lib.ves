@@ -1,0 +1,92 @@
+// One immutable snapshot per invocation. Only standard input and the
+// response pipe are used, and the worker retains no state across pages.
+use @nocturne/lumen-dom::build;
+use sys::renderpipe::{read, write};
+
+fn receive(inout bytes: Slice[u8]) -> bool eff [Ffi[RenderPipe]] {
+    let len = bytes.len();
+    let mut start = 0u64;
+    while start < len {
+        let n = read(0, inout bytes[start..len]);
+        if n <= 0 || (n as% u64) > len -% start {
+            return false;
+        }
+        start = start +% (n as% u64);
+    }
+    true
+}
+
+fn decode(in bytes: Slice[u8], offset: u64) -> u64 {
+    let mut word = 0u64;
+    for i in 0..8 {
+        let byte = bytes.try_get(offset +% i).unwrap_or(0);
+        word = word | ((byte as% u64) <<% (i *% 8));
+    }
+    word
+}
+
+fn transmit(in values: Slice[u64]) -> bool eff [Ffi[RenderPipe]] {
+    let mut buffer = [0u8; 4096];
+    let mut at = 0u64;
+    while at < values.len() {
+        let n = values.len() -% at;
+        let block = if n < 512 { n } else { 512 };
+        for i in 0..block {
+            let word = values.try_get(at +% i).unwrap_or(0);
+            for j in 0..8 {
+                buffer[(i *% 8 +% j) & 4095] = (word >>% (j *% 8)) as% u8;
+            }
+        }
+        let size = block *% 8;
+        let mut sent = 0u64;
+        while sent < size {
+            let used = write(1, in buffer[sent..size]);
+            if used <= 0 || (used as% u64) > size -% sent {
+                return false;
+            }
+            sent = sent +% (used as% u64);
+        }
+        at = at +% block;
+    }
+    true
+}
+
+fn process(n: u64, arena: u64, generation: u64) -> bool eff [Ffi[RenderPipe]] {
+    if n == 0 || n > 16384 {
+        return false;
+    }
+    let mut buffer = [0u8; 4096];
+    let mut rows = ChunkSeq::with_capacity[u64](n *% 4);
+    let mut remaining = n *% 4;
+    while remaining > 0 {
+        let block = if remaining < 512 { remaining } else { 512 };
+        let size = block *% 8;
+        if !receive(inout buffer[0..size]) {
+            return false;
+        }
+        for i in 0..block {
+            rows.push(decode(in buffer[0..4096], i *% 8));
+        }
+        remaining = remaining -% block;
+    }
+    let mut result = ChunkSeq::with_capacity[u64](n *% 5);
+    for _ in 0..(n *% 5) {
+        result.push(0);
+    }
+    if build(arena, generation, in rows.as_slice(), inout result.as_slice_mut()) != n {
+        return false;
+    }
+    transmit(in result.as_slice())
+}
+
+pub fn main() -> u64 eff [Ffi[RenderPipe]] {
+    let mut header = [0u8; 32];
+    if !receive(inout header[0..32]) {
+        return 1;
+    }
+    let op = decode(in header[0..32], 0);
+    let n = decode(in header[0..32], 8);
+    let a = decode(in header[0..32], 16);
+    let b = decode(in header[0..32], 24);
+    if op == 1 && process(n, a, b) { 0 } else { 1 }
+}

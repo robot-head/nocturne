@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/dom"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Isa", "DetFloat"]
+
+[dependencies]
+"@nocturne/lumen-dom" = { version = "^0.1", path = "../../lumen/dom" }

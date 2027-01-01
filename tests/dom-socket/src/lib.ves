@@ -1,0 +1,3 @@
+pub fn send(word: u64) -> u64 eff [Ffi[NetEmit]] {
+    word
+}

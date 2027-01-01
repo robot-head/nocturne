@@ -70,3 +70,21 @@ preflight before sending data. WebSockets send one binary message and
 receive one response per grant. There is no general-purpose socket in the
 renderer. The loopback suite creates a temporary CA and leaf certificate
 and exercises both TLS and QUIC with certificate verification enabled.
+
+## DOM generations
+
+Each snapshot has one root, at most 16,384 rows and at most 64 active
+ancestors including the current node. A Vesper `SlotArena` holds the
+ancestor chain and region-branded `NodeId` values during the index pass.
+Text nodes and iframe placeholders cannot own children. The pass checks
+the arena and generation on every row and publishes child counts, sibling
+links and subtree limits. A structural mutation constructs a candidate
+generation and swaps it in only if the old head is still current.
+
+The host retains immutable row data under a 64 MiB encoded budget. The
+budget counts the wire representation, not Python memory usage. A new
+[worker](renderer/) runs each index pass with pipes for input and output,
+a closed descriptor table beyond standard streams and an empty environment.
+Only that wrapper has the pipe FFI grant. The [DOM package](dom/) has
+neither heap growth nor filesystem or network imports. Host process
+separation here does not provide a kernel-enforced syscall sandbox.

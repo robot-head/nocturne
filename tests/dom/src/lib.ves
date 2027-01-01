@@ -1,0 +1,43 @@
+use @nocturne/lumen-dom::build;
+
+pub fn main() -> u64 {
+    let mut input = [1u64; 24];
+    let mut links = [99u64; 30];
+    input[2] = 0;
+    input[10] = 2;
+    input[11] = 2;
+    input[14] = 2;
+    input[15] = 3;
+    input[22] = 5;
+    input[23] = 2;
+    if build(1, 1, in input[0..24], inout links[0..30]) != 6
+        || links[1] != 6
+        || links[2] != 2
+        || links[5] != 1
+        || links[6] != 4
+        || links[7] != 2
+        || links[8] != 5
+        || links[13] != 4
+        || links[19] != 3
+        || links[22] != 1
+        || links[23] != 0
+        || links[24] != 2
+        || links[26] != 6
+    {
+        return 1;
+    }
+    if build(1, 2, in input[0..24], inout links[0..30]) != 0
+        || build(2, 1, in input[0..24], inout links[0..30]) != 0
+    {
+        return 2;
+    }
+    input[22] = 2;
+    if build(1, 1, in input[0..24], inout links[0..30]) != 0 {
+        return 3;
+    }
+    input[18] = 4;
+    if build(1, 1, in input[0..24], inout links[0..30]) != 0 {
+        return 4;
+    }
+    42
+}

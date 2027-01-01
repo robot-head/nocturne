@@ -1,0 +1,165 @@
+// Numbering starts at one. The input is an immutable preorder snapshot.
+// Each live ancestor has a branded slot. Once it leaves the stack a
+// later mutation cannot re-enter it or graft a different arena's child.
+copy struct DomNode {
+    id: u64,
+    kind: u64,
+    children: u64,
+    last: u64,
+}
+
+const LIMIT: u64 = 16384;
+const DEPTH: u64 = 64;
+const STRIDE: u64 = 4;
+const LINKS: u64 = 5;
+
+fn word(in raw: Slice[u64], i: u64) -> u64 {
+    raw.try_get(i).unwrap_or(u64::MAX)
+}
+
+fn finish(node: DomNode, limit: u64, inout links: Slice[u64]) {
+    let off = (node.id -% 1) *% LINKS;
+    let _end = links.try_set(off +% 1, limit);
+    let _count = links.try_set(off +% 2, node.children);
+}
+
+// Packed input is (arena, generation, parent, kind). On success the
+// output is (depth, exclusive subtree end, child count, next, previous).
+// The caller publishes a snapshot only when the full count is returned.
+pub fn build(arena: u64, generation: u64, in nodes: Slice[u64], inout links: Slice[u64]) -> u64 {
+    let n = nodes.len() / STRIDE;
+    if arena == 0
+        || generation == 0
+        || n == 0
+        || n > LIMIT
+        || n *% STRIDE != nodes.len()
+        || links.len() != n *% LINKS
+    {
+        return 0;
+    }
+    region dom(8192) {
+        let empty = DomNode { id: 0, kind: 0, children: 0, last: 0 };
+        let slots: SlotArena[dom, DomNode] = dom.slots(
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+            empty,
+        );
+        let mut ok = true;
+        let mut depth = 0u64;
+        for i in 0..n {
+            let start = i *% STRIDE;
+            let parent = word(in nodes, start +% 2);
+            let kind = word(in nodes, start +% 3);
+            if word(in nodes, start) != arena
+                || word(in nodes, start +% 1) != generation
+                || parent > i
+                || (parent == 0) != (i == 0)
+                || kind == 0
+                || kind > 3
+                || (i == 0 && kind != 1)
+            {
+                ok = false;
+                break;
+            }
+            while depth > 0 && dom.get(dom.at(slots, depth -% 1)).id != parent {
+                depth = depth -% 1;
+                let old: NodeId[dom] = dom.key(slots, depth);
+                finish(dom.get(dom.lookup(slots, old)), i, inout links);
+            }
+            if depth == DEPTH || (parent != 0 && depth == 0) {
+                ok = false;
+                break;
+            }
+            let at = i *% LINKS;
+            let mut previous = 0u64;
+            if parent != 0 {
+                let p = dom.key(slots, depth -% 1);
+                let mut base = dom.get(dom.lookup(slots, p));
+                if base.kind != 1 {
+                    ok = false;
+                    break;
+                }
+                previous = base.last;
+                if previous != 0 {
+                    let _next = links.try_set((previous -% 1) *% LINKS +% 3, i +% 1);
+                }
+                base.last = i +% 1;
+                base.children = base.children +% 1;
+                dom.set(dom.lookup(slots, p), base);
+            }
+            let _depth = links.try_set(at, depth);
+            let _none = links.try_set(at +% 3, 0);
+            let _prev = links.try_set(at +% 4, previous);
+            let key = dom.key(slots, depth);
+            dom.set(dom.lookup(slots, key), DomNode { id: i +% 1, kind, children: 0, last: 0 });
+            depth = depth +% 1;
+        }
+        while depth > 0 {
+            depth = depth -% 1;
+            let old: NodeId[dom] = dom.key(slots, depth);
+            finish(dom.get(dom.lookup(slots, old)), n, inout links);
+        }
+        if ok { n } else { 0 }
+    }
+}

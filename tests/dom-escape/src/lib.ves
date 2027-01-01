@@ -1,0 +1,10 @@
+fn mix() -> u64 {
+    region first(256) {
+        let page = first.slots(1u64);
+        let key = first.key(page, 0u64);
+        region second(256) {
+            let other = second.slots(2u64);
+            second.get(second.lookup(other, key))
+        }
+    }
+}
