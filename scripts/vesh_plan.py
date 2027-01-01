@@ -36,6 +36,7 @@ REMOVED = Layout(("inode", "size", "path", "undo"), frozenset({"path"}))
 DIAGNOSTICS = Layout(("code", "offset", "message", "capability", "recovery"),
                      frozenset({"code", "message", "capability", "recovery"}))
 TASKS = Layout(("job", "state", "fuel", "stack", "escrow", "cache"), frozenset({"state"}))
+PULSE = Layout(TASKS.names+("sample", "trend"), TASKS.text)
 SPANS = Layout(("sequence", "job", "stage", "start_ns", "duration_ns", "outcome"),
                frozenset({"stage", "outcome"}))
 SERVICES = {
@@ -223,7 +224,7 @@ def tool_shape(name, args, source, at):
             return RAW, FRAME
         raise CliDiag("E_FLAG", at, "unrecognized wire format")
     if name in ("ps-cap", "pulse-top", "trace-span"):
-        return START, SPANS if name == "trace-span" else TASKS
+        return START, {"trace-span": SPANS, "pulse-top": PULSE, "ps-cap": TASKS}[name]
     expected = {"Start": START, "Any": ANY, "Bytes": RAW}
     return expected[TOOLS[name].in_row], BYTES
 

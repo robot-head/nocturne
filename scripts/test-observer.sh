@@ -19,3 +19,4 @@ check_package tests/pulse-top
 test "$("$vesper" run tests/pulse-top)" = 42
 native_package tests/pulse-top
 reject tests/negative/clock_token.ves E1598
+python3 scripts/test_observer.py

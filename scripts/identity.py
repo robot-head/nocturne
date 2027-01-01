@@ -9,7 +9,7 @@ import tomllib
 
 from oxbow import Volume
 from rv64 import ROOT
-from wallet import DIRECTORY, RO, RW, Wallet
+from wallet import DIRECTORY, RO, RW, Right, Wallet
 
 
 def identity(text):
@@ -73,6 +73,8 @@ def sysinfo(wallet, *, machine=False, **context):
 
 
 def add_grants(parser):
+    parser.add_argument("--sys", action="store_true", help="inspect this session's task ledger")
+    parser.add_argument("--trace", action="store_true", help="record and read this session's span ring")
     parser.add_argument("--image", help="Oxbow image containing the granted directory")
     parser.add_argument("--cwd", help="non-root directory within that image")
     parser.add_argument("--write", action="store_true", help="allow file creation and replacement")
@@ -81,13 +83,18 @@ def add_grants(parser):
 
 @contextmanager
 def open_wallet(args):
+    services = Right(0)
+    if getattr(args, "sys", False):
+        services |= Right.SYSSTAT
+    if getattr(args, "trace", False):
+        services |= Right.TRACE
     if args.image is None:
         if args.cwd is not None or args.write or args.unlink:
             raise ValueError("--cwd, --write and --unlink require an image")
-        yield Wallet()
+        yield Wallet(services)
         return
     if not args.cwd or args.unlink and not args.write:
         raise ValueError("supply --cwd with --image, and --write with --unlink")
     mask = DIRECTORY if args.unlink else RW if args.write else RO
     with Volume(args.image) as image:
-        yield Wallet.attach(image, args.cwd, mask)
+        yield Wallet.attach(image, args.cwd, mask | services)

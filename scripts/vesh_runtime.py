@@ -1,6 +1,6 @@
 """Dispatch a checked Vesh plan. No command strings cross this boundary."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 import errno
 import os
@@ -11,6 +11,7 @@ from time import monotonic_ns
 from identity import sysinfo
 from oxbow import MAX_FILE
 from prism_files import listing, copy_file, remove, undo
+from prism_monitor import Observer
 from prism_order import order, top
 from prism_relation import relate
 from prism_scan import scan
@@ -21,6 +22,7 @@ from semisolate import Layer
 from vesh_plan import (BYTES, DISPOSITION, LAYER_COMMANDS,
                        WRITE, Compiler, Pair, Pipeline, Spawn, Transaction, gate)
 from vesh_syntax import Kind
+from wallet import Right
 
 
 @contextmanager
@@ -73,6 +75,9 @@ class Task:
     deadline: int = 0
     cancel: Event = field(default_factory=Event)
     checkpoints: int = 0
+    stack: int = 0
+    escrow: int = 0
+    cache: int = 0
     status: str = "running"
 
     def check(self):
@@ -148,6 +153,7 @@ class Runtime:
         self.wallet, self.send, self.shell = wallet, send, shell
         self.mount = wallet._cwd.image if wallet._cwd else None
         self.history, self.services = history, services
+        self.observer = Observer(wallet.rights) if wallet.rights & (Right.TRACE | Right.SYSSTAT) else None
         self._input, self._read, self._input_lock = stdin, None, Lock()
         self.bindings = None
         self.exit = False
@@ -278,6 +284,7 @@ class Runtime:
         try:
             index = 0
             while index < len(statements):
+                self._collect_daemons()
                 step = statements[index]
                 index += 1
                 with translate(step.offset):
@@ -365,8 +372,20 @@ class Runtime:
             # Wait for quiescence before releasing a layer. Exceptions are
             # delivered only by the explicit await disposition.
             job.future.exception()
+        if job.future.cancelled():
+            job.task.status = "stopped"
+        if self.observer and job.task.number:
+            self.observer.retired.append(job.task)
         if job.layer:
             job.layer.close()
+
+    def _collect_daemons(self):
+        # Release stale read snapshots as soon as the supervisor observes
+        # completion. Adoption is bounded even across interactive inputs.
+        for job in self.daemons.copy():
+            if job.future.done():
+                self.daemons.remove(job)
+                self._stop(job)
 
     def _reap(self, prior):
         for name in tuple(self.jobs):
@@ -379,6 +398,9 @@ class Runtime:
         job = self.jobs.pop(stage.args["job"])
         if stage.name == "cancel_job":
             self._stop(job)
+        elif len(self.daemons) >= 64:
+            self._stop(job)
+            raise CliDiag("E_LIMIT", stage.offset, "service supervisor is full")
         else:
             self.daemons.append(job)
         return Stream.raw()
@@ -400,6 +422,9 @@ class Runtime:
         if isinstance(stage.output, Pair):
             return Stream(stage.output, tuple(s.data for s in outputs))
         return concat(stage.output, outputs)
+
+    def _measure(self, run, name):
+        return self.observer.span(run, name) if self.observer else nullcontext()
 
     def _pipeline(self, pipe, run, incoming=None, awaiting=None):
         check = run.task.check
@@ -430,7 +455,8 @@ class Runtime:
                         source = Stream.raw(self._stdin(check))
                     if (source.layout if source else None) != stage.source:
                         raise CliDiag("E_SCHEMA", stage.offset, "unexpected input layout")
-                    source = self._stage(stage, source, run, awaiting)
+                    with self._measure(run, stage.name):
+                        source = self._stage(stage, source, run, awaiting)
                     if source.layout != stage.output:
                         raise CliDiag("E_SCHEMA", stage.offset, "unexpected result layout")
             except Stopped as exc:
@@ -501,6 +527,8 @@ class Runtime:
                           reverse=args.get("reverse", False), checkpoint=check)
         elif name == "vtop":
             items = top(source.layout, source.data, args, checkpoint=check)
+        elif self.observer and name in ("ps-cap", "pulse-top", "trace-span"):
+            return self.observer.dispatch(self, stage, run)
         elif self.services:
             return self.services.dispatch(self, stage, source, run)
         else:
@@ -508,6 +536,14 @@ class Runtime:
 
         def checked():
             with translate(stage.offset):
-                yield from items
+                if not self.observer:
+                    yield from items
+                    return
+                while True:
+                    with self._measure(run, name+".batch"):
+                        ready = next(items, None)
+                    if ready is None:
+                        return
+                    yield ready
 
         return Stream(stage.output, checked())

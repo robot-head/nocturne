@@ -21,9 +21,13 @@ def compile_object(package, work, name, exports, triple=None, foreign=(), quiet=
     obj = work / (name + ".o")
     path = work / (name + ".json")
     target = ["--target", triple] if triple else []
-    subprocess.run([VESPER, "build", package, "--lib", "--lib-name", name,
-                    "--interface", path, *target, "--simple", "-o", obj], check=True,
-                   stdout=subprocess.DEVNULL if quiet else None)
+    result = subprocess.run([VESPER, "build", package, "--lib", "--lib-name", name,
+                             "--interface", path, *target, "--simple", "-o", obj],
+                            stdout=subprocess.DEVNULL if quiet else None,
+                            stderr=subprocess.PIPE if quiet else None)
+    if result.returncode and result.stderr:
+        sys.stderr.buffer.write(result.stderr)
+    result.check_returncode()
     abi = json.loads(path.read_bytes())
     expected = dict(exports)
     scalar_abi = abi["abi"] == "vesper.native.export-abi/1"
