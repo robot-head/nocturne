@@ -1382,7 +1382,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.04ef2e24bb5c6a4c0d9b8712c4737d987f74754aaf92c60fe2e465b8f60ed4fb",
+          "version": "0.1.0+blake3.f136958fb98d6e018c00dabc87ff267ed781dabc3bdde5b51b34be3947e0b4db",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -8594,7 +8594,18 @@
           "forbid_unsafe_ffi": true
         },
         "features": {},
-        "dependencies": {},
+        "dependencies": {
+          "@vesper-std/sugar": {
+            "version": "^0.1",
+            "effects": [
+              "Alloc",
+              "Fail"
+            ],
+            "optional": false,
+            "features": [],
+            "path": "../vesper-std/sugar"
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null
@@ -9851,7 +9862,18 @@
           "forbid_unsafe_ffi": true
         },
         "features": {},
-        "dependencies": {},
+        "dependencies": {
+          "@vesper-std/sugar": {
+            "version": "^0.1",
+            "effects": [
+              "Alloc",
+              "Fail"
+            ],
+            "optional": false,
+            "features": [],
+            "path": "../vesper-std/sugar"
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null
