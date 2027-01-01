@@ -199,13 +199,13 @@ fn extents() -> bool {
     }
     rights(0x3002, 3) == (READ | EXECUTE)
         && rights(0x3002, 4) == 0
-        && rights(MAX_TEXT, 95) == (READ | EXECUTE)
-        && rights(0x3002, 95) == 0
-        && rights(MAX_TEXT, 96) == READ
-        && rights(0x3002, 99) == READ
-        && rights(0x3002, 100) == (READ | WRITE)
-        && rights(MAX_TEXT, 103) == (READ | WRITE)
-        && rights(MAX_TEXT, 104) == 0
+        && rights(MAX_TEXT, 117) == (READ | EXECUTE)
+        && rights(0x3002, 117) == 0
+        && rights(MAX_TEXT, 118) == READ
+        && rights(0x3002, 121) == READ
+        && rights(0x3002, 122) == (READ | WRITE)
+        && rights(MAX_TEXT, 125) == (READ | WRITE)
+        && rights(MAX_TEXT, 126) == 0
         && rights(0x3002, 111) == 0
         && rights(0x3002, 127) == 0
         && rights(0x3002, 128) == 0

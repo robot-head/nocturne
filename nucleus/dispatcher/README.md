@@ -46,10 +46,11 @@ Each image carries either one linked program or an independently
 admitted pair. The two tasks use the same virtual addresses. In a
 paired image the worker's physical slot starts 1 MiB after the
 client's. Both have their own code, read-only data, writable data
-and 384 KiB stack. Code starts at 0x400000 and occupies at most 384 KiB.
+and 384 KiB stack. Code starts at 0x400000 and occupies at most 472 KiB.
 Only the pages that intersect the admitted executable are mapped RX.
-The next two 16 KiB slots, at 0x460000 and 0x464000, hold constants
-and private data. There are 24 unmapped pages below the loan window
+The next two 16 KiB slots, at 0x476000 and 0x47a000, hold constants
+and private data. The packed image has a 504 KiB extent. There are
+two unmapped pages below the loan window
 at 0x480000. A second page at 0x481000 exercises domain protection.
 The next 30 pages are an unmapped guard. The stack runs from 0x4a0000
 through 0x4fffff. The one-page built-in acceptance task uses only the

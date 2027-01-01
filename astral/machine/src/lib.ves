@@ -5,8 +5,8 @@ use @nocturne/capsule-loader::capsule;
 
 const PAGE: u64 = 4096;
 const PEER: u64 = 0x100000;
-const PAYLOAD: u64 = 0x68000;
-const EXTENT: u64 = 0x168000;
+const PAYLOAD: u64 = 0x7e000;
+const EXTENT: u64 = 0x17e000;
 const BASE: u64 = 0x400000;
 
 // Stable VPKG v1 capability assignments, mirrored by astral_manifest.
@@ -197,7 +197,7 @@ fn task(isa: u64, in raw: Slice[u8], in slot: Slice[u8]) -> bool {
 // Multiboot v1 scans the first 8192 bytes for its address header.
 // The transport must load the entire image at the declared base.
 fn multiboot(in raw: Slice[u8]) -> bool {
-    if raw.len() != 0x368000 {
+    if raw.len() != 0x37e000 {
         return false;
     }
     for i in 0u64..2048 {
@@ -208,7 +208,7 @@ fn multiboot(in raw: Slice[u8]) -> bool {
                 && raw.try_read_u32_le(at +% 8).unwrap_or(0) == 0xe4514ffb
                 && widen_u64(raw.try_read_u32_le(at +% 12).unwrap_or(0)) == 0x100000 +% at
                 && raw.try_read_u32_le(at +% 16).unwrap_or(0) == 0x100000
-                && raw.try_read_u32_le(at +% 20).unwrap_or(0) == 0x468000
+                && raw.try_read_u32_le(at +% 20).unwrap_or(0) == 0x47e000
                 && raw.try_read_u32_le(at +% 24).unwrap_or(1) == 0
                 && raw.try_read_u32_le(at +% 28).unwrap_or(0) == 0x100000;
         }

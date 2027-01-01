@@ -4,7 +4,7 @@
 
 #define DELIVERED (UINT64_C(1) << 63)
 #define WINDOW ((volatile uint64_t *)(uintptr_t)0x480000)
-#define PRIVATE ((volatile uint64_t *)(uintptr_t)0x464000)
+#define PRIVATE ((volatile uint64_t *)(uintptr_t)0x47a000)
 #define COOKIE UINT64_C(0x73546172646f776e)
 extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t read_window(void);

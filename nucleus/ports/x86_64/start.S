@@ -26,12 +26,14 @@ enter32:
     subl %edi, %ecx
     rep stosb
     movl $user_clear, %edi
-    movl $0x26000, %ecx
-    rep stosl
+    movl $user_limit, %ecx
+    subl %edi, %ecx
+    rep stosb
 #ifdef WORKER_TEXT
     movl $worker_clear, %edi
-    movl $0x26000, %ecx
-    rep stosl
+    movl $worker_limit, %ecx
+    subl %edi, %ecx
+    rep stosb
 #endif
     // Temporary supervisor-only 2 MiB identity mapping. The Vesper
     // adapter replaces this root before any unprivileged instruction.

@@ -1,7 +1,7 @@
 """Flat payload extents shared by the board linkers and the ELF packer."""
 PAGE = 4096
 ENTRY = 0x400000
-MAX_TEXT = 96 * PAGE
+MAX_TEXT = 118 * PAGE
 CONSTANTS = ENTRY + MAX_TEXT
 PRIVATE = CONSTANTS + 4 * PAGE
 PAYLOAD = PRIVATE + 4 * PAGE - ENTRY

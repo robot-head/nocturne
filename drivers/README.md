@@ -56,7 +56,7 @@ addition to the [board tools](../nucleus/ports/README.md).
 1. [Astral](../astral/loader/src/lib.ves) checks the static ELF and returns
    its exact executable extent. The builder copies that same buffer into
    zeroed pages. One immutable segment starts at 0x400000, with constants
-   at 0x460000, private data at 0x464000 and a separate stack above the
+   at 0x476000, private data at 0x47a000 and a separate stack above the
    guard gap. The task has no other executable mapping.
 2. The caller retypes and maps one donation. The Vesper package has just
    `Ffi[VendorPhy]` and imports [linear handles and mappings](phy/sys/vendor_phy.vsys).

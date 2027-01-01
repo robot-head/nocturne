@@ -4,6 +4,7 @@ import struct
 import subprocess
 
 from capsule import TARGETS, capsule, pair
+from capsule_layout import CONSTANTS, MAX_TEXT, PAGE, PRIVATE
 import ports
 import rv64
 from rv64 import ROOT, SPLASH, require
@@ -22,10 +23,11 @@ def test(work, arch, harts, loader, boot, command):
                           defines=[*flags, "-DCLIENT"])
         _, peer = capsule(path, arch, None, loader, [*task, fixture/"window.S"],
                           name="worker", defines=flags)
-        require(min(text, peer) > 0x50000, "large entry test was discarded")
+        require(min(text, peer) > MAX_TEXT-2*PAGE, "large entry test was discarded")
         raw = (path/"user.elf").read_bytes()
         # Mutate each side of the two slot boundaries independently.
-        for segment, field, value in ((1, 16, 0x45f000), (2, 16, 0x465000),
+        for segment, field, value in ((1, 16, CONSTANTS-PAGE), (2, 16, PRIVATE+PAGE),
+                                      (1, 16, 0x460000), (2, 16, 0x464000),
                                       (1, 40, 0x4001), (2, 40, 0x4001)):
             changed = bytearray(raw)
             struct.pack_into("<Q", changed, 64 + segment * 56 + field, value)

@@ -5,7 +5,7 @@ use self::{READ, WRITE, EXECUTE, PAGE_BYTES};
 pub const SLOT_PAGES: u64 = 256;
 pub const DATA_WINDOW: u64 = 128;
 pub const NEIGHBOR: u64 = 129;
-pub const MAX_TEXT: u64 = 0x60000;
+pub const MAX_TEXT: u64 = 0x76000;
 pub const PEER_OFFSET: u64 = 0x100000;
 
 pub fn rights(text: u64, index: u64) -> u8 {
@@ -16,10 +16,10 @@ pub fn rights(text: u64, index: u64) -> u8 {
     if index == 0 || index *% PAGE_BYTES < text {
         return READ | EXECUTE;
     }
-    if text != 0 && index >= 96 && index < 100 {
+    if text != 0 && index >= 118 && index < 122 {
         return READ;
     }
-    if index == 255 || (text != 0 && ((index >= 100 && index < 104) || index >= 160)) {
+    if index == 255 || (text != 0 && ((index >= 122 && index < 126) || index >= 160)) {
         return READ | WRITE;
     }
     0

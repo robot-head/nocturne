@@ -2,7 +2,7 @@
 // No padding is executed. The test calls the aligned symbol directly.
 .section .text.extent,"ax"
 .balign 16
-.space 0x50000
+.space 0x74000
 .globl extent
 extent:
 #ifdef __x86_64__

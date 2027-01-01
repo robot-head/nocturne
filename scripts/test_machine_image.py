@@ -6,6 +6,7 @@ import unittest
 
 from astral_manifest import mask
 from capsule import TARGETS
+from capsule_layout import PAYLOAD, PEER
 from machine_image import validate, verifier
 
 
@@ -88,11 +89,11 @@ class Machine(unittest.TestCase):
                 self.assertRaises(ValueError, validate, arch, board, worker, client, flat)
                 self.assertRaises(ValueError, validate, arch, board, client[:96], worker, flat)
                 self.assertRaises(ValueError, validate, arch, board, client, edited(worker, 4097), flat)
-                self.assertRaises(ValueError, validate, arch, board[:start+0x167fff],
+                self.assertRaises(ValueError, validate, arch, board[:start+PEER+PAYLOAD-1],
                                   client, worker, flat)
                 for offset in (0, 18, 24, 32, 56, 64+4, 64+8, 64+24, 64+56+4, 64+112+16,
-                               64+168+32, start+12, start+0x67fff, start+0x68000, start+0xfffff,
-                               start+0x100000, start+0x167fff):
+                               64+168+32, start+12, start+PAYLOAD-1, start+PAYLOAD, start+PEER-1,
+                               start+PEER, start+PEER+PAYLOAD-1):
                     with self.subTest(offset=offset):
                         self.assertRaises(ValueError, validate, arch, edited(board, offset),
                                           client, worker, flat)

@@ -38,11 +38,11 @@ _start:
     ldr x1, =stack_top
     bl zero
     ldr x0, =user_clear
-    add x1, x0, #0x98000
+    ldr x1, =user_limit
     bl zero
 #ifdef WORKER_TEXT
     ldr x0, =worker_clear
-    add x1, x0, #0x98000
+    ldr x1, =worker_limit
     bl zero
 #endif
     bl overlay_supported

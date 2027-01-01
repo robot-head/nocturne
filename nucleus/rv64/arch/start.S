@@ -21,13 +21,11 @@ _start:
     // Clear the private tail of each 1 MiB task slot, including the
     // window and stack. No part of either admitted image is changed.
     lla t0, user_clear
-    li t1, 0x98000
-    add t1, t0, t1
+    lla t1, user_limit
     call .Lclear
 #ifdef WORKER_TEXT
     lla t0, worker_clear
-    li t1, 0x98000
-    add t1, t0, t1
+    lla t1, worker_limit
     call .Lclear
 #endif
 1:
