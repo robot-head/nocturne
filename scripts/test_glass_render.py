@@ -43,6 +43,28 @@ class Frames(unittest.TestCase):
         with page.clip(0, 0, 32, 16), self.assertRaises(ValueError):
             page.extend(frame)
 
+    def test_runs(self):
+        page, frame = Scene(67, 71), Scene(67, 71)
+        page.label(0, 8, "a", 0)
+        page.glyphs(2, 11, [(1, -.5, 1), (45, 13.25, -3)], 0, font=2)
+        page.label(0, 19, "c", 0)
+        with self.assertRaises(ValueError):
+            frame.extend(page, max_text=3)
+        frame.extend(page, max_text=4)
+        batch = frame.finish()
+        self.assertEqual(batch.submitted, 3)
+        self.assertEqual(COMMAND.unpack_from(batch.packet, HEADER.size+COMMAND.size),
+                         (17, 0, 512, 2816, 14*256, 0, 2, 0, 0, 0))
+        self.assertTrue(batch.packet.endswith(b"a"+struct.pack("<IiiIii", 1, -128, 256, 45, 3392, -768)+b"c"))
+        page = Scene(67, 71)
+        for _ in range(4):
+            page.glyphs(0, 8, [(0, 0, 0)]*16384, 0)
+        with self.assertRaises(ValueError):
+            page.glyphs(0, 8, [(0, 0, 0)], 0)
+        with self.assertRaises(ValueError):
+            frame.extend(page)
+        self.assertEqual(frame.finish(), batch)
+
     def test_bounds(self):
         scene = Scene(3, 3)
         for invalid in (
@@ -50,6 +72,12 @@ class Frames(unittest.TestCase):
             lambda: scene.label(1, 1, "\033[0m", "100e11"),
             lambda: scene.label(1, 1, "a"*262145, "100e11"),
             lambda: scene.label(1, 3, "abc", "gggggg"),
+            lambda: scene.glyphs(1, 1, [], 0),
+            lambda: scene.glyphs(1, 1, [(2, 0, 0)]*16385, 0),
+            lambda: scene.glyphs(1, 1, [(2, 0, 0)], 0, font=3),
+            lambda: scene.glyphs(1, 1, [(65536, 0, 0)], 0),
+            lambda: scene.glyphs(1, 1, [(1, 0, float("inf"))], 0),
+            lambda: scene.glyphs(1, 1, [(1, 0, -32769)], 0),
             lambda: scene.rect(0, 0, 1, 0, "ffffff"),
             lambda: scene.rect(0, 0, float("nan"), 4, "ffffff"),
             lambda: Path2D().line(0, 1),
@@ -109,6 +137,29 @@ class Compute(unittest.TestCase):
             self.assertEqual(self.pixel(rgba, 60, 33, 16), "19ca4fff")
             for x, y in [(8, 16), (20, 28), (46, 17)]:
                 self.assertEqual(self.pixel(rgba, 60, x, y), "101620ff")
+
+    def test_positioned(self):
+        with Renderer() as render:
+            for face in range(3):
+                # Moving the origin and compensating inside a run must
+                # produce an identical raster, including off-baseline ink.
+                pixels = []
+                for x, y in [(0, 0), (7, -8)]:
+                    scene = Scene(64, 48, "000000")
+                    scene.glyphs(4+x, 28+y, [(36, -x, -y), (39, 24-x, 6-y)], "ffffff", size=22, font=face)
+                    buf = bytearray(64*48*4)
+                    render.draw(scene.finish(), buf)
+                    self.assertGreater(sum(bool(p) for p in buf[::4]), 50)
+                    pixels.append(buf)
+                self.assertEqual(*pixels)
+
+    def test_unknown_glyph(self):
+        scene = Scene(64, 48)
+        scene.glyphs(2, 28, [(65535, 0, 0)], "ffffff")
+        with self.assertRaises(RuntimeError), Renderer() as render:
+            render.process.stdin.write(scene.finish().packet)
+            self.assertEqual(render.process.stdout.read(1), b"")
+            self.assertNotEqual(render.process.wait(timeout=15), 0)
 
     def test_scanout(self):
         with Renderer() as render, Plane(77, 53) as plane:

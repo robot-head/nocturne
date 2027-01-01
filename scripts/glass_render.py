@@ -16,6 +16,8 @@ from rv64 import ROOT
 
 HEADER = struct.Struct("<4s5I")
 COMMAND = struct.Struct("<II8i")
+POSITION = struct.Struct("<Iii")
+MAX_GLYPHS = 65536
 FONT_ROOT = Path("/usr/share/fonts/truetype")
 DEFAULT_FONTS = (FONT_ROOT/"open-sans/OpenSans-Regular.ttf",
                  FONT_ROOT/"open-sans/OpenSans-Semibold.ttf",
@@ -89,7 +91,7 @@ class Scene:
         self.background = color(background)
         self._rows, self._boxes = [], []
         self._text = bytearray()
-        self._images = 0
+        self._images = self._glyphs = 0
         self._depth = self._peak = 0
 
     def _append(self, records, box=None, paint=0):
@@ -123,11 +125,30 @@ class Scene:
         bounds = min(xs)-pad, min(ys)-pad, max(xs)+pad, max(ys)+pad
         self._append([*path.records, finish], bounds, paint)
 
+    @property
+    def _labels(self):
+        return len(self._text)-self._images-self._glyphs*POSITION.size
+
+    def glyphs(self, x, baseline, positions, paint, *, size=14, font=0):
+        """Glyph ids bound to a display font, with pixel positions relative to the baseline."""
+        check(type(font) is int and 0 <= font < 3 and 1 <= size <= 256)
+        count = len(positions)
+        check(0 < count <= 16384 and self._glyphs+count <= MAX_GLYPHS)
+        encoded = bytearray()
+        for index, dx, dy in positions:
+            check(type(index) is int and 0 <= index < 65536)
+            encoded.extend(POSITION.pack(index, q8(dx), q8(dy)))
+        check(len(encoded) == count*POSITION.size)
+        row = COMMAND.pack(15+font, color(paint), q8(x), q8(baseline), q8(size), 0, count, 0, 0, 0)
+        self._append([row])
+        self._text.extend(encoded)
+        self._glyphs += count
+
     def label(self, x, baseline, value, paint, *, size=14, font=0, tracking=0):
         check(font in (0, 1, 2) and 1 <= size <= 256 and abs(tracking) <= 64)
         check(isinstance(value, str) and not any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value))
         data = value.encode("utf-8")
-        check(len(data)+len(self._text)-self._images <= 262144)
+        check(len(data)+self._labels <= 262144)
         row = COMMAND.pack(11+font, color(paint), q8(x), q8(baseline), q8(size), q8(tracking),
                            len(data), 0, 0, 0)
         self._append([row])
@@ -159,16 +180,18 @@ class Scene:
     def extend(self, part, *, max_commands=MAX, max_text=262144):
         """Place a balanced memoized layer on the same pixel grid.
 
-        Label and image bytes are consumed in stream order. Visibility ranges
+        Labels, positioned glyphs and image bytes are consumed in stream order. Visibility ranges
         need rebasing. No mutable state or surface handle is shared.
         """
         check(part is not self and part._depth == 0 and self._depth+part._peak <= 16)
         check((self.width, self.height) == (part.width, part.height))
-        check(len(part._rows) <= max_commands and len(part._text)-part._images <= max_text)
+        check(len(part._rows) <= max_commands and part._labels+part._glyphs <= max_text)
         offset = len(self._rows)
         images = self._images + part._images
         check(images <= MAX_FRAME and offset+len(part._rows) <= MAX)
-        check(len(self._text)+len(part._text)-images <= 262144)
+        check(self._labels+part._labels <= 262144)
+        check(self._glyphs+part._glyphs <= MAX_GLYPHS)
+        self._glyphs += part._glyphs
         self._images = images
         self._peak = max(self._peak, self._depth+part._peak)
         self._boxes.extend((x, y, r, b, first+offset, last+offset, paint)

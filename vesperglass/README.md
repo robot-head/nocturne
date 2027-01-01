@@ -103,3 +103,19 @@ Vello process validates the record again before drawing. Images share
 a 4 MiB plus 16 byte limit per scene, separate from the 256 KiB text
 budget. A clipped image still consumes its bytes, so the following
 label or image starts at the same offset on both sides.
+
+### Positioned glyphs
+
+The trusted frame host can pass shaped glyphs from the display's three
+fixed faces to Vello. NVG1 operations 15 through 17 select the face. The
+row carries the Q8 origin, baseline and em size, a zero word, a glyph
+count and three zero words. Each glyph consumes a little-endian u32 ID
+and two signed Q8 pixel offsets from the origin and baseline. Positive Y
+points down. No font tables or shaping programs travel in this stream.
+
+The encoder and display process bound a run to 16,384 glyphs and a
+frame to 65,536. Vello checks every ID against the selected face before
+submitting a frame. Layers charge one unit per glyph against their local
+text allowance. Image, label and glyph data retain submission order.
+The separate guest display protocol still admits only its existing
+subset of commands.

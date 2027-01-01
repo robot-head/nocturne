@@ -52,6 +52,9 @@ fn text(scene: &mut Scene, font: &FontData, label: &str, rgb: Color, p: &[f64; 8
     Ok(())
 }
 
+const POSITION: usize = 12;
+const GLYPHS: usize = 65536;
+const PAYLOAD: usize = LABELS + IMAGES + GLYPHS * POSITION;
 const LABELS: usize = 256 * 1024;
 const IMAGES: usize = 4 * 1024 * 1024 + 16;
 
@@ -82,8 +85,30 @@ fn image(packet: &[u8]) -> Result<ImageData> {
     })
 }
 
+fn positioned(data: &[u8], glyph_count: u32) -> Result<Vec<Glyph>> {
+    if data.is_empty() || data.len() % POSITION != 0 || data.len() > 16384 * POSITION {
+        return Err("invalid glyph run length".into());
+    }
+    data.chunks_exact(POSITION)
+        .map(|row| {
+            let id = word(row, 0);
+            let x = word(row, 4) as i32;
+            let y = word(row, 8) as i32;
+            if id >= glyph_count || x.unsigned_abs() > 32768 * 256 || y.unsigned_abs() > 32768 * 256
+            {
+                return Err("out of bounds glyph".into());
+            }
+            Ok(Glyph {
+                id,
+                x: x as f32 / 256.0,
+                y: y as f32 / 256.0,
+            })
+        })
+        .collect()
+}
+
 fn decode(commands: &[u8], strings: &[u8], fonts: &[FontData]) -> Result<Scene> {
-    if commands.len() % 40 != 0 || commands.len() / 40 > 16384 || strings.len() > LABELS + IMAGES {
+    if commands.len() % 40 != 0 || commands.len() / 40 > 16384 || strings.len() > PAYLOAD {
         return Err("invalid payload sizes".into());
     }
     let mut scene = Scene::new();
@@ -91,6 +116,7 @@ fn decode(commands: &[u8], strings: &[u8], fonts: &[FontData]) -> Result<Scene> 
     let mut depth = 0;
     let mut start = 0usize;
     let mut images = 0usize;
+    let mut glyphs = 0usize;
     for row in commands.chunks_exact(40) {
         let op = word(row, 0);
         let paint = rgba(word(row, 4));
@@ -133,7 +159,7 @@ fn decode(commands: &[u8], strings: &[u8], fonts: &[FontData]) -> Result<Scene> 
             11..=13 if idle && p[3].abs() <= 64.0 => {
                 let font = fonts.get((op - 11) as usize).ok_or("unbound font")?;
                 let end = start + word(row, 24) as usize;
-                if end - images > LABELS {
+                if end - images - glyphs * POSITION > LABELS {
                     return Err("label budget exceeded".into());
                 }
                 let s = strings.get(start..end).ok_or("truncated label")?;
@@ -158,6 +184,32 @@ fn decode(commands: &[u8], strings: &[u8], fonts: &[FontData]) -> Result<Scene> 
                 scene.draw_image(&frame, transform);
                 start = end;
                 images += size;
+            }
+            15..=17
+                if idle
+                    && (1.0..=256.0).contains(&p[2])
+                    && word(row, 20) == 0
+                    && row[28..].iter().all(|&v| v == 0) =>
+            {
+                let count = word(row, 24) as usize;
+                if !(1..=16384).contains(&count) || count > GLYPHS - glyphs {
+                    return Err("glyph budget exceeded".into());
+                }
+                let end = start + count * POSITION;
+                let bytes = strings.get(start..end).ok_or("truncated glyphs")?;
+                let font = fonts.get((op - 15) as usize).ok_or("unbound font")?;
+                let face = FontRef::from_index(font.data.as_ref(), font.index)?;
+                let em = p[2] as f32;
+                let metrics = face.glyph_metrics(Size::new(em), LocationRef::default());
+                let run = positioned(bytes, metrics.glyph_count())?;
+                scene
+                    .draw_glyphs(font)
+                    .font_size(em)
+                    .transform(Affine::translate(point(0)))
+                    .brush(paint)
+                    .draw(Fill::NonZero, run.into_iter());
+                start = end;
+                glyphs += count;
             }
             _ => return Err("invalid drawing record".into()),
         }
@@ -293,7 +345,7 @@ fn main() -> Result<()> {
             || !(1..=4096).contains(&width)
             || !(1..=4096).contains(&height)
             || count > 16384
-            || bytes as usize > LABELS + IMAGES
+            || bytes as usize > PAYLOAD
         {
             return Err("invalid frame header".into());
         }
@@ -394,12 +446,30 @@ mod tests {
     }
 
     #[test]
+    fn positioned_bounds() {
+        let mut sample = [0u8; POSITION];
+        sample[0] = 3;
+        sample[4..8].copy_from_slice(&(-256_i32).to_le_bytes());
+        sample[8..].copy_from_slice(&320_i32.to_le_bytes());
+        let g = positioned(&sample, 4).unwrap()[0];
+        assert_eq!((g.id, g.x, g.y), (3, -1.0, 1.25));
+        assert!(positioned(&sample, 3).is_err());
+        assert!(positioned(&sample[..11], 4).is_err());
+        assert!(positioned(&[], 4).is_err());
+        assert!(positioned(&sample.repeat(16385), 4).is_err());
+        for delta in [i32::MIN, 32768 * 256 + 1, -32768 * 256 - 1] {
+            sample[4..8].copy_from_slice(&delta.to_le_bytes());
+            assert!(positioned(&sample, 4).is_err());
+        }
+    }
+
+    #[test]
     fn no_ambient_state() {
         assert!(decode(&[], &[], &[]).is_ok());
         assert!(decode(&[], b"unexpected", &[]).is_err());
         assert!(decode(&[0; 39], &[], &[]).is_err());
         let mut row = [0; 10];
-        for op in [0, 11, 12, 13, 14, u32::MAX] {
+        for op in [0, 11, 12, 13, 14, 15, 16, 17, u32::MAX] {
             row[0] = op;
             assert!(decode(&encode(&[row]), &[], &[]).is_err());
         }
