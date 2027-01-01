@@ -132,3 +132,10 @@ the second updates changed cells and dirty bits. The host owns the table
 per document, reusing it while its length is unchanged. A new DOM generation
 invalidates every older handle. The no-allocation checks cover those Vesper
 operations. Constructing and recording the host frame still allocates.
+
+The [page adapter](../scripts/lumen_flow.py) flows text against the same
+Open Sans and DejaVu Sans Mono advances as the Vello driver. It composes
+blocks, wrapped inline runs, links, preformatted text and frame
+placeholders. Visible text, backgrounds and underlines enter VesperGlass's
+bounded display list directly. Text shaping is limited to individual glyph
+advances. The renderer has no bidi or complex-script shaping engine yet.
