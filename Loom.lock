@@ -1246,7 +1246,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.21387e0d0ed09968e1e6e06d0c5a15d604a086324e0f0a01478fc5684d5a2ab6",
+          "version": "0.1.0+blake3.dfe7d33d99951dc49c307dd2514ff7a0a10c0dfdf39deb648100cd85f37b8af4",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3985,7 +3985,10 @@
             "Isa",
             "Pulse"
           ],
-          "forbid_unsafe_ffi": false
+          "forbid_unsafe_ffi": false,
+          "objects": [
+            "c/confinement.c"
+          ]
         },
         "features": {},
         "dependencies": {

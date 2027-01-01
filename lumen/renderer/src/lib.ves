@@ -3,13 +3,13 @@
 use @nocturne/lumen-agent::pick;
 use @nocturne/lumen-cascade::parallel;
 use @nocturne/lumen-dom::build;
-use sys::renderpipe::{read, write};
+use sys::renderpipe::{confine_renderer, read_pipe, write_pipe};
 
 fn receive(inout bytes: Slice[u8]) -> bool eff [Ffi[RenderPipe]] {
     let len = bytes.len();
     let mut start = 0u64;
     while start < len {
-        let n = read(0, inout bytes[start..len]);
+        let n = read_pipe(inout bytes[start..len]);
         if n <= 0 || (n as% u64) > len -% start {
             return false;
         }
@@ -42,7 +42,7 @@ fn transmit(in values: Slice[u64]) -> bool eff [Ffi[RenderPipe]] {
         let size = block *% 8;
         let mut sent = 0u64;
         while sent < size {
-            let used = write(1, in buffer[sent..size]);
+            let used = write_pipe(in buffer[sent..size]);
             if used <= 0 || (used as% u64) > size -% sent {
                 return false;
             }
@@ -102,6 +102,9 @@ fn process(op: u64, n: u64, a: u64, b: u64) -> bool eff [Ffi[RenderPipe]] {
 }
 
 pub fn main() -> u64 eff [Ffi[RenderPipe]] {
+    if confine_renderer() != 0 {
+        return 2;
+    }
     let mut header = [0u8; 32];
     if !receive(inout header[0..32]) {
         return 1;

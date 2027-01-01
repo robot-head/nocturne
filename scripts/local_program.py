@@ -25,6 +25,14 @@ def sources(package):
         yield manifest
         yield from sorted((path/"src").rglob("*.ves"))
         yield from assets(path)
+        # Native package objects are compiled by the Vesper driver. Include
+        # the selected source and its private headers in the worker identity.
+        objects = doc.get("package", {}).get("objects", ())
+        if objects:
+            for template in objects:
+                source = template.replace("@OS@", platform.system().lower())
+                yield path/source
+            yield from sorted(path.rglob("*.h"))
         # Stage 2 resolves [embed] relative to this manifest. Some compiler
         # preludes live in a sibling package outside its src directory.
         for embedded in doc.get("embed", {}).values():

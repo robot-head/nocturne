@@ -86,8 +86,26 @@ budget counts the wire representation, not Python memory usage. A new
 [worker](renderer/) runs each index pass with pipes for input and output,
 a closed descriptor table beyond standard streams and an empty environment.
 Only that wrapper has the pipe FFI grant. The [DOM package](dom/) has
-neither heap growth nor filesystem or network imports. Host process
-separation here does not provide a kernel-enforced syscall sandbox.
+neither heap growth nor filesystem or network imports.
+
+Before reading the first byte, the Linux worker installs its
+[seccomp filter](renderer/c/confinement.c) on every thread and sets
+`no_new_privs`. It permits reads on descriptor zero, writes on descriptor
+one, private anonymous memory, non-executable permission changes and
+the operations glibc needs to create and join Pulse threads. Opening a
+path or socket, running another program or writing to another descriptor
+terminates the worker. The filter admits little-endian x86-64, AArch64
+and RV64 Linux syscall ABIs. An unsupported host or failed installation
+refuses the request.
+
+The address-space limit is 512 MiB, CPU time is eight seconds and the
+parent enforces a ten-second wall limit. Input and output lengths are
+derived from the particular operation before launching the worker.
+[Confinement tests](../scripts/test_confinement.py) cover the allowed
+pipe, forbidden descriptors, new threads, the memory limit, oversized
+and missing output, and cancellation. These limits apply to the DOM
+index, parallel style and link-choice worker. The host supervisor,
+network broker and compositor are separate trust boundaries.
 
 The core [HTML tokenizer](html/) accepts balanced UTF-8 markup, quoted and
 unquoted attributes, void elements, comments, a doctype, raw style/script

@@ -35,6 +35,24 @@ class Catalog(unittest.TestCase):
         create(self.base, ["Alloc"])
         create(self.consumer, ["Alloc"], "base")
 
+    def test_native_object(self):
+        source = self.base/"adapter.c"
+        source.write_text("int adapter(void) { return 1; }")
+        manifest = self.base/"Loom.toml"
+        before = manifest.read_text()
+        native = 'objects = ["adapter.c"]\n'
+        manifest.write_text(before+native)
+        with self.assertRaisesRegex(ValueError, "ungranted native source"):
+            Workspace(self.root)
+        grant = before.replace('capability_ceiling = ["Alloc"]', 'capability_ceiling = ["Ffi[Test]"]')
+        manifest.write_text(grant+native)
+        old = Workspace(self.root).inventory()
+        source.write_text("int adapter(void) { return 2; }")
+        self.assertNotEqual(old, Workspace(self.root).inventory())
+        manifest.write_text(grant+native.replace("adapter.c", "../base/adapter.c"))
+        with self.assertRaisesRegex(ValueError, "invalid native source"):
+            Workspace(self.root)
+
     def test_path_and_name(self):
         path = self.consumer/"Loom.toml"
         original = path.read_text()

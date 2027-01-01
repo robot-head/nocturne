@@ -1,6 +1,7 @@
 sys module renderpipe capability RenderPipe;
 
-link system "c";
+link static "nocturne_render";
 
-fn read(fd: i32, @len_elems(size) inout data: *mut [u8], size: usize) -> i64;
-fn write(fd: i32, @len_elems(size) in data: *const [u8], size: usize) -> i64;
+fn confine_renderer() -> i32;
+fn read_pipe(@len_elems(size) inout data: *mut [u8], size: usize) -> i64;
+fn write_pipe(@len_elems(size) in data: *const [u8], size: usize) -> i64;

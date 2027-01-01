@@ -9,6 +9,19 @@ from local_library import _compiler_digest, _identity, assets
 
 
 class Cache(unittest.TestCase):
+    def test_native_inputs(self):
+        from local_program import sources
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"c").mkdir()
+            manifest = root/"Loom.toml"
+            manifest.write_text('[package]\nobjects = ["c/entry.c"]')
+            c = root/"c/entry.c"
+            header = root/"c/guard.h"
+            c.write_text('#include "guard.h"')
+            header.write_text('#define GUARD 42')
+            self.assertEqual(list(sources(root)), [manifest, c, header])
+
     def test_transitive_assets(self):
         from local_program import sources
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,10 +1,13 @@
 """Immutable DOM generations and one-shot Vesper render processes."""
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
+import os
 import re
+import selectors
 from struct import Struct
 import subprocess
 import threading
+from time import monotonic
 
 import local_program
 
@@ -25,14 +28,73 @@ def worker():
     return local_program.build("lumen/renderer")
 
 
+def _exchange(packet, length):
+    # Keep the wall limit independent of the worker's CPU limit. Duplex
+    # polling also bounds a reply that starts before the input is consumed.
+    path = worker()
+    with subprocess.Popen([path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, close_fds=True, cwd="/",
+                          env={}, bufsize=0, start_new_session=True) as proc:
+        try:
+            until = monotonic()+10
+            reply = bytearray()
+            remaining = memoryview(packet)
+            with selectors.DefaultSelector() as poll:
+                for stream, event in ((proc.stdin, selectors.EVENT_WRITE),
+                                      (proc.stdout, selectors.EVENT_READ)):
+                    os.set_blocking(stream.fileno(), False)
+                    poll.register(stream, event)
+                while poll.get_map():
+                    delay = until-monotonic()
+                    if delay <= 0:
+                        raise Invalid()
+                    for key, _ in poll.select(delay):
+                        try:
+                            if key.fileobj is proc.stdin:
+                                n = os.write(key.fd, remaining[:65536])
+                                if n <= 0:
+                                    raise Invalid()
+                                remaining = remaining[n:]
+                                if not remaining:
+                                    poll.unregister(proc.stdin)
+                                    proc.stdin.close()
+                            else:
+                                block = os.read(key.fd, min(65536, length+1-len(reply)))
+                                if not block:
+                                    poll.unregister(proc.stdout)
+                                    if len(reply) != length or remaining:
+                                        raise Invalid()
+                                reply.extend(block)
+                                if len(reply) > length:
+                                    raise Invalid()
+                        except BlockingIOError:
+                            continue
+            if proc.wait(timeout=max(0, until-monotonic())):
+                raise Invalid()
+            return bytes(reply)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise Invalid() from exc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def render(op, n, a, b, rows, length):
-    if not 1 <= n <= MAX_NODES or any(type(i) is not int or not 0 < i < 1 << 64 for i in (a, b)):
+    if (any(type(i) is not int or not 0 < i < 1 << 64 for i in (op, n, a, b, length))
+            or n > MAX_NODES or type(rows) not in (bytes, bytearray)):
         raise Invalid()
-    result = subprocess.run([worker()], input=HEADER.pack(op, n, a, b)+rows, capture_output=True,
-                            close_fds=True, env={}, timeout=10)
-    if result.returncode or len(result.stdout) != length:
+    if op == 1:
+        size, expect = n*ROW.size, n*LINKS.size
+    elif op == 2 and a <= 256 and b == 1:
+        tiles = (n+15)//16
+        size, expect = (tiles*160 + a*4)*8, tiles*a*8
+    elif op == 3:
+        size, expect = n*8, 8
+    else:
         raise Invalid()
-    return result.stdout
+    if len(rows) != size or length != expect:
+        raise Invalid()
+    return _exchange(HEADER.pack(op, n, a, b)+rows, expect)
 
 
 @dataclass(frozen=True)

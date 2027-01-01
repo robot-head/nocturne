@@ -46,7 +46,10 @@ Use `--write` without a baseline to create a new permission baseline.
   Loom and Anvil manifests, package data and embeds, foreign declarations,
   C, assembly, linker scripts, WAT, native archives, objects, checked-in
   packages, boot ABI snapshots, the Vesper revision, and reachable Vesper
-  package manifests and source inputs. The local build directory and Git
+  package manifests and source inputs. A local package that declares
+  `objects` needs a foreign grant and package-local native inputs. The
+  executable cache also fingerprints those inputs and private headers.
+  The local build directory and Git
   metadata are excluded. Path dependencies must resolve to the declared
   package in this workspace or in the pinned Vesper tree.
 * The release version in `Loom.lock` includes the digest of that exact

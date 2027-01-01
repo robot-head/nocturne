@@ -123,9 +123,10 @@
 {"blake3":"298b7ad45879b531424656a7f1ea76b88c986006948d82bfaee5fb86b17d5435","path":"nocturne/lumen/origin/src/lib.ves"}
 {"blake3":"21bb77ce53b12248a4725b02100c5c5a15210bc42b9bcc5ef3b3abbbdc56ff17","ceiling":[],"package":"@nocturne/lumen-reflow","path":"nocturne/lumen/reflow/Loom.toml"}
 {"blake3":"568ed7bdb02d2828c07061bec2ec0cf95c312c05ee6eb808157e41ed3e62c119","path":"nocturne/lumen/reflow/src/lib.ves"}
-{"blake3":"885c912c61c6aa798bf16635132a63a099f9bbefa72f5f72f6105bf5eece1eb3","ceiling":["Alloc","DetFloat","Ffi[RenderPipe]","Isa","Pulse"],"package":"@nocturne/lumen-renderer","path":"nocturne/lumen/renderer/Loom.toml"}
-{"blake3":"dc25e59857d4cdc8a6394ec64d22521c9f5b72ee707e408b619783b1345cf66b","path":"nocturne/lumen/renderer/src/lib.ves"}
-{"blake3":"39a4703c18fa20232e458a54c817139f8853a1273f6352125b804a24a5738799","path":"nocturne/lumen/renderer/src/renderpipe.vsys"}
+{"blake3":"6e1da6fc54658d18f824bb14df87a448f3dcd833b5bc4bb6df2687ffd74353ef","ceiling":["Alloc","DetFloat","Ffi[RenderPipe]","Isa","Pulse"],"package":"@nocturne/lumen-renderer","path":"nocturne/lumen/renderer/Loom.toml"}
+{"blake3":"2fdb83e8c92792b9cf002e2b72967d9fac1a9421ac927d2b7c879805678c615e","path":"nocturne/lumen/renderer/c/confinement.c"}
+{"blake3":"86d974bd91147a67fcfea6f90524cbbb87527d5cb0b0cc6548ca2e2c12e795a5","path":"nocturne/lumen/renderer/src/lib.ves"}
+{"blake3":"40c6ae0e4fecbb72d40aa42930e63b4e63529bea155c5a8c3ae5e87cca1e5d53","path":"nocturne/lumen/renderer/src/renderpipe.vsys"}
 {"blake3":"5c0c594f0f8ee82da612565715ff14eda633c4aa6b0ba3e1f6e0488a5fdf2eb2","ceiling":[],"package":"@nocturne/lumen-sandbox","path":"nocturne/lumen/sandbox/Loom.toml"}
 {"blake3":"2374a9d820fc1fd1de46e2b14c40c8f312b130070c9839c4b195e7ee3d0ff8c7","path":"nocturne/lumen/sandbox/src/lib.ves"}
 {"blake3":"cbb55b4ff6a0f013ec0ca118d974f6538c71fe6d6dc950b3621f061e09422cef","ceiling":[],"package":"@nocturne/lumen-servo","path":"nocturne/lumen/servo/Loom.toml"}
@@ -311,6 +312,7 @@
 {"blake3":"c287f850a1978094a661bf39bc9b48ddbea9aa6121ba5e8ca7ac1893cee87ca3","path":"nocturne/tests/columns/src/lib.ves"}
 {"blake3":"4e8e1ebedf09cd18ea4adeb55a540d97cf013d8766e91e95323ada42cee98ad9","ceiling":[],"package":"@nocturne/conduit-check","path":"nocturne/tests/conduit/Loom.toml"}
 {"blake3":"3d1aa89528a67473b5b8795b4889d9ff68c3ecb6aec07b6a587984cd200e3a0e","path":"nocturne/tests/conduit/src/lib.ves"}
+{"blake3":"c8733a40fd1e02e642bbb8a7690978a6de6d2f897802b3d89f7afd629954f562","path":"nocturne/tests/confinement/worker.c"}
 {"blake3":"68e1c579dc88674b85044c6a9feb2c6c8fa90a0088d90ca440a690c4f3a42433","ceiling":[],"package":"@nocturne/content-check","path":"nocturne/tests/content-equality/Loom.toml"}
 {"blake3":"3673e70e8e02c7bd599afacd2e9eb2f8f6eb1d3a03ed99ad6123fc80403710e1","path":"nocturne/tests/content-equality/src/lib.ves"}
 {"blake3":"fe6e724e08a77f649933973ed438a5d572e7dcb58203cd3e3067feb97f0e4b30","ceiling":["Alloc","Fail"],"package":"@nocturne/control-check","path":"nocturne/tests/control/Loom.toml"}

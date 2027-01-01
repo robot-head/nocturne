@@ -124,6 +124,17 @@ class Workspace:
                 check(not source.is_symlink(), f"linked input {source}")
                 if source.is_file() and (sub == "data" or source.suffix in PINNED):
                     self.files.add(source)
+        objects = data["package"].get("objects", [])
+        if objects and not ext:
+            check(isinstance(objects, list) and has_ffi(item.ceiling),
+                  f"ungranted native source in {name}")
+            for value in objects:
+                source = folder/value
+                check(not Path(value).is_absolute() and source.resolve(strict=True) == source
+                      and source.is_relative_to(folder) and source.is_file()
+                      and source.suffix in (".c", ".S", ".o", ".a"),
+                      f"invalid native source in {name}")
+                self.files.add(source)
         for value in data.get("embed", {}).values():
             source = (folder/value).resolve(strict=True)
             check(source.is_relative_to(self.vendor/"packages" if ext else folder),

@@ -24,6 +24,7 @@ check_package lumen/agent
 replay_package tests/agent
 reject tests/drop-taint E0401
 check_package lumen/renderer
+python3 scripts/test_confinement.py
 python3 scripts/test_lumen_dom.py
 check_package lumen/html
 replay_package tests/html

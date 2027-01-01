@@ -3,6 +3,7 @@ name = "@nocturne/lumen-renderer"
 version = "0.1.0"
 edition = "2026"
 capability_ceiling = ["Ffi[RenderPipe]", "Alloc", "Pulse", "Isa", "DetFloat"]
+objects = ["c/confinement.c"]
 
 [vsys.renderpipe]
 path = "src/renderpipe.vsys"
