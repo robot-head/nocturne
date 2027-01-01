@@ -265,3 +265,24 @@ def failure_session(work, loader, harts, command, retired):
             require(fs.generation == 2 and len(fs.list()) == 1 and fs.read("record") == b"example",
                     "damaged chain reappeared after reuse")
         print("riscv64 failed data, commit, checkpoint and retirement writes preserved prior roots")
+
+
+def portable(work, loader, harts, command):
+    """Create the two disk-specific kernels and a disposable example filesystem."""
+    from hashlib import sha256
+    from oxbow import Volume, format_volume
+    boards = [link_session(work, loader, harts, grant) for grant in ("volume-ro", "volume-rw")]
+    sample = work/"evening.oxbow"
+    format_volume(sample, blocks=64, volume=71)
+    with Volume(sample, background=False) as fs:
+        fs.write("greeting", b"evening star")
+        fs.write("splash", SPLASH.read_bytes())
+        fs.write("welcome", b"Nocturne 0.1.0\nTry 'oxbow load greeting', then 'prism vscan e'.\n")
+        fs.checkpoint()
+    launcher = work/"volume.py"
+    hashes = {path.name: sha256(path.read_bytes()).hexdigest() for path in boards}
+    require(command[-2] == "-kernel", "unexpected QEMU kernel argument")
+    launcher.write_text("#!/usr/bin/env python3\n"+(ROOT/"scripts/guest_disk.py").read_text()
+                        +f"\n\nif __name__ == '__main__':\n    raise SystemExit(standalone({command[:-1]!r}, {hashes!r}))\n")
+    launcher.chmod(0o755)
+    return [*boards, launcher, sample]

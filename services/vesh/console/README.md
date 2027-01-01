@@ -9,6 +9,7 @@ RV64. See the [RV64](../../../nucleus/rv64/) and
 bin/nocturne run riscv64 --harts 2
 bin/nocturne test aarch64
 bin/nocturne build x86_64 -o build/my-images
+bin/nocturne build --archive build/nocturne-qemu.zip
 (cd build/my-images/x86_64 && sha256sum -c SHA256SUMS)
 sh build/my-images/x86_64/boot.sh
 ```
@@ -72,6 +73,35 @@ rejected input,
 the [brand](../../../brand/) strokes, timer monotonicity and the state of
 the mapping. A live proof count requires an attestation service, so the
 serial card reports its absence.
+
+## Portable images
+
+`--archive FILE.zip` packages the selected boards under `nocturne/`.
+It checks the SHA-256 inventory and CRCs before replacing a prior ZIP.
+The boot transcript contains live timer values. Two archives from fresh
+boots can have different bytes even with identical executable images.
+
+On Linux, unzip the archive and run the following from its `nocturne/`
+directory. Only QEMU and Python 3 are needed to run the example.
+`boot.sh` still starts with no disk.
+
+```sh
+(cd riscv64 && sha256sum -c SHA256SUMS)
+python3 riscv64/volume.py riscv64/evening.oxbow
+```
+
+At the prompt use `oxbow get welcome`, `oxbow load greeting`,
+`prism vscan e` and `exit`. Make a copy before trying the write grant.
+
+```sh
+cp riscv64/evening.oxbow my.oxbow
+python3 riscv64/volume.py my.oxbow --write-volume
+```
+
+The launcher uses the corresponding `volume-ro.elf` or `volume-rw.elf`
+next to the script. It checks the board digest before opening the image.
+The distribution must come from a trusted source. A replacement script
+could supply its own expected digests.
 
 ## Reading an Oxbow volume on RV64
 

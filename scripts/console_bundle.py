@@ -1,0 +1,92 @@
+"""Package only the files exported by this build, including their checksums."""
+from hashlib import sha256
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+
+def guide(arches):
+    commands = "\n".join(f"  sh {name}/boot.sh" for name in arches)
+    sample = ""
+    if "riscv64" in arches:
+        sample = """
+A Linux host with Python 3 can also attach an Oxbow volume to RV64.
+Check the archive before starting. Copy the example before editing it.
+
+  python3 riscv64/volume.py riscv64/evening.oxbow
+
+Try 'oxbow get welcome', 'oxbow load greeting' and 'prism vscan e'.
+Use 'exit' before opening the image in another process. To save changes
+to your own copy, start a new session with the write grant.
+
+  cp riscv64/evening.oxbow my.oxbow
+  python3 riscv64/volume.py my.oxbow --write-volume
+
+Then try 'frame put dusk', 'oxbow save note' and 'oxbow checkpoint'.
+Reopen my.oxbow with the read-only launcher to check 'oxbow get note'.
+The write grant covers the entire image. Only use disposable data here.
+"""
+    return f"""Nocturne 0.1.0   Serial edition
+
+Install the QEMU system emulator for one of these architectures.
+Unzip the archive, open this directory in a terminal and choose one.
+
+{commands}
+
+The default launchers use 128 MiB RAM, a serial terminal and no network
+or disk. Type 'help' to see the serial subset of Vesh and Prism.
+Ctrl-C cancels a line and Ctrl-D at an empty prompt exits.
+
+  prism sysinfo
+  frame put "evening star"
+  prism vscan e
+  prism pulse-top
+  frame unmap
+  prism ps-cap
+  frame map
+  frame show
+  exit
+
+From inside each architecture directory, run 'sha256sum -c SHA256SUMS'
+to check for changed files. These checksums do not authenticate the
+publisher. session.txt records an actual boot. Tick counts vary.
+{sample}"""
+
+
+def _entry(archive, name, data, executable=False):
+    info = ZipInfo("nocturne/"+name)
+    info.create_system = 3
+    info.external_attr = (0o100755 if executable else 0o100644) << 16
+    archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+
+
+def pack(output, images):
+    """Fail before replacing a prior archive if any boot artifact changed."""
+    output = Path(output)
+    if output.suffix.lower() != ".zip" or not images:
+        raise ValueError("expected a .zip destination and at least one image")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as tmp:
+        target = Path(tmp)/"release.zip"
+        with ZipFile(target, "w") as archive:
+            _entry(archive, "README.txt", guide(images).encode())
+            for arch, files in images.items():
+                manifest = files[-1]
+                if manifest.name != "SHA256SUMS":
+                    raise ValueError("missing export manifest")
+                expected = []
+                for path in files[:-1]:
+                    data = path.read_bytes()
+                    expected.append(f"{sha256(data).hexdigest()}  {path.name}\n")
+                    _entry(archive, arch+"/"+path.name, data, path.name in ("volume.py", "boot.sh"))
+                contents = "".join(expected).encode()
+                if manifest.read_bytes() != contents:
+                    raise ValueError(f"{arch} images changed during packaging")
+                _entry(archive, arch+"/SHA256SUMS", contents)
+        with ZipFile(target, "r") as archive:
+            if archive.testzip() is not None:
+                raise ValueError("ZIP integrity check failed")
+        digest = sha256(target.read_bytes()).hexdigest()
+        os.replace(target, output)
+    return digest

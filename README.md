@@ -106,8 +106,9 @@ printf 'oxbow load greeting\nprism vscan e\n' | bin/nocturne run riscv64 --volum
 printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
 printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run riscv64 --volume build/evening.raw --write-volume
 bin/oxbow build/evening.raw get copy
-bin/nocturne build
+bin/nocturne build --archive build/nocturne-qemu.zip
 sh build/console/x86_64/boot.sh
+python3 build/console/riscv64/volume.py build/console/riscv64/evening.oxbow
 ```
 
 Only RV64 supports an Oxbow volume. The guest gets read-only access by

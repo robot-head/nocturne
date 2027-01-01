@@ -34,7 +34,9 @@ class Disk(unittest.TestCase):
 
     def test_explicit_permission(self):
         tool = Path(__file__).resolve().parents[1]/"bin/nocturne"
-        for args in (["run", "riscv64", "--write-volume"],
+        for args in (["run", "--archive", "unknown.zip"],
+                     ["build", "--archive", "not-a-zip"],
+                     ["run", "riscv64", "--write-volume"],
                      ["run", "--volume", self.path, "--write-v"],
                      ["run", "aarch64", "--volume", self.path, "--write-volume"],
                      ["run", "x86_64", "--volume", self.path],

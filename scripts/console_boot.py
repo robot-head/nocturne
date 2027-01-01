@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 
 from boot_abi import verify as verify_abi
 from capsule import ABI, TARGETS, capsule, pair
+from console_bundle import pack
 from guest_disk import attach
 from native import Library, compile_object
 import paired
@@ -191,7 +192,7 @@ def build(work, arch, harts, loader, *, disk=False):
     return image
 
 
-def export(work, folder, arch, image, harts, transcript):
+def export(work, folder, arch, image, harts, transcript, loader):
     folder.mkdir(exist_ok=True, parents=True)
     files = []
     for source in sorted({work/"board.elf", work/"user.elf", work/"worker.elf", image}):
@@ -203,6 +204,12 @@ def export(work, folder, arch, image, harts, transcript):
     # Keep the compiler host's QEMU overrides out of the published script.
     args = command(arch, image.name, harts)
     args[0] = "qemu-system-"+arch
+    if arch == "riscv64":
+        for path in volume_boot.portable(work, loader, harts, args):
+            files.append(folder/path.name)
+            shutil.copyfile(path, files[-1])
+            if path.name == "volume.py":
+                files[-1].chmod(0o755)
     launcher = folder/"boot.sh"
     script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
     if arch == "x86_64":
@@ -215,6 +222,7 @@ def export(work, folder, arch, image, harts, transcript):
     (folder/"SHA256SUMS").write_text("".join(
         f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in files))
     print(f"Boot image {folder/image.name}")
+    return [*files, folder/"SHA256SUMS"]
 
 
 def main():
@@ -223,10 +231,13 @@ def main():
     parser.add_argument("arch", choices=TARGETS, nargs="?")
     parser.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     parser.add_argument("-o", "--output", type=Path)
+    parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run on RV64")
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the RV64 shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.archive and (args.mode == "run" or args.archive.suffix.lower() != ".zip"):
+        parser.error("--archive requires build or test and a .zip path")
     if args.write_volume and args.volume is None:
         parser.error("--write-volume requires --volume")
     if args.volume is not None and (args.mode != "run" or args.arch not in (None, "riscv64")):
@@ -239,6 +250,7 @@ def main():
     with TemporaryDirectory() as tmp:
         base = Path(tmp)
         loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]})
+        images = {}
         for arch in targets:
             work = base/arch
             disk = ("volume-rw" if args.write_volume else "volume-ro") if args.volume is not None else False
@@ -260,9 +272,11 @@ def main():
                     volume_boot.write_session(work, loader, args.harts, boot)
                     volume_boot.failure_session(work, loader, args.harts, command, RETIRED)
             transcript = session_test(arch, image, args.harts)
-            if args.mode == "build" or args.output:
-                export(work, (args.output or ROOT/"build/console")/arch, arch,
-                       image, args.harts, transcript)
+            if args.mode == "build" or args.output or args.archive:
+                folder = (args.output or ROOT/"build/console")/arch
+                images[arch] = export(work, folder, arch, image, args.harts, transcript, loader)
+        if args.archive:
+            print(f"{pack(args.archive, images)}  {args.archive}")
 
 
 if __name__ == "__main__":
