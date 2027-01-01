@@ -1,0 +1,5 @@
+use @nocturne/lumen-agent::observe;
+
+pub fn link(owner: u64, ordinal: u64) -> u64 eff [] {
+    observe(owner, ordinal)
+}

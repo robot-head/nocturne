@@ -1,7 +1,8 @@
 // One immutable snapshot per invocation. Only standard input and the
 // response pipe are used, and the worker retains no state across pages.
-use @nocturne/lumen-dom::build;
+use @nocturne/lumen-agent::pick;
 use @nocturne/lumen-cascade::parallel;
+use @nocturne/lumen-dom::build;
 use sys::renderpipe::{read, write};
 
 fn receive(inout bytes: Slice[u8]) -> bool eff [Ffi[RenderPipe]] {
@@ -53,14 +54,19 @@ fn transmit(in values: Slice[u64]) -> bool eff [Ffi[RenderPipe]] {
 }
 
 fn process(op: u64, n: u64, a: u64, b: u64) -> bool eff [Ffi[RenderPipe]] {
-    if n == 0 || n > 16384 || (op != 1 && op != 2) || (op == 2 && (a == 0 || a > 256 || b != 1)) {
+    if n == 0 || n > 16384 || (op < 1 || op > 3) || (op == 2 && (a == 0 || a > 256 || b != 1)) {
         return false;
     }
     let mut buffer = [0u8; 4096];
     let tiles = (n +% 15) >> 4;
     let extent = tiles *% 160;
-    let length = if op == 1 { n *% 4 } else { extent +% a *% 4 };
-    let count = if op == 1 { n *% 5 } else { tiles *% a };
+    let length = if op == 1 {
+        n *% 4
+    } else if op == 3 {
+        n
+    } else {
+        extent +% a *% 4
+    };
     let mut rows = ChunkSeq::with_capacity[u64](length);
     let mut remaining = length;
     while remaining > 0 {
@@ -74,6 +80,11 @@ fn process(op: u64, n: u64, a: u64, b: u64) -> bool eff [Ffi[RenderPipe]] {
         }
         remaining = remaining -% block;
     }
+    if op == 3 {
+        let answer = [pick(a, b, in rows.as_slice())];
+        return transmit(in answer[0..1]);
+    }
+    let count = if op == 1 { n *% 5 } else { tiles *% a };
     let mut result = ChunkSeq::with_capacity[u64](count);
     for _ in 0..count {
         result.push(0);

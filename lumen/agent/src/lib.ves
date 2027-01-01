@@ -1,0 +1,30 @@
+// §11.4 A link is untrusted data. No network effect or capability is
+// available in this handler. The caller must still obtain a broker grant.
+pub linear effect UntrustedDomRead {
+    fn anchor(surface: u64, ordinal: u64) -> u64;
+}
+
+pub fn observe(surface: u64, ordinal: u64) -> u64 eff [UntrustedDomRead] {
+    if surface == 0 || ordinal == 0 {
+        return 0;
+    }
+    UntrustedDomRead::anchor(surface, ordinal)
+}
+
+pub fn pick(surface: u64, ordinal: u64, in links: Slice[u64]) -> u64 {
+    handle UntrustedDomRead in {
+        observe(surface, ordinal)
+    } with {
+        return result => result,
+        anchor(source, number, resume) => {
+            let slot = links.try_get(number -% 1).unwrap_or(0);
+            resume(
+                if source == surface && slot <= 16384 {
+                    slot
+                } else {
+                    0
+                }
+            )
+        },
+    }
+}

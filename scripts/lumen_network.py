@@ -175,5 +175,7 @@ def bind(args, *, trusted_path=None):
         rules.append(Rule.exact(parse_url(url).origin, url, credential=True))
     for pair in grants("allow_frame"):
         rules.append(Rule.exact(*pair, operation=FRAME))
+    for pair in grants("allow_action"):
+        rules.append(Rule.exact(*pair, operation=NAVIGATE))
     policy = Authority(grants("net_origin"), grants("local_origin"), rules, trusted_path=trusted_path)
     return Broker(policy, h3=grants("http3"))

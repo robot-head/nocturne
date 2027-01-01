@@ -186,3 +186,28 @@ actual scanout receipt and the Vesper seat consumes a linear intent before
 the broker verifies and consumes the action. This protects the hosted
 input path under the trusted SDL window, display server and Linux host.
 A link cannot add an origin grant.
+
+## Headless reading
+
+~~~sh
+bin/lumen --json
+bin/lumen --follow 1 --follow 2
+bin/lumen --image example.img --cwd project oxbow:notes.html
+bin/lumen --net-origin https://example.org https://example.org/
+~~~
+
+Every visit starts with an explicit address and zero or more link numbers.
+The numbers in the JSON result enumerate the rendered top document in
+layout order, starting at 1. Text, link labels and titles are untrusted.
+The reader never treats them as commands. It takes a private read-only
+Oxbow snapshot when given a directory and discards the layer on success
+or failure. It has no credential option. Network traffic to a granted
+origin is real and cannot be undone.
+
+The Vesper worker handles `UntrustedDomRead` to select a slot in the
+current page. Only the broker can authorize a subsequent request. Use
+`--allow-action SOURCE_ORIGIN DESTINATION_URL` to allow a specific
+cross-origin link between two granted origins. The destination includes
+the entire query. This permission is separate from `--allow-frame`.
+There is no confirmation fallback in headless mode. Limit each run to 32
+navigation steps. The reader does not return child documents or link URLs.

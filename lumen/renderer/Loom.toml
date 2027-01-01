@@ -11,3 +11,4 @@ path = "src/renderpipe.vsys"
 "@nocturne/lumen-dom" = { version = "^0.1", path = "../dom" }
 
 "@nocturne/lumen-cascade" = { version = "^0.1", path = "../cascade" }
+"@nocturne/lumen-agent" = { version = "^0.1", path = "../agent" }

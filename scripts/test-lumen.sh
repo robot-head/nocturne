@@ -20,6 +20,9 @@ replay_package tests/dom
 reject tests/dom-escape E0792
 reject tests/dom-socket E0700
 reject tests/dom-files E0700
+check_package lumen/agent
+replay_package tests/agent
+reject tests/drop-taint E0401
 check_package lumen/renderer
 python3 scripts/test_lumen_dom.py
 check_package lumen/html
@@ -42,3 +45,4 @@ execute_package tests/reflow
 python3 scripts/test_lumen_reflow.py
 python3 scripts/test_lumen_flow.py
 python3 scripts/test_lumen_frames.py
+python3 scripts/test_lumen_agent.py

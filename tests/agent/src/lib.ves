@@ -1,0 +1,24 @@
+use @nocturne/lumen-agent::pick;
+
+pub fn main() -> u64 {
+    let links = [9u64, 16384, 1, 0, 16385];
+    if pick(9, 1, in links[0..5]) != 9
+        || pick(7, 2, in links[0..5]) != 16384
+        || pick(1, 3, in links[0..5]) != 1
+    {
+        return 1;
+    }
+    if pick(0, 2, in links[0..5]) != 0
+        || pick(1, 0, in links[0..5]) != 0
+        || pick(1, 4, in links[0..5]) != 0
+    {
+        return 2;
+    }
+    if pick(1, 5, in links[0..5]) != 0
+        || pick(8, 6, in links[0..5]) != 0
+        || pick(2, u64::MAX, in links[0..5]) != 0
+    {
+        return 3;
+    }
+    42
+}
