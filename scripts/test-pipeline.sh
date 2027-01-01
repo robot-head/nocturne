@@ -9,3 +9,4 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package services/pipeline
 replay_package tests/pipeline
 python3 scripts/test_plan.py
+python3 scripts/test_stream.py
