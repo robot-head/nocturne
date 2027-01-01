@@ -1,12 +1,11 @@
 """Translate checked UTF-8 token ranges into a strict DOM snapshot."""
 from dataclasses import replace
-from functools import lru_cache
 from html import unescape
 from struct import Struct
 
-import local_library
-from lumen_dom import Document, Invalid, MAX_NODES, Row
+from lumen_dom import Document, HEADER, Invalid, MAX_NODES, Row, _exchange
 
+COUNT = Struct("<Q")
 EVENT = Struct("<5Q")
 LIMIT = 65536
 MAX_INPUT = 4 << 20
@@ -14,32 +13,52 @@ OPEN, CLOSE, SINGLE, ATTRIBUTE, TEXT, RAW = range(1, 7)
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 
 
-@lru_cache(maxsize=1)
-def tokenizer():
-    return local_library.load("lumen/html", "html", {"tokenize": ("bytes", "word_buffer")})
-
-
-def tokens(data):
+def _event_ranges(data):
     if type(data) is not bytes or len(data) > MAX_INPUT or b"\0" in data:
         raise Invalid()
+    if not data:
+        return
     try:
         data.decode()
     except UnicodeError:
         raise Invalid() from None
-    events = bytearray(min(LIMIT, len(data)+1)*EVENT.size)
-    n = tokenizer().call("tokenize", data, events)
-    if n < 1 or (n-1)*EVENT.size > len(events):
+    capacity = min(LIMIT, len(data)+1)
+    packet = HEADER.pack(4, len(data), capacity, 1)+data
+    reply = _exchange(packet, COUNT.size+capacity*EVENT.size, variable=True)
+    if len(reply) < COUNT.size:
         raise Invalid()
-    for op, a, b, c, d in EVENT.iter_unpack(memoryview(events)[:(n-1)*EVENT.size]):
-        if not 0 <= a <= b <= len(data) or not 0 <= c <= d <= len(data):
+    count, = COUNT.unpack_from(reply)
+    if count > capacity or len(reply) != COUNT.size+count*EVENT.size:
+        raise Invalid()
+    # Treat the response as untrusted. Each input byte can belong to at
+    # most one range, even on a worker returning many large text events.
+    end = 0
+    for op, a, b, c, d in EVENT.iter_unpack(memoryview(reply)[COUNT.size:]):
+        if not OPEN <= op <= RAW or not end <= a <= b <= len(data):
             raise Invalid()
-        if op in (TEXT, RAW):
-            value = data[a:b].decode()
-            yield op, "", unescape(value) if op == TEXT else value
-        elif op in (OPEN, CLOSE, SINGLE, ATTRIBUTE):
-            yield op, data[a:b].decode("ascii").lower(), unescape(data[c:d].decode())
+        if op not in (TEXT, RAW) and not 1 <= b-a <= 128:
+            raise Invalid()
+        if op == ATTRIBUTE:
+            if not b <= c <= d <= len(data):
+                raise Invalid()
+            end = d
         else:
-            raise Invalid()
+            if c or d:
+                raise Invalid()
+            end = b
+        yield op, a, b, c, d
+
+
+def tokens(data):
+    try:
+        for op, a, b, c, d in _event_ranges(data):
+            if op in (TEXT, RAW):
+                value = data[a:b].decode()
+                yield op, "", unescape(value) if op == TEXT else value
+            else:
+                yield op, data[a:b].decode("ascii").lower(), unescape(data[c:d].decode())
+    except UnicodeError:
+        raise Invalid() from None
 
 
 PARAGRAPH_END = frozenset(("address article aside blockquote details div dl fieldset figcaption "

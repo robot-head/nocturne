@@ -103,17 +103,18 @@ parent enforces a ten-second wall limit. Input and output lengths are
 derived from the particular operation before launching the worker.
 [Confinement tests](../scripts/test_confinement.py) cover the allowed
 pipe, forbidden descriptors, new threads, the memory limit, oversized
-and missing output, and cancellation. These limits apply to the DOM
-index, parallel style and link-choice worker. The host supervisor,
+and missing output, and cancellation. These limits apply to HTML
+tokenization, DOM indexing, selector matching and link choice. The host supervisor,
 network broker and compositor are separate trust boundaries.
 
 The core [HTML tokenizer](html/) accepts balanced UTF-8 markup, quoted and
 unquoted attributes, void elements, comments, a doctype, raw style/script
 data, plaintext and title/textarea text. It handles common optional end tags
-for paragraphs, list items, options and table cells. The host assembles
-the event ranges into
-a snapshot and decodes character references. It accepts at most 4 MiB and
-65,536 events. No implicit network load or script execution occurs during
+for paragraphs, list items, options and table cells. The worker reads at
+most 4 MiB and returns a count plus at most 65,536 events. Each event
+identifies a kind and two byte ranges in the original input. The host
+checks framing, order, bounds and character boundaries before assembling
+a snapshot and decoding character references. No implicit network load or script execution occurs during
 parsing. Unsupported nesting, duplicate attributes, non-space text directly
 in table groups and nested iframe markup are refused. This is a strict document subset. It lacks HTML5 error recovery,
 legacy encodings and JavaScript.
@@ -123,9 +124,9 @@ legacy encodings and JavaScript.
 [Lumen style](style/) matches exact tag, ID and class symbols in sixteen
 lanes using Prism's profile-polymorphic Vesper selector. The adapter packs
 tag, ID and eight distinct class columns. A page can submit up to 256
-selector atoms with up to two class requirements each. Large pages run
-the same matcher in the [Pulse worker](cascade/) with disjoint output
-ranges. The explicit work and span grade covers parallel initialization.
+selector atoms with up to two class requirements each. The isolated
+[Pulse worker](cascade/) matches a single tile directly. For larger pages
+it splits the tiles into two disjoint output ranges. The explicit work and span grade covers parallel initialization.
 The two matching jobs join before the worker publishes any masks.
 
 The track solver distributes whole pixels by cumulative shares, including

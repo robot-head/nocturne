@@ -54,7 +54,7 @@ class Atom:
         return (int(bool(self.identifier)), len(self.classes), int(bool(self.tag)))
 
 
-def match(rows, atoms, *, parallel=None):
+def match(rows, atoms, *, parallel=True):
     """Return one arbitrary-width bit vector per distinct selector atom."""
     n = len(rows)
     if not atoms:
@@ -79,8 +79,6 @@ def match(rows, atoms, *, parallel=None):
         SELECTOR.pack_into(rules, SELECTOR.size*j, symbol(atom.tag), symbol(atom.identifier),
                            *map(symbol, classes))
     length = tiles*len(atoms)*8
-    if parallel is None:
-        parallel = n > 256
     if parallel:
         hits = render(2, n, len(atoms), 1, data+rules, length)
     else:

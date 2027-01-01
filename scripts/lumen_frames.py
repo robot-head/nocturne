@@ -13,7 +13,7 @@ from glass_render import Scene
 from lumen_crypto import SubtleCrypto
 from lumen_dom import Invalid, worker
 from lumen_flow import Page
-from lumen_html import document, tokenizer
+from lumen_html import document
 from lumen_network import Broker
 import lumen_reflow
 import lumen_style
@@ -125,7 +125,6 @@ class Loader:
         # Native dependencies can take minutes to build on a cold checkout.
         # Resolve them once, outside every navigation's wall-clock budget.
         gate()
-        tokenizer()
         worker()
         lumen_style.engine()
         lumen_reflow.engine()

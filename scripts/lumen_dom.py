@@ -28,7 +28,7 @@ def worker():
     return local_program.build("lumen/renderer")
 
 
-def _exchange(packet, length):
+def _exchange(packet, length, *, variable=False):
     # Keep the wall limit independent of the worker's CPU limit. Duplex
     # polling also bounds a reply that starts before the input is consumed.
     path = worker()
@@ -62,7 +62,7 @@ def _exchange(packet, length):
                                 block = os.read(key.fd, min(65536, length+1-len(reply)))
                                 if not block:
                                     poll.unregister(proc.stdout)
-                                    if len(reply) != length or remaining:
+                                    if remaining or (not variable and len(reply) != length):
                                         raise Invalid()
                                 reply.extend(block)
                                 if len(reply) > length:

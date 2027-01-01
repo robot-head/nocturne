@@ -1,6 +1,15 @@
 import unittest
 
-from lumen_html import Invalid, MAX_INPUT, document, parse, tokenizer, tokens
+from unittest.mock import patch
+
+import local_library
+from lumen_html import (COUNT, EVENT, LIMIT, Invalid, MAX_INPUT, _event_ranges,
+                        document, parse, tokens)
+
+
+def tokenizer():
+    # Independent, in-process invocation for differential testing only.
+    return local_library.load("lumen/html", "html", {"tokenize": ("bytes", "word_buffer")})
 
 
 class Markup(unittest.TestCase):
@@ -38,6 +47,31 @@ class Markup(unittest.TestCase):
         plain = parse(b"<PLAINTEXT></plaintext>&amp;<a href=x>link")
         self.assertEqual(plain[-1].text, "</plaintext>&amp;<a href=x>link")
         self.assertFalse(any(row.tag == "a" for row in plain))
+
+    def test_confined_ranges(self):
+        reference = tokenizer()
+        for data in (b"", b"<!--quiet-->", "<a href='🌙'>夜</a>".encode(),
+                     b"<title></title><input hidden required v=''><script>x</script>",
+                     b"<br>"*LIMIT, b"x"*MAX_INPUT):
+            records = bytearray(min(LIMIT, len(data)+1)*EVENT.size)
+            n = reference.call("tokenize", data, records)
+            self.assertGreater(n, 0)
+            full = list(EVENT.iter_unpack(memoryview(records)[:(n-1)*EVENT.size]))
+            self.assertEqual(list(_event_ranges(data)), full)
+        with self.assertRaises(Invalid):
+            list(_event_ranges(b"<br>"*(LIMIT+1)))
+
+    def test_invalid_worker_response(self):
+        text = EVENT.pack(5, 0, 4, 0, 0)
+        for reply in (b"", COUNT.pack(1), COUNT.pack(0)+text,
+                      COUNT.pack(2)+2*text, COUNT.pack(1)+EVENT.pack(0, 0, 4, 0, 0),
+                      COUNT.pack(1)+EVENT.pack(5, 0, 4, 1, 2),
+                      COUNT.pack(1)+EVENT.pack(5, 0, 5, 0, 0),
+                      COUNT.pack(1)+EVENT.pack(4, 1, 3, 0, 1),
+                      COUNT.pack(1)+EVENT.pack(1, 0, 4, 0, 0),
+                      COUNT.pack(1)+EVENT.pack(5, 0, 2, 0, 0)):
+            with patch("lumen_html._exchange", return_value=reply), self.assertRaises(Invalid):
+                list(tokens("🌙".encode()))
 
     def test_strict(self):
         for payload in (b"<!ENTITY name>", b"<!--", b"<div><a></div>", b"</x>",

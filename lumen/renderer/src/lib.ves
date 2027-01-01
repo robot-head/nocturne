@@ -3,6 +3,7 @@
 use @nocturne/lumen-agent::pick;
 use @nocturne/lumen-cascade::parallel;
 use @nocturne/lumen-dom::build;
+use @nocturne/lumen-html::tokenize;
 use sys::renderpipe::{confine_renderer, read_pipe, write_pipe};
 
 fn receive(inout bytes: Slice[u8]) -> bool eff [Ffi[RenderPipe]] {
@@ -53,7 +54,38 @@ fn transmit(in values: Slice[u64]) -> bool eff [Ffi[RenderPipe]] {
     true
 }
 
+// The header fixes both byte and event bounds before allocating.
+// A short token stream transmits only its initialized prefix.
+fn markup(n: u64, capacity: u64, version: u64) -> bool eff [Ffi[RenderPipe]] {
+    if n == 0
+        || n > 4194304
+        || version != 1
+        || capacity != (if n < 65536 { n +% 1 } else { 65536u64 })
+    {
+        return false;
+    }
+    let mut bytes = ChunkSeq::with_capacity[u8](n);
+    bytes.resize(n, 0);
+    if !receive(inout bytes.as_slice_mut()) {
+        return false;
+    }
+    let size = capacity *% 5;
+    let mut events = ChunkSeq::with_capacity[u64](size);
+    events.resize(size, 0);
+    let result = tokenize(in bytes.as_slice(), inout events.as_slice_mut());
+    if result == 0 || result > capacity +% 1 {
+        return false;
+    }
+    let count = result -% 1;
+    let header = [count];
+    let records = events.as_slice();
+    transmit(in header[0..1]) && transmit(in records[0..count *% 5])
+}
+
 fn process(op: u64, n: u64, a: u64, b: u64) -> bool eff [Ffi[RenderPipe]] {
+    if op == 4 {
+        return markup(n, a, b);
+    }
     if n == 0 || n > 16384 || (op < 1 || op > 3) || (op == 2 && (a == 0 || a > 256 || b != 1)) {
         return false;
     }

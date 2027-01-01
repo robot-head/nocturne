@@ -9,6 +9,7 @@ objects = ["c/confinement.c"]
 path = "src/renderpipe.vsys"
 
 [dependencies]
+"@nocturne/lumen-html" = { version = "^0.1", path = "../html" }
 "@nocturne/lumen-dom" = { version = "^0.1", path = "../dom" }
 
 "@nocturne/lumen-cascade" = { version = "^0.1", path = "../cascade" }

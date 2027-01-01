@@ -1246,7 +1246,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.dfe7d33d99951dc49c307dd2514ff7a0a10c0dfdf39deb648100cd85f37b8af4",
+          "version": "0.1.0+blake3.16b25283fcd545eb4648da99a2af321f86cc77269c9ebbba37b010359a7c5a4b",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3268,10 +3268,7 @@
         "dependencies": {
           "@nocturne/lumen-html": {
             "version": "^0.1",
-            "effects": [
-              "DetFloat",
-              "Isa"
-            ],
+            "effects": [],
             "optional": false,
             "features": [],
             "path": "../../lumen/html"
@@ -3848,10 +3845,7 @@
           "version": "0.1.0",
           "edition": "2026",
           "license": null,
-          "capability_ceiling": [
-            "DetFloat",
-            "Isa"
-          ],
+          "capability_ceiling": [],
           "forbid_unsafe_ffi": true
         },
         "features": {},
@@ -4021,6 +4015,13 @@
             "optional": false,
             "features": [],
             "path": "../dom"
+          },
+          "@nocturne/lumen-html": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../html"
           }
         },
         "build-sandbox": null,
