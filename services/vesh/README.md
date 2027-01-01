@@ -122,3 +122,21 @@ directory lock and atomically replaces the file. Replicas must share
 the document ID. Concurrent histories merge in deterministic order
 and imported atoms pass the same vocabulary check. The displayed lines
 are for review, with no replay or shell-evaluation operation.
+
+### Tab and live samples
+
+Press Tab or use `bin/vesh --complete 'vscan --metrics |>> vsort --by=@'`.
+The preceding layout and current rights select an admissible subset
+of the Prism catalogue. A sort offers visible unsigned fields. A
+projection can also include text. The predictor refuses a new directory
+binding or a prefix over 2048 bytes. It dispatches no command and never
+reads a directory for completion.
+
+After displaying a table, the interactive host caches up to 64 numeric
+rows from the last page. Pressing Tab after a complete `vrel` predicate
+on that schema can show how many sampled rows match. The Vesper
+[preview functions](../preview/) check the 2048-unit fuel contract.
+The native-library adapter uses eight groups of eight scalar comparisons,
+each group checked against 256 fuel. The executable replay compares those
+masks to the graded recursive functions. Host parsing and prompt latency
+are measured separately from those Vesper operation bounds.

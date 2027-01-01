@@ -143,6 +143,7 @@ class Terminal:
         self.lane, self.output, self.errors = lane, output, errors
         self.machine = machine
         self.tty = output.isatty()
+        self.capture = self.sample = None
 
     def text(self, data, target=None):
         for page in legacy(data):
@@ -190,3 +191,5 @@ class Terminal:
                 for row in lease.rows():
                     self.output.write(render(row))
                 self.output.flush()
+                if self.capture is not None:
+                    self.sample = self.capture(lease)

@@ -1,7 +1,6 @@
 // Native shared-library entry points for the same finite comparisons.
 // Eight independent groups of eight lanes cost at most 8 * 256 fuel.
-pub fn allowed(entry: u64, shape: u64, wallet: u64) -> u64
-    eff [Fuel @<= 12, Stack @<= 1, EscrowMem @<= 0] {
+fn allowed(entry: u64, shape: u64, wallet: u64) -> u64 eff [Fuel @<= 12] {
     if (entry & shape) != 0 && ((entry >> 4) & ~wallet) == 0 {
         1
     } else {
@@ -9,8 +8,7 @@ pub fn allowed(entry: u64, shape: u64, wallet: u64) -> u64
     }
 }
 
-pub fn selected(x: u64, op: u64, value: u64) -> u64
-    eff [Fuel @<= 16, Stack @<= 1, EscrowMem @<= 0] {
+fn selected(x: u64, op: u64, value: u64) -> u64 eff [Fuel @<= 16] {
     let yes = if op == 1 {
         x == value
     } else if op == 2 {

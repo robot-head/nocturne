@@ -13,7 +13,8 @@ import tempfile
 from conduit import DataLane, Operation, ROOT, Session, viewport
 from identity import add_grants, login, open_wallet
 from prism_schema import CliDiag
-from prism_stream import Terminal
+from prism_stream import Terminal, encode
+from vesh_complete import candidates, interactive as install_completer
 from vesh_history import History
 from vesh_plan import Compiler
 from vesh_runtime import Runtime, guide
@@ -107,16 +108,16 @@ def prism(argv):
 
 
 def prompt(runtime, terminal, session):
+    install_completer(runtime, terminal)
     status = 0
     while not runtime.exit:
         try:
             resize(session)
             terminal.text(f"vesh {runtime.wallet.badge()} > ".encode())
-            source = sys.stdin.buffer.readline(65537)
-            if not source:
-                break
-            runtime.run(source)
+            runtime.run(input())
             status = 0
+        except EOFError:
+            break
         except KeyboardInterrupt:
             session.request(Operation.ATTENTION)
             terminal.text(b"\n")
@@ -132,13 +133,19 @@ def vesh(argv):
     parser.add_argument("--history", metavar="FILE", help="persist redacted command shapes privately")
     parser.add_argument("--login", action="store_true", help="show the login glyph even in a pipe")
     parser.add_argument("--boot", action="store_true", help="also show the serial splash")
-    parser.add_argument("-c", dest="command", help="execute a Vesh script supplied as a string")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--complete", metavar="PREFIX", help="list valid continuations without dispatch")
+    mode.add_argument("-c", dest="command", help="execute a Vesh script supplied as a string")
     parser.add_argument("file", nargs="?", help="Vesh source file, or undo GENERATION")
     parser.add_argument("generation", nargs="?", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if ((args.command is not None and args.file is not None)
+    if (((args.command is not None or args.complete is not None) and args.file is not None)
             or (args.file == "undo") != (args.generation is not None)):
         parser.error("invalid script invocation")
+    if args.complete is not None:
+        with open_wallet(args) as wallet:
+            sys.stdout.buffer.write(encode(candidates(args.complete, wallet)))
+        return 0
     script_stdin = args.command is None and args.file in (None, "-")
     interactive = script_stdin and sys.stdin.isatty()
     with host(args, shell=True, script_stdin=script_stdin) as (runtime, terminal, session):

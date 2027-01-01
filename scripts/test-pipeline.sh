@@ -19,3 +19,4 @@ replay_package tests/preview
 cp -R services/preview "$scratch/tight"
 sed -i 's/Fuel @<= 2048/Fuel @<= 4/g' "$scratch/tight/src/lib.ves"
 reject "$scratch/tight" E1594
+python3 scripts/test_complete.py
