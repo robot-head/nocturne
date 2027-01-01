@@ -1,0 +1,69 @@
+// IPv4-only Ethernet lane, as in §5.3. A short prefix goes to the next
+// handler. Ring saturation must never change the packet disposition.
+copy enum XdpAction {
+    Aborted,
+    Drop,
+    Pass,
+    Tx,
+    Redirect,
+}
+
+wire struct EthIpv4Wire {
+    destination: ByteArray[6],
+    source: ByteArray[6],
+    ethertype: u16be,
+    ver_ihl: u8,
+    tos: u8,
+    total_len: u16be,
+}
+
+copy enum BpfMapKind {
+    Hash,
+    Array,
+    PerCpuHash,
+    PerCpuArray,
+    LruHash,
+    RingBuf,
+}
+
+copy struct BpfMapSpec {
+    kind: BpfMapKind,
+    max_entries: u32,
+}
+
+linear struct DropAlertSlot {
+    ptr: u64,
+}
+
+linear effect Alerts {
+    fn reserve() -> Option[DropAlertSlot];
+    fn submit(sink slot: DropAlertSlot, in reason: u32) -> Unit;
+    fn discard(sink slot: DropAlertSlot) -> Unit;
+}
+
+fn alerts_map() -> BpfMapSpec {
+    BpfMapSpec { kind: BpfMapKind::RingBuf, max_entries: 8192 }
+}
+
+fn report(sink slot: DropAlertSlot, kind: u16) -> XdpAction eff [Alerts] {
+    if kind == 0 {
+        Alerts::discard(sink slot);
+    } else {
+        // Constant reason code. No address, selector or packet data.
+        Alerts::submit(sink slot, 1u32);
+    }
+    XdpAction::Drop
+}
+
+fn main(in pkt: XdpPacketCtx) -> XdpAction eff [Alerts] {
+    let Some(header) = pkt.view_wire_prefix[EthIpv4Wire]() else {
+        return XdpAction::Pass;
+    };
+    if header.ethertype == 0x0800 {
+        return XdpAction::Pass;
+    }
+    match Alerts::reserve() {
+        Some(slot) => report(sink slot, header.ethertype),
+        None => XdpAction::Drop,
+    }
+}

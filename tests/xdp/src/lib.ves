@@ -1,0 +1,152 @@
+// Drive the upstream interpreter with the actual compiled XDP instructions.
+// All data is synthetic. These tests neither load nor attach an XDP program.
+use @vesper/ebpf::insn::{DecodeError, RawInsn, slots_from_bytes};
+use @vesper/ebpf::interp::{Mach, WORD_PACKET_LEN, WORD_RET, WORD_STATUS, new_env, run_program};
+
+fn decode(in bytes: Slice[u8]) -> ChunkSeq[RawInsn] {
+    handle Fail[DecodeError] in {
+        slots_from_bytes(in bytes)
+    } with {
+        return code => code,
+        raise(_, _) => ChunkSeq::new[RawInsn](),
+    }
+}
+
+const NONE: u64 = 0;
+const SUBMITTED: u64 = 1;
+const DISCARDED: u64 = 2;
+
+fn ring(in m: Mach, producer: u64, event: u64) -> bool {
+    // One map. Producer at 14, log length at 15, then four words
+    // per write (map, position, byte count, data offset).
+    let count = m.words.try_get(15).unwrap_or(u64::MAX);
+    let end = m.words.try_get(14).unwrap_or(u64::MAX);
+    if event == NONE {
+        return end == producer && count == 0;
+    }
+    if count != 4
+        || end != producer +% 16
+        || m.words.try_get(25) != Option::Some(8)
+        || m.words.try_get(26) != Option::Some(4)
+        || m.words.try_get(29) != Option::Some(0)
+    {
+        return false;
+    }
+    let payload = m.words.try_get(27).unwrap_or(u64::MAX);
+    let header = m.words.try_get(31).unwrap_or(u64::MAX);
+    let committed = m.bytes.try_read_u32_le(header);
+    if event == DISCARDED {
+        return committed == Option::Some(0x40000004);
+    }
+    committed == Option::Some(4) && m.bytes.try_read_u32_le(payload) == Option::Some(1)
+}
+
+copy struct Expected {
+    maps: u64,
+    producer: u64,
+    action: u64,
+    event: u64,
+}
+
+fn replay(in code: Slice[RawInsn], in packet: Slice[u8], want: Expected) -> bool {
+    let cfg: [u64; 12] = [0, 0, 1, 100000, 0, 0, 0, 0, 0, 0, 168, 0];
+    let mut defs: ChunkSeq[u64] = ChunkSeq::new[u64]();
+    if want.maps == 1 {
+        let spec: [u64; 7] = [27, 0, 0, 8192, 8192, want.producer, 0];
+        defs.extend(in spec[0..7]);
+    }
+    let null: ChunkSeq[u64] = ChunkSeq::new[u64]();
+    let bytes: ChunkSeq[u8] = ChunkSeq::new[u8]();
+    let slots: ChunkSeq[RawInsn] = ChunkSeq::new[RawInsn]();
+    let mut m = new_env(in defs.as_slice());
+    run_program(
+        in code,
+        in null.as_slice(),
+        0,
+        0,
+        in packet,
+        in bytes.as_slice(),
+        in cfg[0..12],
+        in defs.as_slice(),
+        want.maps,
+        in null.as_slice(),
+        in slots.as_slice(),
+        in null.as_slice(),
+        false,
+        inout m,
+    );
+    if m.words.try_get(WORD_STATUS) != Option::Some(0)
+        || m.words.try_get(WORD_RET) != Option::Some(want.action)
+        || m.words.try_get(WORD_PACKET_LEN) != Option::Some(packet.len())
+    {
+        return false;
+    }
+    for i in 0..packet.len() {
+        if m.bytes.try_get(i) != packet.try_get(i) {
+            return false;
+        }
+    }
+    want.maps == 0 || ring(in m, want.producer, want.event)
+}
+
+pub fn verify(in lane: Slice[u8], in check: Slice[u8]) -> u64 {
+    let ingress = decode(in lane);
+    let checksum = decode(in check);
+    if ingress.is_empty() || checksum.is_empty() {
+        return 1;
+    }
+    let mut packet = [0u8; 34];
+    let mut want = Expected { maps: 1, producer: 0, action: 2, event: NONE };
+    for size in 0u64..18u64 {
+        if !replay(in ingress.as_slice(), in packet[0..size], want) {
+            return 2;
+        }
+    }
+    packet[12] = 8;
+    if !replay(in ingress.as_slice(), in packet[0..18], want) {
+        return 3;
+    }
+    want.action = 1;
+    want.event = SUBMITTED;
+    packet[12] = 0;
+    packet[13] = 8;
+    if !replay(in ingress.as_slice(), in packet[0..34], want) {
+        return 4;
+    }
+    want.event = DISCARDED;
+    packet[13] = 0;
+    if !replay(in ingress.as_slice(), in packet[0..34], want) {
+        return 5;
+    }
+    want.event = NONE;
+    want.producer = 8184;
+    packet[12] = 0x86;
+    packet[13] = 0xdd;
+    if !replay(in ingress.as_slice(), in packet[0..34], want) {
+        return 6;
+    }
+    want = Expected { maps: 0, producer: 0, action: 2, event: NONE };
+    if !replay(in checksum.as_slice(), in packet[0..34], want) {
+        return 7;
+    }
+    packet[12] = 8;
+    packet[13] = 0;
+    packet[14] = 0x45;
+    packet[17] = 20;
+    packet[22] = 0xff;
+    packet[23] = 0xff;
+    packet[24] = 0xba;
+    packet[25] = 0xeb;
+    if !replay(in checksum.as_slice(), in packet[0..34], want) {
+        return 8;
+    }
+    want.action = 1;
+    packet[17] = 21;
+    if !replay(in checksum.as_slice(), in packet[0..34], want) {
+        return 9;
+    }
+    if !replay(in checksum.as_slice(), in packet[0..33], want) {
+        return 10;
+    }
+    42
+}

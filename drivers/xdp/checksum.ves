@@ -1,0 +1,47 @@
+// Optional second stage for untagged IPv4 packets without IP options.
+// A bounded bpf_loop validates the ten header words. Other shapes go
+// to the normal IP stack, which also validates payload lengths.
+copy enum XdpAction {
+    Aborted,
+    Drop,
+    Pass,
+    Tx,
+    Redirect,
+}
+
+effect Packet {
+    fn load_u8(offset: u32) -> Option[u8];
+    fn load_u16be(offset: u32) -> Option[u32];
+}
+
+fn main() -> XdpAction eff [Packet] {
+    let Some(proto) = Packet::load_u16be(12) else {
+        return XdpAction::Pass;
+    };
+    let Some(header) = Packet::load_u8(14) else {
+        return XdpAction::Pass;
+    };
+    if proto != 0x0800 || header != 0x45 {
+        return XdpAction::Pass;
+    }
+    let mut sum: u32 = 0;
+    for i in 0..10u32 {
+        let offset = 14u32 +% (2u32 *% i);
+        match Packet::load_u16be(offset) {
+            Some(word) => {
+                // End-around carry. Each iteration starts at most 65535,
+                // so one subtraction suffices even for two all-one words.
+                let total = sum +% word;
+                sum = if total > 65535 { total -% 65535 } else { total };
+            },
+            None => {
+                return XdpAction::Drop;
+            },
+        }
+    }
+    if sum == 65535 {
+        XdpAction::Pass
+    } else {
+        XdpAction::Drop
+    }
+}

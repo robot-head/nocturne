@@ -50,3 +50,27 @@ The entire capsule, including the Vesper wrapper, runs at user privilege.
 The kernel discards the task on an unhandled fault. An imported C library
 can affect its own task's private state, so the nucleus grants it no
 authority on the strength of the task's own validation report.
+
+## Linux XDP
+
+`sh scripts/test-xdp.sh` builds two independent eBPF objects and checks
+each with `vesper ebpf check --stack-budget 512`. This is the current
+CLI's stack-bound check. The manuscript's source annotation is unavailable
+on this frontend. The test requires rejection under a 32-byte budget and
+of a reservation with no discard on one path.
+
+* [Ingress](xdp/ingress.ves) is for an IPv4-only Ethernet lane. It passes
+  frames shorter than the 18-byte view, passes network-order IPv4 and
+  drops other EtherTypes. It reserves four bytes for an alert, discards
+  the reservation for a zero EtherType and submits only a fixed code
+  otherwise. No event is required for a drop.
+* [Checksum](xdp/checksum.ves) is an optional fixed-header IPv4 stage.
+  Ten bounded big-endian loads feed a one's-complement sum using the
+  kernel's loop helper. Truncated fixed headers and checksum failures
+  drop. Other shapes are left to the IP stack.
+
+The suite extracts the actual ELF instructions, validates the single
+map relocation and feeds both objects to the upstream Vesper eBPF
+interpreter. It checks the packet bytes after every run and verifies
+the final ring log for submit, discard and full-ring behavior. It
+does not load programs into Linux or alter a host interface.
