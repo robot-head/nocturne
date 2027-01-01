@@ -1,0 +1,87 @@
+// The bootstrap NIC accepts unfragmented Ethernet/IPv4/UDP frames.
+// Discard trailers, options, VLANs, fragments and invalid checksums before
+// handing a payload range to a socket. No copies of payload bytes.
+pub wire struct DatagramHeader {
+    pub destination_mac_high: u32be,
+    pub destination_mac_low: u16be,
+    pub source_mac_high: u32be,
+    pub source_mac_low: u16be,
+    pub const ethernet_type: u16be = 0x0800,
+    pub const version_ihl: u8 = 0x45,
+    pub dscp: u8,
+    pub ip_bytes: u16be,
+    pub packet_id: u16be,
+    pub fragmentation: u16be,
+    pub ttl: u8,
+    pub const protocol: u8 = 17,
+    pub ip_checksum: u16be,
+    pub source: u32be,
+    pub destination: u32be,
+    pub source_port: u16be,
+    pub destination_port: u16be,
+    pub udp_bytes: u16be,
+    pub udp_checksum: u16be,
+}
+
+pub copy struct Datagram {
+    pub source: u32,
+    pub destination: u32,
+    pub source_port: u16,
+    pub destination_port: u16,
+    pub offset: u64,
+    pub length: u64,
+}
+
+fn valid_sum(in bytes: Slice[u8], start: u64, end: u64, seed: u64) -> bool {
+    let mut sum = seed;
+    let mut i = start;
+    while i < end {
+        let hi = bytes.try_get(i).unwrap_or(0);
+        let lo: u8 = if i +% 1 < end {
+            bytes.try_get(i +% 1).unwrap_or(0)
+        } else {
+            0
+        };
+        sum = sum +% ((hi :> u64) <<% 8) +% (lo :> u64);
+        i = i +% 2;
+    }
+    let folded = (sum & 65535) +% (sum >>% 16);
+    (folded & 65535) +% (folded >>% 16) == 65535
+}
+
+pub fn decode_udp(in bytes: Slice[u8]) -> Option[Datagram] {
+    if bytes.len() < 42 || bytes.len() > 1514 {
+        return Option::None;
+    }
+    let h = match bytes.view_wire_checked[DatagramHeader]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return Option::None;
+        },
+    };
+    let ip = h.ip_bytes :> u64;
+    let udp = h.udp_bytes :> u64;
+    if ip < 28
+        || ip +% 14 > bytes.len()
+        || udp +% 20 != ip
+        || (h.fragmentation & 0xbfff) != 0
+        || h.ttl == 0
+        || h.destination_port == 0
+        || !valid_sum(in bytes, 14, 34, 0)
+    {
+        return Option::None;
+    }
+    // The pseudo-header contributes both IPv4 addresses, protocol and
+    // UDP length. Zero denotes the optional IPv4 UDP checksum being absent.
+    if h.udp_checksum != 0 && !valid_sum(in bytes, 26, ip +% 14, 17 +% udp) {
+        return Option::None;
+    }
+    Option::Some(Datagram {
+        source: h.source,
+        destination: h.destination,
+        source_port: h.source_port,
+        destination_port: h.destination_port,
+        offset: 42,
+        length: udp -% 8,
+    })
+}

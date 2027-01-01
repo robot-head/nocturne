@@ -1,0 +1,160 @@
+use @nocturne/drivers::{nvme_command, nvme_cq_isr};
+use @nocturne/drivers::net::decode_udp;
+use @nocturne/drivers::virtio::{descriptor, inspect, modern_block, ready};
+use @nocturne/nucleus::dma::{
+    FROM_DEVICE,
+    QueueKey,
+    accept_fence,
+    finish,
+    new_ring,
+    revoke_iova,
+    submit,
+};
+
+fn nvme() -> bool {
+    let key = QueueKey { domain: 42, epoch: 9, sqid: 8 };
+    let mut q = match new_ring(key, 0x3000) {
+        Option::Some(r) => r,
+        Option::None => {
+            return false;
+        },
+    };
+    let d = match submit(inout q, 40, 4096, FROM_DEVICE) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut cmd: [u8; 64] = [255; 64];
+    if nvme_command(inout cmd[0..64], d, 7, 93, 100) != Result::Ok(false)
+        || cmd[0] != 255
+        || nvme_command(inout cmd[0..64], d, 7, 92, 100) != Result::Ok(true)
+    {
+        return false;
+    }
+    let mut expected: [u8; 64] = [0; 64];
+    expected[0] = 2;
+    expected[2] = 1;
+    expected[4] = 7;
+    expected[25] = 48;
+    expected[40] = 92;
+    expected[48] = 7;
+    for i in 0..64 {
+        if cmd[i] != expected[i] {
+            return false;
+        }
+    }
+    let mut bytes: [u8; 16] = [0; 16];
+    bytes[10] = 8;
+    bytes[12] = 1;
+    if nvme_cq_isr(in bytes[0..15], key, inout q) || nvme_cq_isr(in bytes[0..16], key, inout q) {
+        return false;
+    }
+    bytes[14] = 1;
+    bytes[4] = 9;
+    if nvme_cq_isr(in bytes[0..16], key, inout q) {
+        return false;
+    }
+    bytes[4] = 0;
+    if !nvme_cq_isr(in bytes[0..16], key, inout q) || nvme_cq_isr(in bytes[0..16], key, inout q) {
+        return false;
+    }
+    let f = match revoke_iova(inout q, d.id) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if !accept_fence(inout q, f) {
+        return false;
+    }
+    match finish(inout q, d.id) {
+        Option::Some(v) => v.status == 0 && v.bytes == 4096,
+        Option::None => false,
+    }
+}
+
+fn virtio() -> bool {
+    let mut table: [u8; 256] = [0; 256];
+    if descriptor(inout table[0..16], 4096, 16, 1, 1) != Result::Ok(true)
+        || descriptor(inout table[16..32], 4112, 512, 3, 2) != Result::Ok(true)
+        || descriptor(inout table[32..48], 4624, 1, 2, 0) != Result::Ok(true)
+    {
+        return false;
+    }
+    let c = match inspect(in table[0..256], 0, 4096, 529) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if c.count != 3
+        || c.writes != 513
+        || c.reads != 16
+        || inspect(in table[0..256], 0, 4096, 528).is_some()
+    {
+        return false;
+    }
+    table[44] = 3;
+    if inspect(in table[0..256], 0, 4096, 529).is_some() {
+        return false;
+    }
+    table[44] = 0;
+    if inspect(in table[0..256], 0, 4096, 529).is_some() {
+        return false;
+    }
+    table[44] = 4;
+    inspect(in table[0..256], 0, 4096, 529).is_none()
+        && ready(1, 65535, 2) == Option::Some(2)
+        && ready(3, 65535, 2).is_none()
+        && ready(7, 1, 30).is_none()
+        && modern_block(0x74726976, 2, 2, 1)
+        && !modern_block(0x74726976, 2, 2, 0)
+}
+
+fn nic() -> bool {
+    // UDP with an odd-length payload and a nonzero pseudo-header checksum.
+    let mut packet: [u8; 47] = [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 69, 0, 0, 33, 19, 36, 64, 0, 64, 17, 163, 164,
+        192, 0, 2, 1, 192, 0, 2, 2, 0, 7, 31, 144, 0, 13, 24, 103, 104, 101, 108, 108, 111,
+    ];
+    let d = match decode_udp(in packet[0..47]) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if d.source != 0xc0000201
+        || d.destination != 0xc0000202
+        || d.destination_port != 8080
+        || d.length != 5
+        || d.offset != 42
+        || decode_udp(in packet[0..46]).is_some()
+    {
+        return false;
+    }
+    packet[46] = 0;
+    if decode_udp(in packet[0..47]).is_some() {
+        return false;
+    }
+    packet[40] = 0;
+    packet[41] = 0;
+    if decode_udp(in packet[0..47]).is_none() {
+        return false;
+    }
+    packet[15] = 2;
+    decode_udp(in packet[0..47]).is_none()
+}
+
+pub fn main() -> u64 {
+    if !nvme() {
+        return 1;
+    }
+    if !virtio() {
+        return 2;
+    }
+    if !nic() {
+        return 3;
+    }
+    42
+}

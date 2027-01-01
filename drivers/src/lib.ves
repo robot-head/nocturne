@@ -1,0 +1,100 @@
+// Wire decoders and device policy have no ambient MMIO authority. Only
+// the Nucleus board adapter performs loads, stores and ordering fences.
+use @nocturne/nucleus::dma::{
+    Completion,
+    DEPTH,
+    Descriptor,
+    FROM_DEVICE,
+    QueueKey,
+    Ring,
+    TO_DEVICE,
+    accept_cqe,
+};
+
+pub wire struct NvmeCqeWire {
+    pub result: u32le,
+    pub const reserved: u32le = 0,
+    pub sq_head: u16le,
+    pub sq_id: u16le,
+    pub cid: u16le,
+    pub status_phase: u16le,
+}
+
+pub wire struct NvmeSqeWire {
+    pub opcode: u8,
+    pub flags: u8,
+    pub cid: u16le,
+    pub nsid: u32le,
+    pub command: u64le,
+    pub metadata: u64le,
+    pub prp1: u64le,
+    pub prp2: u64le,
+    pub lba: u64le,
+    pub count_flags: u32le,
+    pub hints: u32le,
+    pub tags: u64le,
+}
+
+// Decode exactly one CQE after the board's acquire fence. The Ring
+// validates the controller incarnation, CID, CQ phase and terminal state.
+pub fn nvme_cq_isr(in bytes: Slice[u8], key: QueueKey, inout ring: Ring) -> bool {
+    if bytes.len() != 16 {
+        return false;
+    }
+    match bytes.view_wire_checked[NvmeCqeWire]() {
+        Result::Ok(cqe) => {
+            if cqe.sq_id != key.sqid || (cqe.sq_head :> u64) >= DEPTH {
+                return false;
+            }
+            let slot = cqe.status_phase;
+            accept_cqe(
+                inout ring,
+                Completion { queue: key, cid: cqe.cid, phase: (slot & 1) != 0, status: slot >>% 1 },
+            )
+        },
+        Result::Err(_) => false,
+    }
+}
+
+pub fn valid_block_io(d: Descriptor, sector: u64, capacity: u64) -> bool {
+    if d.id.cid == 0
+        || d.iova == 0
+        || (d.iova & 4095) != 0
+        || d.bytes == 0
+        || d.bytes > 4096
+        || (d.bytes & 511) != 0
+        || sector >= capacity
+    {
+        return false;
+    }
+    (d.direction == TO_DEVICE || d.direction == FROM_DEVICE)
+        && (d.bytes >>% 9) <= capacity -% sector
+}
+
+// One PRP per request, no implicit PRP list or metadata. Namespace
+// capacity and LBA are in 512-byte logical sectors.
+pub fn nvme_command(
+    inout bytes: Slice[u8],
+    d: Descriptor,
+    nsid: u32,
+    sector: u64,
+    capacity: u64,
+) -> Result[bool, WireLayoutError] {
+    if nsid == 0 || nsid == u32::MAX || !valid_block_io(d, sector, capacity) {
+        return Result::Ok(false);
+    }
+    let (inout sqe, in _rest) = bytes.split_wire_mut[NvmeSqeWire]()?;
+    sqe.opcode = if d.direction == TO_DEVICE { 1 } else { 2 };
+    sqe.flags = 0;
+    sqe.cid = d.id.cid;
+    sqe.nsid = nsid;
+    sqe.command = 0;
+    sqe.metadata = 0;
+    sqe.prp1 = d.iova;
+    sqe.prp2 = 0;
+    sqe.lba = sector;
+    sqe.count_flags = ((d.bytes >>% 9) -% 1) as% u32;
+    sqe.hints = 0;
+    sqe.tags = 0;
+    Result::Ok(true)
+}
