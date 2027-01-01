@@ -32,3 +32,4 @@ sh scripts/test-rv64.sh
 sh scripts/test-ports.sh
 sh scripts/test-astral.sh
 sh scripts/test-proofs.sh
+sh scripts/test-glass.sh

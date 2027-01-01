@@ -1,0 +1,4 @@
+use @nocturne/vesperglass::Pair;
+pub fn duplicate(sink token: Pair) -> (Pair, Pair) {
+    (token, token)
+}

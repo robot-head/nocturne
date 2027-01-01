@@ -1,0 +1,4 @@
+use @nocturne/vesperglass::{Key, ViewCap};
+pub fn forge(key: Key) -> ViewCap {
+    ViewCap { key, owner: 1 }
+}

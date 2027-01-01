@@ -1,0 +1,296 @@
+// §10.1. Only the compositor holds a mutable Scene. Client identifiers,
+// geometry and hit-test results cannot confer authority to splice a layer.
+pub const LIMIT: u64 = 32;
+pub const EXTENT: u64 = 16384;
+
+pub copy struct Rect {
+    pub x: u64,
+    pub y: u64,
+    pub w: u64,
+    pub h: u64,
+}
+
+pub copy struct Key {
+    pub scene: u64,
+    pub slot: u64,
+    pub serial: u64,
+}
+
+pub copy struct LayerNode {
+    pub key: Key,
+    pub owner: u64,
+    pub parent: Key,
+    pub bounds: Rect,
+    pub order: u64,
+    pub depth: u64,
+}
+
+pub struct Scene {
+    id: u64,
+    serial: u64,
+    host: u64,
+    screen: Rect,
+    reserved: u64,
+    attached: u64,
+    nodes: [LayerNode; 32],
+}
+
+linear struct ViewCap {
+    key: Key,
+    owner: u64,
+}
+
+linear struct ViewHolderCap {
+    key: Key,
+    host: u64,
+    parent: Key,
+}
+
+pub linear struct Pair {
+    pub view: ViewCap,
+    pub holder: ViewHolderCap,
+}
+
+fn no_key() -> Key {
+    Key { scene: 0, slot: 0, serial: 0 }
+}
+
+pub fn empty_layer() -> LayerNode {
+    let bounds = Rect { x: 0, y: 0, w: 0, h: 0 };
+    LayerNode { key: no_key(), owner: 0, parent: no_key(), bounds, order: 0, depth: 0 }
+}
+
+pub fn open(id: u64, host: u64, w: u64, h: u64) -> Option[Scene] {
+    if id == 0 || host == 0 || w == 0 || h == 0 || w > EXTENT || h > EXTENT {
+        return Option::None;
+    }
+    let screen = Rect { x: 0, y: 0, w, h };
+    let blank = empty_layer();
+    Option::Some(Scene {
+        id,
+        serial: 0,
+        host,
+        screen,
+        reserved: 0,
+        attached: 0,
+        nodes: [blank; 32],
+    })
+}
+
+pub fn root(in scene: Scene) -> Key {
+    Key { scene: scene.id, slot: LIMIT, serial: 0 }
+}
+
+fn equal(a: Key, b: Key) -> bool {
+    a.scene == b.scene && a.slot == b.slot && a.serial == b.serial
+}
+
+fn bit(index: u64) -> u64 {
+    1u64 <<% index
+}
+
+// A slot belongs to its donor for the lifetime of the donation. A dead
+// client cannot consume another client's quota, even with pending links.
+pub fn donate(inout scene.{nodes}: Scene, actor: u64, slot: u64) -> bool {
+    if actor == 0 || slot >= LIMIT || scene.nodes[slot].owner != 0 {
+        return false;
+    }
+    let mut cell = empty_layer();
+    cell.owner = actor;
+    scene.nodes[slot] = cell;
+    true
+}
+
+pub fn withdraw(inout scene.{nodes, attached, reserved}: Scene, actor: u64, slot: u64) -> bool {
+    if slot >= LIMIT
+        || actor == 0
+        || scene.nodes[slot].owner != actor
+        || ((scene.reserved | scene.attached) & bit(slot)) != 0
+    {
+        return false;
+    }
+    scene.nodes[slot] = empty_layer();
+    true
+}
+
+pub fn lookup(in scene: Scene, key: Key) -> Option[LayerNode] {
+    if key.slot >= LIMIT || (scene.attached & bit(key.slot)) == 0 {
+        return Option::None;
+    }
+    let node = scene.nodes[key.slot & 31];
+    if equal(node.key, key) {
+        Option::Some(node)
+    } else {
+        Option::None
+    }
+}
+
+fn container(in scene: Scene, actor: u64, parent: Key) -> Option[LayerNode] {
+    if equal(parent, root(in scene)) && actor == scene.host {
+        return Option::Some(LayerNode {
+            key: parent,
+            owner: actor,
+            parent,
+            bounds: scene.screen,
+            order: 0,
+            depth: 0,
+        });
+    }
+    match lookup(in scene, parent) {
+        Option::Some(row) => if row.owner == actor {
+            Option::Some(row)
+        } else {
+            Option::None
+        },
+        Option::None => Option::None,
+    }
+}
+
+// Actors are taken from the trusted channel endpoints. Only the parent
+// chooses the child's placement and only the donor can supply its surface.
+pub fn pair(inout scene: Scene, client: u64, slot: u64, host: u64, parent: Key) -> Option[Pair] {
+    if slot >= LIMIT
+        || client == 0
+        || scene.nodes[slot].owner != client
+        || ((scene.reserved | scene.attached) & bit(slot)) != 0
+        || container(in scene, host, parent).is_none()
+        || scene.serial == u64::MAX
+    {
+        return Option::None;
+    }
+    scene.serial = scene.serial +% 1;
+    let key = Key { scene: scene.id, slot, serial: scene.serial };
+    let mut cell = empty_layer();
+    cell.owner = client;
+    cell.key = key;
+    scene.nodes[slot] = cell;
+    scene.reserved = scene.reserved | bit(slot);
+    let view = ViewCap { key, owner: client };
+    let holder = ViewHolderCap { key, host, parent };
+    Option::Some(Pair { view, holder })
+}
+
+fn pending(in scene: Scene, in view: ViewCap) -> bool {
+    let i = view.key.slot;
+    i < LIMIT
+        && (scene.reserved & bit(i)) != 0
+        && view.owner == scene.nodes[i].owner
+        && equal(view.key, scene.nodes[i].key)
+}
+
+pub fn abandon(inout scene: Scene, sink pair: Pair) -> bool {
+    let Pair { view, holder } = pair;
+    let ok = pending(in scene, in view);
+    let ViewCap { key, owner: _ } = view;
+    let ViewHolderCap { key: _, host: _, parent: _ } = holder;
+    if ok {
+        scene.reserved = scene.reserved & ~bit(key.slot);
+    }
+    ok
+}
+
+fn fits(outer: Rect, box2d: Rect) -> bool {
+    box2d.w > 0
+        && box2d.h > 0
+        && box2d.x <= outer.w
+        && box2d.y <= outer.h
+        && box2d.w <= outer.w -% box2d.x
+        && box2d.h <= outer.h -% box2d.y
+}
+
+fn placement(in scene: Scene, in pair: Pair, local: Rect, z: u64) -> Option[LayerNode] {
+    if z == 0
+        || z > 255
+        || !pending(in scene, in pair.view)
+        || !equal(pair.view.key, pair.holder.key)
+    {
+        return Option::None;
+    }
+    let parent = match container(in scene, pair.holder.host, pair.holder.parent) {
+        Option::Some(row) => row,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    if parent.depth >= 8 || !fits(parent.bounds, local) {
+        return Option::None;
+    }
+    // The order is a path, not a client-chosen global priority. An entire
+    // subtree sorts between its parent and its parent's next sibling.
+    let depth = parent.depth +% 1;
+    let order = parent.order | (z <<% (64 -% (8 *% depth)));
+    for i in 0..32 {
+        if (scene.attached & bit(i)) != 0 && scene.nodes[i].order == order {
+            return Option::None;
+        }
+    }
+    let bounds = Rect {
+        x: parent.bounds.x +% local.x,
+        y: parent.bounds.y +% local.y,
+        w: local.w,
+        h: local.h,
+    };
+    Option::Some(LayerNode {
+        key: pair.view.key,
+        owner: pair.view.owner,
+        parent: parent.key,
+        bounds,
+        order,
+        depth,
+    })
+}
+
+pub fn link(inout scene: Scene, sink pair: Pair, local: Rect, z: u64) -> Result[Key, Pair] {
+    let row = match placement(in scene, in pair, local, z) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Result::Err(pair);
+        },
+    };
+    let Pair { view, holder } = pair;
+    let ViewCap { key, owner: _ } = view;
+    let ViewHolderCap { key: _, host: _, parent: _ } = holder;
+    scene.nodes[key.slot & 31] = row;
+    scene.reserved = scene.reserved & ~bit(key.slot);
+    scene.attached = scene.attached | bit(key.slot);
+    Result::Ok(key)
+}
+
+pub fn detach(inout scene: Scene, actor: u64, key: Key) -> bool {
+    let row = match lookup(in scene, key) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if actor != row.owner && container(in scene, actor, row.parent).is_none() {
+        return false;
+    }
+    for i in 0..32 {
+        if (scene.attached & bit(i)) != 0 && equal(scene.nodes[i].parent, key) {
+            return false;
+        }
+    }
+    scene.attached = scene.attached & ~bit(key.slot);
+    true
+}
+
+pub fn hit(in scene: Scene, x: u64, y: u64) -> Option[LayerNode] {
+    let mut best = 0u64;
+    let mut chosen: Option[LayerNode] = Option::None;
+    for i in 0..32 {
+        let item = scene.nodes[i];
+        let r = item.bounds;
+        if (scene.attached & bit(i)) != 0
+            && item.order > best
+            && x >= r.x
+            && y >= r.y
+            && x -% r.x < r.w
+            && y -% r.y < r.h
+        {
+            best = item.order;
+            chosen = Option::Some(item);
+        }
+    }
+    chosen
+}

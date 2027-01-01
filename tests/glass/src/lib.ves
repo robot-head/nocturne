@@ -1,0 +1,144 @@
+use @nocturne/vesperglass::{
+    Key,
+    Pair,
+    Rect,
+    Scene,
+    abandon,
+    detach,
+    donate,
+    hit,
+    link,
+    lookup,
+    open,
+    pair,
+    root,
+    withdraw,
+};
+
+fn place(inout s: Scene, actor: u64, slot: u64, host: u64, parent: Key, rect: Rect, z: u64) -> Key {
+    let invalid = root(in s);
+    let p = match pair(inout s, actor, slot, host, parent) {
+        Option::Some(v) => v,
+        Option::None => {
+            return invalid;
+        },
+    };
+    match link(inout s, sink p, rect, z) {
+        Result::Ok(v) => v,
+        Result::Err(rejected) => {
+            let _ = abandon(inout s, sink rejected);
+            invalid
+        },
+    }
+}
+
+fn owner(in s: Scene, x: u64, y: u64) -> u64 {
+    match hit(in s, x, y) {
+        Option::Some(node) => node.owner,
+        Option::None => 0,
+    }
+}
+
+fn scene_test(inout s: Scene) -> bool {
+    let screen = root(in s);
+    if !donate(inout s, 2, 0)
+        || !donate(inout s, 3, 1)
+        || !donate(inout s, 4, 2)
+        || donate(inout s, 3, 0)
+        || donate(inout s, 3, 32)
+        || withdraw(inout s, 4, 1)
+    {
+        return false;
+    }
+    let outer = Rect { x: 4, y: 5, w: 40, h: 45 };
+    if place(inout s, 3, 0, 1, screen, outer, 1).serial != 0
+        || place(inout s, 2, 0, 9, screen, outer, 1).serial != 0
+        || place(inout s, 2, 0, 1, screen, outer, 0).serial != 0
+    {
+        return false;
+    }
+    let parent = place(inout s, 2, 0, 1, screen, outer, 1);
+    let local = Rect { x: 1, y: 1, w: 21, h: 20 };
+    let huge = Rect { x: u64::MAX, y: 0, w: 1, h: 1 };
+    if parent.serial == 0
+        || withdraw(inout s, 2, 0)
+        || place(inout s, 3, 1, 1, screen, outer, 1).serial != 0
+        || place(inout s, 3, 1, 2, parent, outer, 2).serial != 0
+        || place(inout s, 3, 1, 2, parent, huge, 2).serial != 0
+        || place(inout s, 3, 1, 1, parent, local, 1).serial != 0
+    {
+        return false;
+    }
+    let child = place(inout s, 3, 1, 2, parent, local, 255);
+    if child.serial == 0
+        || owner(in s, 5, 6) != 3
+        || owner(in s, 4, 5) != 2
+        || owner(in s, 26, 26) != 2
+        || owner(in s, 44, 50) != 0
+        || owner(in s, 3, 5) != 0
+        || detach(inout s, 2, parent)
+        || detach(inout s, 1, child)
+    {
+        return false;
+    }
+    let front = place(inout s, 4, 2, 1, screen, local, 2);
+    if front.serial == 0
+        || owner(in s, 8, 10) != 4
+        || !detach(inout s, 1, front)
+        || owner(in s, 8, 10) != 3
+        || !detach(inout s, 2, child)
+        || !detach(inout s, 2, parent)
+    {
+        return false;
+    }
+    let next = place(inout s, 2, 0, 1, screen, outer, 1);
+    next.serial > parent.serial
+        && lookup(in s, parent).is_none()
+        && !detach(inout s, 2, parent)
+        && detach(inout s, 2, next)
+        && withdraw(inout s, 2, 0)
+}
+
+fn crossed(inout s: Scene) -> bool {
+    let screen = root(in s);
+    let a = match pair(inout s, 3, 1, 1, screen) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let b = match pair(inout s, 4, 2, 1, screen) {
+        Option::Some(v) => v,
+        Option::None => {
+            let _ = abandon(inout s, sink a);
+            return false;
+        },
+    };
+    let Pair { view: first, holder: top } = a;
+    let Pair { view: second, holder: bottom } = b;
+    let invalid = Pair { view: first, holder: bottom };
+    let other = Pair { view: second, holder: top };
+    let size = Rect { x: 0, y: 0, w: 10, h: 10 };
+    let refused = match link(inout s, sink invalid, size, 1) {
+        Result::Err(p) => abandon(inout s, sink p),
+        Result::Ok(_) => false,
+    };
+    let cleared = abandon(inout s, sink other);
+    refused && cleared && withdraw(inout s, 3, 1) && withdraw(inout s, 4, 2)
+}
+
+pub fn main() -> u64 {
+    let mut scene = match open(91, 1, 90, 100) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 1;
+        },
+    };
+    if !scene_test(inout scene) {
+        return 2;
+    }
+    if !crossed(inout scene) {
+        return 3;
+    }
+    42
+}
