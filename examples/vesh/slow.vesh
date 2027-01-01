@@ -1,0 +1,1 @@
+vscan --metrics |>> vrel --field=@latency_us --ge=50 --count --sum=latency_us

@@ -306,6 +306,8 @@
 {"blake3":"855b43528eb5b26884b2b0653336d4399c77442d8f40b352fb5fbcfb20e46da1","path":"nocturne/services/vesh/src/directory.ves"}
 {"blake3":"f9733a28fa7db9d14b4bf007a49294f22d8c7aef1fb06d8731092c524f99ee8e","path":"nocturne/services/vesh/src/lib.ves"}
 {"blake3":"6cded7ad9c0af39e62a397df305d9015866eb7f193fb73f33dd909f8d5febf3a","ceiling":[],"package":"@nocturne/vesh-stream","path":"nocturne/services/vesh/stream/Loom.toml"}
+{"blake3":"7bced0dae9fd4f5140ec6ece0aef546539951ac0b130205b77cff394f7c318e5","path":"nocturne/services/vesh/stream/linux.c"}
+{"blake3":"6065a22341c7633350eeeff6fab164df818539c50d133d804a050c94387a5cb1","path":"nocturne/services/vesh/stream/service.ves.in"}
 {"blake3":"732650c2715bfd6878a07ed4ab4b10e3d57bce6fda504dad92a47b46a115fd4a","path":"nocturne/services/vesh/stream/src/lib.ves"}
 {"blake3":"bd0382f6c6d175f9652f737784d327634a48ad5477e11c6c77d3365dc5977b47","ceiling":["Ffi[Worker]"],"package":"@nocturne/prism-worker","path":"nocturne/services/vesh/worker/Loom.toml"}
 {"blake3":"14b0ffefcdfa7bb1d4c0cd1373205d8d8d8d37fcebdde047ae3aa056867f935a","path":"nocturne/services/vesh/worker/src/lib.ves"}

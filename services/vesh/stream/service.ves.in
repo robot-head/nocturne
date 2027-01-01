@@ -1,0 +1,54 @@
+// Generated once from a checked Vesh plan. The host supplies memory
+// and the last-page bit. The program cannot request additional grants.
+use @nocturne/vesh-stream::{open_page, seal, tile_row, append, decimal, $imports};
+$columns
+
+fn flush_tile($input n: u64, inout $sink, start: u64) -> u64 {
+    let ${mutable}mask = (1u64 <<% n) -% 1;
+    $filters
+    $position
+    for lane in 0..n {
+        if ((mask >>% lane) & 1) != 0 {
+            $action
+        }
+    }
+    $end
+}
+
+pub fn feed(in raw: Slice[u8], last: u64, inout state: Slice[u64], inout dst: Slice[u8]) -> u64 {
+    if !open_page(in state, raw.len(), last) {
+        return u64::MAX;
+    }
+    $setup
+    let mut tile = [0u64; 96];
+    let mut lanes = 0u64;
+    let mut pos = 0u64;
+    let extent = raw.len() +% last;
+    for i in 0..extent {
+        let symbol = if i == raw.len() { 256u64 } else { widen_u64(raw.try_get(i).unwrap_or(0)) };
+        let event = $step;
+        if event > 1 {
+            seal(inout state);
+            return u64::MAX;
+        }
+        if event == 1 {
+            if !tile_row(in state, $width, lanes, inout tile[0..96]) {
+                seal(inout state);
+                return u64::MAX;
+            }
+            lanes = lanes +% 1;
+        }
+        if lanes == 16 || i +% 1 == extent {
+            pos = flush_tile($source lanes, inout $destination, pos);
+            lanes = 0;
+        }
+    }
+    if last == 1 {
+        seal(inout state);
+        $summary
+    }
+    if pos > dst.len() {
+        seal(inout state);
+    }
+    pos
+}

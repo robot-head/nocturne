@@ -194,6 +194,9 @@ bin/prism --help
 printf 'one two one\n' | bin/vesh -c 'vscan one |>> vrel --count'
 ```
 
+Use `bin/vesh --build examples/vesh/slow.vesh -o build/slow` for a
+[standalone streaming service](services/vesh/stream/).
+
 See the [Vesh scripting guide](services/vesh/) and [Prism commands](prism/)
 for typed pipes, diagnostics, jobs and transaction examples. See also
 the [live cards](brand/), [sealed data pages](services/conduit/),

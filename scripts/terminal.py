@@ -138,7 +138,11 @@ def prompt(runtime, terminal, session):
 
 
 def vesh(argv):
+    if argv[:1] == ["--build"]:
+        from vesh_build import command
+        return command(argv[1:])
     parser = options("vesh")
+    parser.epilog = "Compile a streaming service with vesh --build FILE -o NEW [--target ARCH] [--object]."
     parser.add_argument("--history", metavar="FILE", help="persist redacted command shapes privately")
     parser.add_argument("--login", action="store_true", help="show the login glyph even in a pipe")
     parser.add_argument("--boot", action="store_true", help="also show the serial splash")

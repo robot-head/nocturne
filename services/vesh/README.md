@@ -54,8 +54,14 @@ spans, variable references, grants and explicit glob arguments. The
 field names and compiles a [Vesper effect trace](../pipeline/). A failing
 check prevents execution of the whole script. The host adapter calls
 native Vesper services through their declared ABI. It never invokes a
-host command interpreter. This adapter does not yet translate arbitrary
-Vesh source into a freestanding Vesper executable.
+host command interpreter. A [service compiler](stream/) lowers a
+closed streaming subset to a freestanding Vesper export. For example,
+
+```sh
+bin/vesh --build examples/vesh/slow.vesh -o build/slow
+printf '1,3,75,200,9,0\n2,4,42,200,8,0\n' | build/slow
+# {"count":1,"sum":75}
+```
 
 Use `|>` for typed streams, `|>>` for tiled tables and `|~>` for a
 printable UTF-8 boundary. `!>` consumes the previous result and sends
