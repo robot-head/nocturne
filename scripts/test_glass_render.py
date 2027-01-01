@@ -1,0 +1,108 @@
+"""Replay command buffers through Vello compute and Vesper's KMS queue."""
+import struct
+import unittest
+import zlib
+
+from display import Plane
+from glass_render import COMMAND, HEADER, Path2D, Scene, Renderer, command, png
+
+
+class Frames(unittest.TestCase):
+    def test_order(self):
+        scene = Scene(67, 71)
+        scene.rect(67, 1, 4, 6, "ffffff")
+        scene.rect(-2, 4, 4, 4, "00ffff")
+        scene.path(Path2D().move(-200, 0).cubic(-201, 8, -190, -6, -202, -2)
+                   .line(-250, 0).close(), "ffffff")
+        with scene.clip(2, 3, 6, 9):
+            scene.label(0.5, 8, "α", "aabbcc")
+            scene.label(62, 59, "β!", "eebbcc", font=2)
+            with self.assertRaises(ValueError):
+                scene.finish()
+        batch = scene.finish()
+        self.assertEqual((batch.submitted, batch.culled), (5, 6))
+        self.assertEqual(HEADER.unpack_from(batch.packet), (b"NVG1", 67, 71, 5, 5, 0x101620ff))
+        ops = [row[0] for row in COMMAND.iter_unpack(batch.packet[HEADER.size:-5])]
+        self.assertEqual(ops, [1, 9, 11, 13, 10])
+        self.assertEqual(batch.packet[-5:].decode(), "αβ!")
+
+    def test_bounds(self):
+        scene = Scene(3, 3)
+        for invalid in (
+            lambda: Scene(0, 1), lambda: Scene(3.5, 1), lambda: Scene(4097, 3),
+            lambda: scene.label(1, 1, "\033[0m", "100e11"),
+            lambda: scene.label(1, 1, "a"*262145, "100e11"),
+            lambda: scene.label(1, 3, "abc", "gggggg"),
+            lambda: scene.rect(0, 0, 1, 0, "ffffff"),
+            lambda: scene.rect(0, 0, float("nan"), 4, "ffffff"),
+            lambda: Path2D().line(0, 1),
+            lambda: scene.path(Path2D().move(1, 1).line(3, 3), 0, stroke=513),
+        ):
+            with self.assertRaises(ValueError):
+                invalid()
+        self.assertEqual(scene.finish().submitted, 0)
+        with self.assertRaises(ValueError):
+            png(33, 44, b"")
+
+    def test_capture(self):
+        buf = png(1, 2, b"abcdefgh")
+        self.assertEqual(buf[:8], b"\x89PNG\r\n\x1a\n")
+        chunks = {}
+        offset = 8
+        while offset < len(buf):
+            length, kind = struct.unpack_from(">I4s", buf, offset)
+            payload = buf[offset+8:offset+8+length]
+            checksum, = struct.unpack_from(">I", buf, offset+8+length)
+            self.assertEqual(zlib.crc32(kind+payload), checksum)
+            chunks[kind] = payload
+            offset += 12+length
+        self.assertEqual(list(chunks), [b"IHDR", b"IDAT", b"IEND"])
+        self.assertEqual(zlib.decompress(chunks[b"IDAT"]), b"\0abcd\0efgh")
+
+
+class Compute(unittest.TestCase):
+    @staticmethod
+    def pixel(data, width, x, y):
+        offset = (y*width+x)*4
+        return data[offset:offset+4].hex()
+
+    def test_scanout(self):
+        with Renderer() as render, Plane(77, 53) as plane:
+            for k in range(4):
+                scene = Scene(77, 53, "101620")
+                with scene.clip(8, 4, 53, 43):
+                    scene.rect(0, 0, 77, 53, "003040")
+                    scene.rect(10+k*8, 10, 7, 12, "30ddef")
+                    scene.path(Path2D().move(44, 8).line(59, 8).line(51, 23).close(), "fffefe")
+                    scene.path(Path2D().move(45, 29).quadratic(54, 21, 60, 30), "0abcca", stroke=2)
+                    scene.label(12, 40, "Ves", "ffffff", font=k%3)
+                batch = scene.finish()
+                out = []
+                receipt = plane.present(lambda pixels: render.draw(batch, pixels),
+                                        lambda pixels: out.append(bytes(pixels)))
+                self.assertEqual(receipt.serial, k+1)
+                image, = out
+                for x, y, expected in [(4, 12, "101620ff"), (74, 35, "101620ff"),
+                                       (11+k*8, 14, "30ddefff"), (51, 11, "fffefeff"),
+                                       (53, 44, "003040ff"), (20, 52, "101620ff")]:
+                    self.assertEqual(self.pixel(image, 77, x, y), expected)
+                ink = [self.pixel(image, 77, x, y) for y in range(29, 42) for x in range(12, 37)]
+                self.assertGreater(len(set(ink)), 20)
+            for dimensions in ((1, 1), (127, 159), (256, 120)):
+                w, h = dimensions
+                pixels = bytearray(w*h*4)
+                render.draw(Scene(w, h, "112233").finish(), pixels)
+                self.assertEqual(pixels, b"\x11\x22\x33\xff"*(w*h))
+
+    def test_invalid_command(self):
+        # Feed an untrusted record directly to the driver. No partial frame
+        # may be accepted even if the sender ignores the encoder's bounds.
+        with self.assertRaises(RuntimeError), Renderer() as render:
+            message = HEADER.pack(b"NVG1", 2, 2, 1, 0, 0)+command(10, 0)
+            render.process.stdin.write(message)
+            self.assertEqual(render.process.stdout.read(1), b"")
+            self.assertNotEqual(render.process.wait(timeout=15), 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

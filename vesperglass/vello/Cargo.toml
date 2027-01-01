@@ -1,0 +1,19 @@
+[package]
+name = "nocturne-vello"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[[bin]]
+name = "nocturne-vello"
+path = "driver.rs"
+
+[dependencies]
+vello = { version = "=0.12.1", default-features = false, features = ["wgpu"] }
+wgpu = { version = "30", default-features = false, features = ["std", "vulkan", "wgsl"] }
+pollster = "0.4"
+skrifa = "0.50"
+
+[profile.dev]
+debug = false
+incremental = false

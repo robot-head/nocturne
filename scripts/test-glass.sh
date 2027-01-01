@@ -26,3 +26,6 @@ check_package vesperglass/tiles
 check_package tests/tiles
 native_package tests/tiles
 python3 scripts/test_glass_tiles.py
+sh scripts/build-vello.sh
+cargo test --locked --manifest-path vesperglass/vello/Cargo.toml --target-dir build/vello
+python3 scripts/test_glass_render.py
