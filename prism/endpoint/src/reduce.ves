@@ -1,0 +1,127 @@
+// A service has no console or client mapping. Its private receive page
+// holds the live prefix of one frame. The result is a typed count and/or
+// sum, not arbitrary display text. Each DATA word contributes 1..7 bytes.
+use self::{ACK, KIND, REJECT, TAG};
+
+pub const BEGIN: u64 = 0x0a00000000000000;
+pub const BLOCK: u64 = 0x0b00000000000000;
+pub const RUN: u64 = 0x0c00000000000000;
+pub const GET: u64 = 0x0d00000000000000;
+pub const META: u64 = 0x0e00000000000000;
+pub const PART: u64 = 0x0f00000000000000;
+pub const INVALID: u64 = 0x1000000000000000;
+pub const WITH_COUNT: u64 = 1;
+pub const WITH_SUM: u64 = 2;
+
+// TAG cannot appear in a normal reply. It is the local handoff from
+// accept_word to the generated reducer, consumed before reply_word.
+const IDLE: u64 = 0;
+const UPLOAD: u64 = 1;
+const ACTIVE: u64 = 2;
+const LOW: u64 = 3;
+const HIGH: u64 = 4;
+
+pub struct Receiver {
+    phase: u64,
+    size: u64,
+    used: u64,
+    total: u64,
+}
+
+pub fn idle() -> Receiver eff [] {
+    Receiver { phase: IDLE, size: 0, used: 0, total: 0 }
+}
+
+pub fn extent(in r: Receiver) -> u64 eff [] {
+    if r.phase == ACTIVE { r.size } else { 0 }
+}
+
+pub fn pending(in r: Receiver) -> bool eff [] {
+    r.phase != IDLE
+}
+
+pub fn reset(inout r: Receiver, inout page: Slice[u8]) eff [] {
+    for i in 0..r.used {
+        let _cleared = page.try_set(i, 0);
+    }
+    r.phase = IDLE;
+    r.size = 0;
+    r.used = 0;
+    r.total = 0;
+}
+
+pub fn accept_word(inout r: Receiver, inout page: Slice[u8], word: u64) -> u64 eff [] {
+    let op = word & KIND;
+    let payload = word ^ op;
+    if word < TAG && page.len() == 4096 {
+        if op == BEGIN {
+            reset(inout r, inout page);
+            if payload <= 4096 {
+                r.phase = UPLOAD;
+                r.size = payload;
+                return ACK;
+            }
+        } else if op == BLOCK && r.phase == UPLOAD && r.used < r.size {
+            let mut data = payload;
+            for _i in 0..7 {
+                if r.used < r.size {
+                    let _ok = page.try_set(r.used, wrapping_u8(data));
+                    r.used = r.used +% 1;
+                    data = data >>% 8;
+                }
+            }
+            if data == 0 {
+                return ACK | r.used;
+            }
+        } else if word == RUN && r.phase == UPLOAD && r.used == r.size {
+            r.phase = ACTIVE;
+            return TAG;
+        } else if word == GET && r.phase == LOW {
+            r.phase = HIGH;
+            return PART | (r.total & 0xffffffff);
+        } else if word == (GET | 1) && r.phase == HIGH {
+            let value = PART | (1u64 <<% 32) | (r.total >>% 32);
+            reset(inout r, inout page);
+            return value;
+        }
+    }
+    reset(inout r, inout page);
+    REJECT
+}
+
+pub fn result(inout r: Receiver, inout page: Slice[u8], fields: u64, count: u64, total: u64) -> u64
+    eff [] {
+    let valid = r.phase == ACTIVE && count <= r.size && page.len() == 4096;
+    reset(inout r, inout page);
+    if !valid || fields == 0 || fields > 3 {
+        return INVALID;
+    }
+    if (fields & WITH_SUM) != 0 {
+        r.phase = LOW;
+        r.total = total;
+    }
+    let visible = if (fields & WITH_COUNT) != 0 {
+        count
+    } else {
+        0u64
+    };
+    META | (fields <<% 16) | visible
+}
+
+pub fn schema(reply: u64, length: u64) -> u64 eff [] {
+    let fields = (reply ^ META) >>% 16;
+    let n = reply & 65535;
+    if fields == 0 || fields > 3 || n > length || (fields == WITH_SUM && n != 0) {
+        0
+    } else {
+        fields
+    }
+}
+
+pub fn part(reply: u64, index: u64) -> u64 eff [] {
+    if index > 1 || ((reply ^ PART) >>% 32) != index {
+        u64::MAX
+    } else {
+        reply & 0xffffffff
+    }
+}

@@ -44,3 +44,26 @@ Their text offsets are 0 and 2.
 `READ` follows a streaming request. The tests check the longest
 pattern against a full page and all 3937 overlapping matches, as well
 as invalid lengths, padding and interleaved commands.
+
+## Single-frame reductions
+
+The [reduction receiver](src/reduce.ves) accepts `BEGIN | length` for
+0–4096 bytes. A fresh begin discards an incomplete request. Each
+`BLOCK` packs the next 1–7 bytes little-endian into its payload. The
+unused high bytes of the last block must be zero. The acknowledgement
+includes the cumulative position. A premature `RUN`, extra data or
+unexpected read invalidates the exchange and clears the live prefix.
+
+A complete `RUN` hands off exactly once to a local reducer. This handoff
+uses the reserved high bit, which cannot travel as a normal reply.
+Completion erases the input before reporting `META`. Bits 16 and 17
+indicate count and sum respectively. The optional count occupies bits
+0–15 and cannot exceed the live byte length. The sum requires two
+ordered requests, `GET` then `GET | 1`. A `PART` reply carries the index
+at bit 32 and the corresponding 32-bit half below it. The total is
+discarded after the second read or an invalid continuation.
+
+The caller validates the whole response before displaying any of it.
+`INVALID` signals a failed computation. `REJECT` signals a protocol
+error or the absence of a reducer. The worker never supplies keys,
+strings or terminal control messages.

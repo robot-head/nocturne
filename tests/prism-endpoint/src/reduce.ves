@@ -1,0 +1,89 @@
+use @nocturne/prism-endpoint::{ACK, REJECT, TAG};
+use @nocturne/prism-endpoint::reduce::{
+    BEGIN,
+    BLOCK,
+    GET,
+    INVALID,
+    META,
+    PART,
+    RUN,
+    accept_word,
+    extent,
+    idle,
+    part,
+    pending,
+    result,
+    schema,
+};
+
+pub fn exercise() -> bool {
+    let mut page = [0u8; 4096];
+    try_stream(inout page[0..4096])
+}
+
+fn try_stream(inout page: Slice[u8]) -> bool {
+    let mut rx = idle();
+    if pending(in rx)
+        || accept_word(inout rx, inout page, BEGIN | 4097) != REJECT
+        || accept_word(inout rx, inout page, BEGIN | 1) != ACK
+        || accept_word(inout rx, inout page, BLOCK | 0x101) != REJECT
+        || page.try_get(0).unwrap_or(1) != 0
+        || accept_word(inout rx, inout page, BEGIN | 8) != ACK
+        || accept_word(inout rx, inout page, BLOCK | 0x01020304050607) != (ACK | 7)
+        || accept_word(inout rx, inout page, RUN) != REJECT
+        || page.try_get(6).unwrap_or(1) != 0
+        || accept_word(inout rx, inout page, BEGIN | 8) != ACK
+        || accept_word(inout rx, inout page, BLOCK | 0x01020304050607) != (ACK | 7)
+        || accept_word(inout rx, inout page, BLOCK | 8) != (ACK | 8)
+        || accept_word(inout rx, inout page, RUN) != TAG
+        || extent(in rx) != 8
+        || !pending(in rx)
+        || page.try_get(0).unwrap_or(0) != 7
+        || page.try_get(7).unwrap_or(0) != 8
+    {
+        return false;
+    }
+    let answer = result(inout rx, inout page, 3, 4, 0x8536a0d37899ff17);
+    if schema(answer, 8) != 3
+        || schema(answer, 3) != 0
+        || (answer & 65535) != 4
+        || page.try_get(0).unwrap_or(1) != 0
+        || page.try_get(7).unwrap_or(1) != 0
+        || extent(in rx) != 0
+        || part(accept_word(inout rx, inout page, GET), 0) != 0x7899ff17
+        || part(accept_word(inout rx, inout page, GET | 1), 1) != 0x8536a0d3
+        || pending(in rx)
+        || accept_word(inout rx, inout page, GET) != REJECT
+    {
+        return false;
+    }
+    if accept_word(inout rx, inout page, BEGIN) != ACK
+        || accept_word(inout rx, inout page, RUN) != TAG
+        || schema(result(inout rx, inout page, 2, 0, 99), 0) != 2
+        || accept_word(inout rx, inout page, GET | 1) != REJECT
+        || accept_word(inout rx, inout page, GET) != REJECT
+        || result(inout rx, inout page, 1, 0, 0) != INVALID
+        || part(PART | 7, 1) != u64::MAX
+        || schema(META | 0x20001, 10) != 0
+        || schema(TAG | META | 0x10001, 10) != 0
+    {
+        return false;
+    }
+    if accept_word(inout rx, inout page, BEGIN | 4096) != ACK {
+        return false;
+    }
+    let mut sent = 0u64;
+    while sent < 4095 {
+        sent = sent +% 7;
+        if accept_word(inout rx, inout page, BLOCK | 0xffffffffffffff) != (ACK | sent) {
+            return false;
+        }
+    }
+    accept_word(inout rx, inout page, BLOCK | 0x0f) == (ACK | 4096)
+        && accept_word(inout rx, inout page, RUN) == TAG
+        && extent(in rx) == 4096
+        && page.try_get(4095).unwrap_or(0) == 15
+        && schema(result(inout rx, inout page, 1, 4096, 0), 4096) == 1
+        && page.try_get(4095).unwrap_or(1) == 0
+        && !pending(in rx)
+}
