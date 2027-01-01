@@ -56,6 +56,8 @@ def standalone(command, hashes, arch):
         with TemporaryDirectory() as tmp:
             kernel = Path(tmp)/name
             kernel.write_bytes(board)
+            if "ramfb" in command and os.environ.get("NOCTURNE_HEADLESS") == "1":
+                command = [command[0], "-display", "none", *command[1:]]
             with attach(args.image, writable=args.write_volume, arch=arch) as (devices, fds):
                 result = subprocess.run([*command, kernel, *devices], pass_fds=fds)
     except (ValueError, OSError) as exc:

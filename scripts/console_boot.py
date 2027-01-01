@@ -1,4 +1,4 @@
-"""Build and exercise an unprivileged, serial Vesh session on Nocturne."""
+"""Boot an unprivileged Vesh session on Nocturne with an optional display."""
 import argparse
 from contextlib import nullcontext
 from hashlib import sha256
@@ -21,6 +21,7 @@ import paired
 import ports
 import rv64
 import volume_boot
+import terminal_boot
 from rv64 import ROOT, SPLASH, require
 
 USER = ROOT/"services/vesh/console"
@@ -47,22 +48,28 @@ def command(arch, image, harts):
             "-no-reboot", "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", *args]
 
 
-def boot(arch, image, harts, commands=None, *, volume=None, writable=False):
+def boot(arch, image, harts, commands=None, *, volume=None, writable=False,
+         display=False, capture=None, show=False):
     # Use a pipe for a scripted run. An interactive run hands the TTY to
     # QEMU directly, with signal processing disabled on the serial input.
     if commands is None and not sys.stdin.isatty():
         commands = sys.stdin.buffer.read(65537)
     if commands is not None:
         require(len(commands) <= 65536, "serial input exceeds 64 KiB")
-        if not commands.endswith((b"\r", b"\n")):
+        if commands and not commands.endswith((b"\r", b"\n")):
             commands += b"\n"
     require(not writable or volume is not None, "a writable grant requires a volume")
     disk = attach(volume, writable=writable, arch=arch) if volume is not None else nullcontext(([], ()))
     with disk as (devices, fds):
-        args = [*command(arch, image, harts), *devices]
+        args = command(arch, image, harts)
+        if display or capture:
+            args = terminal_boot.arguments(args, show=show and not capture)
+        args.extend(devices)
+        if capture:
+            return terminal_boot.scripted(arch, args, fds, commands, capture, PROMPT, RETIRED)
         if commands is not None:
             result = subprocess.run(args, input=commands+b"exit\n", pass_fds=fds,
-                                    stdout=subprocess.PIPE, timeout=600 if volume is not None else 90)
+                                    stdout=subprocess.PIPE, timeout=600 if volume is not None or display else 90)
         else:
             result = subprocess.run(args, pass_fds=fds)
     require(result.returncode == (33 if arch == "x86_64" else 0),
@@ -170,29 +177,40 @@ def session_test(arch, image, harts):
     return output
 
 
-def build(work, arch, harts, loader, *, disk=False, quiet=False):
+def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
-    module = compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"], quiet=quiet)
-    _, size = capsule(work, arch, module, loader, [ABI/"runtime.c", USER/"task.c"], name="user")
-    search = compile_object(WORKER, work, "worker", {"run": []}, target, ["Worker"], quiet=quiet)
-    _, peer = capsule(work, arch, search, loader, [ABI/"runtime.c", WORKER/"task.c"], name="worker")
+    compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"], quiet=quiet)
+    compile_object(WORKER, work, "worker", {"run": []}, target, ["Worker"], quiet=quiet)
+    if arch == "riscv64":
+        rv64.compile_nucleus(work, quiet=quiet)
+    else:
+        ports.compile_board(work, arch, quiet=quiet)
+    return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display)
+
+
+def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False):
+    module = work/"bootsh.o"
+    if display:
+        _, size = terminal_boot.user(work, arch, loader, module, USER/"task.c", quiet=quiet)
+    else:
+        _, size = capsule(work, arch, module, loader, [ABI/"runtime.c", USER/"task.c"], name="user")
+    _, peer = capsule(work, arch, work/"worker.o", loader, [ABI/"runtime.c", WORKER/"task.c"], name="worker")
     init = pair(work)
     image = work/"board.elf"
     if arch == "riscv64":
-        rv64.compile_nucleus(work, quiet=quiet)
-        rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer)
+        rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer, display=display)
     else:
-        board = ports.compile_board(work, arch, quiet=quiet)
-        image = ports.link(work, arch, image, board, False, init, size, peer, disk=disk)
+        image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
+                           disk=disk, display=display)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
 
 
-def export(work, folder, arch, image, harts, transcript, loader):
+def export(work, folder, arch, image, harts, transcript, loader, *, display=False):
     folder.mkdir(exist_ok=True, parents=True)
     files = []
     for source in sorted({work/"board.elf", work/"user.elf", work/"worker.elf", image}):
@@ -204,17 +222,25 @@ def export(work, folder, arch, image, harts, transcript, loader):
     # Keep the compiler host's QEMU overrides out of the published script.
     args = command(arch, image.name, harts)
     args[0] = "qemu-system-"+arch
-    for path in volume_boot.portable(work, loader, harts, args, arch=arch):
+    if display:
+        args = terminal_boot.arguments(args, show=True)
+        files.append(folder/"FONT.txt")
+        shutil.copyfile(terminal_boot.TERMINAL/"data/FONT.txt", files[-1])
+    for path in volume_boot.portable(work, loader, harts, args, arch=arch, display=display):
         files.append(folder/path.name)
         shutil.copyfile(path, files[-1])
         if path.name == "volume.py":
             files[-1].chmod(0o755)
     launcher = folder/"boot.sh"
     script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
+    launch = shlex.join(args)
+    if display:
+        script += 'set --\nif [ "${NOCTURNE_HEADLESS:-0}" = 1 ]; then set -- -display none; fi\n'
+        launch += ' "$@"'
     if arch == "x86_64":
-        script += 'status=0\n'+shlex.join(args)+' || status=$?\ntest "$status" = 33\n'
+        script += 'status=0\n'+launch+' || status=$?\ntest "$status" = 33\n'
     else:
-        script += 'exec '+shlex.join(args)+'\n'
+        script += 'exec '+launch+'\n'
     launcher.write_text(script)
     launcher.chmod(0o755)
     files.append(launcher)
@@ -248,10 +274,18 @@ def main():
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
+    view = parser.add_mutually_exclusive_group()
+    view.add_argument("--display", action="store_true",
+                      help="grant the shell a display and use a QEMU window with serial keyboard input")
+    view.add_argument("--capture", type=Path, help="save the final guest prompt to a new PNG, then exit")
     parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run")
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.capture and (args.mode != "run" or args.capture.suffix.lower() != ".png"):
+        parser.error("--capture requires run and a new .png path")
+    if args.store and (args.display or args.capture):
+        parser.error("a serial machine profile has no display grant")
     if args.store and args.mode != "run":
         parser.error("--store requires run")
     if args.archive and (args.mode == "run" or args.archive.suffix.lower() != ".zip"):
@@ -282,11 +316,13 @@ def main():
         for arch in targets:
             work = base/arch
             disk = ("volume-rw" if args.write_volume else "volume-ro") if args.volume is not None else False
-            image = build(work, arch, args.harts, loader, disk=disk)
+            display = args.display or args.capture is not None
+            image = build(work, arch, args.harts, loader, disk=disk, display=display and args.mode != "test")
             if args.mode == "run":
                 try:
-                    result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume)
-                except (OSError, ValueError) as exc:
+                    result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,
+                                  display=display, show=args.display, capture=args.capture)
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     parser.error(str(exc))
                 if result:
                     sys.stdout.buffer.write(result)
@@ -298,10 +334,26 @@ def main():
                 volume_boot.read_session(work, loader, args.harts, boot, arch=arch)
                 volume_boot.write_session(work, loader, args.harts, boot, arch=arch)
                 volume_boot.failure_session(work, loader, args.harts, command, RETIRED, arch=arch)
-            transcript = session_test(arch, image, args.harts)
+            if args.mode == "test" or not display:
+                transcript = session_test(arch, image, args.harts)
+            if args.mode == "test":
+                # Keep the serial boards for the disk handoff. Reuse only
+                # checked Vesper objects for a fresh pair of user capsules.
+                screen = work/"graphical"
+                screen.mkdir()
+                for name in ("bootsh", "worker", "rv64" if arch == "riscv64" else "board"):
+                    for suffix in (".o", ".json"):
+                        shutil.copyfile(work/(name+suffix), screen/(name+suffix))
+                graphical = link_tasks(screen, arch, args.harts, loader, display=True)
+                trace = terminal_boot.check(arch, command(arch, graphical, args.harts), PROMPT, RETIRED)
+                if display:
+                    work, image, transcript = screen, graphical, trace
+            elif display:
+                transcript = terminal_boot.check(arch, command(arch, image, args.harts), PROMPT, RETIRED)
             if args.mode == "build" or args.output or args.archive:
-                folder = (args.output or ROOT/"build/console")/arch
-                images[arch] = export(work, folder, arch, image, args.harts, transcript, loader)
+                destination = ROOT/("build/display" if display else "build/console")
+                folder = (args.output or destination)/arch
+                images[arch] = export(work, folder, arch, image, args.harts, transcript, loader, display=display)
         if args.mode == "test" and args.arch is None:
             volume_boot.interchange(base, boot)
         if args.archive:

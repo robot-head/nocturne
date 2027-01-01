@@ -37,8 +37,8 @@ def _until(process, marker):
     return bytes(data)
 
 
-def capture(arch, command, steps, final, *, fds=()):
-    """For each input/marker pair, wait for the guest and capture one frame."""
+def capture(arch, command, steps, final, *, fds=(), last_only=False):
+    """Synchronize with each guest marker and capture the requested frames."""
     device, host = socket.socketpair()
     with device, host, TemporaryDirectory() as temp:
         args = [*command, "-chardev", f"socket,id=control,fd={device.fileno()}",
@@ -58,6 +58,8 @@ def capture(arch, command, steps, final, *, fds=()):
                         process.stdin.write(line)
                         process.stdin.flush()
                     trace.extend(_until(process, marker))
+                    if last_only and index+1 < len(steps):
+                        continue
                     path = Path(temp)/f"frame-{index}.ppm"
                     _query(channel, "screendump", filename=str(path))
                     require(path.stat().st_size == 16+1024*512*3, "wrong display dimensions")

@@ -1,0 +1,46 @@
+# Guest display
+
+Run `bin/nocturne run riscv64 --display` from the repository root. The
+same option works on AArch64 and x86-64. Type commands on the launching
+terminal. Try `prism sysinfo`, `frame put "evening star"` and
+`prism vscan e`. Use `exit` to shut down. See the
+[session guide](../../services/vesh/console/) for captures and disk grants.
+
+The initial user task paints the [QEMU RAM framebuffer](../../nucleus/display/)
+directly. Its Vesper renderer keeps a 96×25 grid of 8×16 cells on the left
+and a 128×128 [emblem](../../brand/nocturne.svg), architecture and Oxbow
+access label on the right. Only the initial task maps the two MiB surface
+at 0x800000. The kernel's disk response selects the label. The search
+worker has its own translation root and receives no display mapping.
+
+[The adapter](monitor.c) passes fixed-size ABI views to [the renderer](src/lib.ves)
+and mirrors the shell's output bytes before writing them to the serial
+device. It replays the same splash as the kernel and clears the screen on
+retirement. Supervisor diagnostics stay on serial. Text uses printable
+ASCII, CR, LF, backspace and tabs, with deferred wrap at column 96. This is
+a single software surface with no GPU commands, refresh guarantee, keyboard
+driver or compositing. The [hosted desktop](../) is a separate application.
+
+## Verification
+
+`bin/nocturne test` checks all three targets. A private QMP socket captures
+the scanout after login, line editing, a worker search and `prism sysinfo`.
+The test compares every pixel with a native build of the same renderer
+fed from serial. The [unit suite](../../scripts/test_ramfb_terminal.py)
+also checks malformed views, state bounds, wrapping, chrome outside the
+scroll area, PNG checksums and output-file protection.
+
+The checked-in 14,320-byte [atlas](data/atlas.bin) contains sixteen RGB
+colors, 95 glyph masks and the mark, with two 4-bit samples per byte.
+[DejaVu Sans Mono](data/FONT.txt) supplies the glyphs. Normal builds need
+no host fonts or font engine. To verify it, run
+`python3 scripts/terminal_art.py` with Typst 0.15.1, ImageMagick 7,
+freetype-py 2.5.1, FreeType 2.13.2 and the following font file.
+
+```text
+54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8  DejaVuSansMono.ttf
+```
+
+Use `--font PATH` for a different install location. Add `--write` only
+when regenerating the asset, then review the result and its expected
+digest in the unit suite.

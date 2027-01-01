@@ -1,0 +1,244 @@
+// A fixed, directly visible console for the single-surface boot profile.
+// Each word holds two XRGB8888 pixels. All text origins are even.
+const WORDS: u64 = 262144;
+const STRIDE: u64 = 512;
+const COLUMNS: u64 = 96;
+const CELLS: u64 = 2400;
+const TOP: u64 = 56;
+const LEFT: u64 = 12;
+const ATLAS: u64 = 14320;
+const INK: u64 = 0x0a111b;
+const RAIL: u64 = 0x111821;
+const WHITE: u64 = 0xeaf0f6;
+const TEAL: u64 = 0x40d7dc;
+const MUTE: u64 = 0x91a5b8;
+const EDGE: u64 = 0x273847;
+const GREEN: u64 = 0x80dcad;
+const FULL: u64 = 4096;
+
+// Interpolate the two non-adjacent channels together. Each 8-bit
+// component has four guard bits. Coverage 0 and 15 are exact.
+fn mix(lo: u64, hi: u64, k: u64) -> u64 {
+    let a = k +% (k >>% 3);
+    let b = 16 -% a;
+    let rb = ((lo & 0xff00ff) *% b +% (hi & 0xff00ff) *% a) & 0xff00ff0;
+    let g = ((lo & 0xff00) *% b +% (hi & 0xff00) *% a) & 0xff000;
+    (rb | g) >>% 4
+}
+
+fn rect(inout pixels: Slice[u64], x: u64, y: u64, width: u64, height: u64, color: u64) {
+    let word = color | (color <<% 32);
+    for row in 0..height {
+        let start = (y +% row) *% STRIDE +% x / 2;
+        for pair in 0..(width / 2) {
+            let _filled = pixels.try_set(start +% pair, word);
+        }
+    }
+}
+
+fn glyph(
+    inout pixels: Slice[u64],
+    in art: Slice[u8],
+    x: u64,
+    y: u64,
+    c: u64,
+    fg: u64,
+    bg: u64,
+    big: bool,
+) {
+    let code = if c >= 32 && c <= 126 { c -% 32 } else { 31u64 };
+    let base = 48 +% code *% 64;
+    for row in 0..16 {
+        let line = y +% (if big { row *% 2 } else { row });
+        let dst = line *% STRIDE +% x / 2;
+        for i in 0..4 {
+            let packed = art.try_get(base +% row *% 4 +% i).unwrap_or(0) :> u64;
+            let a = mix(bg, fg, packed >>% 4);
+            let b = mix(bg, fg, packed & 15);
+            if big {
+                let off = dst +% i *% 2;
+                let p = a | (a <<% 32);
+                let q = b | (b <<% 32);
+                let _a = pixels.try_set(off, p);
+                let _b = pixels.try_set(off +% 1, q);
+                let _c = pixels.try_set(off +% STRIDE, p);
+                let _d = pixels.try_set(off +% STRIDE +% 1, q);
+            } else {
+                let _pair = pixels.try_set(dst +% i, a | (b <<% 32));
+            }
+        }
+    }
+}
+
+fn line(
+    inout pixels: Slice[u64],
+    in art: Slice[u8],
+    x: u64,
+    y: u64,
+    in text: Str,
+    color: u64,
+    big: bool,
+) {
+    let bytes = text.as_bytes();
+    let dx = if big { 16u64 } else { 8u64 };
+    for i in 0..bytes.len() {
+        let c = bytes.try_get(i).unwrap_or(32) :> u64;
+        glyph(inout pixels, in art, x +% dx *% i, y, c, color, RAIL, big);
+    }
+}
+
+fn color(in art: Slice[u8], index: u64) -> u64 {
+    let off = index *% 3;
+    let r = art.try_get(off).unwrap_or(0) :> u64;
+    let g = art.try_get(off +% 1).unwrap_or(0) :> u64;
+    let b = art.try_get(off +% 2).unwrap_or(0) :> u64;
+    (r <<% 16) | (g <<% 8) | b
+}
+
+fn brand(inout pixels: Slice[u64], in art: Slice[u8]) {
+    for y in 0..128 {
+        let start = (72 +% y) *% STRIDE +% 428;
+        for x in 0..64 {
+            let pair = art.try_get(6128 +% y *% 64 +% x).unwrap_or(0) :> u64;
+            let a = color(in art, pair >>% 4);
+            let b = color(in art, pair & 15);
+            let _drawn = pixels.try_set(start +% x, a | (b <<% 32));
+        }
+    }
+}
+
+fn cursor(inout pixels: Slice[u64], at: u64, ink: u64) {
+    rect(inout pixels, LEFT *% 2 +% at % COLUMNS *% 8, TOP +% at / COLUMNS *% 16 +% 14, 8, 2, ink);
+}
+
+pub fn start(inout pixels: Slice[u64], in art: Slice[u8], isa: u64, volume: u64) -> u64 {
+    if pixels.len() != WORDS || art.len() != ATLAS || isa < 1 || isa > 3 || volume > 2 {
+        return 0;
+    }
+    rect(inout pixels, 0, 0, 1024, 512, RAIL);
+    rect(inout pixels, 0, 42, 816, 428, INK);
+    rect(inout pixels, 0, 41, 1024, 1, EDGE);
+    rect(inout pixels, 0, 470, 1024, 1, EDGE);
+    rect(inout pixels, 816, 42, 2, 428, EDGE);
+    rect(inout pixels, 24, 40, 136, 2, TEAL);
+    rect(inout pixels, 24, 17, 8, 2, TEAL);
+    rect(inout pixels, 28, 19, 8, 2, TEAL);
+    rect(inout pixels, 24, 21, 8, 2, TEAL);
+    line(inout pixels, in art, 48, 12, in "Vesh", WHITE, false);
+    line(inout pixels, in art, 100, 12, in "tty 01", MUTE, false);
+    line(inout pixels, in art, 184, 12, in "Serial console", MUTE, false);
+    rect(inout pixels, 850, 18, 6, 6, GREEN);
+    line(inout pixels, in art, 868, 12, in "Initial task", WHITE, false);
+    brand(inout pixels, in art);
+    line(inout pixels, in art, 856, 210, in "NOCTURNE", WHITE, true);
+    line(inout pixels, in art, 860, 245, in "0.1.0  /  Vesper", MUTE, false);
+    rect(inout pixels, 844, 285, 152, 1, EDGE);
+    line(inout pixels, in art, 844, 306, in "ARCHITECTURE", MUTE, false);
+    if isa == 1 {
+        line(inout pixels, in art, 844, 326, in "RV64    U-mode", TEAL, false);
+    } else if isa == 2 {
+        line(inout pixels, in art, 844, 326, in "ARM64   EL0", TEAL, false);
+    } else {
+        line(inout pixels, in art, 844, 326, in "x86_64  CPL3", TEAL, false);
+    }
+    line(inout pixels, in art, 844, 376, in "OXBOW VOLUME", MUTE, false);
+    if volume == 0 {
+        line(inout pixels, in art, 844, 396, in "Detached", WHITE, false);
+    } else if volume == 1 {
+        line(inout pixels, in art, 844, 396, in "Read only", WHITE, false);
+    } else {
+        line(inout pixels, in art, 844, 396, in "Read + write", GREEN, false);
+    }
+    line(inout pixels, in art, 24, 484, in "help", TEAL, false);
+    line(inout pixels, in art, 72, 484, in "commands", MUTE, false);
+    line(inout pixels, in art, 176, 484, in "prism sysinfo", TEAL, false);
+    line(inout pixels, in art, 296, 484, in "system", MUTE, false);
+    line(inout pixels, in art, 384, 484, in "Ctrl-C", TEAL, false);
+    line(inout pixels, in art, 448, 484, in "cancel", MUTE, false);
+    line(inout pixels, in art, 536, 484, in "Ctrl-D", TEAL, false);
+    line(inout pixels, in art, 600, 484, in "exit", MUTE, false);
+    line(inout pixels, in art, 844, 484, in "Display  1024x512", MUTE, false);
+    cursor(inout pixels, 0, TEAL);
+    1
+}
+
+// Copy only the text rectangle. Destination precedes source by one row.
+fn scroll(inout pixels: Slice[u64]) {
+    for y in 0..384 {
+        let dst = (TOP +% y) *% STRIDE +% LEFT;
+        for x in 0..384 {
+            let word = pixels.try_get(dst +% x +% 8192).unwrap_or(0);
+            let _moved = pixels.try_set(dst +% x, word);
+        }
+    }
+    rect(inout pixels, 24, 440, 768, 16, INK);
+}
+
+fn tint(byte: u64) -> u64 {
+    if byte == 64 || byte == 42 || byte == 62 || byte == 60 {
+        TEAL
+    } else if byte == 35 || byte == 61 {
+        0x80c6e3
+    } else if byte == 46 || byte == 58 {
+        0x88acbf
+    } else {
+        WHITE
+    }
+}
+
+// State is one plus the cursor offset. A full final column defers wrapping
+// until the next printable byte, so a following LF advances only one row.
+pub fn feed(inout pixels: Slice[u64], in art: Slice[u8], state: u64, byte: u64) -> u64 {
+    if pixels.len() != WORDS || art.len() != ATLAS || state == 0 || byte > 255 {
+        return 0;
+    }
+    let pending = state > FULL;
+    let mut pos = if pending {
+        state -% FULL -% 1
+    } else {
+        state -% 1
+    };
+    if pos >= CELLS || (pending && pos % COLUMNS != 95) {
+        return 0;
+    }
+    if byte < 32 && byte != 8 && byte != 9 && byte != 10 && byte != 13 {
+        return state;
+    }
+    if !pending {
+        cursor(inout pixels, pos, INK);
+    }
+    if byte == 8 {
+        if pos != 0 && !pending {
+            pos = pos -% 1;
+        }
+    } else if byte == 13 {
+        pos = pos -% pos % COLUMNS;
+    } else if byte == 10 {
+        pos = pos -% pos % COLUMNS +% COLUMNS;
+    } else {
+        if pending {
+            pos = pos +% 1;
+        }
+        if pos == CELLS {
+            scroll(inout pixels);
+            pos = CELLS -% COLUMNS;
+        }
+        if byte == 9 {
+            pos = pos -% pos % 8 +% 8;
+        } else {
+            let x = LEFT *% 2 +% pos % COLUMNS *% 8;
+            let y = TOP +% pos / COLUMNS *% 16;
+            glyph(inout pixels, in art, x, y, byte, tint(byte), INK, false);
+            if pos % COLUMNS == 95 {
+                return FULL +% pos +% 1;
+            }
+            pos = pos +% 1;
+        }
+    }
+    if pos == CELLS {
+        scroll(inout pixels);
+        pos = CELLS -% COLUMNS;
+    }
+    cursor(inout pixels, pos, TEAL);
+    pos +% 1
+}

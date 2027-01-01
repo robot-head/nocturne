@@ -29,6 +29,7 @@ const STRING: u64 = 3;
 
 struct State {
     isa: u64,
+    display: bool,
     selector: u64,
     volume: u64,
     mapped: bool,
@@ -41,6 +42,9 @@ fn wallet(in s: State) eff [Ffi[InitialTask]] {
         say(in "rw");
     } else {
         say(in "unmapped");
+    }
+    if s.display {
+        say(in " | display:rw");
     }
     if s.volume != 0 {
         say(in " | oxbow:r");
@@ -472,7 +476,15 @@ pub fn session(isa: u64) -> u64 eff [Ffi[InitialTask]] {
     }
     let info = invoke(3, grant, 4, 0);
     let volume = if info >>% 16 == 0x4f58 { info } else { 0u64 };
-    let mut s = State { isa, selector: grant, volume, mapped: true, length: 0 };
+    // Bit eight is set only by the display-linked user entry.
+    let mut s = State {
+        isa: isa & 255,
+        display: (isa & 256) != 0,
+        selector: grant,
+        volume,
+        mapped: true,
+        length: 0,
+    };
     let mark = include_str("data/login.txt");
     card(in s, in mark, true);
     interact(inout s);

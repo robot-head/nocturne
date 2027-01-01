@@ -1,4 +1,4 @@
-# Serial Vesh
+# Guest Vesh
 
 `bin/nocturne run` boots the RV64 virt board. Select `aarch64` or
 `x86_64` for the other ports. Use `--harts 1` through `--harts 4` on
@@ -19,6 +19,24 @@ linked board, two admitted user ELFs, a transcript, checksums and a
 standalone QEMU launcher. The x86 launcher uses the Multiboot binary and
 accepts the board's success status 33. Checksums detect accidental changes.
 Authenticate the distribution separately before running a copied launcher.
+
+Add `--display` for a [1024×512 guest terminal](../../../vesperglass/terminal/).
+Input still comes from the launching terminal. Use `--capture FILE.png`
+with `run` to capture the final prompt without a window. The output path
+must be new. An empty script captures the login screen. Supply at most
+64 KiB of commands, with an optional `exit` on the last line.
+
+```sh
+bin/nocturne run aarch64 --capture build/login.png </dev/null
+bin/nocturne build --display --archive build/nocturne-display.zip
+printf 'oxbow load greeting\nprism vscan e\nprism sysinfo\n' |
+  bin/nocturne run x86_64 --volume build/display/x86_64/evening.oxbow --capture build/card.png
+NOCTURNE_HEADLESS=1 sh build/display/riscv64/boot.sh
+```
+
+The graphical launcher enables a display by default. Both `boot.sh` and
+`volume.py` honor `NOCTURNE_HEADLESS=1` to suppress the window while
+keeping the guest's display grant. The ZIP includes the font notice.
 
 The [Vesper entry](src/lib.ves) runs in U-mode, EL0 or CPL3. The
 [shared entry stub](../../../nucleus/user/entry.S) and [C glue](task.c)

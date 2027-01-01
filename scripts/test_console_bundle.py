@@ -59,21 +59,32 @@ class Packaging(unittest.TestCase):
         from oxbow import Volume
         result = subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=folder, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        env = {**os.environ, "NOCTURNE_HEADLESS": "1"}
+        display = (folder/"FONT.txt").exists()
+        if display:
+            self.assertIn(b"Bitstream", (folder/"FONT.txt").read_bytes())
+            result = subprocess.run(["sh", folder/"boot.sh"], capture_output=True, timeout=120,
+                                    env=env, input=b"prism sysinfo\nexit\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"display:rw]", result.stdout)
+            self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
         sample = folder/"evening.oxbow"
         image = root/"copy,0.oxbow"
         shutil.copyfile(sample, image)
         launch = [sys.executable, "-I", folder/"volume.py", image]
-        result = subprocess.run(launch, cwd=root, timeout=120, capture_output=True,
+        result = subprocess.run(launch, cwd=root, timeout=120, capture_output=True, env=env,
                                 input=b"oxbow load greeting\nprism vscan e\noxbow save note\nexit\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"matches=2 0 2\n", result.stdout)
+        self.assertEqual(b"display:rw | oxbow:r]" in result.stdout, display)
         self.assertIn(b"volume read only\n", result.stdout)
         self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
         self.assertEqual(sample.read_bytes(), image.read_bytes())
-        result = subprocess.run([*launch, "--write-volume"], cwd=root, timeout=120,
+        result = subprocess.run([*launch, "--write-volume"], cwd=root, timeout=120, env=env,
                                 input=b"oxbow put note dusk\nexit\n", capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"committed generation=", result.stdout)
+        self.assertEqual(b"display:rw | oxbow:rw]" in result.stdout, display)
         with Volume(image, background=False) as fs:
             self.assertEqual(fs.read("note"), b"dusk")
         if folder.name == "x86_64":

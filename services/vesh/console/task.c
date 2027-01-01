@@ -37,5 +37,11 @@ _Noreturn void task(void) {
 #else
 #error "unsupported capsule ISA"
 #endif
+#ifdef NOCTURNE_DISPLAY
+    extern void screen_init(uint64_t);
+    screen_init(isa);
+    exit((int)vesper_bootsh_session(isa | 256));
+#else
     exit((int)vesper_bootsh_session(isa));
+#endif
 }

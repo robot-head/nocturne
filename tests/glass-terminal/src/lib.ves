@@ -1,0 +1,45 @@
+use @nocturne/glass-terminal::{feed, start};
+
+pub fn main() -> u64 {
+    let mut frame = ChunkSeq::with_capacity[u64](262144);
+    frame.resize(262144, 0);
+    let art = [0u8; 14320];
+    if start(inout frame[0..262143], in art[0..14320], 1, 0) != 0
+        || start(inout frame[0..262144], in art[0..14319], 1, 0) != 0
+        || start(inout frame[0..262144], in art[0..14320], 4, 0) != 0
+        || start(inout frame[0..262144], in art[0..14320], 2, 3) != 0
+        || frame.try_get(0).unwrap_or(255) != 0
+    {
+        return 1;
+    }
+    if start(inout frame[0..262144], in art[0..14320], 3, 1) != 1
+        || frame.try_get(0).unwrap_or(255) != 0x0011182100111821
+        || frame.try_get(262143).unwrap_or(255) != frame.try_get(0).unwrap_or(255)
+    {
+        return 2;
+    }
+    if feed(inout frame[0..262144], in art[0..14320], 0, 65) != 0
+        || feed(inout frame[0..262144], in art[0..14320], 2401, 65) != 0
+        || feed(inout frame[0..262144], in art[0..14320], 4097, 65) != 0
+        || feed(inout frame[0..262144], in art[0..14320], 1, 256) != 0
+    {
+        return 3;
+    }
+    let full = feed(inout frame[0..262144], in art[0..14320], 96, 65);
+    if full != 4192
+        || feed(inout frame[0..262144], in art[0..14320], full, 10) != 97
+        || feed(inout frame[0..262144], in art[0..14320], full, 65) != 98
+        || feed(inout frame[0..262144], in art[0..14320], full, 8) != 96
+    {
+        return 4;
+    }
+    if feed(inout frame[0..262144], in art[0..14320], 1, 8) != 1
+        || feed(inout frame[0..262144], in art[0..14320], 2, 9) != 9
+        || feed(inout frame[0..262144], in art[0..14320], 95, 13) != 1
+        || feed(inout frame[0..262144], in art[0..14320], 22, 27) != 22
+        || feed(inout frame[0..262144], in art[0..14320], 2400, 10) != 2305
+    {
+        return 5;
+    }
+    42
+}

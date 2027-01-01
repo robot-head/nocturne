@@ -92,7 +92,7 @@ Mapping equality in the nucleus always compares the actual entries.
 
 ## Boot the kernel
 
-Run the [serial shell](services/vesh/console/) with Python 3, Zig 0.14.1,
+Run the [guest shell](services/vesh/console/) with Python 3, Zig 0.14.1,
 QEMU and the Vesper compiler above. The Prism card reads the running
 guest's ISA, timer, selector and frame permissions. `prism vscan` searches
 the note in a second, timer-preemptible Vesper task with a private
@@ -110,6 +110,17 @@ bin/oxbow build/evening.raw get copy
 bin/nocturne build --archive build/nocturne-qemu.zip
 sh build/console/x86_64/boot.sh
 python3 build/console/riscv64/volume.py build/console/riscv64/evening.oxbow
+```
+
+Use the [guest display](vesperglass/terminal/) to see the boot splash,
+login glyph and live Prism card on the board's framebuffer. Type into the
+terminal that launches QEMU. Capture works on a headless host.
+
+```sh
+bin/nocturne run riscv64 --display
+printf 'prism sysinfo\n' | bin/nocturne run aarch64 --capture build/guest.png
+bin/nocturne build --display --archive build/nocturne-display.zip
+sh build/display/x86_64/boot.sh
 ```
 
 For a signed deployment, [package and boot a machine through

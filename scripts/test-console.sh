@@ -8,6 +8,11 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package services/vesh/console
 check_package services/vesh/worker
+check_package vesperglass/terminal
+check_package tests/glass-terminal
+# The framebuffer holds 262144 u64s. Exercise it at full size in compiled code.
+native_package tests/glass-terminal
+python3 scripts/test_ramfb_terminal.py
 python3 scripts/test_boot_abi.py
 python3 scripts/test_guest_disk.py
 bin/nocturne test -o "$scratch/console" --archive "$scratch/console.zip"

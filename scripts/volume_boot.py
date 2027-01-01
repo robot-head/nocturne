@@ -55,15 +55,15 @@ def test(work, loader, command, retired, *, arch="riscv64"):
         print(f"{arch} {message.decode()}, {count} completed device requests")
 
 
-def link_session(work, loader, harts, grant, *, arch="riscv64"):
+def link_session(work, loader, harts, grant, *, arch="riscv64", display=False):
     size, peer = (loader.call("capsule", TARGETS[arch][0], (work/f"{n}.elf").read_bytes())
                   for n in ("user", "worker"))
     require(size and peer, "volume client or worker was not admitted")
     image = work/(grant+".elf")
     if arch == "riscv64":
-        rv64.link(work, harts, pair(work), image, disk=grant, text=size, peer=peer)
+        rv64.link(work, harts, pair(work), image, disk=grant, text=size, peer=peer, display=display)
     else:
-        image = ports.link(work, arch, image, work/"board.o", False, pair(work), size, peer, disk=grant)
+        image = ports.link(work, arch, image, work/"board.o", False, pair(work), size, peer, disk=grant, display=display)
     machine_image.inspect(work, arch, image)
     return image
 
@@ -279,11 +279,11 @@ def failure_session(work, loader, harts, command, retired, *, arch="riscv64"):
         print(f"{arch} failed data, commit, checkpoint and retirement writes preserved prior roots")
 
 
-def portable(work, loader, harts, command, *, arch="riscv64"):
+def portable(work, loader, harts, command, *, arch="riscv64", display=False):
     """Create the two disk-specific kernels and a disposable example filesystem."""
     from hashlib import sha256
     from oxbow import Volume, format_volume
-    boards = [link_session(work, loader, harts, grant, arch=arch)
+    boards = [link_session(work, loader, harts, grant, arch=arch, display=display)
               for grant in ("volume-ro", "volume-rw")]
     if arch == "x86_64":
         boards += [image.with_suffix(".elf") for image in boards]

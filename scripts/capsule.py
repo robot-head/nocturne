@@ -15,7 +15,7 @@ TARGETS = {
 }
 
 
-def capsule(work, arch, module, loader, sources, *, name, defines=()):
+def capsule(work, arch, module, loader, sources, *, name, defines=(), extra_objects=()):
     isa, _, machine = TARGETS[arch]
     opts = [] if arch == "riscv64" else ["-mgeneral-regs-only"]
     opts.extend(defines)
@@ -30,7 +30,7 @@ def capsule(work, arch, module, loader, sources, *, name, defines=()):
     elf = work / (name + ".elf")
     subprocess.run([*zig(), "ld.lld", "-m", machine, "-static", "--gc-sections",
                     "--no-relax", "-z", "max-page-size=4096", "-T", ABI / "user.ld",
-                    *objects, *([module] if module else []), "-o", elf], check=True)
+                    *objects, *([module] if module else []), *extra_objects, "-o", elf], check=True)
     raw = elf.read_bytes()
     text = loader.call("capsule", isa, raw)
     require(0 < text <= MAX_TEXT, f"{arch} capsule denied by Astral")

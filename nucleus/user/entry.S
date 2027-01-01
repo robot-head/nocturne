@@ -1,4 +1,7 @@
 // Export the three-word system call ABI as a regular C call.
+#ifdef NOCTURNE_DISPLAY
+#define invoke invoke_raw
+#endif
 .section .entry,"ax"
 .globl _start
 .globl invoke

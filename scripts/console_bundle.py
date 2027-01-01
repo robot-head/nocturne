@@ -30,13 +30,24 @@ Then try 'frame put dusk', 'oxbow save note' and 'oxbow checkpoint'.
 Reopen my.oxbow with the read-only launcher to check 'oxbow get note'.
 The write grant covers the entire image. Only use disposable data here.
 """
-    return f"""Nocturne 0.1.0   Serial edition
+    graphical = [name for name, files in arches.items() if any(p.name == "FONT.txt" for p in files)]
+    edition, usage = "Serial", ""
+    if graphical:
+        edition = "Display"
+        usage = """
+A 1024x512 QEMU window displays the guest terminal. Type commands in the
+launching terminal. The guest has a serial input device. The display
+mirrors the session after login. Use a QEMU build that supports ramfb.
+To run with no window, set NOCTURNE_HEADLESS=1 in the environment.
+Each board's FONT.txt contains the license for the glyph atlas.
+"""
+    return f"""Nocturne 0.1.0   {edition} edition
 
 Install the QEMU system emulator for one of these architectures.
 Unzip the archive, open this directory in a terminal and choose one.
 
 {commands}
-
+{usage}
 The default launchers use 128 MiB RAM, a serial terminal and no network
 or disk. Type 'help' to see the serial subset of Vesh and Prism.
 Ctrl-C cancels a line and Ctrl-D at an empty prompt exits.
