@@ -34,12 +34,15 @@ class Machine(unittest.TestCase):
                     with self.subTest(arch=arch, harts=harts, access=access):
                         self.assertEqual(verifier().call("authority", isa, harts, access),
                                          0 if invalid else mask(keys+grants))
-                        for display in (0, 1, 2, 2**64-1):
-                            extra = ["Display", "Dma"] if display else []
-                            if display and isa != 1:
+                        for features in (0, 1, 2, 3, 4, 2**64-1):
+                            extra = ["Display", "Dma"] if features & 1 else []
+                            if features & 1 and isa != 1:
                                 extra.append("Isa")
-                            expected = 0 if invalid or display > 1 else mask(sorted(set(keys+grants+extra)))
-                            self.assertEqual(verifier().call("profile", isa, harts, access, display), expected)
+                            if features & 2:
+                                extra.extend(("NetBroker", "Dma"))
+                            expected = (0 if invalid or features > 3 else
+                                        mask(sorted(set(keys+grants+extra))))
+                            self.assertEqual(verifier().call("profile", isa, harts, access, features), expected)
         for isa in (0, 4, 2**64-1):
             self.assertEqual(verifier().call("profile", isa, 1, 0, 1), 0)
 
@@ -51,6 +54,13 @@ class Machine(unittest.TestCase):
                 self.assertEqual(len(serial), 32)
                 self.assertEqual(serial[11], 0)
                 self.assertEqual(Plan(arch, 1, access, True).encode(), edited(serial, 11))
+                self.assertEqual(Plan(arch, 1, access, False, "https://nocturne.invalid").encode()[11], 2)
+                self.assertEqual(Plan(arch, 1, access, True, "http://127.0.0.1:8000").encode()[11], 3)
+        for bad in ("", "http://nocturne.invalid", "https://nocturne.invalid/", "https://nocturne.invalid/a",
+                    "https://nocturne.invalid:443", "https://me@nocturne.invalid", "https://NOCTURNE.invalid",
+                    "https://192.168.1.1", 1, b"https://nocturne.invalid"):
+            with self.subTest(origin=bad):
+                self.assertRaises((ValueError, PermissionError), Plan("rv64", 1, 1, False, bad).encode)
         for bad in (0, 1, 2, b"1", None):
             self.assertRaises(ValueError, Plan("rv64", 1, 1, bad).encode)
 

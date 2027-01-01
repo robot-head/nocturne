@@ -28,4 +28,5 @@ if test "${NOCTURNE_MACHINE_REPLAY:-0}" = 1; then
     python3 scripts/test_console_bundle.py "$scratch/display.zip"
     python3 scripts/test_machine_image.py "$scratch/display"
     python3 scripts/test_astral_machine.py "$scratch/display" --display
+    python3 scripts/test_astral_broker.py
 fi

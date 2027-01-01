@@ -1,4 +1,5 @@
 """Exercise signed serial and display generations against the released board images."""
+from dataclasses import replace
 from io import BytesIO
 import json
 from pathlib import Path
@@ -11,7 +12,8 @@ from unittest.mock import patch
 
 from astral_cli import subdirectory
 from astral_machine import Images, Plan, active, build, read_plan, verify_inputs
-from astral_manifest import BITS
+from astral_manifest import BITS, load
+from castore import Archive, encode
 from astral_store import Publisher, Store, initialize
 from console_boot import selected
 from oxbow import Volume
@@ -66,6 +68,31 @@ class System(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         store.stage(self.data)
                     self.assertEqual(store.status()["packages"], 0)
+
+    def test_origin_shape(self):
+        # Re-index each malformed candidate so the root and manifest agree.
+        # All failures must occur while parsing the plan, before any build.
+        directory = self.path/"ledger"
+        elevated = self.plan.mask | BITS["Dma"] | BITS["NetBroker"]
+        initialize(directory, [Publisher(self.public, elevated)], policy=elevated)
+        with Store(directory) as store:
+            item, _ = store.stage(self.data)
+            recipe = self.plan.encode()
+            inputs = [(key, row.mode, self.archive.read(key)) for key, row in
+                      self.archive.index.entries.items() if key != b"machine.v1"]
+            site = b"https://nocturne.invalid"
+            for flag, origin in ((0, site), (1, site), (2, None), (3, None), (4, None), (255, site),
+                                 (2, b""), (2, b"\xff"), (2, b"x"*257), (2, site+b"/path"),
+                                 (2, site), (3, site)):
+                with self.subTest(flag=flag, origin=origin):
+                    updated = recipe[:11]+bytes([flag])+recipe[12:]
+                    extras = [] if origin is None else [(b"origin.v1", 1, origin)]
+                    tree = Archive(encode([*inputs, (b"machine.v1", 1, updated), *extras]))
+                    candidate = replace(item, tree=tree, manifest=load(tree))
+                    self.assertRaises((ValueError, PermissionError), read_plan, candidate, "rv64")
+            with subdirectory(IMAGES/"riscv64") as src:
+                self.assertRaisesRegex(ValueError, "source build", build, src,
+                                       replace(self.plan, origin=site.decode()))
 
     def test_reproduction_required(self):
         directory = self.path/"ledger"
@@ -157,7 +184,7 @@ class System(unittest.TestCase):
             proof = result["proof"]["machine"]
             self.assertEqual(proof["root"], package.manifest.root.hex())
             self.assertEqual(proof["text"], package.manifest.text.hex())
-            self.assertEqual((len(proof["theorems"]), proof["controls"]), (21, 42))
+            self.assertEqual((len(proof["theorems"]), proof["controls"]), (25, 42))
             self.assertIs(proof["display"], DISPLAY)
             self.assertRaises(ValueError, active, store, Plan(plan.arch, 1, 3-plan.access, DISPLAY))
             self.assertRaises(ValueError, active, store, Plan(plan.arch, 2, plan.access, DISPLAY))

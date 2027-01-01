@@ -11,6 +11,20 @@ from lumen_origin import Authority, Denied, gate, parse_url
 import rendezvous
 
 
+def requested(public, local):
+    """Normalize the same explicit origin option for signing and for launch."""
+    if public is None and local is None:
+        return None
+    origins = public or local
+    if not origins or len(origins) != 1 or (public is not None and local is not None):
+        raise ValueError("a guest can receive exactly one origin")
+    authority = Authority(origins) if public else Authority(local=origins)
+    site, = authority.origins
+    if len(site.encode("ascii")) > 256:
+        raise ValueError("origin exceeds the guest protocol limit")
+    return site
+
+
 def grant(origin, *, local=False):
     """Construct exactly one grant. Only literal loopback may use HTTP."""
     authority = Authority(local=[origin]) if local else Authority([origin])

@@ -29,16 +29,25 @@ pub fn authority(isa: u64, harts: u64, access: u64) -> u64 {
 // RAMFB is programmed by the firmware DMA interface. The Arm and PC
 // display builds also enable per-task SIMD context management. None of
 // these grants imply GPU command queues, input devices or file access.
-pub fn profile(isa: u64, harts: u64, access: u64, display: u64) -> u64 {
+// Bit zero selects RAMFB. Bit one selects a single-origin network
+// broker. The latter uses its own queue pair even without storage.
+pub fn profile(isa: u64, harts: u64, access: u64, features: u64) -> u64 {
     let base = authority(isa, harts, access);
-    if base == 0 || display > 1 {
+    if base == 0 || features > 3 {
         return 0;
     }
-    if display == 0 {
-        return base;
-    }
-    let simd = if isa == 1 { 0u64 } else { 1u64 <<% 2 };
-    base | (1u64 <<% 26) | (1u64 <<% 9) | simd
+    let network = if (features & 2) != 0 {
+        1u64 <<% 16
+    } else {
+        0u64
+    };
+    let dma = if features != 0 { 1u64 <<% 9 } else { 0u64 };
+    let screen = if (features & 1) != 0 {
+        (1u64 <<% 26) | (if isa == 1 { 0u64 } else { 1u64 <<% 2 })
+    } else {
+        0u64
+    };
+    base | screen | network | dma
 }
 
 wire struct Header {

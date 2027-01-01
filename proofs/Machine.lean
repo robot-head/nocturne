@@ -11,6 +11,9 @@ structure Plan where
   harts : Nat
   access : Nat
   display : Bool
+  -- Zero denotes an offline machine. Positive values label distinct
+  -- canonical origin byte strings in the signed package.
+  origin : Nat
   deriving DecidableEq
 
 def legal (p : Plan) : Prop :=
@@ -23,6 +26,7 @@ instance (p : Plan) : Decidable (legal p) := by unfold legal; infer_instance
 def required (p : Plan) : Nat :=
   (7 <<< 44) ||| (7 <<< 35) ||| (1 <<< 23) ||| (1 <<< 8) |||
   (if p.isa = 1 then 1 <<< 11 else 1 <<< 10) |||
+  (if p.origin = 0 then 0 else (1 <<< 16) ||| (1 <<< 9)) |||
   (if p.display then
     (1 <<< 26) ||| (1 <<< 9) ||| (if p.isa = 1 then 0 else 1 <<< 2)
    else 0) |||
@@ -51,7 +55,7 @@ theorem explicitBoot {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
     o.testBit 46 = true ∧ k.testBit 46 = true := by
   apply bothPrincipals ok
   simp [required, Nat.testBit_or]
-  exact Or.inl (Or.inl (Or.inl (by decide)))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (by decide))))
 
 theorem diskDma {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
     (volume : p.access ≠ 0) : o.testBit 9 = true ∧ k.testBit 9 = true := by
@@ -61,17 +65,17 @@ theorem diskDma {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
 
 theorem diskless {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
     (none : p.access = 0) :
-    d.testBit 9 = p.display ∧ d.testBit 13 = false ∧ d.testBit 14 = false := by
+    d.testBit 9 = (p.display || decide (p.origin ≠ 0)) ∧ d.testBit 13 = false ∧ d.testBit 14 = false := by
   rw [(parameters ok).2.1]
-  by_cases rv : p.isa = 1 <;> cases screen : p.display <;>
-    simp [required, none, rv, screen] <;> decide
+  by_cases rv : p.isa = 1 <;> by_cases offline : p.origin = 0 <;> cases screen : p.display <;>
+    simp [required, none, rv, screen, offline] <;> decide
 
 theorem screenAccess {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
     d.testBit 26 = p.display ∧ d.testBit 2 = (p.display && decide (p.isa ≠ 1)) := by
   rw [(parameters ok).2.1]
   by_cases rv : p.isa = 1 <;> by_cases none : p.access = 0 <;>
-    by_cases write : p.access = 2 <;> cases screen : p.display <;>
-    simp [required, none, write, rv, screen] <;> decide
+    by_cases write : p.access = 2 <;> by_cases offline : p.origin = 0 <;> cases screen : p.display <;>
+    simp [required, none, write, rv, screen, offline] <;> decide
 
 theorem displayGrant {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
     (screen : p.display = true) : o.testBit 26 = true ∧ k.testBit 26 = true := by
@@ -82,7 +86,28 @@ theorem displayDma {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
     (screen : p.display = true) : o.testBit 9 = true ∧ k.testBit 9 = true := by
   by_cases volume : p.access = 0
   · apply bothPrincipals ok
-    rw [← (parameters ok).2.1, (diskless ok volume).1, screen]
+    simp [← (parameters ok).2.1, (diskless ok volume).1, screen]
+  · exact diskDma ok volume
+
+theorem brokerAccess {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
+    d.testBit 16 = decide (p.origin ≠ 0) := by
+  rw [(parameters ok).2.1]
+  by_cases rv : p.isa = 1 <;> by_cases none : p.access = 0 <;>
+    by_cases write : p.access = 2 <;> by_cases offline : p.origin = 0 <;>
+    cases screen : p.display <;> simp [required, rv, none, write, screen, offline] <;> decide
+
+theorem brokerGrant {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (online : p.origin ≠ 0) : o.testBit 16 = true ∧ k.testBit 16 = true := by
+  apply bothPrincipals ok
+  rw [← (parameters ok).2.1, brokerAccess ok]
+  simp [online]
+
+theorem brokerDma {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (online : p.origin ≠ 0) : o.testBit 9 = true ∧ k.testBit 9 = true := by
+  by_cases volume : p.access = 0
+  · apply bothPrincipals ok
+    rw [← (parameters ok).2.1, (diskless ok volume).1]
+    simp [online]
   · exact diskDma ok volume
 
 theorem vectorState {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
@@ -96,8 +121,8 @@ theorem boardInterface {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
     d.testBit 11 = decide (p.isa = 1) ∧ d.testBit 10 = decide (p.isa ≠ 1) := by
   rw [(parameters ok).2.1]
   by_cases rv : p.isa = 1 <;> by_cases none : p.access = 0 <;>
-    by_cases write : p.access = 2 <;> cases screen : p.display <;>
-    simp [required, rv, none, write, screen] <;> decide
+    by_cases write : p.access = 2 <;> by_cases offline : p.origin = 0 <;> cases screen : p.display <;>
+    simp [required, rv, none, write, screen, offline] <;> decide
 
 theorem noExtraHarts {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
     (other : p.isa ≠ 1) : p.harts = 1 := by
@@ -121,7 +146,7 @@ theorem noImplicitWrite {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
   rw [(parameters ok).2.1]
   have small : p.access = 0 ∨ p.access = 1 := by omega
   rcases small with h | h <;> by_cases rv : p.isa = 1 <;>
-    cases screen : p.display <;> simp [required, h, rv, screen] <;> decide
+    by_cases offline : p.origin = 0 <;> cases screen : p.display <;> simp [required, h, rv, screen, offline] <;> decide
 
 -- The image builder places the two checked 416 KiB expansions one
 -- mebibyte apart. Every other byte of the loadable extent is zero.
@@ -169,6 +194,12 @@ theorem screenChange {a b : Selection} {p q : Plan} (different : p.display ≠ q
   cases h : live a b p q
   · rfl
   · exact False.elim (different (congrArg Plan.display (currentOnly h).2.2))
+
+theorem originChange {a b : Selection} {p q : Plan} (different : p.origin ≠ q.origin) :
+    live a b p q = false := by
+  cases h : live a b p q
+  · rfl
+  · exact False.elim (different (congrArg Plan.origin (currentOnly h).2.2))
 
 theorem rollbackRechecks {a b : Selection} {p q : Plan} (later : a.epoch < b.epoch) :
     live a b p q = false := by

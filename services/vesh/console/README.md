@@ -233,8 +233,10 @@ prism vscan Example
 
 For a local service use `--local-origin http://127.0.0.1:8000`. Only
 literal loopback addresses are accepted for this option. The two flags
-are mutually exclusive. Both are refused for exported images and signed
-profiles. A network grant does not confer volume or display access.
+are mutually exclusive. Portable exports are offline. For a
+[signed profile](../../../astral/#booting-a-signed-machine), the grant
+must match the signed canonical origin. Volume and display grants are
+independent.
 
 The [broker](../../../scripts/guest_network.py) owns the upstream
 connection and enforces the origin. The guest has a private Ethernet

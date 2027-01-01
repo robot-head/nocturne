@@ -176,6 +176,11 @@ volume. The store and disk are distinct resources.
   `bin/nocturne run`. A display profile must receive a display even
   with no host window. A serial profile cannot acquire a framebuffer
   at launch. Disk grants remain independent.
+* The default profile has no network device. For a single origin, set
+  `--allow-broker` alongside `--allow-boot`. The signer then uses
+  `--from-source` in place of `--images`. Include the same `--net-origin`
+  or `--local-origin` option at signing and launch. No connection to the
+  named origin occurs during signing or activation.
 * For RV64 with multiple harts pass the same `--harts N` to the build,
   the machine signer and the run command. For AArch64 or x86-64, use
   the target name on `bin/nocturne`, supply `--arch aarch64` or
@@ -183,11 +188,11 @@ volume. The store and disk are distinct resources.
   images directory. Both boards use one hart and support all three
   access levels. For a read-only system, set `--allow-boot read`,
   sign with `--access read` and omit `--write-volume` at boot.
-* The signer reads only fixed regular file names in the selected
+* When signing an export, the signer reads only fixed regular file names in the selected
   directory. It checks the [boot layout](machine/) before signing.
   A publisher could still supply an inconsistent grant description.
   At switch time the local compiler rebuilds the board with the exact
-  signed hart count, volume and display grants. The checker compares all bytes
+  signed hart count, volume, broker and display grants. The checker compares all bytes
   and ABIs, including code outside the kernel text range. No script,
   linker argument or proof policy is loaded from a package.
 * The [admission gate](../scripts/astral_machine.py) replays the
@@ -197,6 +202,27 @@ volume. The store and disk are distinct resources.
   a new process repeats admission and pins the selected epoch and
   authenticated bytes for the session. A mismatch fails the boot.
   Switch and launch can each take several minutes.
+
+For example, after creating the keys above, this separate two-hart
+profile grants a display and one loopback origin. It grants no disk.
+The local service, if running, needs to return at most one page per GET.
+
+```sh
+bin/astral init boot-demo/local --publisher boot-demo/builder.npb \
+  --allow-boot diskless --allow-display --allow-broker
+bin/astral machine --from-source --display --harts 2 --local-origin http://127.0.0.1:8000 \
+  --vault boot-demo/keys --key builder > boot-demo/local.vpkg
+bin/prism --store boot-demo/local astral import < boot-demo/local.vpkg
+bin/prism --store boot-demo/local astral switch 1
+bin/nocturne run riscv64 --store boot-demo/local --display --harts 2 \
+  --local-origin http://127.0.0.1:8000
+```
+
+Use `prism net-cap` to inspect the grant. See [guest networking](../services/vesh/console/#one-origin-per-guest)
+for the fetch and storage commands. The signed origin is visible to
+everyone with the package. The owner and publisher ceilings grant use of
+the broker. The signer selects the origin, and the launching user must
+supply that same origin. Changing it requires another signed generation.
 
 This profile trusts the local checkout, compiler, proof tools and QEMU.
 It establishes reproduction and model-level obligations. It provides

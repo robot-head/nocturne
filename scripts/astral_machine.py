@@ -19,7 +19,7 @@ MODEL = "serial-machine-v1"
 TARGET = {"rv64": "riscv64", "aarch64": "aarch64", "x86_64": "x86_64"}
 GRANTS = ("diskless", "read", "write")
 BOARD = ("board.elf", "volume-ro.elf", "volume-rw.elf")
-# Byte 11 was reserved as zero in the original serial recipe.
+# Byte 11 holds only display (bit 0) and single-origin broker (bit 1).
 RECIPE = struct.Struct("<8sBBBB20s")
 ASSETS = ROOT/"vesperglass/terminal/data"
 MAX_IMAGE = 4 << 20
@@ -31,14 +31,25 @@ class Plan:
     harts: int
     access: int
     display: bool = False
+    origin: str | None = None
+
+    @property
+    def features(self):
+        check(type(self.display) is bool)
+        if self.origin is not None:
+            from lumen_origin import parse_url, loopback, public_host
+            check(type(self.origin) is str and 0 < len(self.origin) <= 256, "invalid broker origin")
+            site = parse_url(self.origin, origin=True)
+            check(site.origin == self.origin and (loopback(site) or (site.secure and public_host(site))),
+                  "machine requires a canonical public HTTPS or loopback origin")
+        return int(self.display) | (2 if self.origin is not None else 0)
 
     @property
     def mask(self):
         check(self.arch in TARGET and type(self.harts) is int and 1 <= self.harts <= 4
-              and type(self.access) is int and self.access in range(3)
-              and type(self.display) is bool)
+              and type(self.access) is int and self.access in range(3))
         required = machine_image.verifier().call("profile", ARCH[self.arch], self.harts,
-                                                 self.access, int(self.display))
+                                                 self.access, self.features)
         check(required, "unsupported machine configuration")
         return required
 
@@ -53,7 +64,7 @@ class Plan:
     def encode(self):
         revision = bytes.fromhex((ROOT/"tools/vesper.rev").read_text().strip())
         check(len(revision) == 20 and self.mask)
-        return RECIPE.pack(b"NSERIAL1", ARCH[self.arch], self.harts, self.access, int(self.display), revision)
+        return RECIPE.pack(b"NSERIAL1", ARCH[self.arch], self.harts, self.access, self.features, revision)
 
 
 @dataclass(frozen=True)
@@ -118,6 +129,9 @@ text = "{images.text_id(plan).hex()}"
     if plan.display:
         names += ("screen", "monitor")
         art = ((b"FONT.txt", 1, (ASSETS/"FONT.txt").read_bytes()),)
+    if plan.origin is not None:
+        names += ("nic",)
+        art += ((b"origin.v1", 1, plan.origin.encode("ascii")),)
     return (
         (b"Loom.toml", 1, manifest.encode()),
         (b"Loom.lock", 1, pinned.encode()),
@@ -134,11 +148,22 @@ text = "{images.text_id(plan).hex()}"
 
 def build(directory, plan):
     """Sign only the fixed set of board and task files from a console export."""
+    check(plan.origin is None, "network profiles require a fresh source build")
     check(plan.mask)
     board = BOARD[plan.access]
     flat = _read(directory, board.removesuffix(".elf")+".bin") if plan.arch == "x86_64" else b""
     images = Images(_read(directory, board), _read(directory, "user.elf"),
                     _read(directory, "worker.elf"), flat)
+    return _archive(plan, images)
+
+
+def build_local(plan):
+    """Bind a locally built set of closed inputs without opening a network connection."""
+    check(plan.mask)
+    return _archive(plan, _rebuild(plan))
+
+
+def _archive(plan, images):
     archive = Archive(encode(files(plan, images)))
     load(archive).verify_files(archive)
     return archive
@@ -151,9 +176,12 @@ def read_plan(package, arch):
           and package.tree.index.root == item.root, "not a closed serial machine")
     data = package.tree.read(b"machine.v1", limit=RECIPE.size)
     check(len(data) == RECIPE.size)
-    _, _, harts, access, display, _ = RECIPE.unpack(data)
-    check(display in (0, 1), "unknown display grant")
-    plan = Plan(arch, harts, access, bool(display))
+    _, _, harts, access, features, _ = RECIPE.unpack(data)
+    check(features <= 3, "unknown machine features")
+    check(bool(features & 2) == (b"origin.v1" in package.tree.index.entries),
+          "inconsistent network grant")
+    site = package.tree.read(b"origin.v1", limit=256).decode("ascii") if features & 2 else None
+    plan = Plan(arch, harts, access, bool(features & 1), site)
     check(plan.encode() == data and plan.mask == item.identity.cbom,
           "machine target, toolchain or authority mismatch")
     return plan
@@ -172,7 +200,7 @@ def _rebuild(plan):
                          quiet=True)
         grant = (False, "volume-ro", "volume-rw")[plan.access]
         boot = compile_machine(work, plan.target, plan.harts, loader, disk=grant, quiet=True,
-                               display=plan.display)
+                               display=plan.display, network=plan.origin is not None)
         verify(work, plan.target, quiet=True)
         return Images((work/"board.elf").read_bytes(), (work/"user.elf").read_bytes(),
                       (work/"worker.elf").read_bytes(), boot.read_bytes() if plan.arch == "x86_64" else b"")
@@ -188,7 +216,8 @@ class Machine:
 
     def summary(self):
         return dict(root=self.root.hex(), arch=self.plan.arch, harts=self.plan.harts,
-                    access=GRANTS[self.plan.access], display=self.plan.display, text=self.text.hex(),
+                    access=GRANTS[self.plan.access], display=self.plan.display,
+                    origin=self.plan.origin, text=self.text.hex(),
                     theorems=self.proof.audit.theorems, kernel=self.proof.closure.kernel,
                     checked=self.proof.closure.checked, controls=self.proof.closure.controls)
 
@@ -235,7 +264,7 @@ def active(store, requested, checkpoint=lambda: None):
     with store._lock:
         package = store.package("current")
         plan = read_plan(package, store.arch)
-        check(plan == requested, "requested machine, display or volume rights differ from the selected profile")
+        check(plan == requested, "requested machine, display, broker or volume rights differ from the selected profile")
         current = store.profiles["system"]
         prior, evidence = store._admissions.get("system", (None, None))
         if prior != current or not evidence or not evidence.machine:

@@ -274,13 +274,14 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
 
 
 def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
-             display=False, capture=None, show=False):
+             display=False, capture=None, show=False, broker=None):
     """Hold the profile stable through launch and retire the private boot copy on exit."""
     from astral_machine import Plan, active
     access = (2 if writable else 1) if volume is not None else 0
     require(not writable or volume is not None, "write access needs an explicit image")
     with store._lock, TemporaryDirectory() as tmp:
-        request = Plan(store.arch, harts, access, display or capture is not None)
+        request = Plan(store.arch, harts, access, display or capture is not None,
+                       broker.origin if broker is not None else None)
         require(arch is None or arch == request.target, "machine target differs from the store")
         data = active(store, request)
         image = Path(tmp)/request.loader.decode()
@@ -288,7 +289,7 @@ def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
         print(f"Astral  generation={store.profiles['system'].current}  "
               f"root={store.package('current').manifest.root.hex()}", file=sys.stderr)
         return boot(request.target, image, harts, commands, volume=volume, writable=writable,
-                    display=request.display, capture=capture, show=show)
+                    display=request.display, capture=capture, show=show, broker=broker)
 
 
 def main():
@@ -312,14 +313,12 @@ def main():
     args = parser.parse_args()
     broker = None
     if args.net_origin is not None or args.local_origin is not None:
-        if args.mode != "run" or args.store:
-            parser.error("network grants require run without a signed profile")
-        origins = args.net_origin or args.local_origin
-        if len(origins) != 1:
-            parser.error("a guest can receive exactly one origin")
-        from guest_network import grant
+        if args.mode != "run":
+            parser.error("network grants require run")
+        from guest_network import grant, requested
         try:
-            broker = grant(origins[0], local=args.local_origin is not None)
+            site = requested(args.net_origin, args.local_origin)
+            broker = grant(site, local=args.local_origin is not None)
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
     if args.capture and (args.mode != "run" or args.capture.suffix.lower() != ".png"):
@@ -341,7 +340,7 @@ def main():
         try:
             with Store(args.store) as store:
                 result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume,
-                                  display=args.display, capture=args.capture, show=args.display)
+                                  display=args.display, capture=args.capture, show=args.display, broker=broker)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         if result:

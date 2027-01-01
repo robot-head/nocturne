@@ -55,10 +55,15 @@ def capture(fd, remaining, prefix=b""):
 
 def pack(args):
     if args.command == "machine":
+        from guest_network import requested
+        site = requested(args.net_origin, args.local_origin)
         plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access),
-                                   args.display)
-        with subdirectory(args.images) as directory:
-            archive = astral_machine.build(directory, plan)
+                                   args.display, site)
+        if args.from_source:
+            archive = astral_machine.build_local(plan)
+        else:
+            with subdirectory(args.images) as directory:
+                archive = astral_machine.build(directory, plan)
     elif args.command == "policy":
         archive = astral_policy.build(args.slot, "policy-"+args.preference+"-v1", args.arch)
     elif args.command == "wasm":
@@ -84,6 +89,9 @@ def pack(args):
 def provision(args):
     policy = mask(args.allow)
     check(not args.allow_display or args.allow_boot, "--allow-display requires --allow-boot")
+    check(not args.allow_broker or args.allow_boot, "--allow-broker requires --allow-boot")
+    if args.allow_broker:
+        policy |= mask(["NetBroker", "Dma"])
     if args.allow_boot:
         policy |= astral_machine.Plan(args.arch, 1, astral_machine.GRANTS.index(args.allow_boot),
                                       args.allow_display).mask
@@ -108,9 +116,16 @@ def main(argv):
                       help="authorize the serial machine and its maximum volume access")
     init.add_argument("--allow-display", action="store_true",
                       help="allow an explicit display grant for boot profiles")
-    machine = commands.add_parser("machine", help="sign a machine from a Nocturne image directory",
+    init.add_argument("--allow-broker", action="store_true",
+                      help="allow the initial task a single-origin network broker at boot")
+    machine = commands.add_parser("machine", help="sign a machine from a source build or image directory",
                                   allow_abbrev=False)
-    machine.add_argument("--images", required=True, help="directory for one architecture")
+    source = machine.add_mutually_exclusive_group(required=True)
+    source.add_argument("--images", help="offline image directory for one architecture")
+    source.add_argument("--from-source", action="store_true", help="build using this checkout")
+    net = machine.add_mutually_exclusive_group()
+    net.add_argument("--net-origin", action="append", help="sign one public HTTPS origin")
+    net.add_argument("--local-origin", action="append", help="sign one literal loopback HTTP(S) origin")
     machine.add_argument("--arch", choices=sorted(ISA), default="rv64")
     machine.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     machine.add_argument("--access", choices=astral_machine.GRANTS, default="diskless")

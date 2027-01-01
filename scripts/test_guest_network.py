@@ -10,7 +10,7 @@ from threading import Thread
 import unittest
 
 from broker_wire import Message, CHUNK, INSPECT, FETCH, NEXT, OK, DENIED, LIMIT
-from guest_network import Link, connect, grant
+from guest_network import Link, connect, grant, requested
 from lumen_network import Broker
 from lumen_origin import Authority, Denied
 
@@ -50,6 +50,16 @@ def fixture():
 
 
 class Launch(unittest.TestCase):
+    def test_normalization(self):
+        self.assertIsNone(requested(None, None))
+        self.assertEqual(requested(["https://NOCTURNE.invalid:443/"], None), "https://nocturne.invalid")
+        self.assertEqual(requested(None, ["http://127.0.0.1:80/"]), "http://127.0.0.1")
+        site = ["https://nocturne.invalid"]
+        local = ["http://127.0.0.1:8000"]
+        for public, loop in ((site, local), (site*2, None), (None, local*2), (local, None),
+                             (None, site), ([], None), (None, [])):
+            self.assertRaises((ValueError, PermissionError), requested, public, loop)
+
     def test_invalid_grants(self):
         tool = Path(__file__).resolve().parents[1]/"bin/nocturne"
         local = ["--local-origin", "http://127.0.0.1:8080"]
