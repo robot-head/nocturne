@@ -13,6 +13,7 @@ import tempfile
 from conduit import DataLane, Operation, ROOT, Session, viewport
 from identity import add_grants, login, open_wallet
 from prism_schema import CliDiag
+from prism_services import Services
 from prism_stream import Terminal, encode
 from vesh_complete import candidates, interactive as install_completer
 from vesh_history import History
@@ -80,7 +81,8 @@ def host(args, *, shell, script_stdin=False):
         # quiesce before their last mapping is released.
         io = stack.enter_context(ExitStack())
         history = History(args.history) if shell else None
-        runtime = stack.enter_context(Runtime(wallet, terminal, shell=shell, history=history,
+        services = Services(stack, args)
+        runtime = stack.enter_context(Runtime(wallet, terminal, shell=shell, history=history, services=services,
                                               stdin=Input(io, disabled=script_stdin)))
         yield runtime, terminal, session
 

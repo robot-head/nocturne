@@ -5,6 +5,7 @@ import re
 import struct
 
 import local_library
+from key_service import ACTIONS, NEED_INPUT, valid_name
 from prism_columns import Layout
 from prism_relation import Pair, plan as relation
 from prism_scan import MATCH, METRICS
@@ -202,6 +203,10 @@ def tool_shape(name, args, source, at):
     if name in FILES:
         return START, (DIR_ROWS if name in ("walk", "lsd") else
                        COPY if name in ("cp-ref", "xmv") else REMOVED)
+    if name == "vault":
+        if args["action"] not in ACTIONS or not valid_name(args["key"]):
+            raise CliDiag("E_FLAG", at, "invalid key alias or operation")
+        return (RAW if args["action"] in NEED_INPUT else START), BYTES
     if name == "vscan":
         if args.get("metrics") and "arg_needle" in args:
             raise CliDiag("E_FLAG", at, "metrics does not take a literal")
@@ -378,7 +383,8 @@ class Compiler:
                 wallet, destination = self._project(tool, grants, args, env, direct)
             except PermissionError:
                 raise CliDiag("E_CAP_DENIED", at, "missing or excessive stage grant") from None
-            if source is None and (tool.in_row == "Bytes" or name == "vwire"):
+            if (source is None and (tool.in_row == "Bytes" or name == "vwire")
+                    and (name != "vault" or args["action"] in NEED_INPUT)):
                 source = BYTES
             expected, output = tool_shape(name, args, source, at)
             if "FsWrite" in tool.effects:
@@ -393,8 +399,6 @@ class Compiler:
                 self.wallet = narrow(self.wallet, env, args["rights"], at)
             if name == "archive" and args.get("unpack") and "name" in args:
                 raise CliDiag("E_FLAG", at, "a name is only needed when packing")
-            if name == "vault" and args["action"] not in ("sign", "check", "seal", "open"):
-                raise CliDiag("E_FLAG", at, "expected sign, check, seal or open")
         elif name == "sysinfo":
             if params and not (len(params) == 1 and params[0][:2] == ("--json", None)):
                 raise CliDiag("E_FLAG", at, "sysinfo accepts only --json")
