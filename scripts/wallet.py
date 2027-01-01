@@ -149,7 +149,7 @@ class Wallet:
         with self._at(path, RO) as (image, target):
             return image.read(target)
 
-    def write(self, path, data):
+    def write(self, path, data, *, mode=oxbow.READ | oxbow.WRITE):
         with self._at(path, Right.LOOKUP) as (image, target):
             try:
                 image.stat(target)
@@ -158,11 +158,18 @@ class Wallet:
             else:
                 needed = Right.TRUNCATE
             self._authorize(self.rights, ALL, needed)
-            return image.write(target, data)
+            return image.write(target, data, mode)
 
     def mkdir(self, name):
         with self._at(name, Right.CREATE) as (image, target):
             return image.mkdir(target)
+
+    def finish_directory(self, name, permissions):
+        from semisolate import Layer
+        with self._at(name, Right.CREATE) as (image, target):
+            if not isinstance(image, Layer):
+                raise PermissionError("expected a private layer")
+            return image.finish_directory(target, permissions)
 
     def remove(self, name):
         with self._at(name, Right.UNLINK) as (image, target):

@@ -616,3 +616,50 @@ pub fn select_changes(inout base: Slice[u8], in candidate: Slice[u8], rows: u64)
 pub fn condense(inout base: Slice[u8], in candidate: Slice[u8]) -> u64 {
     select_changes(inout base, in candidate, 0x7fffffff)
 }
+
+fn set_mode(inout image: Slice[u8], at: u64, mode: u8) -> bool {
+    image.try_set(at +% 20, mode)
+}
+
+// Finish a newly assembled directory from the leaves up. The durable
+// generation remains immutable. Existing entries can never be chmod'ed
+// through this operation, even inside a nested semisolate.
+pub fn finish_directory(
+    inout draft: Slice[u8],
+    in base: Slice[u8],
+    inode: u64,
+    permissions: u64,
+) -> u64 {
+    if !valid(in base)
+        || !valid(in draft)
+        || word(in base, 8) != word(in draft, 8)
+        || small(in base, 36) != small(in draft, 36)
+        || word(in base, 16) >= word(in draft, 16)
+        || inode < word(in base, 40)
+        || permissions == 0
+        || permissions > 7
+        || !compatible(in base, in draft)
+    {
+        return 0;
+    }
+    let at = at_inode(in draft, inode);
+    let mode = DIR | (permissions as% u8);
+    if at == 0
+        || !writable(in draft, word(in draft, at +% 8))
+        || (byte(in draft, at +% 20) & mode) != mode
+    {
+        return 0;
+    }
+    let mut image = [0u8; 4096];
+    if !duplicate(inout image[0..4096], 0, in draft) {
+        return 0;
+    }
+    if !set_mode(inout image[0..4096], at, mode) {
+        return 0;
+    }
+    if publish(inout draft, inout image[0..4096]) {
+        inode
+    } else {
+        0
+    }
+}

@@ -29,6 +29,7 @@ EXPORTS = {
     "validate": ("bytes", "u64", "u64"),
     "follows": ("bytes", "bytes"),
     "condense": ("buffer", "bytes"),
+    "finish_directory": ("buffer", "bytes", "u64", "u64"),
     "select_changes": ("buffer", "bytes", "u64"),
     "lookup": ("bytes", "u64", "bytes"),
     "put": ("buffer", "u64", "bytes", "u64", "u64", "bytes"),

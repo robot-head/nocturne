@@ -105,6 +105,16 @@ class Layer(Volume):
             with self.pinned(cwd.path, cwd.inode):
                 return Wallet.attach(self, cwd.path, wallet.rights)
 
+    def finish_directory(self, path, permissions):
+        """Drop creation rights on a directory assembled inside this layer."""
+        with self._lock:
+            self._top()
+            entry = self.stat(path)
+            raw = bytearray(self._current.data)
+            if not self._core.call("finish_directory", raw, self._base.data, entry.inode, permissions):
+                raise PermissionError("only a fresh directory can be narrowed")
+            return self._commit(raw)
+
     def diff(self):
         with self._lock:
             self._open()

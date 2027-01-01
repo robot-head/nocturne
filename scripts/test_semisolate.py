@@ -58,6 +58,32 @@ class LayerTests(unittest.TestCase):
             self.assertEqual(directory.read("x"), b"x")
             self.assertEqual(self.image.read_bytes(), original)
 
+    def test_assemble_read_only_tree(self):
+        with self.mount() as fs, Layer(fs) as layer:
+            root = Wallet.attach(fs, "work", DIRECTORY)
+            dst = layer.delegate(root)
+            dst.mkdir("new")
+            dst.write("new/item", b"file", mode=1)
+            with self.assertRaises(PermissionError):
+                layer.finish_directory("work", 5)
+            with self.assertRaises(PermissionError):
+                dst.finish_directory("new/item", 1)
+            with self.assertRaises(PermissionError):
+                root.finish_directory("x", 1)
+            with Layer(layer) as nested:
+                with self.assertRaises(PermissionError):
+                    nested.delegate(dst).finish_directory("new", 5)
+            dst.finish_directory("new", 5)
+            with self.assertRaises(PermissionError):
+                dst.finish_directory("new", 7)
+            with self.assertRaises(PermissionError):
+                dst.write("new/later", b"no")
+            layer.commit()
+        with self.mount() as fs:
+            self.assertEqual(fs.read("work/new/item"), b"file")
+            self.assertEqual(fs.stat("work/new").mode, 13)
+            self.assertEqual(fs.stat("work/new/item").mode, 1)
+
     def test_consistent_commit(self):
         with self.mount() as fs, Layer(fs) as layer:
             start = fs.generation
