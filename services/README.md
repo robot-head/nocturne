@@ -17,3 +17,18 @@ Run `sh scripts/test-services.sh`. Both packages have typed lint checks.
 The generic promotion test runs as a native executable because the package
 evaluator declines the cross-region generic. The rejection cases check
 region identity and use after rewind.
+
+## Virtual memory
+
+`vma.ves` stores 16 ordered, nonoverlapping, half-open reservations per
+address space. File offsets are in pages. A read fault in a copy-on-write
+area grants a read-only leaf. A write plans up to three areas in a scratch
+slot arena. The caller supplies the authenticated backing page and a
+disjoint donated destination. Commit checks the root incarnation, revision,
+source, capacity and quota before copying the full 4 KiB and publishing
+the split. Every rejected plan leaves both the destination and VM intact.
+
+These records describe policy. The pager must use a distinct live root
+identity per address space, hold the VM exclusively during commit and
+order publication and teardown with the nucleus mapping and fence tokens.
+Dropping a reservation releases accounting only.

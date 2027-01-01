@@ -1,0 +1,167 @@
+use @nocturne/nucleus::{EXECUTE, READ, WRITE};
+use @nocturne/services::vma::{
+    Page,
+    Vm,
+    address_space,
+    area,
+    backing,
+    commit_copy,
+    fault,
+    private_pages,
+    region_count,
+    reserve,
+    retire_area,
+    split_for_write,
+    version,
+};
+
+fn boundaries(inout vm: Vm) -> bool {
+    let rw = READ | WRITE;
+    !reserve(inout vm, 0, 0x1000, 1, 0, READ, false)
+        && !reserve(inout vm, 1, 0x1000, 1, 0, READ, false)
+        && !reserve(inout vm, 0x1000, 0x1001, 1, 0, READ, false)
+        && !reserve(inout vm, 0x1000, 0x2000, 1, u64::MAX, READ, false)
+        && !reserve(inout vm, 0x1000, 0x2000, 1, 0, rw | EXECUTE, false)
+        && !reserve(inout vm, 0x1000, 0x2000, 1, 0, READ, true)
+        && !reserve(inout vm, 0x1000, 0x800000001000, 1, 0, READ, false)
+        && reserve(inout vm, 0x7ffffffff000, 0x800000000000, 2, 0, READ, false)
+        && reserve(inout vm, 0x1000, 0x4000, 1, 19, rw, true)
+        && !reserve(inout vm, 0x3000, 0x5000, 3, 0, READ, false)
+        && fault(in vm, 0x4000, READ).is_none()
+        && fault(in vm, 0x1000, EXECUTE).is_none()
+        && fault(in vm, 0x800000000000, READ).is_none()
+        && region_count(in vm) == 2
+        && version(in vm) == 3
+}
+
+fn record(in vm: Vm, va: u64, index: u64, own: bool) -> bool {
+    match fault(in vm, va, READ) {
+        Option::Some(f) =>
+            f.object == 1
+                && f.index == index
+                && f.private_copy == own
+                && !f.copy_required
+                && f.rights == (if own { READ | WRITE } else { READ }),
+        Option::None => false,
+    }
+}
+
+fn split_middle() -> bool {
+    let mut vm = match address_space(9, 1) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if !boundaries(inout vm) || !record(in vm, 0x2123, 20, false) {
+        return false;
+    }
+    let p = match split_for_write(in vm, 0x2fff) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let f = backing(in p);
+    let mut from = Page { words: [0; 512] };
+    for k in 0..512 {
+        from.words[k] = 391u64 +% k;
+    }
+    let mut to = Page { words: [77; 512] };
+    if !f.copy_required
+        || f.page != 0x2000
+        || f.index != 20
+        || commit_copy(inout vm, in p, 1, 19, in from, inout to)
+        || to.words[0] != 77
+        || private_pages(in vm) != 0
+        || version(in vm) != 3
+        || !commit_copy(inout vm, in p, f.object, f.index, in from, inout to)
+    {
+        return false;
+    }
+    for k in 0..512 {
+        if to.words[k] != from.words[k] {
+            return false;
+        }
+    }
+    to.words[0] = 42;
+    let ok = !commit_copy(inout vm, in p, 1, 20, in from, inout to)
+        && to.words[0] == 42
+        && from.words[0] == 391
+        && region_count(in vm) == 4
+        && private_pages(in vm) == 1
+        && record(in vm, 0x1fff, 19, false)
+        && record(in vm, 0x2000, 20, true)
+        && record(in vm, 0x3000, 21, false)
+        && fault(in vm, 0x7fffffffffff, READ).is_some()
+        && split_for_write(in vm, 0x2000).is_none()
+        && split_for_write(in vm, 0x3000).is_none()
+        && !retire_area(inout vm, 0x2000, 0x3000, 3)
+        && !retire_area(inout vm, 0x2000, 0x4000, 4)
+        && retire_area(inout vm, 0x2000, 0x3000, 4)
+        && private_pages(in vm) == 0
+        && region_count(in vm) == 3
+        && fault(in vm, 0x2fff, READ).is_none();
+    let q = match split_for_write(in vm, 0x3000) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    ok
+        && commit_copy(inout vm, in q, 1, 21, in from, inout to)
+        && record(in vm, 0x3fff, 21, true)
+        && region_count(in vm) == 3
+        && area(in vm, 3).is_none()
+}
+
+fn crowded() -> bool {
+    let mut vm = match address_space(17, 64) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let rw = READ | WRITE;
+    if !reserve(inout vm, 0x1000, 0x4000, 1, 1, rw, true) {
+        return false;
+    }
+    for i in 4u64..18u64 {
+        if !reserve(inout vm, i <<% 12, (i +% 1) <<% 12, 2, i, READ, false) {
+            return false;
+        }
+    }
+    let mut dst = Page { words: [1; 512] };
+    let src = Page { words: [2; 512] };
+    let first = match split_for_write(in vm, 0x1001) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let last = match split_for_write(in vm, 0x3fff) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    split_for_write(in vm, 0x2000).is_none()
+        && region_count(in vm) == 15
+        && commit_copy(inout vm, in last, 1, 3, in src, inout dst)
+        && !commit_copy(inout vm, in first, 1, 1, in src, inout dst)
+        && region_count(in vm) == 16
+        && split_for_write(in vm, 0x1000).is_none()
+        && record(in vm, 0x3000, 3, true)
+        && record(in vm, 0x2000, 2, false)
+        && fault(in vm, 0x11fff, READ).is_some()
+}
+
+pub fn main() -> u64 {
+    if !split_middle() {
+        return 1;
+    }
+    if !crowded() {
+        return 2;
+    }
+    42
+}

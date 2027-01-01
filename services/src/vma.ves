@@ -1,0 +1,332 @@
+// §§3.1–3.3. Reservations describe user addresses and backing objects.
+// The pager supplies authenticated data, then the nucleus installs the
+// leaf and fences the old translation. No PFN leaves nucleus custody.
+use @nocturne/nucleus::{PAGE_BYTES, READ, WRITE};
+use @nocturne/nucleus::mmu::{PtePerms, leaf_pte, page_aligned};
+
+const USER_LIMIT: u64 = 0x800000000000;
+const CAPACITY: u64 = 16;
+
+pub copy struct Area {
+    pub start: u64,
+    pub end: u64,
+    pub object: u64,
+    pub offset_pages: u64,
+    pub rights: u8,
+    pub cow: bool,
+    private_copy: bool,
+}
+
+pub struct Vm {
+    root: u64,
+    serial: u64,
+    regions: [Area; 16],
+    count: u64,
+    quota: u64,
+    private_pages: u64,
+}
+
+pub copy struct Fault {
+    pub root: u64,
+    pub serial: u64,
+    pub page: u64,
+    pub object: u64,
+    pub index: u64,
+    pub rights: u8,
+    pub copy_required: bool,
+    pub private_copy: bool,
+}
+
+pub copy struct Split {
+    fault: Fault,
+    original: Area,
+    parts: [Area; 3],
+    at: u64,
+    extra: u64,
+}
+
+pub struct Page {
+    pub words: [u64; 512],
+}
+
+fn empty() -> Area {
+    Area {
+        start: 0,
+        end: 0,
+        object: 0,
+        offset_pages: 0,
+        rights: 0,
+        cow: false,
+        private_copy: false,
+    }
+}
+
+pub fn address_space(root: u64, quota: u64) -> Option[Vm] {
+    if root == 0 {
+        return Option::None;
+    }
+    Option::Some(Vm { root, serial: 1, regions: [empty(); 16], count: 0, quota, private_pages: 0 })
+}
+
+pub fn version(in vm: Vm) -> u64 {
+    vm.serial
+}
+
+pub fn region_count(in vm: Vm) -> u64 {
+    vm.count
+}
+
+pub fn private_pages(in vm: Vm) -> u64 {
+    vm.private_pages
+}
+
+pub fn area(in vm: Vm, index: u64) -> Option[Area] {
+    if index < vm.count {
+        Option::Some(vm.regions[index & 15])
+    } else {
+        Option::None
+    }
+}
+
+// Half-open intervals, kept sorted. The lower guard page is never valid.
+pub fn reserve(
+    inout vm.{count, serial, regions}: Vm,
+    start: u64,
+    end: u64,
+    object: u64,
+    offset_pages: u64,
+    rights: u8,
+    cow: bool,
+) -> bool {
+    if start == 0
+        || start >= end
+        || end > USER_LIMIT
+        || !page_aligned(start)
+        || (end & (PAGE_BYTES -% 1)) != 0
+        || object == 0
+        || vm.count == CAPACITY
+        || vm.serial == u64::MAX
+        || offset_pages > u64::MAX -% ((end -% start) >>% 12)
+        || leaf_pte(0, PtePerms { rights, user: true }).is_none()
+        || (cow && rights != (READ | WRITE))
+    {
+        return false;
+    }
+    let mut at = vm.count;
+    for i in 0..16 {
+        if i < vm.count {
+            let prior = vm.regions[i];
+            if start < prior.end && end > prior.start {
+                return false;
+            }
+            if at == vm.count && end <= prior.start {
+                at = i;
+            }
+        }
+    }
+    let mut j = vm.count;
+    while j > at {
+        vm.regions[j & 15] = vm.regions[(j -% 1) & 15];
+        j = j -% 1;
+    }
+    vm.regions[at & 15] = Area {
+        start,
+        end,
+        object,
+        offset_pages,
+        rights,
+        cow,
+        private_copy: false,
+    };
+    vm.count = vm.count +% 1;
+    vm.serial = vm.serial +% 1;
+    true
+}
+
+fn locate(in vm: Vm, address: u64) -> Option[u64] {
+    let mut lo: u64 = 0;
+    let mut hi = vm.count;
+    while lo < hi {
+        let mid = (lo +% hi) >>% 1;
+        let a = vm.regions[mid & 15];
+        if address < a.start {
+            hi = mid;
+        } else if address >= a.end {
+            lo = mid +% 1;
+        } else {
+            return Option::Some(mid);
+        }
+    }
+    Option::None
+}
+
+// A first read of a CoW mapping installs a read-only leaf. A write must
+// go through the copy path even when the original VMA permits writes.
+pub fn fault(in vm: Vm, address: u64, access: u8) -> Option[Fault] {
+    let at = match locate(in vm, address) {
+        Option::Some(i) => i,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let a = vm.regions[at & 15];
+    if access == 0 || (a.rights & access) != access {
+        return Option::None;
+    }
+    let page = address & ~(PAGE_BYTES -% 1);
+    let index = a.offset_pages +% ((page -% a.start) >>% 12);
+    Option::Some(Fault {
+        root: vm.root,
+        serial: vm.serial,
+        page,
+        object: a.object,
+        index,
+        rights: if a.cow { a.rights & ~WRITE } else { a.rights },
+        copy_required: a.cow && (access & WRITE) != 0,
+        private_copy: a.private_copy,
+    })
+}
+
+pub fn split_for_write(in vm: Vm, address: u64) -> Option[Split] {
+    let f = match fault(in vm, address, WRITE) {
+        Option::Some(hit) => hit,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    if !f.copy_required || vm.serial == u64::MAX {
+        return Option::None;
+    }
+    let at = locate(in vm, address).unwrap_or(CAPACITY);
+    if at == CAPACITY {
+        return Option::None;
+    }
+    let source = vm.regions[at & 15];
+    region scratch(4096) {
+        let mark = scratch.checkpoint();
+        let dag: SlotArena[scratch, Area] = scratch.slots(source, source, source);
+        let left = scratch.key(dag, 0u64);
+        let middle = scratch.key(dag, 1u64);
+        let right = scratch.key(dag, 2u64);
+        let mut before = scratch.get(scratch.lookup(dag, left));
+        before.end = f.page;
+        scratch.set(scratch.lookup(dag, left), before);
+        let mut own = scratch.get(scratch.lookup(dag, middle));
+        own.start = f.page;
+        own.end = f.page +% PAGE_BYTES;
+        own.offset_pages = f.index;
+        own.cow = false;
+        own.private_copy = true;
+        scratch.set(scratch.lookup(dag, middle), own);
+        let mut after = scratch.get(scratch.lookup(dag, right));
+        after.start = own.end;
+        after.offset_pages = f.index +% 1;
+        scratch.set(scratch.lookup(dag, right), after);
+        let extra = (
+            if before.start != before.end {
+                1u64
+            } else {
+                0u64
+            }
+        )
+            +% (if after.start != after.end { 1u64 } else { 0u64 });
+        let result = if vm.private_pages >= vm.quota || vm.count +% extra > CAPACITY {
+            Option::None
+        } else {
+            let parts = [
+                scratch.get(scratch.lookup(dag, left)),
+                scratch.get(scratch.lookup(dag, middle)),
+                scratch.get(scratch.lookup(dag, right)),
+            ];
+            Option::Some(Split { fault: f, original: source, parts, at, extra })
+        };
+        scratch.rewind(sink mark);
+        result
+    }
+}
+
+pub fn backing(in split: Split) -> Fault {
+    split.fault
+}
+
+fn current(in vm: Vm, in p: Split) -> bool {
+    let old = vm.regions[p.at & 15];
+    vm.root == p.fault.root
+        && vm.serial == p.fault.serial
+        && p.at < vm.count
+        && vm.private_pages < vm.quota
+        && vm.count +% p.extra <= CAPACITY
+        && old.start == p.original.start
+        && old.end == p.original.end
+        && old.cow
+        && old.object == p.original.object
+        && old.offset_pages == p.original.offset_pages
+        && old.rights == p.original.rights
+}
+
+// Nothing observable changes on a stale plan or a failed backing read.
+// The caller donates disjoint source and destination buffers.
+pub fn commit_copy(
+    inout vm: Vm,
+    in plan: Split,
+    object: u64,
+    index: u64,
+    in source: Page,
+    inout destination.{words}: Page,
+) -> bool {
+    if object != plan.fault.object || index != plan.fault.index || !current(in vm, in plan) {
+        return false;
+    }
+    for i in 0..512 {
+        destination.words[i] = source.words[i];
+    }
+    let mut i = vm.count;
+    while i > plan.at +% 1 {
+        i = i -% 1;
+        vm.regions[(i +% plan.extra) & 15] = vm.regions[i & 15];
+    }
+    let mut dst = plan.at;
+    for j in 0..3 {
+        let part = plan.parts[j];
+        if part.end > part.start {
+            vm.regions[dst & 15] = part;
+            dst = dst +% 1;
+        }
+    }
+    vm.count = vm.count +% plan.extra;
+    vm.private_pages = vm.private_pages +% 1;
+    vm.serial = vm.serial +% 1;
+    true
+}
+
+// Drop the accounting record only after the kernel has completed unmap.
+pub fn retire_area(
+    inout vm.{serial, regions, count, private_pages}: Vm,
+    start: u64,
+    end: u64,
+    expected: u64,
+) -> bool {
+    if vm.serial != expected || vm.serial == u64::MAX {
+        return false;
+    }
+    for i in 0..16 {
+        if i < vm.count {
+            let a = vm.regions[i];
+            if a.start == start && a.end == end {
+                let mut j = i;
+                while j +% 1 < vm.count {
+                    vm.regions[j & 15] = vm.regions[(j +% 1) & 15];
+                    j = j +% 1;
+                }
+                vm.regions[j & 15] = empty();
+                vm.count = vm.count -% 1;
+                vm.serial = vm.serial +% 1;
+                if a.private_copy {
+                    vm.private_pages = vm.private_pages -% 1;
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
