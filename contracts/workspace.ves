@@ -1,0 +1,76 @@
+// A logical leaf contains up to eight visible UTF-8 bytes. Compare the
+// whole ordered stream of (size, bytes) leaves, including the last size.
+// Tree splits, event counters and deleted fragments never appear in it.
+copy struct EgWalkerGraph {
+    packed: u64,
+    size: u64,
+    frontier: u64,
+}
+
+fn same_fugue_sequence(in a: EgWalkerGraph, in b: EgWalkerGraph) -> bool {
+    a.packed == b.packed && a.size == b.size
+}
+
+pub copy quotient WorkspaceDoc = repr EgWalkerGraph modulo same_fugue_sequence {
+    @respects pub fn chunk(packed: u64, size: u64, frontier: u64) -> WorkspaceDoc {
+        WorkspaceDoc { repr: EgWalkerGraph { packed, size, frontier } }
+    }
+
+    @respects pub fn word(in self) -> u64 {
+        self.repr.packed
+    }
+
+    @respects pub fn bytes(in self) -> u64 {
+        self.repr.size
+    }
+}
+
+copy struct SumTreeRepr {
+    text: u64,
+    size: u64,
+    marks: u64,
+    depth: u64,
+}
+
+fn same_logical_text_and_marks(in a: SumTreeRepr, in b: SumTreeRepr) -> bool {
+    a.text == b.text && a.size == b.size && a.marks == b.marks
+}
+
+pub copy quotient SourceBuffer = repr SumTreeRepr modulo same_logical_text_and_marks {
+    @respects pub fn leaf(text: u64, size: u64, marks: u64, depth: u64) -> SourceBuffer {
+        SourceBuffer { repr: SumTreeRepr { text, size, marks, depth } }
+    }
+
+    @respects pub fn contents(in self) -> u64 {
+        self.repr.text
+    }
+
+    @respects pub fn length(in self) -> u64 {
+        self.repr.size
+    }
+
+    @respects pub fn annotations(in self) -> u64 {
+        self.repr.marks
+    }
+}
+
+pub fn main() -> u64 {
+    let a = WorkspaceDoc::chunk(0x41, 1, 1);
+    let b = WorkspaceDoc::chunk(0x41, 1, 2);
+    let c = WorkspaceDoc::chunk(0x41, 2, 2);
+    let d = SourceBuffer::leaf(a.word(), a.bytes(), 42, 2);
+    let e = SourceBuffer::leaf(b.word(), b.bytes(), 42, 1);
+    let f = SourceBuffer::leaf(b.word(), b.bytes(), 0, 1);
+    if a.word() == b.word()
+        && a.bytes() == b.bytes()
+        && a.bytes() != c.bytes()
+        && d.contents() == e.contents()
+        && d.length() == 1
+        && e.annotations() == d.annotations()
+        && f.annotations() != d.annotations()
+    {
+        42
+    } else {
+        1
+    }
+}

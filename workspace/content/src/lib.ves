@@ -1,0 +1,48 @@
+// Executable stream equality for contracts/workspace.ves. No Digest or
+// storage version is in the equality relation. A short final chunk has an
+// explicit length and zero padding, so trailing NULs remain significant.
+fn word(in data: Slice[u8], start: u64, count: u64) -> u64 {
+    let mut bits = 0u64;
+    for i in 0..count {
+        let v = data.try_get(start +% i).unwrap_or(0);
+        bits = bits | ((v as% u64) <<% (8 *% i));
+    }
+    bits
+}
+
+fn equal(in a: Slice[u8], in b: Slice[u8], size: u64) -> bool {
+    if (!a.is_empty() && a.len() != size) || (!b.is_empty() && b.len() != size) {
+        return false;
+    }
+    if a.is_empty() && b.is_empty() {
+        return true;
+    }
+    let mut i = 0u64;
+    while i < size {
+        let left = size -% i;
+        let count = if left > 8 { 8 } else { left };
+        if word(in a, i, count) != word(in b, i, count) {
+            return false;
+        }
+        i = i +% count;
+    }
+    true
+}
+
+pub fn same(in a: Slice[u8], in b: Slice[u8]) -> u64 eff [] {
+    if a.len() == b.len() && equal(in a, in b, a.len()) {
+        1
+    } else {
+        0
+    }
+}
+
+// An absent marks array denotes a totally unmarked buffer. Each supplied
+// annotation byte belongs to exactly one source byte in logical order.
+pub fn marked(in a: Slice[u8], in b: Slice[u8], in am: Slice[u8], in bm: Slice[u8]) -> u64 eff [] {
+    if same(in a, in b) == 1 && equal(in am, in bm, a.len()) {
+        1
+    } else {
+        0
+    }
+}

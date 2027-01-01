@@ -1,0 +1,22 @@
+use @nocturne/content::{marked, same};
+pub fn main() -> u64 {
+    let data = [42u8, 0, 8, 7, 0, 2, 4, 1, 0];
+    let mut copy2 = data;
+    let mut marks = [0u8; 9];
+    if same(in data[0..9], in copy2[0..9]) != 1
+        || same(in data[0..8], in copy2[0..9]) != 0
+        || marked(in data[0..9], in copy2[0..9], in marks[0..0], in marks[0..9]) != 1
+        || marked(in data[0..9], in copy2[0..9], in marks[0..8], in marks[0..8]) != 0
+    {
+        return 1;
+    }
+    marks[8] = 1;
+    if marked(in data[0..9], in copy2[0..9], in marks[0..0], in marks[0..9]) != 0 {
+        return 2;
+    }
+    copy2[8] = 1;
+    if same(in data[0..9], in copy2[0..9]) != 0 {
+        return 3;
+    }
+    42
+}

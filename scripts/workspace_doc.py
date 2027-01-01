@@ -112,6 +112,13 @@ class Document:
         # merge retires an outstanding offer from this replica.
         return self._revision
 
+    def same_text(self, peer):
+        """Content equivalence confers no permission to replace a causal log."""
+        from document_content import same
+        if not isinstance(peer, Document):
+            return False
+        return same(self.text.encode(), peer.text.encode())
+
     def fork(self, *, actor=None):
         peer = Document(self._base.text, actor=actor, identity=self.identity)
         valid(peer.actor != self.actor, "replicas require separate writer IDs")
