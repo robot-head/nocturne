@@ -61,3 +61,32 @@ and the ring. Its owner must exit its context to release it.
 slot immediately after rendering the text transcript, then scroll
 and sort the same tiles without replaying the producer. The viewer
 holds the dictionary associated with each individual page.
+
+## Vector plots
+
+[The Vesper producer](plot/src/lib.ves) converts 1–131,072 unsigned
+samples into a single `TIL1` page. The producer needs no allocator.
+Its caller supplies a destination and a budget of 1–160 intervals.
+With `k` equal to the smaller of the budget and the sample count,
+the page holds at most `2k − 1` paths. The maximum is 7,656 bytes.
+
+Line records contain both endpoints. Rectangle and ellipse records
+contain opposite corners of a bounding box. The origin is the top
+left. Normalized coordinates run from 0 to 65,535 on each axis.
+The first and last samples are inset by 1,024 units. The vertical
+scale maps the minimum to 64,511 and the maximum to 1,024. A flat
+series runs through the center. The long division path computes the
+same floor as an unbounded integer product for the full u64 domain.
+
+For more than `k` samples, bin `i` covers ordinals from
+`floor(i*n/k)` through `floor((i+1)*n/k) - 1`, inclusive. A filled
+vertical band spans the minimum and maximum in each bin, and lines
+join its final observations. Smaller series connect each sample and
+add individual markers for up to 32 points.
+
+[draw](../../scripts/conduit_plot.py) gathers one numeric column and
+borrows the destination mapping exclusively for the Vesper call.
+`DataLane.produce` closes that mapping, truncates the page to the
+reported extent and seals it. The same admission check used for an
+external descriptor validates the sealed frame. An error leaves the
+ring unchanged. The individual marks have no control semantics.

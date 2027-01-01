@@ -1,0 +1,160 @@
+// One bounded series of TIL1 path records. No heap, floating point, or
+// trusted drawing surface. Coordinates leave space for endpoint markers.
+const WIDTH: u64 = 63487;
+const INSET: u64 = 1024;
+const RECORD: u64 = 24;
+const MAX_BINS: u64 = 160;
+const CAPACITY: u64 = 131072;
+
+copy struct Mark {
+    shape: u32,
+    rgba: u32,
+    left: u64,
+    top: u64,
+    right: u64,
+    bottom: u64,
+}
+
+fn write(inout dst: Slice[u8], n: u64, item: Mark) -> bool {
+    let at = n *% RECORD;
+    dst.try_write_u32_le(at, item.shape)
+        && dst.try_write_u32_le(at +% 4, item.rgba)
+        && dst.try_write_u32_le(at +% 8, item.left as% u32)
+        && dst.try_write_u32_le(at +% 12, item.top as% u32)
+        && dst.try_write_u32_le(at +% 16, item.right as% u32)
+        && dst.try_write_u32_le(at +% 20, item.bottom as% u32)
+}
+
+// floor(WIDTH * part / extent) for 0 <= part <= extent. Process one
+// digit of WIDTH at a time. (quotient, rest) represents prefix * part.
+// Compare against the gap before adding so even u64::MAX is admissible.
+fn scale(part: u64, extent: u64) -> u64 {
+    if extent == 0 {
+        return WIDTH / 2;
+    }
+    if part == extent {
+        return WIDTH;
+    }
+    if part <= u64::MAX / WIDTH {
+        return (part *% WIDTH) / extent;
+    }
+    let mut quotient = 0u64;
+    let mut rest = 0u64;
+    for i in 0u64..16u64 {
+        quotient = quotient *% 2;
+        let gap = extent -% rest;
+        if rest >= gap {
+            rest = rest -% gap;
+            quotient = quotient +% 1;
+        } else {
+            rest = rest +% rest;
+        }
+        if ((WIDTH >>% (15 -% i)) & 1) != 0 {
+            let room = extent -% rest;
+            if part >= room {
+                rest = part -% room;
+                quotient = quotient +% 1;
+            } else {
+                rest = rest +% part;
+            }
+        }
+    }
+    quotient
+}
+
+fn height(value: u64, low: u64, high: u64) -> u64 {
+    INSET +% WIDTH -% scale(value -% low, high -% low)
+}
+
+// Each bin covers [floor(i*n/k), floor((i+1)*n/k)). Dense series
+// retain every extremum and connect actual closing observations. For
+// sparse series the line passes through every observation.
+pub fn series(in values: Slice[u64], budget: u64, inout dest: Slice[u8]) -> u64 {
+    let n = values.len();
+    if n == 0 || n > CAPACITY || budget == 0 || budget > MAX_BINS {
+        return 0;
+    }
+    let k = if budget < n { budget } else { n };
+    let dense = n > k;
+    let markers = !dense && n <= 32;
+    let bars = if dense { k } else { 0u64 };
+    let links = k -% 1;
+    let count = bars +% links +% (if markers { n } else { 0u64 });
+    if k == 0 || dest.len() < count *% RECORD {
+        return 0;
+    }
+    let mut low = u64::MAX;
+    let mut high = 0u64;
+    for j in 0..n {
+        let v = values.try_get(j).unwrap_or(0);
+        if v < low {
+            low = v;
+        }
+        if v > high {
+            high = v;
+        }
+    }
+    let mut previous_x = 0u64;
+    let mut previous_y = 0u64;
+    for i in 0..k {
+        let first = (i *% n) / k;
+        let last = ((i +% 1) *% n) / k -% 1;
+        let end = values.try_get(last).unwrap_or(0);
+        let x = INSET +% scale(i, links);
+        let y = height(end, low, high);
+        if dense {
+            let mut a = end;
+            let mut b = end;
+            for pos in first..last {
+                let sample = values.try_get(pos).unwrap_or(0);
+                if sample < a {
+                    a = sample;
+                }
+                if sample > b {
+                    b = sample;
+                }
+            }
+            let half = if k <= 32 { 512u64 } else { WIDTH / k / 3 };
+            let band = Mark {
+                shape: 2,
+                rgba: 0xff89650c,
+                left: x -% half,
+                top: height(b, low, high) -% 90,
+                right: x +% half,
+                bottom: height(a, low, high) +% 90,
+            };
+            if !write(inout dest, i, band) {
+                return 0;
+            }
+        }
+        if i > 0 {
+            let line = Mark {
+                shape: 1,
+                rgba: 0xffdcd740,
+                left: previous_x,
+                top: previous_y,
+                right: x,
+                bottom: y,
+            };
+            if !write(inout dest, bars +% i -% 1, line) {
+                return 0;
+            }
+        }
+        if markers {
+            let dot = Mark {
+                shape: 3,
+                rgba: 0xfffbf7f2,
+                left: x -% 320,
+                top: y -% 768,
+                right: x +% 320,
+                bottom: y +% 768,
+            };
+            if !write(inout dest, links +% i, dot) {
+                return 0;
+            }
+        }
+        previous_x = x;
+        previous_y = y;
+    }
+    count
+}

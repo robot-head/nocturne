@@ -8,6 +8,9 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package services/conduit
 replay_package tests/conduit
+check_package services/conduit/plot
+replay_package tests/conduit-plot
+python3 scripts/test_conduit_plot.py
 bin/conduit --boot > "$scratch/conduit.txt"
 cmp brand/boot.txt "$scratch/conduit.txt"
 printf 'abc\033]52;c;text\007def\033[2J\n' | bin/conduit --legacy > "$scratch/plain.txt"

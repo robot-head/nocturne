@@ -254,6 +254,8 @@
 {"blake3":"53c009f9a514f28f5c3eba7d54a7dda1d1cd32c6a82b57185652e9531f77d637","path":"nocturne/prism/wire/src/lib.ves"}
 {"blake3":"56c84b8faac3e64b795d847839278476777b6f8448603d6c8d5bcf2ed7c00dd4","ceiling":[],"package":"@nocturne/services","path":"nocturne/services/Loom.toml"}
 {"blake3":"0026dce474e49718a74b94fe676e221e6d5636828a8ec30c05ac060b44578626","ceiling":[],"package":"@nocturne/conduit","path":"nocturne/services/conduit/Loom.toml"}
+{"blake3":"19df26e82bc6668d7db43cfe2e593ea750c5971c7c7d9876edbca6459aadf760","ceiling":[],"package":"@nocturne/conduit-plot","path":"nocturne/services/conduit/plot/Loom.toml"}
+{"blake3":"8ed857e9a4f4ec30ca347fa2928db77f6a6be1a122094115e64bc69d1bfc763f","path":"nocturne/services/conduit/plot/src/lib.ves"}
 {"blake3":"c6e3289933e7133683ec872095ac923b6a6f1584734e1dfdede1e1660ba3d8d7","path":"nocturne/services/conduit/src/lib.ves"}
 {"blake3":"ed1d8e3b8b50297d18f82c027f50bad7851fa39b1a342a44292b38907a7bba4f","path":"nocturne/services/conduit/src/text.ves"}
 {"blake3":"296fd964f2bfa2eae5760837e195a76dd79be7fb335c9f5ed416668556a45662","ceiling":["Alloc","Fail"],"package":"@nocturne/control","path":"nocturne/services/control/Loom.toml"}
@@ -351,6 +353,8 @@
 {"blake3":"75c36cdb94cae1c21aaa55af580b35ff978482f2628c97126115a3b5f2fd2e3a","path":"nocturne/tests/chronicle/src/lib.ves"}
 {"blake3":"fc1cff6cf57529a25b3a014be6b92fb3d909a71a761550c5530bff03b0ddc44e","ceiling":["Isa"],"package":"@nocturne/prism-columns-tests","path":"nocturne/tests/columns/Loom.toml"}
 {"blake3":"c287f850a1978094a661bf39bc9b48ddbea9aa6121ba5e8ca7ac1893cee87ca3","path":"nocturne/tests/columns/src/lib.ves"}
+{"blake3":"8881c05a920f7b210c6e616cf005b12656520272c6424de6cf3a7f3889449507","ceiling":[],"package":"@nocturne/conduit-plot-check","path":"nocturne/tests/conduit-plot/Loom.toml"}
+{"blake3":"697e4291a055307ba49bea71eaa8f4292887858c44b4cf901208d45089c35eb2","path":"nocturne/tests/conduit-plot/src/lib.ves"}
 {"blake3":"4e8e1ebedf09cd18ea4adeb55a540d97cf013d8766e91e95323ada42cee98ad9","ceiling":[],"package":"@nocturne/conduit-check","path":"nocturne/tests/conduit/Loom.toml"}
 {"blake3":"3d1aa89528a67473b5b8795b4889d9ff68c3ecb6aec07b6a587984cd200e3a0e","path":"nocturne/tests/conduit/src/lib.ves"}
 {"blake3":"c8733a40fd1e02e642bbb8a7690978a6de6d2f897802b3d89f7afd629954f562","path":"nocturne/tests/confinement/worker.c"}

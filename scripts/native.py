@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import ctypes as c
 import json
+import mmap
 import os
 from pathlib import Path
 import subprocess
@@ -112,7 +113,9 @@ class Library:
             if kind in SLICES:
                 _, size, exclusive = SLICES[kind]
                 if exclusive:
-                    require(isinstance(value, bytearray), "mutable export requires a bytearray")
+                    # Writable shared pages are scoped to the producer. PyBUF_WRITABLE
+                    # below excludes an admitted read-only Conduit mapping.
+                    require(isinstance(value, (bytearray, mmap.mmap)), "expected a writable native buffer")
                 data = _Buffer()
                 _acquire(value, c.byref(data), int(exclusive))
                 stack.callback(_release, c.byref(data))

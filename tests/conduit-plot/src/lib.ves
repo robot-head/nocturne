@@ -1,0 +1,81 @@
+use @nocturne/conduit::inspect;
+use @nocturne/conduit-plot::series;
+
+fn read(in page: Slice[u8], at: u64) -> u32 {
+    page.try_read_u32_le(at).unwrap_or(u32::MAX)
+}
+
+fn full_domain() -> bool {
+    let header: [u8; 24] = [
+        78, 67, 68, 49, 3, 0, 84, 73, 76, 49, 0, 0, 0, 0, 5, 0, 0, 0, 120, 0, 0, 0, 0, 0,
+    ];
+    let samples: [u64; 3] = [0, 9223372036854775808, u64::MAX];
+    let mut page = [91u8; 121];
+    if series(in samples[0..3], 160, inout page[0..121]) != 5
+        || inspect(in header[0..24], in page[0..120], 0x314c4954) != 3
+    {
+        return false;
+    }
+    read(in page[0..120], 0) == 1
+        && read(in page[0..120], 8) == 1024
+        && read(in page[0..120], 12) == 64511
+        && read(in page[0..120], 16) == 32767
+        && read(in page[0..120], 20) == 32768
+        && read(in page[0..120], 36) == 32768
+        && read(in page[0..120], 44) == 1024
+        && read(in page[0..120], 48) == 3
+        && read(in page[0..120], 96) == 3
+        && page[120] == 91
+}
+
+fn spike() -> bool {
+    let samples: [u64; 7] = [0, 42, 0, 0, 0, 42, 42];
+    let mut page = [0u8; 72];
+    series(in samples[0..7], 2, inout page[0..72]) == 3
+        && read(in page[0..72], 0) == 2
+        && read(in page[0..72], 12) == 934
+        && read(in page[0..72], 20) == 64601
+        && read(in page[0..72], 24) == 2
+        && read(in page[0..72], 36) == 934
+        && read(in page[0..72], 44) == 64601
+        && read(in page[0..72], 48) == 1
+        && read(in page[0..72], 60) == 64511
+        && read(in page[0..72], 68) == 1024
+}
+
+fn short() -> bool {
+    let samples = [u64::MAX; 2];
+    let mut page = [42u8; 72];
+    if series(in samples[0..2], 0, inout page[0..72]) != 0
+        || series(in samples[0..2], 161, inout page[0..72]) != 0
+        || series(in samples[0..0], 1, inout page[0..72]) != 0
+        || series(in samples[0..2], 2, inout page[0..71]) != 0
+    {
+        return false;
+    }
+    for i in 0..72 {
+        if page[i] != 42 {
+            return false;
+        }
+    }
+    series(in samples[0..1], 1, inout page[0..24]) == 1
+        && read(in page[0..24], 0) == 3
+        && read(in page[0..24], 8) == 32447
+        && read(in page[0..24], 12) == 32000
+        && series(in samples[0..2], 1, inout page[0..24]) == 1
+        && read(in page[0..24], 0) == 2
+        && read(in page[0..24], 12) == 32678
+}
+
+pub fn main() -> u64 {
+    if !full_domain() {
+        return 1;
+    }
+    if !spike() {
+        return 2;
+    }
+    if !short() {
+        return 3;
+    }
+    42
+}

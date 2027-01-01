@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.d19d82ef0643ebbb5b454229659b09976dff5a3a637a10792d789c38e9740d40"
+version = "0.1.0+blake3.2fd45d84f517aab73f986feb9e4b578a27d744c705ca92b892eba99f4fced08e"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -26,6 +26,7 @@ forbid_unsafe_ffi = false
 "@nocturne/cells-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/chronicle-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/conduit-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/conduit-plot-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/content-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/control-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/copier-check" = { version = "=0.1.0", effects = ["Alloc"] }

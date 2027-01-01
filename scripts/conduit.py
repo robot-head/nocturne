@@ -218,6 +218,28 @@ class DataLane:
         finally:
             os.close(fd)
 
+    def produce(self, kind, capacity, write, *, schema=None):
+        """Fill one private page. The producer returns (rows, bytes used)."""
+        schema = SCHEMA.get(kind) if schema is None else schema
+        if (schema is None or type(capacity) is not int or not 0 < capacity <= MAX_BYTES
+                or not callable(write)):
+            raise ValueError("expected a bounded Conduit producer")
+        fd = os.memfd_create("conduit", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        try:
+            os.ftruncate(fd, capacity)
+            with mmap.mmap(fd, capacity, access=mmap.ACCESS_WRITE) as page:
+                rows, size = write(page)
+                if (type(size) is not int or not 0 <= size <= capacity or size > len(page)
+                        or type(rows) is not int or not 0 <= rows < 1 << 32):
+                    raise ValueError("invalid production extent")
+            # End the exclusive borrow before truncation and sealing. No
+            # mutable mapping survives admission, even if write retained page.
+            os.ftruncate(fd, size)
+            fcntl.fcntl(fd, ADD_SEALS, SEALS)
+            return self.offer(Descriptor(kind, rows, schema, size).encode(), fd, schema)
+        finally:
+            os.close(fd)
+
     def offer(self, header, fd, expected):
         """Borrow the sender's sealed file. Acquire our own descriptor on admission."""
         if not isinstance(header, bytes) or len(header) != HEADER.size:
