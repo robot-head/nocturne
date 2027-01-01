@@ -1,0 +1,4 @@
+gen fn advance(inout head: u64) -> u64 {
+    head = head +% 1;
+    yield head;
+}

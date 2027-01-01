@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/journal-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+[dependencies]
+"@nocturne/oxbow" = { version = "^0.1", path = "../../services/oxbow" }
+"@nocturne/nucleus" = { version = "^0.1", path = "../../nucleus" }

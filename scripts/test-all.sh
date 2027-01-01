@@ -15,6 +15,7 @@ sh scripts/test-pulse.sh
 sh scripts/test-drivers.sh
 sh scripts/test-xdp.sh
 sh scripts/test-copier.sh
+sh scripts/test-oxbow.sh
 sh scripts/test-rv64.sh
 sh scripts/test-ports.sh
 sh scripts/test-astral.sh

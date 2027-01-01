@@ -1,0 +1,114 @@
+use @nocturne/nucleus::dma::{FROM_DEVICE, QueueKey, cq_head, expected_phase, new_ring, submit};
+use @nocturne/oxbow::{JournalExtent, Staging, harvest, scatter, stamp_headers};
+
+fn batch() -> bool {
+    let skip = JournalExtent { lba: 0, blocks: 0, epoch: 23 };
+    let mut entries = Staging { rows: [skip; 16], count: 6 };
+    entries.rows[0] = JournalExtent { lba: 1, blocks: 3, epoch: 21 };
+    entries.rows[1] = JournalExtent { lba: 12, blocks: 2, epoch: 23 };
+    entries.rows[4] = JournalExtent { lba: 14, blocks: 1, epoch: 23 };
+    entries.rows[5] = JournalExtent { lba: 48, blocks: 4, epoch: 23 };
+    let mut outbuf = [0xa5u8; 80];
+    if scatter(in entries, inout outbuf[0..72], 23, 10, 51).is_some()
+        || scatter(in entries, inout outbuf[0..71], 23, 10, 52).is_some()
+        || scatter(in entries, inout outbuf[0..72], 22, 10, 52).is_some()
+        || scatter(in entries, inout outbuf[0..72], 23, 13, 52).is_some()
+    {
+        return false;
+    }
+    entries.rows[4].lba = 13;
+    if scatter(in entries, inout outbuf[0..72], 23, 10, 52).is_some() {
+        return false;
+    }
+    entries.rows[4].lba = 14;
+    entries.rows[5].lba = u64::MAX -% 2;
+    if scatter(in entries, inout outbuf[0..72], 23, 10, u64::MAX).is_some() {
+        return false;
+    }
+    for i in 0..80 {
+        if outbuf[i] != 0xa5 {
+            return false;
+        }
+    }
+    entries.rows[5].lba = 48;
+    if scatter(in entries, inout outbuf[0..80], 23, 10, 52) != Option::Some(3) {
+        return false;
+    }
+    let view = outbuf[0..80];
+    view.try_read_u64_le(0) == Option::Some(12)
+        && view.try_read_u64_le(8) == Option::Some(2)
+        && view.try_read_u64_le(16) == Option::Some(23)
+        && view.try_read_u64_le(24) == Option::Some(14)
+        && view.try_read_u64_le(48) == Option::Some(48)
+        && view.try_read_u64_le(56) == Option::Some(4)
+        && view.try_read_u64_le(64) == Option::Some(23)
+        && view.try_read_u64_le(72) == Option::Some(0xa5a5a5a5a5a5a5a5)
+}
+
+fn headers() -> bool {
+    let mut buf = [0xa5u8; 16];
+    if stamp_headers(inout buf[0..16], u64::MAX, 1, 2)
+        || stamp_headers(inout buf[0..16], 3, 1, 2)
+        || stamp_headers(inout buf[0..16], 13, 1, 2)
+        || !stamp_headers(inout buf[0..16], 12, 0x12345678, 0x87654321)
+    {
+        return false;
+    }
+    let view = buf[0..16];
+    view.try_read_u32_le(0) == Option::Some(0x12345678)
+        && view.try_read_u64_le(4) == Option::Some(0xa5a5a5a5a5a5a5a5)
+        && view.try_read_u32_le(12) == Option::Some(0x87654321)
+}
+
+fn emit_cqe(inout buf: Slice[u8], i: u64) -> bool {
+    buf.try_write_u16_le(i *% 16 +% 10, 2)
+        && buf.try_write_u16_le(i *% 16 +% 12, (16 -% i) as% u16)
+        && buf.try_write_u16_le(i *% 16 +% 14, 1)
+}
+
+fn completions() -> bool {
+    let key = QueueKey { domain: 7, epoch: 4, sqid: 2 };
+    let mut q = match new_ring(key, 4096) {
+        Option::Some(r) => r,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut buf = [0u8; 256];
+    for i in 0u64..16u64 {
+        if submit(inout q, i, 4096, FROM_DEVICE).is_none() {
+            return false;
+        }
+        // Reverse completion order. A stale command in the middle
+        // must stop the consumer before any later ready entries.
+        if !emit_cqe(inout buf[0..256], i) {
+            return false;
+        }
+    }
+    buf[60] = 0;
+    if harvest(in buf[0..255], key, inout q) != 0
+        || harvest(in buf[0..256], key, inout q) != 3
+        || cq_head(in q) != 3
+        || harvest(in buf[0..256], key, inout q) != 0
+    {
+        return false;
+    }
+    buf[60] = 13;
+    harvest(in buf[0..256], key, inout q) == 13
+        && cq_head(in q) == 0
+        && !expected_phase(in q)
+        && harvest(in buf[0..256], key, inout q) == 0
+}
+
+pub fn main() -> u64 {
+    if !batch() {
+        return 1;
+    }
+    if !headers() {
+        return 2;
+    }
+    if !completions() {
+        return 3;
+    }
+    42
+}

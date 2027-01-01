@@ -1,0 +1,114 @@
+// Borrowed generators expand into the consuming loop. No mutable queue
+// reference lives across yield. Both iterators are bounded by the ring.
+use @nocturne/drivers::nvme_cq_isr;
+use @nocturne/nucleus::dma::{DEPTH, QueueKey, Ring, cq_head, expected_phase};
+
+pub copy struct JournalExtent {
+    pub lba: u64,
+    pub blocks: u32,
+    pub epoch: u64,
+}
+
+pub struct Staging {
+    pub rows: [JournalExtent; 16],
+    pub count: u64,
+}
+
+pub gen fn committed_extents(in staging: Staging, since: u64) -> JournalExtent {
+    for i in 0u64..16u64 {
+        if i < staging.count {
+            let e = staging.rows[i];
+            if e.epoch >= since && e.blocks != 0 {
+                yield e;
+            }
+        }
+    }
+}
+
+// A scatter list has at most sixteen 24-byte descriptors. It is ordered
+// by LBA within a transaction. Validate the entire batch before writing
+// anything to the caller's output window.
+pub fn scatter(
+    in entries: Staging,
+    inout descriptors: Slice[u8],
+    epoch: u64,
+    floor: u64,
+    capacity: u64,
+) -> Option[u64] {
+    if entries.count > DEPTH || epoch == 0 || floor >= capacity {
+        return Option::None;
+    }
+    let mut next = floor;
+    let mut n = 0u64;
+    for e in committed_extents(in entries, epoch) {
+        let count = e.blocks :> u64;
+        if e.epoch != epoch || e.lba < next || e.lba >= capacity || count > capacity -% e.lba {
+            return Option::None;
+        }
+        next = e.lba +% count;
+        n = n +% 1;
+    }
+    if n == 0 || descriptors.len() / 24 < n {
+        return Option::None;
+    }
+    let mut offset = 0u64;
+    for e in committed_extents(in entries, epoch) {
+        let _lba = descriptors.try_write_u64_le(offset, e.lba);
+        let _blocks = descriptors.try_write_u64_le(offset +% 8, e.blocks :> u64);
+        let _epoch = descriptors.try_write_u64_le(offset +% 16, e.epoch);
+        offset = offset +% 24;
+    }
+    Option::Some(n)
+}
+
+fn stamp(inout a: Slice[u8], inout b: Slice[u8], first: u32, second: u32) -> bool {
+    a.try_write_u32_le(0, first) && b.try_write_u32_le(0, second)
+}
+
+pub fn stamp_headers(inout data: Slice[u8], mid: u64, first: u32, second: u32) -> bool {
+    let end = data.len();
+    if mid < 4 || mid > end || end -% mid < 4 {
+        return false;
+    }
+    stamp(inout data[0..mid], inout data[mid..end], first, second)
+}
+
+struct Ready {
+    bits: u64,
+    head: u64,
+    phase: bool,
+}
+
+gen fn announced(in ready: Ready) -> u64 {
+    for step in 0..DEPTH {
+        let slot = ready.head +% step;
+        let at = (slot & 15) *% 16;
+        let expected = ready.phase != (slot >= DEPTH);
+        if ((ready.bits & (1u64 <<% (slot & 15))) != 0) != expected {
+            break;
+        }
+        yield at;
+    }
+}
+
+pub fn harvest(in bytes: Slice[u8], key: QueueKey, inout ring: Ring) -> u64 {
+    if bytes.len() != DEPTH *% 16 {
+        return 0;
+    }
+    let head = cq_head(in ring);
+    let phase = expected_phase(in ring);
+    let mut n = 0u64;
+    let mut phases = 0u64;
+    for slot in 0..DEPTH {
+        let field = bytes.try_read_u16_le((slot *% 16) +% 14).unwrap_or(0);
+        phases = phases | ((widen_u64(field) & 1) <<% slot);
+    }
+    let ready = Ready { bits: phases, head, phase };
+    for offset in announced(in ready) {
+        if !nvme_cq_isr(in bytes[offset..(offset +% 16)], key, inout ring) {
+            break;
+        }
+        n = n +% 1;
+    }
+    n
+}
