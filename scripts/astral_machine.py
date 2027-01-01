@@ -120,9 +120,10 @@ text = "{images.text_id(plan).hex()}"
 def build(directory, plan):
     """Sign only the fixed set of board and task files from a console export."""
     check(plan.mask)
-    images = Images(_read(directory, BOARD[plan.access]), _read(directory, "user.elf"),
-                    _read(directory, "worker.elf"),
-                    _read(directory, "board.bin") if plan.arch == "x86_64" else b"")
+    board = BOARD[plan.access]
+    flat = _read(directory, board.removesuffix(".elf")+".bin") if plan.arch == "x86_64" else b""
+    images = Images(_read(directory, board), _read(directory, "user.elf"),
+                    _read(directory, "worker.elf"), flat)
     archive = Archive(encode(files(plan, images)))
     load(archive).verify_files(archive)
     return archive

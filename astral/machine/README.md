@@ -21,8 +21,10 @@ for an unsupported configuration. Stable VPKG bits 44, 45 and 46 name
 separate call surfaces. The masks also account for the board interface,
 MMIO, capability management, address spaces, clock and interrupts.
 Whole-volume access entails DMA and file read authority. A writable
-grant further requires file write authority. Only RV64 accepts such a
-grant or more than one hart.
+grant further requires file write authority. All three targets accept
+the diskless, read-only and writable profiles. Only RV64 accepts more
+than one hart. The x86-64 signature covers the flat Multiboot image
+corresponding to the same grant as the ELF.
 
 Run `sh scripts/test-console.sh` to check the [linked
 images](../../scripts/test_machine_image.py), including altered headers,

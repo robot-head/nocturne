@@ -20,8 +20,12 @@ fn grants() -> bool {
         && authority(1, 5, 0) == 0
         && authority(1, 1, 3) == 0
         && authority(2, 2, 0) == 0
-        && authority(2, 1, 1) == 0
-        && authority(3, 1, 2) == 0
+        && authority(3, 2, 1) == 0
+        && authority(2, 4, 2) == 0
+        && authority(2, 1, 1) == authority(3, 1, 1)
+        && authority(3, 1, 2) == authority(2, 1, 2)
+        && (authority(2, 1, 1) ^ arm) == (disk ^ rv)
+        && (authority(3, 1, 2) ^ arm) == (write ^ rv)
 }
 
 pub fn main() -> u64 {

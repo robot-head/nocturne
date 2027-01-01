@@ -14,7 +14,7 @@ structure Plan where
 
 def legal (p : Plan) : Prop :=
   1 ≤ p.isa ∧ p.isa ≤ 3 ∧ 1 ≤ p.harts ∧ p.harts ≤ 4 ∧ p.access ≤ 2 ∧
-  (p.isa = 1 ∨ (p.harts = 1 ∧ p.access = 0))
+  (p.isa = 1 ∨ p.harts = 1)
 
 instance (p : Plan) : Decidable (legal p) := by unfold legal; infer_instance
 
@@ -49,12 +49,26 @@ theorem explicitBoot {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
   simp [required, Nat.testBit_or]
   exact Or.inl (Or.inl (by decide))
 
-theorem diskBoard {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
-    (volume : p.access ≠ 0) : p.isa = 1 := by
-  exact (parameters ok).1.2.2.2.2.2.resolve_right (fun hp => volume hp.2)
+theorem diskDma {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (volume : p.access ≠ 0) : o.testBit 9 = true ∧ k.testBit 9 = true := by
+  apply bothPrincipals ok
+  simp [required, volume, Nat.testBit_or]
+  exact Or.inr (Or.inl (by decide))
+
+theorem diskless {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (none : p.access = 0) :
+    d.testBit 9 = false ∧ d.testBit 13 = false ∧ d.testBit 14 = false := by
+  rw [(parameters ok).2.1]
+  by_cases rv : p.isa = 1 <;> simp [required, none, rv] <;> decide
+
+theorem boardInterface {p : Plan} {d o k : Nat} (ok : accept p d o k = true) :
+    d.testBit 11 = decide (p.isa = 1) ∧ d.testBit 10 = decide (p.isa ≠ 1) := by
+  rw [(parameters ok).2.1]
+  by_cases rv : p.isa = 1 <;> by_cases none : p.access = 0 <;>
+    by_cases write : p.access = 2 <;> simp [required, rv, none, write] <;> decide
 
 theorem noExtraHarts {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
-    (other : p.isa ≠ 1) : p.harts = 1 ∧ p.access = 0 := by
+    (other : p.isa ≠ 1) : p.harts = 1 := by
   exact (parameters ok).1.2.2.2.2.2.resolve_left other
 
 theorem diskRead {p : Plan} {d o k : Nat} (ok : accept p d o k = true)

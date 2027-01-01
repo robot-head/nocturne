@@ -118,6 +118,6 @@ Run this check from the root with the Logos environment set up as above.
 PYTHONPATH=scripts python3 -m unittest -v test_proof_closure.ExternalReplay.test_machine
 ```
 
-The test compiles a fresh module, checks all fourteen named roots with
+The test compiles a fresh module, checks all sixteen named roots with
 Vesper's Lean auditor, then replays the exported dependency closure with
 the external Logos kernel and checks all 42 controls.

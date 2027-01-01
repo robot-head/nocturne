@@ -13,13 +13,7 @@ const BASE: u64 = 0x400000;
 // Serial boot always requires both tasks, the board interface and
 // explicit system boot authority. Only the client can be lent a volume.
 pub fn authority(isa: u64, harts: u64, access: u64) -> u64 {
-    if isa == 0
-        || isa > 3
-        || harts == 0
-        || harts > 4
-        || access > 2
-        || (isa != 1 && (harts != 1 || access != 0))
-    {
+    if isa == 0 || isa > 3 || harts == 0 || harts > 4 || access > 2 || (isa != 1 && harts != 1) {
         return 0;
     }
     let board = if isa == 1 { 1u64 <<% 11 } else { 1u64 <<% 10 };

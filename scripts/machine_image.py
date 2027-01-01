@@ -29,7 +29,8 @@ def inspect(work, arch, image):
 
 
 THEOREMS = tuple("Machine."+name for name in (
-    "parameters", "bothPrincipals", "explicitBoot", "diskBoard", "noExtraHarts",
+    "parameters", "bothPrincipals", "explicitBoot", "diskDma", "diskless",
+    "boardInterface", "noExtraHarts",
     "diskRead", "diskWrite", "noImplicitWrite", "privateClient", "clearedGap",
     "privateWorker", "taskEquality", "currentOnly", "rollbackRechecks",
 ))

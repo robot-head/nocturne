@@ -172,7 +172,10 @@ volume. The store and disk are distinct resources.
 * For RV64 with multiple harts pass the same `--harts N` to the build,
   the machine signer and the run command. For AArch64 or x86-64, use
   the target name on `bin/nocturne`, supply `--arch aarch64` or
-  `--arch x86_64` at provisioning and signing, and use `diskless`.
+  `--arch x86_64` at provisioning and signing, and choose the matching
+  images directory. Both boards use one hart and support all three
+  access levels. For a read-only system, set `--allow-boot read`,
+  sign with `--access read` and omit `--write-volume` at boot.
 * The signer reads only fixed regular file names in the selected
   directory. It checks the [boot layout](machine/) before signing.
   A publisher could still supply an inconsistent grant description.

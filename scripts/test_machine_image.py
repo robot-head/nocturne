@@ -27,7 +27,7 @@ class Machine(unittest.TestCase):
                     "VSpace", "CapAdmin", "Mmio", "Ffi[Virt]" if isa == 1 else "Ffi[Board]"]
             for harts in range(6):
                 for access in range(4):
-                    invalid = not 1 <= harts <= 4 or access > 2 or (isa != 1 and (harts != 1 or access))
+                    invalid = not 1 <= harts <= 4 or access > 2 or (isa != 1 and harts != 1)
                     grants = ["Dma", "FsRead"] if access else []
                     if access == 2:
                         grants.append("FsWrite")
