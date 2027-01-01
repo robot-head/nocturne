@@ -59,12 +59,12 @@ def clean(text):
     return printable(text).replace("\r", "\n")
 
 
-def browse(wallet, broker, address, steps=(), width=980):
+def browse(wallet, broker, address, steps=(), width=980, *, media=None):
     if (broker.policy.origins and not wallet.rights & Right.NETWORK
             or len(steps) > 32 or not 160 <= width <= 4096):
         raise Denied()
     with dry_run(wallet) as isolated:
-        loader = Loader(isolated, broker)
+        loader = Loader(isolated, broker, media=media)
         site = loader.load(loader.direct(address), width)
         try:
             for ordinal in steps:

@@ -34,10 +34,11 @@ def main():
     cli.add_argument("--arch", choices=("x86_64", "rv64", "aarch64"), help="Wasm compilation target")
     cli.add_argument("--fuel", type=int, help="maximum Wasm work budget")
     cli.set_defaults(write=False, unlink=False)
+    cli.add_argument("--media", action="store_true", help="admit the local WebP and AV1 Wasm decoder")
     args = cli.parse_args()
     with open_wallet(args) as wallet:
         if args.wasm:
-            if args.follow or args.allow_action or args.allow_frame or args.http3:
+            if args.media or args.follow or args.allow_action or args.allow_frame or args.http3:
                 cli.error("a local Wasm invocation cannot also browse")
             result = guest(wallet, args.address, export=args.export, args=tuple(args.arg or ()),
                            arch=args.arch, fuel=args.fuel)
@@ -48,7 +49,12 @@ def main():
         else:
             if any(value is not None for value in (args.arg, args.export, args.arch, args.fuel)):
                 cli.error("Wasm options require --wasm")
-            result = browse(wallet, bind(args), args.address, args.follow, args.width)
+            from contextlib import nullcontext
+            from lumen_codecs import Media
+            with Media() if args.media else nullcontext() as media:
+                result = browse(wallet, bind(args), args.address, args.follow, args.width, media=media)
+                if media:
+                    result["media"] = media.receipt.binding
             print(json.dumps(result) if args.json else result["text"])
 
 

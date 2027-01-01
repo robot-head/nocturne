@@ -37,3 +37,4 @@ sh scripts/test-documents.sh
 sh scripts/test-certified.sh
 sh scripts/test-folio.sh
 sh scripts/test-lumen.sh
+sh scripts/test-codecs.sh

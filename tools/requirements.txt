@@ -3,4 +3,5 @@ cryptography==51.0.1
 lz4==4.4.5
 pyelftools==0.33
 wasmtime==51.0.0
+ziglang==0.14.1
 -r ../lumen/requirements.txt

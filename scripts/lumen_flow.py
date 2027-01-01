@@ -54,6 +54,7 @@ class Fragment:
     value: str = ""
     anchor: int = 0
     mark: bool = False
+    raster: bool = False
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,8 @@ class Line:
 
 
 class Flow:
-    def __init__(self, head, styles, width):
+    def __init__(self, head, styles, width, images=None):
+        self.images = images or {}
         self.head, self.styles = head, styles
         self.geometry = [BLANK]*len(head.rows)
         self.fragments, self.frames = [], []
@@ -165,11 +167,11 @@ class Flow:
             line.text(i, row.text, anchor)
         elif row.tag == "br":
             line.flush(True)
-        elif row.tag == "img":
+        elif row.tag == "img" and i not in self.images:
             line.text(i, row.attr("alt", "[image]"), anchor)
         elif row.tag in ("input", "button") and row.attr("type") != "password":
             line.text(i, row.attr("placeholder", row.attr("value")), anchor)
-        elif row.tag == "iframe" or self.styles[i-1].display != "inline":
+        elif i in self.images or row.tag == "iframe" or self.styles[i-1].display != "inline":
             line.flush()
             line.y += self.block(i, line.x, line.y, line.width, anchor)
         else:
@@ -217,6 +219,12 @@ class Flow:
         if row.tag == "iframe":
             height = max(1, min(4096, pixels(st.height, st.size, default=180)))
             self.frames.append(Placeholder(i, Rect(x, y, width, height), row.attr("src")))
+        elif i in self.images:
+            frame = self.images[i]
+            height = max(1, min(4096, pixels(st.height, st.size,
+                               default=round(width*frame.height/frame.width))))
+            alt = row.attr("alt", "[image]")
+            self.record(Fragment(i, Rect(x, y, width, height), "", value=alt, anchor=anchor, raster=True))
         elif row.tag == "img" and row.attr("src") == "lumen:emblem":
             height = min(width, pixels(st.height, st.size, default=width))
             self.record(Fragment(i, Rect(x, y, width, height), "", anchor=anchor, mark=True))
@@ -258,7 +266,8 @@ class Flow:
 
 class Page:
     """The frame owner can inspect its own fragments and placeholder rectangles."""
-    def __init__(self, doc, width):
+    def __init__(self, doc, width, *, images=None):
+        self.images = dict(images or {})
         self.doc = doc
         self.head = None
         self.width = 0
@@ -275,7 +284,10 @@ class Page:
             self.responsive = any(row.tag == "style" and "@media" in head.text(head.ref(i+1)).lower()
                                   for i, row in enumerate(head.rows))
         styles = self.styles if head is self.head and not self.responsive else compute(head, width)
-        result = Flow(head, styles, width)
+        # A new DOM generation cannot inherit decoded bytes by slot number.
+        if self.head is not None and head is not self.head:
+            self.images.clear()
+        result = Flow(head, styles, width, self.images)
         dirty = self.boxes.publish(head, result.geometry)
         self.head, self.width, self.styles = head, width, styles
         self.height = result.height
@@ -325,7 +337,12 @@ class Page:
                 if not r.w or not r.h or r.y >= scroll+view.h or r.y+r.h <= scroll or r.x >= view.w:
                     continue
                 x, y = view.x+r.x, view.y+r.y-scroll
-                if piece.mark:
+                if piece.raster:
+                    draws -= 1
+                    if draws < 0:
+                        raise Invalid()
+                    scene.image(x, y, self.images[piece.slot].packet, width=r.w, height=r.h)
+                elif piece.mark:
                     draws -= 200
                     if draws < 0:
                         raise Invalid()

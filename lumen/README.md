@@ -297,3 +297,50 @@ translator, Wasmtime validator, Vesper toolchain, host process boundary
 and QEMU where applicable remain trusted. This checks sandbox boundary
 theorems and compiler range certificates. Instruction-by-instruction
 semantic equivalence of this translator is still an open proof obligation.
+
+## Wasm media
+
+After configuring [Lean and Logos](../astral/README.md) and the
+[Vello renderer](../vesperglass/README.md), run these commands.
+
+~~~sh
+sh scripts/test-codecs.sh
+bin/oxbow gallery.img new
+bin/oxbow gallery.img mkdir images
+bin/oxbow gallery.img put images/card.webp <card.webp
+bin/lumen --media --image gallery.img --cwd images --json oxbow:card.webp
+bin/vesperglass --media --image gallery.img --cwd images --url oxbow:card.webp
+~~~
+
+The [builder](../scripts/build-codecs.py) fetches four Debian source
+archives by HTTPS and checks the byte counts and SHA-256 digests.
+Use `--cache DIR` with the test or build script for an offline archive
+directory. Zig 0.14.1 compiles only the portable sources. License files go
+to `build/codec-licenses`. The bundled reactor contains libwebp 1.6.0,
+dav1d 1.6.0, libogg 1.3.6 and HarfBuzz 14.4.0 with HB_TINY.
+There are no host imports, WASI descriptors or secondary threads.
+
+Image replies first cross the [one-message Vesper broker](envelope/).
+The decoder has no access to the broker pipes.
+
+Enabling media rechecks the exact compiled module once at startup,
+which can take several minutes. [Each operation](../scripts/wasm_reactor.py)
+gets fresh memory, a new table, up to 16,777,216 units of Wasmtime fuel,
+a 64 MiB memory limit and a 4 MiB input limit. A trap discards the
+entire instance. The proof replay binds the compiled image to the Wasm
+descriptor. This compatibility path trusts Wasmtime and Cranelift. The
+integer-only Vesper translator does not cover C and C++ media programs.
+
+WebP and raw 8-bit AV1 OBU files display as image documents. The AV1
+reader takes the first picture in monochrome or 4:2:0 with BT.601 or
+BT.709 conversion. Unknown matrices default to BT.601. Animated WebP,
+other pixel layouts and general video playback are outside this profile.
+An HTML image may have a canonical base64 data URL of type
+`image/webp` or `video/av1`. The frame tree shares twelve attempts and
+one scene's raster budget. Unavailable inline images retain their alt
+text. A new DOM generation drops the old decoded frames.
+
+[Media](../scripts/lumen_codecs.py) also exposes the first packet of a
+CRC-checked Ogg start page and HarfBuzz shaping of one UTF-8 run against
+an explicit OpenType face. These are packet and glyph services. The
+desktop continues to use its three trusted fonts.

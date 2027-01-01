@@ -28,6 +28,7 @@ def main():
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
     cli.add_argument("--file", help="open a UTF-8 file in the granted Oxbow directory")
     cli.add_argument("--capture", type=Path, metavar="PNG", help="write a new PNG and exit without opening a window")
+    cli.add_argument("--media", action="store_true", help="admit the local WebP and AV1 Wasm decoder")
     args = cli.parse_args()
     if args.capture:
         with Desktop(args, *args.size) as desk, Presenter() as display:

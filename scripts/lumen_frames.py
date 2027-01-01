@@ -15,6 +15,7 @@ from lumen_dom import Invalid
 from lumen_flow import Page
 from lumen_html import document
 from lumen_network import Broker
+from lumen_media import MAX_FRAME
 from lumen_origin import Authority, Denied, FRAME, NAVIGATE, Request, Session, parse_url
 from wallet import RO, relative
 
@@ -37,6 +38,8 @@ class Budget:
         self.requests = VIEWS-1
         self.input = MAX_BYTES
         self.nodes = MAX_TOTAL
+        self.images = MAX_FRAME
+        self.calls = 12
 
     def check(self):
         if self.cancel.is_set() or monotonic() >= self.deadline:
@@ -108,7 +111,8 @@ def resolve(site, href):
 
 
 class Loader:
-    def __init__(self, wallet, broker=None):
+    def __init__(self, wallet, broker=None, *, media=None):
+        self.media = media
         self.broker = broker or Broker(Authority())
         self._internal = Authority([INTERNAL, PRIVATE])
         self._reader = wallet.project(RO, RO, RO) if wallet.rights & RO == RO else None
@@ -164,6 +168,8 @@ class Loader:
                 raise Denied()
             data = self._reader.read(address[6:])
             media = "text/html" if address.lower().endswith((".htm", ".html")) else "text/plain"
+            if self.media and address.lower().endswith((".webp", ".obu")):
+                media = "image/webp" if address.lower().endswith(".webp") else "video/av1"
             return self._internal, self._internal.open(PRIVATE), data, media, frozenset()
         auth = self.broker.policy
         site = auth.open(address)
@@ -190,11 +196,14 @@ class Loader:
             budget.check()
             if budget.input < 0 or budget.views < 0 or depth > DEPTH:
                 raise Denied()
-            doc = document(session.arena, data, media)
+            if self.media:
+                doc, images = self.media.page(session.arena, data, media, budget)
+            else:
+                doc, images = document(session.arena, data, media), {}
             budget.nodes -= len(doc.head.rows)
             if budget.nodes < 0:
                 raise Denied()
-            page = Page(doc, width)
+            page = Page(doc, width, images=images)
             node = Window(next(self._serial), address, session, auth, page)
             if "#" in address:
                 node.scroll = page.anchor_y(address.split("#", 1)[1])
