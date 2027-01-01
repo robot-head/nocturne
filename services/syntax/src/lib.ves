@@ -1,6 +1,6 @@
 // §7.1. Source is scanned once. Every record is (kind, start, end),
 // three LE u32s with half-open byte offsets. No ambient expansion.
-use @nocturne/conduit::inspect;
+use @nocturne/conduit::text::printable;
 
 const MAX_SOURCE: u64 = 65536;
 const TOKENS: u64 = 4096;
@@ -31,16 +31,6 @@ const COMMA: u32 = 27;
 
 fn byte(in raw: Slice[u8], i: u64) -> u8 {
     raw.try_get(i).unwrap_or(0)
-}
-
-fn source_text(in raw: Slice[u8]) -> bool {
-    let mut header: [u8; 24] = [
-        78, 67, 68, 49, 4, 0, 85, 84, 70, 56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    ];
-    header[18] = raw.len() as% u8;
-    header[19] = (raw.len() >> 8) as% u8;
-    header[20] = (raw.len() >> 16) as% u8;
-    inspect(in header[0..24], in raw, 0x38465455) == 4
 }
 
 fn inject(inout records: Slice[u8], count: u64, kind: u32, start: u64, end: u64) -> bool {
@@ -131,7 +121,7 @@ fn error(reason: u64, at: u64) -> u64 {
 // 1 source size or encoding, 2 unsupported operator, 3 bad string,
 // 4 bad variable, 5 capacity, 6 implicit string concatenation.
 pub fn scan(in raw: Slice[u8], inout records: Slice[u8]) -> u64 {
-    if raw.len() > MAX_SOURCE || !source_text(in raw) {
+    if raw.len() > MAX_SOURCE || !printable(in raw) {
         return error(1, 0);
     }
     let mut count = 0u64;

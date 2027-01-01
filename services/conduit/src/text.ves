@@ -1,0 +1,52 @@
+// Validate a complete UTF-8 frame. No C0 or C1 controls except LF and
+// horizontal tab. Reject directional overrides and isolates even when
+// fully encoded. Split code points must be buffered by the producer.
+pub fn printable(in text: Slice[u8]) -> bool {
+    let mut pending = 0u64;
+    let mut scalar = 0u64;
+    let mut minimum = 0u64;
+    for i in 0..text.len() {
+        let b = widen_u64(text.try_get(i).unwrap_or(0));
+        if pending == 0 {
+            if b < 128 {
+                if b == 127 || (b < 32 && b != 9 && b != 10) {
+                    return false;
+                }
+            } else if b >= 194 && b < 224 {
+                pending = 1;
+                minimum = 128;
+                scalar = b & 31;
+            } else if b >= 224 && b < 240 {
+                pending = 2;
+                minimum = 2048;
+                scalar = b & 15;
+            } else if b >= 240 && b < 245 {
+                pending = 3;
+                minimum = 65536;
+                scalar = b & 7;
+            } else {
+                return false;
+            }
+        } else {
+            if (b & 192) != 128 {
+                return false;
+            }
+            scalar = (scalar <<% 6) | (b & 63);
+            pending = pending -% 1;
+            if pending == 0
+                && (scalar < minimum
+                    || scalar < 160
+                    || scalar > 0x10ffff
+                    || (scalar >= 0xd800 && scalar <= 0xdfff)
+                    || (scalar >= 0x202a && scalar <= 0x202e)
+                    || (scalar >= 0x2066 && scalar <= 0x2069)
+                    || scalar == 0x061c
+                    || scalar == 0x200e
+                    || scalar == 0x200f)
+            {
+                return false;
+            }
+        }
+    }
+    pending == 0
+}
