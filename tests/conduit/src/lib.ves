@@ -1,0 +1,99 @@
+use @nocturne/conduit::{inspect, quarantine};
+
+fn text_frames() -> bool {
+    let mut header: [u8; 24] = [
+        78, 67, 68, 49, 4, 0, 85, 84, 70, 56, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0,
+    ];
+    let mark: [u8; 4] = [226, 128, 162, 10];
+    let esc: [u8; 4] = [27, 93, 53, 50];
+    let c1: [u8; 4] = [194, 155, 51, 74];
+    let bidi: [u8; 4] = [226, 128, 174, 10];
+    let short: [u8; 4] = [10, 10, 10, 194];
+    let overlong: [u8; 4] = [240, 128, 128, 155];
+    let text = 0x38465455u64;
+    if inspect(in header[0..24], in mark[0..4], text) != 4
+        || inspect(in header[0..23], in mark[0..4], text) != 0
+        || inspect(in header[0..24], in mark[0..3], text) != 0
+        || inspect(in header[0..24], in mark[0..4], 1) != 0
+        || inspect(in header[0..24], in esc[0..4], text) != 0
+        || inspect(in header[0..24], in c1[0..4], text) != 0
+        || inspect(in header[0..24], in bidi[0..4], text) != 0
+        || inspect(in header[0..24], in short[0..4], text) != 0
+        || inspect(in header[0..24], in overlong[0..4], text) != 0
+    {
+        return false;
+    }
+    header[22] = 1;
+    inspect(in header[0..24], in mark[0..4], text) == 0
+}
+
+fn structured() -> bool {
+    let mut header: [u8; 24] = [
+        78, 67, 68, 49, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 144, 0, 0, 0, 0, 0,
+    ];
+    let mut tile = [0u8; 144];
+    tile[0] = 1;
+    tile[8] = 8;
+    tile[16] = 42;
+    if inspect(in header[0..24], in tile[0..144], 3) != 1 {
+        return false;
+    }
+    tile[24] = 42;
+    if inspect(in header[0..24], in tile[0..144], 3) != 0 {
+        return false;
+    }
+    header[4] = 2;
+    header[6] = 68;
+    header[7] = 73;
+    header[8] = 65;
+    header[9] = 71;
+    header[10] = 49;
+    header[18] = 32;
+    if inspect(in header[0..24], in tile[0..32], 0x3147414944) != 0 {
+        return false;
+    }
+    tile[24] = 0;
+    if inspect(in header[0..24], in tile[0..32], 0x3147414944) != 2 {
+        return false;
+    }
+    header[4] = 3;
+    header[6] = 84;
+    header[8] = 76;
+    header[9] = 49;
+    header[10] = 0;
+    header[18] = 24;
+    if inspect(in header[0..24], in tile[0..24], 0x314c4954) != 3 {
+        return false;
+    }
+    tile[5] = 1;
+    inspect(in header[0..24], in tile[0..24], 0x314c4954) == 0
+}
+
+fn legacy() -> bool {
+    let raw: [u8; 18] = [97, 27, 93, 53, 50, 59, 99, 59, 120, 27, 92, 98, 27, 91, 50, 74, 99, 10];
+    let mut plain = [0u8; 18];
+    let mut used = 0u64;
+    let mut state = 0u64;
+    for i in 0u64..18u64 {
+        let result = quarantine(in raw[i..i +% 1], inout plain[used..18], state);
+        if result == u64::MAX {
+            return false;
+        }
+        state = result >> 32;
+        used = used +% (result & 0xffffffff);
+    }
+    state == 0 && used == 4 && plain[0] == 97 && plain[1] == 98 && plain[2] == 99 && plain[3] == 10
+}
+
+pub fn main() -> u64 {
+    if !text_frames() {
+        return 1;
+    }
+    if !structured() {
+        return 2;
+    }
+    if !legacy() {
+        return 3;
+    }
+    42
+}
