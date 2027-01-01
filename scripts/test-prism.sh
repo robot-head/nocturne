@@ -47,3 +47,6 @@ python3 scripts/test_order.py
 check_package prism/wire
 replay_package tests/wire
 python3 scripts/test_wire.py
+check_package prism/relation
+replay_package tests/relation
+python3 scripts/test_relation.py

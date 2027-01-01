@@ -136,3 +136,17 @@ the complete Conduit envelope and its payload, including schema binding
 when a consumer provides an expected ID. The legacy adapter validates
 UTF-8 in page-sized windows and rejects terminal controls, malformed
 scalars and directional overrides before forwarding a window.
+
+## Relational stages
+
+An input field must be visible in the previous projection. Comparisons,
+sum and sort require unsigned columns. A group key can also be text.
+The adapter translates page-local text codes to shared IDs before
+entering [the Vesper group table](relation/src/lib.ves). Group output
+follows first appearance. The current limit is 65,536 groups.
+
+A two-arm fork joined with `pair` feeds `vrel --join=field`. The
+inner join indexes up to 65,536 right records, streams the left side
+and preserves both source orders, including duplicate matches. It emits
+the key once and prefixes conflicting right fields with `right_`.
+A conflicting output schema fails at planning time.

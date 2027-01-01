@@ -1,0 +1,152 @@
+// Each key slot has key, count, saturated sum and insertion ordinal.
+// Join builds reuse the ordinal field for the first matching row.
+// The table begins with a live group count. A failed update must be
+// discarded privately before publication by the caller.
+const SLOTS: u64 = 131072;
+
+fn capacity(in table: Slice[u64]) -> u64 eff [] {
+    let n = table.len() >> 2;
+    if n < 2 || n > SLOTS || (n & (n -% 1)) != 0 || table.len() != n *% 4 +% 1 {
+        return 0;
+    }
+    n
+}
+
+fn word(in v: Slice[u64], i: u64) -> u64 eff [] {
+    v.try_get(i).unwrap_or(0)
+}
+
+fn slot(in table: Slice[u64], n: u64, k: u64) -> u64 eff [] {
+    let mixed = (k ^ (k >> 33)) *% 0x9e3779b97f4a7c15;
+    let mut i = (mixed ^ (mixed >> 32)) & (n -% 1);
+    for _ in 0..n {
+        let at = 1 +% 4 *% i;
+        if word(in table, at +% 1) == 0 || word(in table, at) == k {
+            return at;
+        }
+        i = (i +% 1) & (n -% 1);
+    }
+    0
+}
+
+fn add(inout table: Slice[u64], n: u64, key: u64, value: u64) -> u64 eff [] {
+    let at = slot(in table, n, key);
+    if at == 0 {
+        return 0;
+    }
+    let count = word(in table, at +% 1);
+    let total = word(in table, at +% 2);
+    if count == 0 {
+        let size = word(in table, 0);
+        if size >= n >> 1 {
+            return 0;
+        }
+        let _key = table.try_set(at, key);
+        let _serial = table.try_set(at +% 3, size +% 1);
+        let _size = table.try_set(0, size +% 1);
+    }
+    let _next = table.try_set(at +% 1, count +| 1);
+    let _total = table.try_set(at +% 2, total +| value);
+    at
+}
+
+// A zero values column selector means count only. Other selectors are
+// one-based. Text codes are translated to session-local dictionary IDs.
+pub fn group(
+    in data: Slice[u64],
+    rows: u64,
+    keys: u64,
+    values: u64,
+    in masks: Slice[u8],
+    in translation: Slice[u64],
+    inout table: Slice[u64],
+) -> u64 eff [] {
+    let n = capacity(in table);
+    let width = word(in data, 0);
+    let tiles = (rows +% 15) >> 4;
+    if n == 0
+        || width > 64
+        || keys >= width
+        || values > width
+        || rows > 131072
+        || masks.len() != tiles *% 2
+        || data.len() != 1 +% width +% tiles *% width *% 16
+    {
+        return 0;
+    }
+    for i in 0..tiles {
+        let start = 1 +% width +% i *% width *% 16;
+        let mut bits = widen_u64(masks.try_read_u16_le(i *% 2).unwrap_or(0));
+        while bits != 0 {
+            let lane = widen_u64(trailing_zeros_u64(bits));
+            if i *% 16 +% lane >= rows {
+                return 0;
+            }
+            let local = word(in data, start +% keys *% 16 +% lane);
+            let key = if translation.is_empty() {
+                local
+            } else {
+                if local >= translation.len() {
+                    return 0;
+                }
+                word(in translation, local)
+            };
+            let value = if values == 0 {
+                0u64
+            } else {
+                word(in data, start +% (values -% 1) *% 16 +% lane)
+            };
+            if add(inout table, n, key, value) == 0 {
+                return 0;
+            }
+            bits = bits & (bits -% 1);
+        }
+    }
+    word(in table, 0) +% 1
+}
+
+// Build backwards to preserve the right input's order within each
+// bucket. Links use row+1, so zero is always the end sentinel.
+pub fn index(in keys: Slice[u64], inout links: Slice[u64], inout table: Slice[u64]) -> u64 eff [] {
+    let n = capacity(in table);
+    if n == 0 || keys.len() > n >> 1 || links.len() != keys.len() {
+        return 0;
+    }
+    table.fill(0);
+    let mut i = keys.len();
+    while i > 0 {
+        i = i -% 1;
+        let at = add(inout table, n, word(in keys, i), 0);
+        if at == 0 {
+            return 0;
+        }
+        let prior = if word(in table, at +% 1) == 1 {
+            0u64
+        } else {
+            word(in table, at +% 3)
+        };
+        let _link = links.try_set(i, prior);
+        let _head = table.try_set(at +% 3, i +% 1);
+    }
+    1
+}
+
+pub fn probe(in keys: Slice[u64], in table: Slice[u64], inout heads: Slice[u64]) -> u64 eff [] {
+    let n = capacity(in table);
+    if n == 0 || heads.len() != keys.len() {
+        return 0;
+    }
+    for i in 0..keys.len() {
+        let at = slot(in table, n, word(in keys, i));
+        if at == 0 {
+            return 0;
+        }
+        let head = if word(in table, at +% 1) == 0 {
+            0u64
+        } else {
+            word(in table, at +% 3)
+        };
+        let _ok = heads.try_set(i, head);
+    }
+    1
+}

@@ -1,0 +1,47 @@
+use @nocturne/prism-relation::{group, index, probe};
+
+fn main() -> i64 {
+    let mut data = [0u64; 35];
+    data[0] = 2;
+    data[3] = 99;
+    data[4] = 0;
+    data[5] = 99;
+    data[19] = 100;
+    data[20] = 42;
+    data[21] = u64::MAX;
+    let mut table = [0u64; 33];
+    let mut mask: [u8; 2] = [7, 0];
+    if group(in data[0..35], 3, 0, 2, in mask[0..2], in data[0..0], inout table[0..33]) != 3 {
+        return 1;
+    }
+    let mut seen = false;
+    for i in 0u64..8u64 {
+        let at = 1 +% 4 *% i;
+        if table[0..33].try_get(at).unwrap_or(0) == 99 {
+            seen = table[0..33].try_get(at +% 2).unwrap_or(0) == u64::MAX;
+        }
+    }
+    if !seen {
+        return 2;
+    }
+    mask[0] = 8;
+    if group(in data[0..35], 3, 0, 2, in mask[0..2], in data[0..0], inout table[0..33]) != 0 {
+        return 3;
+    }
+    let keys: [u64; 4] = [9, 5, 9, 9];
+    let mut links = [0u64; 4];
+    let mut head = [0u64; 3];
+    let search: [u64; 3] = [8, 9, 5];
+    if index(in keys[0..4], inout links[0..4], inout table[0..33]) != 1
+        || probe(in search[0..3], in table[0..33], inout head[0..3]) != 1
+        || head[0] != 0
+        || head[1] != 1
+        || head[2] != 2
+        || links[0] != 3
+        || links[2] != 4
+        || links[3] != 0
+    {
+        return 4;
+    }
+    42
+}
