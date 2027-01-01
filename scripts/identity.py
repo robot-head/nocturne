@@ -29,8 +29,10 @@ def account():
     return identity(user) + "@" + identity(platform.node())
 
 
-def proof_status():
+def proof_status(policies=()):
     # An installed checker alone provides no evidence about this system.
+    if policies:
+        return "Logos42 + Lean on "+", ".join(policies)
     return "Logos42: no live attestation"
 
 
@@ -42,7 +44,8 @@ def login(wallet):
     return ("\n" + "\n".join(glyph) + "\n\n").encode()
 
 
-def facts(wallet, *, tools=(), shell=False, packages=None, desktop=None, browser=None, ide=None):
+def facts(wallet, *, tools=(), shell=False, packages=None, policies=(),
+          desktop=None, browser=None, ide=None):
     source = ROOT / "nucleus/src"
     lines = sum(len(p.read_bytes().splitlines()) for p in source.rglob("*.ves"))
     status = "no store mounted" if packages is None else f"{packages} installed"
@@ -51,7 +54,7 @@ def facts(wallet, *, tools=(), shell=False, packages=None, desktop=None, browser
         "OS": f"Nocturne {version()} (Modal Framekernel, host adapter)",
         "ISA": f"{identity(platform.machine())} host | RV64, AArch64, x86_64 targets",
         "Nucleus": f"{lines:,} Vesper source lines in nucleus/src",
-        "Proofs": proof_status(),
+        "Proofs": proof_status(policies),
         "Shell": ("vesh + " if shell else "") + "Conduit (Chorus MemoryNet)",
         "CoreCLI": f"Prism ({len(tools)} tools + sysinfo)" if tools else "Prism sysinfo",
         "Packages": f"Astral ({status})",
@@ -73,6 +76,7 @@ def sysinfo(wallet, *, machine=False, **context):
 
 
 def add_grants(parser):
+    parser.add_argument("--grafts", metavar="DIR", help="install policy grafts in this Astral store")
     parser.add_argument("--store", metavar="DIR", help="delegate an initialized Astral store")
     parser.add_argument("--vault", metavar="DIR", help="delegate a private Vault directory")
     parser.add_argument("--admin", action="store_true", help="allow narrowing the session wallet")
@@ -89,6 +93,8 @@ def open_wallet(args):
     services = Right(0)
     if getattr(args, "store", None):
         services |= Right.STORE
+    if getattr(args, "grafts", None):
+        services |= Right.GRAFT
     if getattr(args, "vault", None):
         services |= Right.KEY
     if getattr(args, "admin", False):

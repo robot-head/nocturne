@@ -519,6 +519,8 @@ class Runtime:
             context = self.services.facts() if self.services else {}
             if not self.wallet.rights & Right.STORE:
                 context.pop("packages", None)
+            if not self.wallet.rights & Right.GRAFT:
+                context.pop("policies", None)
             return Stream.raw(sysinfo(self.wallet, machine=args["json"], shell=self.shell,
                                       tools=TOOLS, **context))
         if name in ("walk", "lsd"):

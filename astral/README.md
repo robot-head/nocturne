@@ -164,3 +164,23 @@ is local to a checked session and is lost on restart. A failed check, a
 cancelled installation or a preview leaves the current selection intact.
 Reopening a selected slot requires fresh replay before use. The pager
 compares each faulted page with the freshly checked image.
+
+### Live tenant policy
+
+The grant for a graft installation is independent of general store
+administration. After preparing the Logos tools and a signing key as
+above, choose an unused store directory and an explicit publisher.
+
+```sh
+bin/astral init demo/grafts --publisher demo/builder.npb --allow FaultPolicy
+bin/astral policy --slot FaultPolicy --preference ranked --arch rv64 \
+  --vault demo/keys --key builder > demo/fault.vpkg
+bin/prism --grafts demo/grafts graft --slot=FaultPolicy < demo/fault.vpkg
+```
+
+The last command returns the proof inventory and the new generation.
+In a persistent Vesh session, pass the same `--grafts` grant and submit
+a package from the granted input lane. The `prism sysinfo` card names
+only the grafts whose proofs are live in that session. The four dispatch
+slots take a tenant-specific offer and a separate checked lease. A
+stale epoch or spent fuel selects a bounded fallback.
