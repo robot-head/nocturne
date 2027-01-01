@@ -19,6 +19,9 @@ Run `sh scripts/test-conduit.sh`. A page contains at most 1 MiB. The
    zero. The consumer checks its selected schema and column order.
 2. `DIAG1` rows are 32 bytes. Each stores a nonzero u32 code, u32 span
    width, u64 byte offset, u64 undo epoch and a redacted zero u64.
+   [GlassTerm](../../vesperglass/#inspecting-command-errors) uses the
+   checked range for source navigation. The local compiler and prompt
+   identity supply the link. The wire conveys no path or action.
 3. `TIL1` path tiles carry 24-byte rows. Each has a u32 primitive
    (1 line, 2 filled rectangle, 3 ellipse), four premultiplied RGBA
    bytes and four u32 coordinates limited to 0–65535.

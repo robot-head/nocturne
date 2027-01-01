@@ -3,6 +3,9 @@ from types import SimpleNamespace
 import unittest
 
 from glass_terminal import Console, LINE, SCROLLBACK, Tape
+from glass_console import ConsoleApp
+from glass_manager import Rect
+from glass_render import Scene
 from prism_schema import CliDiag
 from wallet import Wallet
 
@@ -66,6 +69,78 @@ class GlassTerm(unittest.TestCase):
             self.term.runtime.run("exit", cancel=interrupted)
         self.assertEqual(e.exception.code, "E_CANCEL")
         self.assertFalse(self.term.runtime.exit)
+
+    def test_source_span(self):
+        from unittest.mock import patch
+        t = self.term
+        app = ConsoleApp(t)
+        t.key("clear")
+        source = 'vscan "β" |> vsort --bad'
+        with patch.object(t.tape, "link", wraps=t.tape.link) as link:
+            self.command(source, 2)
+            record = link.call_args.args[1]
+        self.assertEqual(record["start"], source.encode().index(b"--bad"))
+        self.assertEqual(record["end"], len(source.encode()))
+        self.assertEqual(record["context"], "Redacted")
+        box = Rect(0, 0, 492, 235)
+        app.paint(Scene(box.w, box.h), box, True, True)
+        left, top, _, step = app.state[:4]
+        pos = next(i for i, row in enumerate(app.page) if row[3] == "error")
+        app.pointer("down", left+4, top+pos*step+2)
+        app.pointer("up", left+4, top+pos*step+2)
+        self.assertEqual(app.selection(app.version()), "--bad")
+        self.assertEqual(t.line, "")
+        self.assertFalse(t.busy)
+        t.tape.put("new output\n", "output")
+        app.pointer("down", left+4, top+pos*step+2)
+        self.assertFalse(app.has_selection())
+        self.assertFalse(app.key("f8", False, False))
+        self.assertEqual(t.line, "")
+
+    def test_wrapped_source(self):
+        t = self.term
+        app = ConsoleApp(t)
+        t.key("clear")
+        self.command('vscan --invalid "'+"β"*650+'"', 2)
+        box = Rect(0, 0, 340, 180)
+        app.paint(Scene(box.w, box.h), box, True, True)
+        self.assertFalse(any("--invalid" in row[2] for row in app.page))
+        self.assertTrue(app.key("f8", False, False))
+        self.assertEqual(app.selection(app.version()), "--invalid")
+        app.paint(Scene(box.w, box.h), box, True, True)
+        self.assertTrue(any("--invalid" in row[2] for row in app.page))
+        self.assertFalse(t.busy)
+        t.tape.put("x\n"*(SCROLLBACK-1), "output")
+        app.paint(Scene(box.w, box.h), box, True, True)
+        self.assertFalse(app.key("f8", False, False))
+        self.assertFalse(app.has_selection())
+
+    def test_diagnostics_are_inert(self):
+        from unittest.mock import patch
+        t = self.term
+        t.key("clear")
+        app = ConsoleApp(t)
+        text = self.command('vscan secret"not-in-the-transcript"', 2)
+        self.assertNotIn("not-in-the-transcript", text)
+        self.command('vscan "unfinished', 2)
+        self.command('vscan --bad "'+"n"*2100+'"', 2)
+        with patch.object(t.runtime, "execute", side_effect=CliDiag("E_READ", 0, "input unavailable")):
+            self.command("vscan test", 2)
+        t.tape.put("E_COMMAND at byte 0: unsolicited\n", "output")
+        self.assertTrue(all(line.source is None for line in t.tape.snapshot()[1]))
+        app.paint(Scene(640, 310), Rect(0, 0, 640, 310), True, True)
+        self.assertFalse(app.key("f8", False, False))
+        self.assertFalse(app.has_selection())
+
+    def test_range_validation(self):
+        tape = Tape()
+        old = tape.put("x\n", "prompt")
+        prompt = tape.put("β\n", "prompt")
+        tape.put("error\n", "error")
+        for start, end in ((0, 1), (1, 2), (1, 1), (0, 3)):
+            tape.link(prompt, {"start": start, "end": end})
+        tape.link(old, {"start": 0, "end": 1})
+        self.assertIsNone(tape.snapshot()[1][-1].source)
 
     def test_output(self):
         tape = Tape()

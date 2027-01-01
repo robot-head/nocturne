@@ -22,6 +22,7 @@ class ConsoleApp:
         self.stamp = self.state = None
         self.counter = 0
         self.grid = None
+        self.sources = {}
         self.waiting = False
 
     def _sync_table(self):
@@ -114,6 +115,8 @@ class ConsoleApp:
             return True
         if ctrl and not shift and key == "p" and self.grid and self.grid.visible:
             return self.grid.toggle_plot()
+        if key == "f8" and not ctrl and not shift and not (self.grid and self.grid.visible):
+            return self._source(max(self.sources, default=-1))
         if self.grid and self.grid.visible and not ctrl:
             if self.grid.key(key):
                 return True
@@ -142,6 +145,26 @@ class ConsoleApp:
         self.chosen = None
         return term.key(key)
 
+    def _source(self, index):
+        # These coordinates belong to one paint revision. A truncated
+        # scrollback or another command must never redirect the action.
+        if index not in self.sources or self.console.busy:
+            return False
+        tick, lines = self.console.tape.snapshot()
+        if tick != self.displayed:
+            return False
+        start, end = self.sources[index]
+        self.drag = None
+        self.chosen = tick, (index-1, start), (index-1, end)
+        columns, rows = self.wrap
+        after = sum(1+max(0, len(line.text)-1)//self._width(line.style, columns)
+                    for line in lines[index:])
+        width = self._width("prompt", columns)
+        after += (len(lines[index-1].text)-1)//width - start//width
+        if not self.console.scroll <= after < self.console.scroll+rows:
+            self.console.scroll = max(0, after-rows//2)
+        return True
+
     def pointer(self, phase, x, y, *, ctrl=False, shift=False):
         if self.grid and self.grid.visible:
             self.grid.pointer(phase, x, y)
@@ -160,6 +183,9 @@ class ConsoleApp:
             return
         index = max(0, min(len(self.page)-1, (y-top)//step))
         n, offset, text, style = self.page[index]
+        if (phase == "down" and style == "error" and top <= y < top+len(self.page)*step
+                and left <= x < left+advance*len(text) and self._source(n)):
+            return
         pos = max(0, min(len(text), round((x-left-(24 if style == "prompt" else 0))/advance)))
         point = n, offset+pos
         if phase == "down":
@@ -169,16 +195,23 @@ class ConsoleApp:
         if phase == "up":
             self.drag = None
 
+    @staticmethod
+    def _width(style, columns):
+        return max(1, columns-4 if style == "prompt" else columns)
+
     def _rows(self, columns, height):
         term = self.console
         tick, lines = term.tape.snapshot()
         if tick != self.displayed:
             self.chosen = self.drag = None
         self.displayed = tick
+        self.wrap = columns, height
+        self.sources = {i: line.source for i, line in enumerate(lines)
+                        if line.source and i and lines[i-1].style == "prompt"}
         page = []
         for i in range(len(lines)-1, -1, -1):
             text, style = lines[i].text, lines[i].style
-            n = columns-4 if style == "prompt" else columns
+            n = self._width(style, columns)
             for first in range(max(0, len(text)-1)//n*n, -1, -n):
                 page.append((i, first, text[first:first+n], style))
             if len(page) >= height+term.scroll:
@@ -214,6 +247,8 @@ class ConsoleApp:
         else:
             shade = {"prompt": MOON, "note": VIOLET, "error": RED}.get(style, TEXT)
             mono(scene, x, y, text, shade, size)
+            if i in self.sources and text:
+                scene.rect(x, y+3, advance*len(text), 1, "a45868")
 
     def paint(self, scene, box, active, clock):
         t = self.console
@@ -257,6 +292,8 @@ class ConsoleApp:
         mono(scene, x, bottom+29, value, FAINT if t.busy else MOON, size)
         if self.grid and not t.line and box.w >= 350:
             label(scene, box.x+box.w-103, bottom+29, "Ctrl+G   Table", MUTED, 12)
+        elif self.sources and not t.busy and not t.line and box.w >= 350:
+            label(scene, box.x+box.w-93, bottom+29, "F8   Source", MUTED, 12)
         if active and not t.busy and clock:
             scene.rect(x+(t.cursor-start)*advance, bottom+15, 2, 18, TEAL)
         self.state = left, top, advance, step, bottom, x, start

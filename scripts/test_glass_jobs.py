@@ -96,11 +96,21 @@ class Jobs(unittest.TestCase):
         t, s = self.command("spawn scan = vscan night within 60s; await_job scan")
         self.hold(t, s)
         old = t.session
-        self.app.key("c", True, False)
+        close = t._close_session
+
+        def after_worker():
+            # Force the cancellation diagnostic to arrive before session
+            # retirement, independently of host thread scheduling.
+            self.assertEqual(t.future.result(timeout=20), 2)
+            close()
+
+        with patch.object(t, "_close_session", side_effect=after_worker):
+            self.app.key("c", True, False)
         self.finish(t, 2)
         self.assertFalse(s.read.is_set())
         self.assertEqual(old.flags, 8)
         self.assertIsNone(t.table)
+        self.assertEqual(t.tape.snapshot()[1][-2].text, "^C")
         self.assertIn("E_CANCEL", t.tape.snapshot()[1][-1].text)
         t.insert("vscan night")
         t.submit()

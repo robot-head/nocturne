@@ -234,7 +234,13 @@ class Runtime:
 
     def run(self, text, *, cancel=None, control=None):
         compiler = Compiler(self.wallet, self.bindings)
-        program = compiler.compile(text)
+        try:
+            program = compiler.compile(text)
+        except CliDiag as exc:
+            # Only this phase reports offsets in the submitted command.
+            # Later stages can refer to bytes in a file or a data frame.
+            exc.command = True
+            raise
         if self.history is not None:
             self.history.append(program)
         self.execute(program, cancel=cancel, control=control)

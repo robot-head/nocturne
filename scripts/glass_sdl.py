@@ -8,7 +8,7 @@ from glass_pump import Pump
 
 U32, I32, P = c.c_uint32, c.c_int32, c.c_void_p
 RGBA32 = 0x16762004 if sys.byteorder == "little" else 0x16462004
-KEYS = {40: "return", 41: "escape", 42: "backspace", 43: "tab", 58: "f1",
+KEYS = {40: "return", 41: "escape", 42: "backspace", 43: "tab", 58: "f1", 65: "f8",
         68: "f11", 69: "f12", 74: "home", 75: "pageup", 76: "delete", 77: "end",
         78: "pagedown", 79: "right", 80: "left", 81: "down", 82: "up", 88: "return"}
 

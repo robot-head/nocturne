@@ -21,6 +21,21 @@ The terminal uses the same checked Vesh plan and Conduit lanes as the command
 line. Startup runs `prism sysinfo`. Values reflect this session, including the
 host account and wallet. A plain launch grants no directory.
 
+## Inspecting command errors
+
+Enter `vscan β |>> vsort --fieldz=latency_us`. Click the underlined
+error or press **F8** to select `--fieldz` in the submitted command.
+The selection works across wrapped lines. The input stays untouched.
+F8 navigates to the latest linked diagnostic in scrollback.
+
+The terminal matches a [DIAG1 byte span](../services/conduit/) to the
+original visible prompt and converts the endpoints to character
+positions. Only a token from the compiler's command source qualifies.
+Secret-bearing prompts, hidden input and runtime data errors have no
+link. Lines printed by a stage cannot create one. A changed scrollback
+invalidates a pointer target until the next paint. Evicting the prompt
+also retires its link.
+
 ## Table results
 
 A command ending in a nonempty Prism table opens a grid. The text

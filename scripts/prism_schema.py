@@ -32,6 +32,7 @@ class CliDiag(ValueError):
 
     def __init__(self, code, at, message, *, undo=0):
         self.code, self.at, self.message, self.undo = code, at, message, undo
+        self.command = False
         super().__init__(f"{code} at byte {at}: {message}")
 
     def row(self):

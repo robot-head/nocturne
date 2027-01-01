@@ -151,14 +151,15 @@ class Terminal:
                 self.checkpoint()
             conduit.write_text(self.lane, page, target or self.output)
 
-    def error(self, exc):
+    def error(self, exc, *, width=1):
         # The low-level diagnostic lane has a closed fixed-width payload.
         code = identifier(exc.code.encode()) & 0xffffffff or 1
-        wire = struct.pack("<IIQQQ", code, 1, exc.at, exc.undo, 0)
+        wire = struct.pack("<IIQQQ", code, width, exc.at, exc.undo, 0)
         self.lane.post(conduit.DIAG, wire, 1)
         with self.lane.receive() as frame:
             record, = frame.diagnostics()
-        if (record["code"], record["start"], record["undo"]) != (code, exc.at, exc.undo):
+        if (record["code"], record["start"], record["end"], record["undo"]) != (
+                code, exc.at, exc.at+width, exc.undo):
             raise ValueError("mismatched diagnostic frame")
         if self.machine:
             message = encode(exc.row())
@@ -166,6 +167,7 @@ class Terminal:
             recovery = f" (vesh undo {exc.undo})" if exc.undo else ""
             message = (str(exc)+recovery+"\n").encode()
         self.text(message, self.errors)
+        return record
 
     def __call__(self, stream):
         if stream.layout == BYTES:

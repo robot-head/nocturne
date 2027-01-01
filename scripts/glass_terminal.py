@@ -28,6 +28,8 @@ def printable(text):
 class Line:
     text: str
     style: str
+    # Local codepoint range in the immediately preceding visible prompt.
+    source: tuple[int, int] | None = None
 
 
 class Tape:
@@ -61,6 +63,24 @@ class Tape:
                 else:
                     self.pending = raw
             self.style = style
+            self.revision += 1
+            return self.lines[-1] if text.endswith("\n") else None
+
+    def link(self, prompt, record):
+        """Bind a checked DIAG1 byte range to the prompt that produced it."""
+        with self.lock:
+            if (len(self.lines) < 2 or self.lines[-2] is not prompt
+                    or prompt.style != "prompt" or self.lines[-1].style != "error"):
+                return
+            raw = prompt.text.encode()
+            start, end = record["start"], record["end"]
+            if not 0 <= start < end <= len(raw):
+                return
+            try:
+                span = len(raw[:start].decode()), len(raw[:end].decode())
+            except UnicodeDecodeError:
+                return
+            self.lines[-1] = Line(self.lines[-1].text, "error", span)
             self.revision += 1
 
     def snapshot(self):
@@ -202,7 +222,7 @@ class Console:
             return False
         return True
 
-    def _run(self, line):
+    def _run(self, line, prompt, spans):
         try:
             self.terminal.checkpoint = lambda: self.runtime.foreground.check()
             try:
@@ -211,7 +231,10 @@ class Console:
                 self.terminal.checkpoint = None
             return 0
         except CliDiag as err:
-            self.terminal.error(err)
+            width = spans.get(err.at) if err.command else None
+            record = self.terminal.error(err, width=width or 1)
+            if width:
+                self.tape.link(prompt, record)
             return 2
 
     def submit(self):
@@ -221,14 +244,17 @@ class Console:
         self.replace(0, len(line), "")
         if not line.strip():
             return
+        raw = line.encode()
         try:
-            echo = line if len(line.encode()) <= 2048 and not any(k == Kind.SECRET for k, *_ in lex(line.encode())) else "…"
+            tokens = lex(raw) if len(raw) <= 2048 else None
         except ValueError:
-            echo = "…"
+            tokens = None
+        visible = tokens is not None and all(k != Kind.SECRET for k, *_ in tokens)
+        spans = {a: b-a for _, a, b, _ in tokens} if visible else {}
         self.clear_table()
-        self.tape.put(echo+"\n", "prompt")
+        prompt = self.tape.put((line if visible else "…")+"\n", "prompt")
         self.control = JobControl()
-        self.future = self.worker.submit(self._run, line)
+        self.future = self.worker.submit(self._run, line, prompt, spans)
 
     def poll(self, *, wait=False):
         if not self.busy or not (wait or self.future.done()):
@@ -253,12 +279,14 @@ class Console:
     def interrupt(self):
         cols, rows = self.session.dimensions
         self.session.request(Operation.ATTENTION)
+        # Publish the accepted gesture before waking a suspended job.
+        # The worker can issue its final diagnostic immediately on wakeup.
+        self.tape.put("^C\n", "note")
         self.control.interrupt()
         self._close_session()
         self.session = Session(cols, rows)
         if not self.busy:
             self.replace(0, len(self.line), "")
-        self.tape.put("^C\n", "note")
 
     def close(self):
         self.control.interrupt()
