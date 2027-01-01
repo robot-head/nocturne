@@ -34,6 +34,8 @@ replay_package tests/columns
 python3 scripts/test_columns.py
 check_package prism/literal
 replay_package tests/literal
+check_package prism/endpoint
+replay_package tests/prism-endpoint
 check_package prism/scan
 replay_package tests/scan
 python3 scripts/test_scan.py

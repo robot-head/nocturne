@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.aa914860a8505804e15d4b653ea9e15a51f883585502c5d6b35a20e6d727f78e"
+version = "0.1.0+blake3.e49c043d5bbeeb2ba928718fc5ec924f3e28d63a1a257e8429db5ace200e4cc8"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -84,6 +84,7 @@ forbid_unsafe_ffi = false
 "@nocturne/prism-bridge" = { version = "=0.1.0", effects = [] }
 "@nocturne/prism-columns-tests" = { version = "=0.1.0", effects = ["DetFloat", "Isa", "Pulse"] }
 "@nocturne/prism-denied" = { version = "=0.1.0", effects = ["Isa", "Pulse"] }
+"@nocturne/prism-endpoint-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/prism-mixed-order-tests" = { version = "=0.1.0", effects = ["Alloc", "Isa", "Region"] }
 "@nocturne/prism-observer-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/prism-order-bridge" = { version = "=0.1.0", effects = ["Isa", "Region"] }

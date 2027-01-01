@@ -1,0 +1,122 @@
+// One search per stream. Each packet fits the 63 data bits of a
+// capability endpoint. Neither party ever names memory in the other.
+use @nocturne/prism-literal::scan;
+
+pub const TAG: u64 = 0x8000000000000000;
+pub const KIND: u64 = 0x7f00000000000000;
+pub const OPEN: u64 = 0x0100000000000000;
+pub const DATA: u64 = 0x0200000000000000;
+pub const FINISH: u64 = 0x0300000000000000;
+pub const READ: u64 = 0x0400000000000000;
+pub const ACK: u64 = 0x0500000000000000;
+pub const HITS: u64 = 0x0600000000000000;
+pub const OFFSETS: u64 = 0x0700000000000000;
+pub const REJECT: u64 = 0x7f00000000000000;
+
+pub struct Query {
+    raw: [u8; 320],
+    offsets: [u8; 160],
+    length: u64,
+    width: u64,
+    received: u64,
+    count: u64,
+    next: u64,
+}
+
+pub fn query() -> Query {
+    Query { raw: [0; 320], offsets: [0; 160], length: 0, width: 0, received: 0, count: 0, next: 0 }
+}
+
+fn release(inout q: Query, reply: u64) -> u64 {
+    q = query();
+    reply
+}
+
+fn store(inout dst: Slice[u8], index: u64, byte: u8) {
+    let _ok = dst.try_set(index, byte);
+}
+
+fn collect(inout q: Query, value: u64) -> u64 {
+    let stop = q.length +% q.width;
+    if q.count != 0 || q.received >= stop {
+        return release(inout q, REJECT);
+    }
+    let mut rest = value;
+    for i in 0..7 {
+        if q.received < stop {
+            store(inout q.raw[0..320], q.received, wrapping_u8(rest));
+            q.received = q.received +% 1;
+            rest = rest >>% 8;
+        }
+    }
+    if rest != 0 {
+        return release(inout q, REJECT);
+    }
+    ACK | q.received
+}
+
+fn search(inout q: Query) -> u64 {
+    let stop = q.length +% q.width;
+    if q.count != 0 || q.received != stop || q.width == 0 || stop > 320 {
+        return release(inout q, REJECT);
+    }
+    let matches = scan(in q.raw[0..q.length], in q.raw[q.length..stop], inout q.offsets[0..160]);
+    if matches > q.length {
+        return release(inout q, REJECT);
+    }
+    if matches == 0 {
+        return release(inout q, HITS);
+    }
+    q.count = matches;
+    HITS | matches
+}
+
+fn report(inout q: Query, index: u64) -> u64 {
+    if index != q.next || index >= q.count {
+        return release(inout q, REJECT);
+    }
+    let mut result = OFFSETS;
+    for i in 0..7 {
+        if q.next < q.count {
+            let position = q.offsets[0..160].try_get(q.next).unwrap_or(255);
+            result = result | (widen_u64(position) <<% (i *% 8));
+            q.next = q.next +% 1;
+        }
+    }
+    if q.next == q.count {
+        return release(inout q, result);
+    }
+    result
+}
+
+// OPEN resets even a half-received request. Lengths include embedded
+// NULs. Require zero padding in the last DATA word and strictly ordered
+// result reads. A malformed request cannot expose an earlier offset.
+pub fn accept(inout q: Query, request: u64) -> u64 {
+    let op = request & KIND;
+    let value = request ^ op;
+    if request >= TAG {
+        return release(inout q, REJECT);
+    }
+    if op == OPEN {
+        let n = value >>% 8;
+        let m = value & 255;
+        let _cleared = release(inout q, 0);
+        if n > 160 || m == 0 || m > 160 {
+            return REJECT;
+        }
+        q.length = n;
+        q.width = m;
+        return ACK;
+    }
+    if op == DATA {
+        return collect(inout q, value);
+    }
+    if request == FINISH {
+        return search(inout q);
+    }
+    if op == READ {
+        return report(inout q, value);
+    }
+    release(inout q, REJECT)
+}

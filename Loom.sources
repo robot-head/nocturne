@@ -198,6 +198,8 @@
 {"blake3":"3f223f983cdfa265a09a13b5377bce828ce9831f2a924fa42373926b52c362b9","path":"nocturne/prism/bridge/src/lib.ves"}
 {"blake3":"4812ff23dfb2df5757b7176b51e1b8a4fa3ee70f7aea5cd2752b6e96e0647aae","ceiling":["DetFloat","Isa","Pulse"],"package":"@nocturne/prism-columns","path":"nocturne/prism/columns/Loom.toml"}
 {"blake3":"1fe377ebd1ed10ceb16750253ee239bbdeaf75a850d6817311e85c9b9fcd243f","path":"nocturne/prism/columns/src/lib.ves"}
+{"blake3":"c5758e975aeaa43d4993152bfccffea79a865eb14a9f15e2414fe23913276b7d","ceiling":[],"package":"@nocturne/prism-endpoint","path":"nocturne/prism/endpoint/Loom.toml"}
+{"blake3":"5bc8a58eb59fd913d30b13453a206a61e80b131f4609f31f7b7985afa335ad6b","path":"nocturne/prism/endpoint/src/lib.ves"}
 {"blake3":"f6e7c8f9db94593ba6114506bc6f7436488d29c6b21e07c289b98ddcba51f41a","ceiling":["ConstTime"],"package":"@nocturne/prism-erase","path":"nocturne/prism/erase/Loom.toml"}
 {"blake3":"1ce2b9b999103c791284da0314ccf26c0da7cc5e9bbbfd5a701baea1c89514f7","path":"nocturne/prism/erase/src/lib.ves"}
 {"blake3":"efd0b685a5f83c055bd0fc9e4d3394d112cfc04c014c2d12f510bc5d71837367","ceiling":["FsRead"],"package":"@nocturne/prism-files","path":"nocturne/prism/files/Loom.toml"}
@@ -447,6 +449,8 @@
 {"blake3":"cfd169f563d451046cd88039b8708da5f7751530791f912a75ae31de5e15431f","path":"nocturne/tests/preview/src/lib.ves"}
 {"blake3":"1b47383a9889e2bffdf7d73548d9850a05d12e3c2b560009613e83c51058868d","ceiling":["Isa","Pulse"],"package":"@nocturne/prism-denied","path":"nocturne/tests/prism-budget/Loom.toml"}
 {"blake3":"7d11f6c4107ef08e67d0a5d8ff289cad4f16e14014a63ce11522d61627c44dc8","path":"nocturne/tests/prism-budget/src/lib.ves"}
+{"blake3":"0df0cebf562db3d7da1542005a60f5577d03956b7a204e5b437b055ca9dd1fca","ceiling":[],"package":"@nocturne/prism-endpoint-check","path":"nocturne/tests/prism-endpoint/Loom.toml"}
+{"blake3":"68e65aa862436b2ee13e721186f383e1b83f95f73b0df975ddd958cbd5dd33f3","path":"nocturne/tests/prism-endpoint/src/lib.ves"}
 {"blake3":"a12bacc969f802b59c51c9a5c7403a15e711f14c91ef4ff326b562ce671dee8a","ceiling":[],"package":"@nocturne/prism-tests","path":"nocturne/tests/prism/Loom.toml"}
 {"blake3":"6f8e2a14db924db99c23edae62f63949c704e5848862f225dd0ff84288aa8af3","path":"nocturne/tests/prism/src/lib.ves"}
 {"blake3":"f35379c7bf04cce876e531edbb93e9bba48a62a1236865bce16f3ab9bb6c7570","ceiling":[],"package":"@nocturne/private-rejection","path":"nocturne/tests/private-rejection/Loom.toml"}

@@ -1,0 +1,127 @@
+use @nocturne/prism-endpoint::{
+    ACK,
+    DATA,
+    FINISH,
+    HITS,
+    OFFSETS,
+    OPEN,
+    READ,
+    REJECT,
+    TAG,
+    accept,
+    query,
+};
+
+fn small() -> bool {
+    let mut q = query();
+    // ababa / aba packed little-endian, spanning two DATA words.
+    if accept(inout q, OPEN | 0x503) != ACK
+        || accept(inout q, DATA | 0x62616162616261) != (ACK | 7)
+        || accept(inout q, DATA | 0x61) != (ACK | 8)
+        || accept(inout q, FINISH) != (HITS | 2)
+        || accept(inout q, READ) != (OFFSETS | 0x0200)
+        || accept(inout q, READ) != REJECT
+        || accept(inout q, FINISH) != REJECT
+    {
+        return false;
+    }
+    // Text includes NUL, 255 and NUL. The pattern is a single NUL.
+    if accept(inout q, OPEN | 0x301) != ACK
+        || accept(inout q, DATA | 0xff00) != (ACK | 4)
+        || accept(inout q, FINISH) != (HITS | 2)
+        || accept(inout q, READ) != (OFFSETS | 0x200)
+    {
+        return false;
+    }
+    // A new open cancels any partial body. Empty text is legitimate.
+    accept(inout q, OPEN | 0x503) == ACK
+        && accept(inout q, DATA | 0x6161) == (ACK | 7)
+        && accept(inout q, OPEN | 1) == ACK
+        && accept(inout q, DATA | 65) == (ACK | 1)
+        && accept(inout q, FINISH) == HITS
+        && accept(inout q, READ) == REJECT
+}
+
+fn malformed() -> bool {
+    let mut q = query();
+    if accept(inout q, DATA) != REJECT
+        || accept(inout q, OPEN | 256) != REJECT
+        || accept(inout q, OPEN | 161) != REJECT
+        || accept(inout q, OPEN | 0xa101) != REJECT
+        || accept(inout q, TAG | OPEN | 0x101) != REJECT
+        || accept(inout q, OPEN | 0x101) != ACK
+        || accept(inout q, FINISH) != REJECT
+        || accept(inout q, DATA) != REJECT
+        || accept(inout q, OPEN | 0x101) != ACK
+        || accept(inout q, DATA | 0x10000) != REJECT
+        || accept(inout q, FINISH) != REJECT
+    {
+        return false;
+    }
+    for i in 0..5 {
+        if accept(inout q, OPEN | 0x101) != ACK || accept(inout q, DATA) != (ACK | 2) {
+            return false;
+        }
+        if i > 1 && accept(inout q, FINISH) != (HITS | 1) {
+            return false;
+        }
+        let bad = match i {
+            0 => FINISH | 1,
+            1 => DATA,
+            2 => FINISH,
+            3 => READ | 1,
+            _ => 23u64,
+        };
+        if accept(inout q, bad) != REJECT || accept(inout q, READ) != REJECT {
+            return false;
+        }
+    }
+    true
+}
+
+fn full(width: u64) -> bool {
+    let mut q = query();
+    if accept(inout q, OPEN | 0xa000 | width) != ACK {
+        return false;
+    }
+    let size = 160 +% width;
+    let mut at = 0u64;
+    while at < size {
+        at = if size -% at < 7 { size } else { at +% 7 };
+        if accept(inout q, DATA) != (ACK | at) {
+            return false;
+        }
+    }
+    let n = 161 -% width;
+    if accept(inout q, FINISH) != (HITS | n) {
+        return false;
+    }
+    at = 0;
+    while at < n {
+        let mut packed = OFFSETS;
+        let start = at;
+        for i in 0..7 {
+            if at < n {
+                packed = packed | (at <<% (8 *% i));
+                at = at +% 1;
+            }
+        }
+        if accept(inout q, READ | start) != packed {
+            return false;
+        }
+    }
+    accept(inout q, READ | at) == REJECT
+}
+
+fn main() -> u64 {
+    if !small() {
+        return 1;
+    }
+    if !malformed() {
+        return 2;
+    }
+    if !full(1) || !full(160) {
+        return 3;
+    }
+    42
+}
