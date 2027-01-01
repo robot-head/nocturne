@@ -1,0 +1,272 @@
+// §5.1. Fixed IOMMU and command-queue metadata. This module never mints a
+// frame. The Nucleus pairs each live entry with a private linear transfer.
+pub const TO_DEVICE: u8 = 1;
+pub const FROM_DEVICE: u8 = 2;
+pub const DEPTH: u64 = 16;
+const FULL: u64 = 0xffff;
+const PAGE: u64 = 4096;
+
+pub copy struct QueueKey {
+    pub domain: u64,
+    pub epoch: u64,
+    pub sqid: u16,
+}
+
+pub copy struct LoanId {
+    pub queue: QueueKey,
+    pub cid: u16,
+    pub slot: u64,
+}
+
+pub copy struct Descriptor {
+    pub id: LoanId,
+    pub iova: u64,
+    pub bytes: u64,
+    pub direction: u8,
+}
+
+pub copy struct Completion {
+    pub queue: QueueKey,
+    pub cid: u16,
+    pub phase: bool,
+    pub status: u16,
+}
+
+pub copy struct IotlbFence {
+    pub id: LoanId,
+    pub iova: u64,
+}
+
+pub copy struct Outcome {
+    pub reaped: bool,
+    pub status: u16,
+    pub bytes: u64,
+}
+
+copy struct Entry {
+    pfn: u64,
+    bytes: u64,
+    direction: u8,
+    cid: u16,
+    status: u16,
+}
+
+pub struct Ring {
+    key: QueueKey,
+    base: u64,
+    entries: [Entry; 16],
+    serial: u16,
+    live: u64,
+    cancelled: u64,
+    terminal: u64,
+    invalidating: u64,
+    fenced: u64,
+    completions: u64,
+    stopping: bool,
+    stopped: bool,
+}
+
+fn empty() -> Entry {
+    Entry { pfn: 0, bytes: 0, direction: 0, cid: 0, status: 0 }
+}
+
+pub fn new_ring(key: QueueKey, base: u64) -> Option[Ring] {
+    if key.domain == 0
+        || key.epoch == 0
+        || key.sqid == 0
+        || base == 0
+        || (base & 4095) != 0
+        || base > u64::MAX -% 65535
+    {
+        return Option::None;
+    }
+    let first = empty();
+    Option::Some(Ring {
+        key,
+        base,
+        entries: [first; 16],
+        serial: 0,
+        live: 0,
+        cancelled: 0,
+        terminal: 0,
+        invalidating: 0,
+        fenced: 0,
+        completions: 0,
+        stopping: false,
+        stopped: false,
+    })
+}
+
+fn bit(slot: u64) -> u64 {
+    wrapping_shl_u64(1, wrapping_u32(slot))
+}
+
+fn same(a: QueueKey, b: QueueKey) -> bool {
+    a.domain == b.domain && a.epoch == b.epoch && a.sqid == b.sqid
+}
+
+fn present(in q: Ring, id: LoanId) -> bool {
+    same(q.key, id.queue)
+        && id.slot < DEPTH
+        && (q.live & bit(id.slot)) != 0
+        && q.entries[id.slot & 15].cid == id.cid
+}
+
+pub fn outstanding(in q: Ring) -> u32 {
+    count_ones_u64(q.live)
+}
+
+pub fn expected_phase(in q: Ring) -> bool {
+    (q.completions & DEPTH) == 0
+}
+
+pub fn cq_head(in q: Ring) -> u64 {
+    q.completions & 15
+}
+
+// Command identifiers never wrap. Retire the queue under a device drain
+// and supply a fresh epoch before allocating identifiers again.
+pub fn submit(
+    inout q.{entries, live, serial, base, key, stopping}: Ring,
+    pfn: u64,
+    bytes: u64,
+    direction: u8,
+) -> Option[Descriptor] {
+    if q.stopping
+        || q.serial == u16::MAX
+        || q.live == FULL
+        || pfn >= 0x100000000000
+        || bytes == 0
+        || bytes > PAGE
+        || (direction != TO_DEVICE && direction != FROM_DEVICE)
+    {
+        return Option::None;
+    }
+    for i in 0..16 {
+        if (q.live & bit(i)) != 0 && q.entries[i].pfn == pfn {
+            return Option::None;
+        }
+    }
+    let slot = trailing_zeros_u64(~q.live) :> u64;
+    let cid = q.serial +% 1;
+    q.entries[slot & 15] = Entry { pfn, bytes, direction, cid, status: 0 };
+    q.serial = cid;
+    q.live = q.live | bit(slot);
+    let id = LoanId { queue: q.key, slot, cid };
+    Option::Some(Descriptor { id, iova: q.base +% (slot <<% 12), bytes, direction })
+}
+
+// Validate a device access against the bound domain and descriptor range.
+// Check offsets by subtraction before adding a byte count.
+pub fn dma_address(in q: Ring, domain: u64, addr: u64, bytes: u64, direction: u8) -> Option[u64] {
+    if domain != q.key.domain || addr < q.base || bytes == 0 {
+        return Option::None;
+    }
+    let delta = addr -% q.base;
+    let slot = delta >>% 12;
+    if slot >= DEPTH || (q.live & ~q.invalidating & bit(slot)) == 0 {
+        return Option::None;
+    }
+    let row = q.entries[slot & 15];
+    let offset = delta & 4095;
+    if row.direction != direction || offset >= row.bytes || bytes > row.bytes -% offset {
+        return Option::None;
+    }
+    Option::Some((row.pfn <<% 12) | offset)
+}
+
+// A timeout only changes the eventual destination. It gives no evidence
+// that the device has stopped accessing the frame.
+pub fn cancel(inout q: Ring, id: LoanId) -> bool {
+    if !present(in q, id) || (q.cancelled & bit(id.slot)) != 0 {
+        return false;
+    }
+    q.cancelled = q.cancelled | bit(id.slot);
+    true
+}
+
+// Hardware may complete commands out of submission order. The CQ phase
+// belongs to the consumer position, independently of command identifiers.
+pub fn accept_cqe(inout q: Ring, cqe: Completion) -> bool {
+    if q.stopped || !same(cqe.queue, q.key) || cqe.phase != expected_phase(in q) {
+        return false;
+    }
+    for i in 0..16 {
+        let eligible = q.live & ~q.terminal;
+        if (eligible & bit(i)) != 0 && q.entries[i].cid == cqe.cid {
+            let mut done = q.entries[i];
+            done.status = cqe.status;
+            q.entries[i] = done;
+            q.terminal = q.terminal | bit(i);
+            q.completions = q.completions +% 1;
+            return true;
+        }
+    }
+    false
+}
+
+pub fn stop_queue(inout q.{stopping, cancelled, live}: Ring) -> bool {
+    if q.stopping {
+        return false;
+    }
+    q.stopping = true;
+    q.cancelled = q.live;
+    true
+}
+
+// Only a matching hardware reset/drain completion substitutes for CQEs.
+// Even this leaves the entire IOMMU revocation barrier outstanding.
+pub fn accept_drain(inout q.{key, stopping, stopped, terminal, live}: Ring, key: QueueKey) -> bool {
+    if !q.stopping || q.stopped || !same(q.key, key) {
+        return false;
+    }
+    q.stopped = true;
+    q.terminal = q.live;
+    true
+}
+
+pub fn revoke_iova(inout q: Ring, id: LoanId) -> Option[IotlbFence] {
+    let selected = bit(id.slot);
+    if !present(in q, id) || (q.terminal & ~q.invalidating & selected) == 0 {
+        return Option::None;
+    }
+    q.invalidating = q.invalidating | selected;
+    Option::Some(IotlbFence { id, iova: q.base +% (id.slot <<% 12) })
+}
+
+pub fn accept_fence(inout q: Ring, done: IotlbFence) -> bool {
+    let id = done.id;
+    if !present(in q, id)
+        || done.iova != q.base +% (id.slot <<% 12)
+        || (q.invalidating & ~q.fenced & bit(id.slot)) == 0
+    {
+        return false;
+    }
+    q.fenced = q.fenced | bit(id.slot);
+    true
+}
+
+pub fn finish(inout q: Ring, id: LoanId) -> Option[Outcome] {
+    if !present(in q, id) || (q.fenced & bit(id.slot)) == 0 {
+        return Option::None;
+    }
+    let row = q.entries[id.slot & 15];
+    let reaped = (q.cancelled & bit(id.slot)) != 0;
+    let keep = ~bit(id.slot);
+    q.live = q.live & keep;
+    q.cancelled = q.cancelled & keep;
+    q.terminal = q.terminal & keep;
+    q.invalidating = q.invalidating & keep;
+    q.fenced = q.fenced & keep;
+    q.entries[id.slot & 15] = empty();
+    let bytes = if reaped || row.status != 0 {
+        0
+    } else {
+        row.bytes
+    };
+    Option::Some(Outcome { reaped, status: row.status, bytes })
+}
+
+pub fn can_destroy(in q: Ring) -> bool {
+    q.stopped && q.live == 0
+}

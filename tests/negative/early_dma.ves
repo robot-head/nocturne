@@ -1,0 +1,6 @@
+fn reuse_during_transfer(
+    inout ring: Ring, sink frame: PhysFrame4K,
+) -> (Result[DmaTransfer, PhysFrame4K], PhysFrame4K) {
+    let submitted = lend_dma(inout ring, sink frame, 4096, READ);
+    (submitted, frame)
+}

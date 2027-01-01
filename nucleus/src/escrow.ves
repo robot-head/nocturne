@@ -1,0 +1,58 @@
+// The ring owns the physical frame while an I/O operation is outstanding.
+// A suspended waiter lends its notification cell separately. Do not expose
+// the choice of continuation until the device and IOTLB have both drained.
+use self::dma::{LoanId, Ring, finish};
+
+effect Terminal {
+    fn wait(cancelled: bool, status: u64) -> u64;
+}
+
+struct Cell {
+    domain: u64,
+    epoch: u64,
+    slot: u64,
+}
+
+linear struct Waiter {
+    cid: u64,
+    bytes: u64,
+
+    reap(sink self, escrow cell: Cell) eff [IoReap @<= 1] {
+        let Waiter { cid: _, bytes: _ } = self;
+    }
+}
+
+fn park(escrow cell: Cell, cid: u64, bytes: u64) -> Waiter {
+    Waiter { cid, bytes }
+}
+
+fn claim(sink waiter: Waiter, escrow cell: Cell, status: u64) -> u64 {
+    let Waiter { cid, bytes } = waiter;
+    (cid <<% 32) | (status <<% 16) | bytes
+}
+
+// None is still in flight. Some(0) goes to the reaper. Other values
+// encode {CID, device status, byte count}. Hardware CIDs start at one.
+pub fn deliver(inout q: Ring, id: LoanId) -> Option[u64] eff [IoReap @<= 1, EscrowMem @<= 24] {
+    let outcome = match finish(inout q, id) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let word = handle Terminal in {
+        let cell = Cell { domain: id.queue.domain, epoch: id.queue.epoch, slot: id.slot };
+        let waiter = park(escrow cell, id.cid :> u64, outcome.bytes);
+        let status = Terminal::wait(outcome.reaped, outcome.status :> u64);
+        claim(sink waiter, escrow cell, status)
+    } with {
+        return word => word,
+        wait(cancelled, status, k) => if cancelled {
+            k.reap();
+            0u64
+        } else {
+            k.resume(status)
+        },
+    };
+    Option::Some(word)
+}

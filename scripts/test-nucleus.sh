@@ -15,6 +15,7 @@ test "$("$vesper" run tests/extent)" = 42
 replay_package tests/donation
 replay_package tests/mmu
 replay_package tests/boot
+replay_package tests/dma
 
 # Use the real package manifest and sibling modules. A loose .ves file can
 # miss the capability ceiling and only get syntax lint for pinned guards.
@@ -25,14 +26,14 @@ fixture() {
     cat "$2" >> "$scratch/$1/src/lib.ves"
 }
 
-cat tests/cdt.ves tests/translation.ves tests/replay.ves > "$scratch/replay.ves"
+cat tests/cdt.ves tests/dma.ves tests/translation.ves tests/replay.ves > "$scratch/replay.ves"
 fixture replay "$scratch/replay.ves"
 replay_package "$scratch/replay"
 
-for name in forget_frame duplicate_frame forget_shootdown forget_doorbell forget_fence reversed_irq; do
+for name in forget_frame duplicate_frame forget_shootdown forget_doorbell forget_fence forget_dma early_dma reversed_irq; do
     fixture "$name" "tests/negative/$name.ves"
     case "$name" in
-        duplicate_frame) code=E0303 ;;
+        duplicate_frame|early_dma) code=E0303 ;;
         reversed_irq) code=E0315 ;;
         *) code=E0302 ;;
     esac

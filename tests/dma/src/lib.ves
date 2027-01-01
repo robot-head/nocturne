@@ -1,0 +1,227 @@
+use @nocturne/nucleus::dma::{
+    Completion,
+    Descriptor,
+    FROM_DEVICE,
+    IotlbFence,
+    LoanId,
+    QueueKey,
+    Ring,
+    TO_DEVICE,
+    accept_cqe,
+    accept_drain,
+    accept_fence,
+    can_destroy,
+    cancel,
+    cq_head,
+    dma_address,
+    expected_phase,
+    finish,
+    new_ring,
+    outstanding,
+    revoke_iova,
+    stop_queue,
+    submit,
+};
+
+fn key(epoch: u64) -> QueueKey {
+    QueueKey { domain: 1, epoch, sqid: 7 }
+}
+
+fn completion(id: LoanId, phase: bool) -> Completion {
+    Completion { queue: id.queue, cid: id.cid, status: 0, phase }
+}
+
+fn access(in q: Ring, d: Descriptor) -> bool {
+    dma_address(in q, 1, d.iova +% 15, 1, d.direction) == Option::Some(28687)
+        && dma_address(in q, 2, d.iova, 1, d.direction).is_none()
+        && dma_address(in q, 1, d.iova, 0, d.direction).is_none()
+        && dma_address(in q, 1, d.iova, 16, TO_DEVICE).is_none()
+        && dma_address(in q, 1, d.iova +% 1, 16, d.direction).is_none()
+        && dma_address(in q, 1, d.iova, u64::MAX, d.direction).is_none()
+        && dma_address(in q, 1, u64::MAX, 2, d.direction).is_none()
+}
+
+fn fenced(inout q: Ring, id: LoanId, reaped: bool, bytes: u64) -> bool {
+    let fence = match revoke_iova(inout q, id) {
+        Option::Some(f) => f,
+        Option::None => {
+            return false;
+        },
+    };
+    let fake = IotlbFence { id, iova: fence.iova +% 4096 };
+    if revoke_iova(inout q, id).is_some()
+        || finish(inout q, id).is_some()
+        || dma_address(in q, 1, fence.iova, 1, FROM_DEVICE).is_some()
+        || accept_fence(inout q, fake)
+        || !accept_fence(inout q, fence)
+        || accept_fence(inout q, fence)
+    {
+        return false;
+    }
+    match finish(inout q, id) {
+        Option::Some(result) =>
+            result.reaped == reaped
+                && result.bytes == bytes
+                && finish(inout q, id).is_none()
+                && !accept_fence(inout q, fence),
+        Option::None => false,
+    }
+}
+
+fn abort_barrier() -> bool {
+    let mut q = match new_ring(key(2), 4096) {
+        Option::Some(r) => r,
+        Option::None => {
+            return false;
+        },
+    };
+    let d = match submit(inout q, 7, 16, FROM_DEVICE) {
+        Option::Some(s) => s,
+        Option::None => {
+            return false;
+        },
+    };
+    let id = d.id;
+    let old = LoanId { queue: key(1), cid: id.cid, slot: id.slot };
+    access(in q, d)
+        && !cancel(inout q, old)
+        && !accept_cqe(inout q, completion(old, true))
+        && !accept_drain(inout q, key(2))
+        && cancel(inout q, id)
+        && !cancel(inout q, id)
+        && finish(inout q, id).is_none()
+        && revoke_iova(inout q, id).is_none()
+        && submit(inout q, 7, 16, FROM_DEVICE).is_none()
+        && stop_queue(inout q)
+        && !stop_queue(inout q)
+        && submit(inout q, 8, 16, FROM_DEVICE).is_none()
+        && !accept_drain(inout q, key(1))
+        && !can_destroy(in q)
+        && accept_drain(inout q, key(2))
+        && !accept_drain(inout q, key(2))
+        && !accept_cqe(inout q, completion(id, true))
+        && !can_destroy(in q)
+        && finish(inout q, id).is_none()
+        && fenced(inout q, id, true, 0)
+        && can_destroy(in q)
+}
+
+// Exercise two CQ wraps, reverse completions, a late completion after
+// cancellation, error CQEs, full capacity and stale CID reuse attempts.
+fn wraps() -> bool {
+    let mut q = match new_ring(key(3), 8192) {
+        Option::Some(r) => r,
+        Option::None => {
+            return false;
+        },
+    };
+    if submit(inout q, 9, 0, TO_DEVICE).is_some()
+        || submit(inout q, 9, 4097, TO_DEVICE).is_some()
+        || submit(inout q, 9, 4096, 3).is_some()
+        || submit(inout q, 0x100000000000, 16, FROM_DEVICE).is_some()
+    {
+        return false;
+    }
+    for lap in 0u64..3u64 {
+        let phase = lap != 1;
+        for i in 0u64..16u64 {
+            if submit(inout q, i, 4096, FROM_DEVICE).is_none() {
+                return false;
+            }
+        }
+        if submit(inout q, 88, 7, TO_DEVICE).is_some() || outstanding(in q) != 16 {
+            return false;
+        }
+        for i in 0u64..16u64 {
+            let slot = 15 -% i;
+            let cid = (lap *% 16 +% slot +% 1) as% u16;
+            let id = LoanId { queue: key(3), cid, slot };
+            let mut cqe = completion(id, phase);
+            if i == 1 {
+                cqe.status = 5;
+            }
+            if i == 0 && !cancel(inout q, id) {
+                return false;
+            }
+            if cq_head(in q) != i
+                || expected_phase(in q) != phase
+                || accept_cqe(inout q, completion(id, !phase))
+                || !accept_cqe(inout q, cqe)
+                || accept_cqe(inout q, cqe)
+                || !fenced(inout q, id, i == 0, if i < 2 { 0 } else { 4096 })
+            {
+                return false;
+            }
+        }
+        if outstanding(in q) != 0 || cq_head(in q) != 0 {
+            return false;
+        }
+    }
+    !can_destroy(in q)
+}
+
+fn admitted(key: QueueKey, base: u64) -> bool {
+    match new_ring(key, base) {
+        Option::Some(_) => true,
+        Option::None => false,
+    }
+}
+
+use @nocturne/nucleus::escrow::deliver;
+
+fn notification(status: u16, stopped: bool, want: u64) -> bool
+    eff [IoReap @<= 1, EscrowMem @<= 24] {
+    let mut ring = match new_ring(key(8), 4096) {
+        Option::Some(r) => r,
+        Option::None => {
+            return false;
+        },
+    };
+    let id = match submit(inout ring, 1, 120, TO_DEVICE) {
+        Option::Some(d) => d.id,
+        Option::None => {
+            return false;
+        },
+    };
+    if stopped && !cancel(inout ring, id) {
+        return false;
+    }
+    let mut cqe = completion(id, true);
+    cqe.status = status;
+    if !accept_cqe(inout ring, cqe) {
+        return false;
+    }
+    let token = match revoke_iova(inout ring, id) {
+        Option::Some(f) => f,
+        Option::None => {
+            return false;
+        },
+    };
+    if !accept_fence(inout ring, token) {
+        return false;
+    }
+    deliver(inout ring, id) == Option::Some(want)
+}
+
+pub fn main() -> u64 eff [IoReap @<= 3, EscrowMem @<= 24] {
+    if admitted(key(0), 4096)
+        || admitted(key(1), 0)
+        || admitted(key(1), 4095)
+        || admitted(key(1), 0xfffffffffffff000)
+    {
+        return 1;
+    }
+    if !abort_barrier() {
+        return 2;
+    }
+    if !wraps() {
+        return 3;
+    }
+    if !notification(0, false, 0x100000078)
+        || !notification(5, false, 0x100050000)
+        || !notification(0, true, 0)
+    {
+        return 4;
+    }
+    42
+}

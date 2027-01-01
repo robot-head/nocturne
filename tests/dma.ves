@@ -1,0 +1,91 @@
+use self::dma::{
+    Completion,
+    FROM_DEVICE,
+    QueueKey,
+    TO_DEVICE,
+    accept_cqe,
+    accept_fence,
+    cancel,
+    new_ring,
+    outstanding,
+    revoke_iova,
+};
+
+fn test_dma_custody() -> bool eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let key = QueueKey { domain: 1, epoch: 7, sqid: 1 };
+    let mut ring = match new_ring(key, 4096) {
+        Option::Some(q) => q,
+        Option::None => {
+            return false;
+        },
+    };
+    match provision_boot_pool(919, 1, 7, READ) {
+        Option::Some(initial) => {
+            let mut pool = initial;
+            let ok = match allocate(inout pool, READ) {
+                Option::Some(frame) => transfer_page(inout ring, inout pool, sink frame),
+                Option::None => false,
+            };
+            retire_ok(sink pool) && ok && outstanding(in ring) == 0
+        },
+        Option::None => false,
+    }
+}
+
+fn transfer_page(
+    inout ring: Ring,
+    inout pool.{available, base, pages, region_id}: FramePool,
+    sink frame: PhysFrame4K,
+) -> bool eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let original = match lend_dma(inout ring, sink frame, 4096, FROM_DEVICE) {
+        Result::Err(f) => f,
+        Result::Ok(bad) => {
+            discard_test_loan(sink bad);
+            return false;
+        },
+    };
+    let loan = match lend_dma(inout ring, sink original, 4096, TO_DEVICE) {
+        Result::Ok(t) => t,
+        Result::Err(f) => {
+            dispose_test_frame(sink f);
+            return false;
+        },
+    };
+    let id = loan.descriptor.id;
+    let timed_out = cancel(inout ring, id) && pool.available == 0;
+    let held = match finish_dma(inout ring, sink loan) {
+        Result::Err(t) => t,
+        Result::Ok(early) => {
+            let ReturnedDma { frame: f, notification: _ } = early;
+            dispose_test_frame(sink f);
+            return false;
+        },
+    };
+    let late = Completion { queue: id.queue, cid: id.cid, phase: true, status: 0 };
+    let terminal = accept_cqe(inout ring, late);
+    let revoked = match revoke_iova(inout ring, id) {
+        Option::Some(fence) => accept_fence(inout ring, fence),
+        Option::None => false,
+    };
+    match finish_dma(inout ring, sink held) {
+        Result::Ok(done) => {
+            let ReturnedDma { frame: f, notification } = done;
+            let same = frame_pfn(in f) == 919 && frame_rights(in f) == READ;
+            release_ok(inout pool, sink f)
+                && same
+                && timed_out
+                && terminal
+                && revoked
+                && notification == 0
+        },
+        Result::Err(t) => {
+            discard_test_loan(sink t);
+            false
+        },
+    }
+}
+
+fn discard_test_loan(sink loan: DmaTransfer) {
+    let DmaTransfer { frame, descriptor: _ } = loan;
+    dispose_test_frame(sink frame);
+}

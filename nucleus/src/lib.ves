@@ -443,17 +443,34 @@ pub fn run_initial_task(pfn: u64, harts: u64) -> u64 eff [Machine] {
         },
     };
     let mut space = CapSpace { pool, tree: cdt_root(1, INIT_ACTOR, 1, rights) };
+    let status = serve_initial(inout space, inout table, harts);
+    close_donation(sink space, status)
+}
+
+fn serve_initial(
+    inout space.{
+        pool.available,
+        pool.base,
+        pool.pages,
+        pool.region_id,
+        pool.rights,
+        tree
+    }: CapSpace,
+    inout table: Table,
+    harts: u64,
+) -> u64 eff [Machine] {
     let root = root_key(in space.tree);
+    let rights = space.pool.rights;
     let initial = Machine::resume(0, 0, false);
     if initial != RETYPE {
         let code = if initial == EXIT { 0 } else { 104 };
-        return close_donation(sink space, code);
+        return code;
     }
     let spec = RetypeRequest { owner: INIT_ACTOR, pages: 1, rights, kind: PAGE };
     let key = match cap_retype(inout space, INIT_ACTOR, root, spec) {
         Option::Some(cap) => cap,
         Option::None => {
-            return close_donation(sink space, 105);
+            return 105;
         },
     };
     let selector = (key.epoch <<% 6) | key.slot;
@@ -462,7 +479,7 @@ pub fn run_initial_task(pfn: u64, harts: u64) -> u64 eff [Machine] {
         let frame = match cap_take_page(inout space, INIT_ACTOR, key, rights) {
             Option::Some(f) => f,
             Option::None => {
-                return close_donation(sink space, 106);
+                return 106;
             },
         };
         let perms = PtePerms { rights, user: true };
@@ -470,7 +487,7 @@ pub fn run_initial_task(pfn: u64, harts: u64) -> u64 eff [Machine] {
             Result::Ok(l) => l,
             Result::Err(f) => {
                 seal_frame(sink f);
-                return close_donation(sink space, 107);
+                return 107;
             },
         };
         let pte = read_pte(in table, WINDOW).unwrap_or(0);
@@ -483,7 +500,7 @@ pub fn run_initial_task(pfn: u64, harts: u64) -> u64 eff [Machine] {
             Result::Err(l) => {
                 let MappedLeaf { frame: f, id: _, vaddr: _ } = l;
                 seal_frame(sink f);
-                return close_donation(sink space, 108);
+                return 108;
             },
         };
         for hart in 0u64..harts {
@@ -496,13 +513,13 @@ pub fn run_initial_task(pfn: u64, harts: u64) -> u64 eff [Machine] {
             ShootdownFinish::Waiting(p) => {
                 let PendingTlbShootdown { id: _, frame: f, vaddr: _, asid: _, waiting: _ } = p;
                 seal_frame(sink f);
-                return close_donation(sink space, 109);
+                return 109;
             },
         };
         match release(inout space.pool, sink returned) {
             Option::Some(f) => {
                 seal_frame(sink f);
-                return close_donation(sink space, 110);
+                return 110;
             },
             Option::None => {},
         }
@@ -511,10 +528,46 @@ pub fn run_initial_task(pfn: u64, harts: u64) -> u64 eff [Machine] {
         }
     }
     let clean = cap_revoke(inout space, INIT_ACTOR, root, key);
-    let status = if clean && action == EXIT {
-        0
-    } else {
-        111
-    };
-    close_donation(sink space, status)
+    if clean && action == EXIT { 0 } else { 111 }
+}
+
+use self::dma::{Descriptor, Ring, submit};
+use self::escrow::deliver;
+
+// The caller has no access to a borrowed frame between these two moves.
+// Device programming needs the descriptor alone, never a CPU reference.
+linear struct DmaTransfer {
+    frame: PhysFrame4K,
+    descriptor: Descriptor,
+}
+
+linear struct ReturnedDma {
+    frame: PhysFrame4K,
+    notification: u64,
+}
+
+fn lend_dma(
+    inout ring.{entries, live, serial, base, key, stopping}: Ring,
+    sink frame: PhysFrame4K,
+    bytes: u64,
+    direction: u8,
+) -> Result[DmaTransfer, PhysFrame4K] {
+    if (frame.rights & direction) != direction {
+        return Result::Err(frame);
+    }
+    match submit(inout ring, frame.pfn, bytes, direction) {
+        Option::Some(descriptor) => Result::Ok(DmaTransfer { frame, descriptor }),
+        Option::None => Result::Err(frame),
+    }
+}
+
+fn finish_dma(inout ring: Ring, sink loan: DmaTransfer) -> Result[ReturnedDma, DmaTransfer]
+    eff [IoReap @<= 1, EscrowMem @<= 24] {
+    match deliver(inout ring, loan.descriptor.id) {
+        Option::Some(notification) => {
+            let DmaTransfer { frame, descriptor: _ } = loan;
+            Result::Ok(ReturnedDma { frame, notification })
+        },
+        Option::None => Result::Err(loan),
+    }
 }

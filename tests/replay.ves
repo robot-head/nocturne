@@ -256,8 +256,9 @@ fn test_words_and_time() -> bool {
         && cycles_to_deadline_ns(u64::MAX, u64::MAX, 0) == u64::MAX
 }
 
-pub fn main() -> u64 {
+pub fn main() -> u64 eff [IoReap @<= 2, EscrowMem @<= 24] {
     if test_derivation_tree()
+        && test_dma_custody()
         && test_modal_guards()
         && test_words_and_time()
         && test_invalid_boot_extent_and_rights()
