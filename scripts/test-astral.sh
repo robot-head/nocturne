@@ -28,3 +28,4 @@ sh scripts/vesper-source.sh
 check_package astral/envelope
 replay_package tests/envelope
 python3 scripts/test_vpkg.py
+python3 scripts/test_astral_manifest.py
