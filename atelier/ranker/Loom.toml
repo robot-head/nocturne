@@ -1,0 +1,10 @@
+[package]
+name = "@nocturne/ranker"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+
+[dependencies]
+"@nocturne/marks" = { version = "^0.1", path = "../marks" }
+"@nocturne/kv" = { version = "^0.1", path = "../../services/kv" }
+"@nocturne/tuner" = { version = "^0.1", path = "../../grafts/tuner" }

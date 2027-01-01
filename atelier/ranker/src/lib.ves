@@ -1,0 +1,165 @@
+// A deterministic ranker for checked local completions. Context and binding
+// identities are assigned by the editor. A hash never authorizes an edit.
+use @nocturne/kv::{Decode, append, attend, begin, clean, close, provision};
+use @nocturne/marks::{ConsistencyMark, HoleStaticContext, Proposal, check_candidate, code};
+use @nocturne/tuner::math::{det_exp, det_log};
+
+const STEP: u64 = 9;
+const MAX_CANDIDATES: u64 = 64;
+
+fn word(in words: Slice[u64], i: u64) -> u64 {
+    words.try_get(i).unwrap_or(u64::MAX)
+}
+
+// Each accepted completion contributes a context feature and a family
+// index. One worker owns the entire active paged sequence. No shared keys.
+fn recall(
+    inout seq: Decode,
+    in events: Slice[u64],
+    context_key: u64,
+    inout out_row: Slice[f32],
+) -> bool {
+    let mut key = [0.0f32; 512];
+    let mut value = [0.0f32; 512];
+    for i in 0..events.len() {
+        let event = word(in events, i);
+        if event >= 4096 {
+            return false;
+        }
+        let k = (event >> 6) & 63;
+        let v = event & 63;
+        key[k] = 4.0;
+        value[v] = 1.0;
+        if !append(inout seq, in key[0..512], in value[0..512]) {
+            return false;
+        }
+        key[k] = 0.0;
+        value[v] = 0.0;
+    }
+    let mut query = [0.0f32; 64];
+    query[context_key & 63] = 4.0;
+    attend(in seq, 0, in query[0..64], inout out_row)
+}
+
+fn history(in events: Slice[u64], context_key: u64, inout output: Slice[f32]) -> bool {
+    if events.is_empty() {
+        return true;
+    }
+    let pages = (events.len() +% 15) / 16;
+    let Option::Some(pool) = provision(1, 8, pages) else {
+        return false;
+    };
+    let mut seq = begin(sink pool);
+    let ok = recall(inout seq, in events, context_key, inout output);
+    let returned = close(sink seq);
+    clean(in returned) && ok
+}
+
+// Capped softplus. Refuse non-finite inputs and never emit a usable logit
+// for a failed type, ownership, model or grade check.
+fn rank_hole_candidate(mark: u64, raw_logit: f64, q8: u64, preference: f32) -> Option[f64]
+    eff [DetFloat] {
+    if mark != 0
+        || q8 > 65536
+        || (to_bits_f64(raw_logit) & 0x7ff0000000000000) == 0x7ff0000000000000
+    {
+        return Option::None;
+    }
+    let logit = raw_logit + (nearest_f64(q8) - 32768.0) * 0.00390625 + widen_f64(preference);
+    let x = if logit > 8.0 { 8.0 } else { logit };
+    Option::Some(det_log(1.0 + det_exp(x)))
+}
+
+// Project 16 binary features through four rows of signed Q8 weights.
+// Weight columns and their accumulation order are fixed by the caller.
+fn feature_projection(features: u64, in weights: Slice[u64]) -> u64 {
+    let mut total = 32768u64;
+    for i in 0u64..4u64 {
+        let mut lane = 8192u64;
+        for j in 0u64..16u64 {
+            if (features & (1u64 <<% j)) != 0 {
+                let w = word(in weights, i *% 16 +% j);
+                lane = lane +% w -% 512;
+            }
+        }
+        total = total +% lane -% 8192;
+    }
+    total
+}
+
+// Header: type, live mask, fuel, stack, model, query, 4x16 weights.
+// Rows: type, spent mask, fuel, stack, model, modes-ok, family, features,
+// raw f64. Output pairs are (mark, score bits). A zero count aborts the
+// entire transaction even if earlier rows were well formed.
+pub fn rank(
+    in header: Slice[u64],
+    in events: Slice[u64],
+    in candidates: Slice[u64],
+    inout output: Slice[u64],
+) -> u64 {
+    let n = candidates.len() / STEP;
+    if header.len() != 70
+        || events.len() > 128
+        || n == 0
+        || n > MAX_CANDIDATES
+        || candidates.len() != n *% STEP
+        || output.len() != 2 *% n
+        || word(in header, 5) >= 64
+    {
+        return 0;
+    }
+    for i in 6..70 {
+        if word(in header, i) > 1024 {
+            return 0;
+        }
+    }
+    let ctx = HoleStaticContext {
+        expected_type_hash: word(in header, 0),
+        live_linear_obligations: word(in header, 1),
+        remaining_fuel_budget: word(in header, 2),
+        remaining_stack_budget: word(in header, 3),
+        active_model_brand: word(in header, 4),
+        mark: ConsistencyMark::Consistent,
+    };
+    let mut attention = [0.0f32; 64];
+    if !history(in events, word(in header, 5), inout attention[0..64]) {
+        return 0;
+    }
+    let mut result = [0u64; 128];
+    for i in 0..n {
+        let offset = i *% STEP;
+        let row = candidates[offset..offset +% STEP];
+        let p = Proposal {
+            actual_type_hash: word(in row, 0),
+            linear_consumed: word(in row, 1),
+            fuel: word(in row, 2),
+            stack: word(in row, 3),
+            model_brand: word(in row, 4),
+            modes_ok: word(in row, 5) == 1,
+        };
+        let family = word(in row, 6);
+        let features = word(in row, 7);
+        let raw = word(in row, 8);
+        if word(in row, 5) > 1
+            || family >= 64
+            || features >= 65536
+            || (raw & 0x7ff0000000000000) == 0x7ff0000000000000
+        {
+            return 0;
+        }
+        let mark = code(check_candidate(in ctx, p));
+        result[(2 *% i) & 127] = mark;
+        if let Option::Some(score) = rank_hole_candidate(
+            mark,
+            from_bits_f64(raw),
+            feature_projection(features, in header[6..70]),
+            attention[family & 63],
+        ) {
+            result[(2 *% i +% 1) & 127] = to_bits_f64(score);
+        }
+    }
+    for i in 0..output.len() {
+        let _ok = output.try_set(i, result[i & 127]);
+    }
+    n
+}

@@ -17,7 +17,7 @@ reject "$scratch/sequence.ves" E0302
 
 check_package services/kv
 check_package tests/kv
-native_package tests/kv
+python3 scripts/native_replay.py tests/kv
 # Check custody in the concrete backend as well.
 mkdir -p "$scratch/tests/kv/src"
 ln -s "$root/services" "$scratch/services"

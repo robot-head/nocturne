@@ -19,3 +19,7 @@ check_package atelier/marks
 check_hole_package atelier/mark-tree
 check_hole_package tests/editor-marks
 execute_package tests/editor-marks
+check_package atelier/ranker
+check_package tests/ranker
+python3 scripts/native_replay.py tests/ranker
+python3 scripts/test_atelier_rank.py
