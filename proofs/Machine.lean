@@ -14,6 +14,8 @@ structure Plan where
   -- Zero denotes an offline machine. Positive values label distinct
   -- canonical origin byte strings in the signed package.
   origin : Nat
+  -- Nonzero labels name distinct canonical worker descriptions.
+  service : Nat
   deriving DecidableEq
 
 def legal (p : Plan) : Prop :=
@@ -200,6 +202,16 @@ theorem originChange {a b : Selection} {p q : Plan} (different : p.origin ≠ q.
   cases h : live a b p q
   · rfl
   · exact False.elim (different (congrArg Plan.origin (currentOnly h).2.2))
+
+theorem serviceChange {a b : Selection} {p q : Plan} (different : p.service ≠ q.service) :
+    live a b p q = false := by
+  cases h : live a b p q
+  · rfl
+  · exact False.elim (different (congrArg Plan.service (currentOnly h).2.2))
+
+theorem serviceAuthority (p : Plan) (label : Nat) :
+    required {p with service := label} = required p := by
+  rfl
 
 theorem rollbackRechecks {a b : Selection} {p q : Plan} (later : a.epoch < b.epoch) :
     live a b p q = false := by

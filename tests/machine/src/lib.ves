@@ -18,7 +18,11 @@ fn grants() -> bool {
         && profile(2, 1, 0, 2) == (arm | nic)
         && profile(1, 4, 2, 3) == (write | nic | screen)
         && profile(3, 1, 1, 3) == (authority(3, 1, 1) | nic | vector)
-        && profile(1, 1, 0, 4) == 0
+        && profile(1, 1, 0, 4) == rv
+        && profile(2, 1, 0, 5) == (arm | vector)
+        && profile(1, 1, 0, 6) == (rv | nic)
+        && profile(1, 4, 2, 7) == (write | nic | screen)
+        && profile(1, 1, 0, 8) == 0
         && profile(0, 1, 0, 1) == 0
         && profile(3, 2, 0, 1) == 0
         && profile(1, 4, 3, 1) == 0

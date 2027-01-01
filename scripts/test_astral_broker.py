@@ -9,10 +9,13 @@ from unittest.mock import patch
 from astral_machine import Plan, active, read_plan, verify_inputs
 from astral_manifest import BITS
 from astral_store import Publisher, Store, initialize
+from castore_hash import digest
 from console_boot import selected
 from guest_network import grant
+from guest_service import reduction
 from prism_vault import Vault
 from rv64 import ROOT
+from service_note import encode
 from test_guest_network import fixture
 
 
@@ -40,7 +43,10 @@ class BrokerProfile(unittest.TestCase):
     def test_boot(self):
         with fixture() as (site, requests):
             path = self.home/"profiles"
-            plan = Plan("rv64", 2, 0, True, site)
+            script = self.home/"positions.vesh"
+            script.write_text("vscan e |>> vrel --field=@offset --ge=0 --count --sum=offset")
+            service = reduction(script.read_bytes())
+            plan = Plan("rv64", 2, 0, True, site, encode(service))
             result = self.provision(path, "--allow-boot", "diskless", "--allow-display", "--allow-broker")
             self.assertEqual(result.returncode, 0, result.stderr)
             grants = json.loads(result.stdout)["ceiling"]
@@ -48,7 +54,8 @@ class BrokerProfile(unittest.TestCase):
             self.assertNotIn("FsRead", grants)
             self.assertNotIn("FsWrite", grants)
             cmd = [ROOT/"bin/astral", "machine", "--from-source", "--arch", "rv64", "--harts", "2",
-                   "--display", "--local-origin", site, "--vault", self.keys, "--key", "builder"]
+                   "--display", "--local-origin", site, "--service", script,
+                   "--vault", self.keys, "--key", "builder"]
             data = subprocess.check_output(cmd)
             self.assertEqual(requests, [])
             for missing in ("NetBroker", "Dma"):
@@ -64,28 +71,39 @@ class BrokerProfile(unittest.TestCase):
                 item, _ = store.stage(data)
                 self.assertEqual(read_plan(item, store.arch), plan)
                 self.assertEqual(item.tree.read(b"origin.v1"), site.encode("ascii"))
+                self.assertEqual(item.tree.read(b"service.v1"), plan.service)
+                self.assertEqual(item.tree.read(b"Reduction.lean"), (ROOT/"proofs/Reduction.lean").read_bytes())
                 self.assertIn(b"nic.json", item.tree.index.entries)
                 self.assertEqual(verify_inputs(item, store.arch, plan.mask)[0], plan)
                 proof = store.activate(item.number)["proof"]["machine"]
                 self.assertEqual(proof["origin"], site)
                 self.assertIs(proof["display"], True)
                 self.assertEqual(proof["root"], item.manifest.root.hex())
-                self.assertEqual((len(proof["theorems"]), proof["controls"]), (25, 42))
+                self.assertEqual((len(proof["theorems"]), proof["controls"]), (27, 42))
+                self.assertEqual(proof["service"], digest(plan.service).hex())
+                self.assertEqual(proof["reduction"]["filters"], 1)
+                evidence = proof["reduction"]["certificate"]["closure"]
+                self.assertEqual((len(evidence["roots"]), evidence["controls"]), (19, 42))
                 self.assertEqual(requests, [])
                 other = "https://nocturne.invalid"
                 with patch("console_boot.boot", side_effect=AssertionError("unexpected launch")):
                     for origin in (None, other):
-                        self.assertRaises(ValueError, active, store, Plan("rv64", 2, 0, True, origin))
-                    self.assertRaises(ValueError, selected, store, "riscv64", 2, b"", display=True)
+                        self.assertRaises(ValueError, active, store, Plan("rv64", 2, 0, True, origin, plan.service))
+                    self.assertRaises(ValueError, selected, store, "riscv64", 2, b"", display=True, service=service)
                     self.assertRaises(ValueError, selected, store, "riscv64", 2, b"", display=True,
-                                      broker=grant(other))
+                                      broker=grant(other), service=service)
+                    for changed in (None, reduction("vscan a |>> vrel --count")):
+                        self.assertRaises(ValueError, selected, store, "riscv64", 2, b"", display=True,
+                                          broker=grant(site, local=True), service=changed)
                 link = grant(site, local=True)
                 capture = self.home/"broker.png"
-                commands = f'prism net-cap\nprism fetch "{site}/"\nvscan e |>> vrel --count\n'
-                out = selected(store, "riscv64", 2, commands.encode(), capture=capture, broker=link)
+                commands = f'prism net-cap\nprism fetch "{site}/"\nprism service\nvscan e |>> vrel --count\n'
+                out = selected(store, "riscv64", 2, commands.encode(), capture=capture, broker=link,
+                               service=service)
                 self.assertEqual(requests, ["/"])
                 self.assertIn(("net:broker  GET "+site+"\n").encode(), out)
-                self.assertIn(b'12 bytes fetched\nvesh> vscan e |>> vrel --count\n{"count":2}\n', out)
+                self.assertIn(b'12 bytes fetched\nvesh> prism service\n{"count":2,"sum":2}\n'
+                              b'vesh> vscan e |>> vrel --count\n{"count":2}\n', out)
                 self.assertTrue(link.closed.is_set())
                 self.assertTrue(capture.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 

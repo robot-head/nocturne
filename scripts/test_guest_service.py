@@ -36,7 +36,7 @@ class Policy(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             script = Path(tmp)/"pipeline.vesh"
             script.write_text('vscan secret"hidden-literal"')
-            for options, error in [([], b"E0200"), (["--store", tmp], b"signed machine")]:
+            for options, error in [([], b"E0200"), (["--store", tmp], b"E0200")]:
                 result = subprocess.run([ROOT/"bin/nocturne", "run", "--service", script, *options],
                                         capture_output=True, input=b"", timeout=180)
                 self.assertEqual(result.returncode, 2)

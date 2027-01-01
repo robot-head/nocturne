@@ -94,6 +94,36 @@ class System(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "source build", build, src,
                                        replace(self.plan, origin=site.decode()))
 
+    def test_service_shape(self):
+        from guest_service import reduction
+        from service_note import encode as describe, MAX_SIZE
+        note = describe(reduction("vscan --metrics |>> vrel --count"))
+        plan = replace(self.plan, service=note)
+        with subdirectory(IMAGES/"riscv64") as src:
+            self.assertRaisesRegex(ValueError, "source build", build, src, plan)
+        directory = self.path/"ledger"
+        initialize(directory, [Publisher(self.public, plan.mask)], policy=plan.mask)
+        with Store(directory) as store:
+            original, _ = store.stage(self.data)
+            inputs = [(key, row.mode, self.archive.read(key)) for key, row in
+                      self.archive.index.entries.items() if key != b"machine.v1"]
+
+            def candidate(feature, value):
+                extra = [] if value is None else [(b"service.v1", 1, value)]
+                machine = plan.encode() if feature else self.plan.encode()
+                tree = Archive(encode([*inputs, (b"machine.v1", 1, machine), *extra]))
+                return replace(original, tree=tree, manifest=load(tree))
+
+            for feature, value in ((False, note), (True, None), (True, b""), (True, note[:-1]),
+                                   (True, note+b"x"), (True, bytes(MAX_SIZE+1))):
+                with self.subTest(feature=feature, length=len(value or b"")):
+                    item = candidate(feature, value)
+                    self.assertRaises((ValueError, PermissionError), read_plan, item, "rv64")
+            valid = candidate(True, note)
+            self.assertEqual(read_plan(valid, "rv64"), plan)
+            # The matching, locally pinned reduction model is still missing.
+            self.assertRaises(ValueError, verify_inputs, valid, "rv64", plan.mask)
+
     def test_reproduction_required(self):
         directory = self.path/"ledger"
         initialize(directory, [Publisher(self.public, self.plan.mask)], policy=self.plan.mask)
@@ -184,7 +214,7 @@ class System(unittest.TestCase):
             proof = result["proof"]["machine"]
             self.assertEqual(proof["root"], package.manifest.root.hex())
             self.assertEqual(proof["text"], package.manifest.text.hex())
-            self.assertEqual((len(proof["theorems"]), proof["controls"]), (25, 42))
+            self.assertEqual((len(proof["theorems"]), proof["controls"]), (27, 42))
             self.assertIs(proof["display"], DISPLAY)
             self.assertRaises(ValueError, active, store, Plan(plan.arch, 1, 3-plan.access, DISPLAY))
             self.assertRaises(ValueError, active, store, Plan(plan.arch, 2, plan.access, DISPLAY))

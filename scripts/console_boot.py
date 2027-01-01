@@ -285,14 +285,18 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
 
 
 def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
-             display=False, capture=None, show=False, broker=None):
+             display=False, capture=None, show=False, broker=None, service=None):
     """Hold the profile stable through launch and retire the private boot copy on exit."""
     from astral_machine import Plan, active
+    note = None
+    if service is not None:
+        from service_note import encode
+        note = encode(service)
     access = (2 if writable else 1) if volume is not None else 0
     require(not writable or volume is not None, "write access needs an explicit image")
     with store._lock, TemporaryDirectory() as tmp:
         request = Plan(store.arch, harts, access, display or capture is not None,
-                       broker.origin if broker is not None else None)
+                       broker.origin if broker is not None else None, note)
         require(arch is None or arch == request.target, "machine target differs from the store")
         data = active(store, request)
         image = Path(tmp)/request.loader.decode()
@@ -326,8 +330,6 @@ def main():
     args = parser.parse_args()
     service = None
     if args.service is not None:
-        if args.store:
-            parser.error("a signed machine fixes its own worker")
         from guest_service import reduction
         try:
             with args.service.open("rb") as source:
@@ -365,7 +367,8 @@ def main():
         try:
             with Store(args.store) as store:
                 result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume,
-                                  display=args.display, capture=args.capture, show=args.display, broker=broker)
+                                  display=args.display, capture=args.capture, show=args.display, broker=broker,
+                                  service=service)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         if result:

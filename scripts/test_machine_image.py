@@ -34,13 +34,13 @@ class Machine(unittest.TestCase):
                     with self.subTest(arch=arch, harts=harts, access=access):
                         self.assertEqual(verifier().call("authority", isa, harts, access),
                                          0 if invalid else mask(keys+grants))
-                        for features in (0, 1, 2, 3, 4, 2**64-1):
+                        for features in (*range(9), 2**64-1):
                             extra = ["Display", "Dma"] if features & 1 else []
                             if features & 1 and isa != 1:
                                 extra.append("Isa")
                             if features & 2:
                                 extra.extend(("NetBroker", "Dma"))
-                            expected = (0 if invalid or features > 3 else
+                            expected = (0 if invalid or features > 7 else
                                         mask(sorted(set(keys+grants+extra))))
                             self.assertEqual(verifier().call("profile", isa, harts, access, features), expected)
         for isa in (0, 4, 2**64-1):
@@ -48,6 +48,9 @@ class Machine(unittest.TestCase):
 
     def test_recipe(self):
         from astral_machine import Plan
+        from guest_service import reduction
+        from service_note import encode
+        note = encode(reduction("vscan |>> vrel --sum=length"))
         for arch in ("rv64", "aarch64", "x86_64"):
             for access in range(3):
                 serial = Plan(arch, 1, access).encode()
@@ -56,6 +59,14 @@ class Machine(unittest.TestCase):
                 self.assertEqual(Plan(arch, 1, access, True).encode(), edited(serial, 11))
                 self.assertEqual(Plan(arch, 1, access, False, "https://nocturne.invalid").encode()[11], 2)
                 self.assertEqual(Plan(arch, 1, access, True, "http://127.0.0.1:8000").encode()[11], 3)
+                for display in (False, True):
+                    for site in (None, "https://nocturne.invalid"):
+                        base = Plan(arch, 1, access, display, site)
+                        worker = Plan(arch, 1, access, display, site, note)
+                        self.assertEqual(worker.encode()[11], base.encode()[11] | 4)
+                        self.assertEqual(worker.mask, base.mask)
+        for bad in (False, 1, "", b"", b"x", note[:-1], note+b"x", bytearray(note)):
+            self.assertRaises(ValueError, Plan("rv64", 1, 1, service=bad).encode)
         for bad in ("", "http://nocturne.invalid", "https://nocturne.invalid/", "https://nocturne.invalid/a",
                     "https://nocturne.invalid:443", "https://me@nocturne.invalid", "https://NOCTURNE.invalid",
                     "https://192.168.1.1", 1, b"https://nocturne.invalid"):

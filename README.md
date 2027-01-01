@@ -198,7 +198,10 @@ Use `bin/vesh --build examples/vesh/slow.vesh -o build/slow` for a
 [standalone streaming service](services/vesh/stream/). Bind the same
 source to the [isolated guest worker](services/vesh/console/#running-a-compiled-pipeline)
 with `bin/nocturne run --service examples/vesh/slow.vesh` and invoke it
-over the current frame with `prism service`.
+over the current frame with `prism service`. To bind the reduction to a
+[signed machine](astral/#signed-frame-reductions), pass the same
+`--service FILE` to `bin/astral machine --from-source` and to
+`bin/nocturne run --store STORE`.
 
 See the [Vesh scripting guide](services/vesh/) and [Prism commands](prism/)
 for typed pipes, diagnostics, jobs and transaction examples. See also

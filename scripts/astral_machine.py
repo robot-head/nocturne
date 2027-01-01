@@ -1,5 +1,5 @@
 """Closed machine generations. No package-supplied code runs at build time."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -19,7 +19,7 @@ MODEL = "serial-machine-v1"
 TARGET = {"rv64": "riscv64", "aarch64": "aarch64", "x86_64": "x86_64"}
 GRANTS = ("diskless", "read", "write")
 BOARD = ("board.elf", "volume-ro.elf", "volume-rw.elf")
-# Byte 11 holds only display (bit 0) and single-origin broker (bit 1).
+# Display, single-origin broker and a closed Vesh service occupy bits 0..2.
 RECIPE = struct.Struct("<8sBBBB20s")
 ASSETS = ROOT/"vesperglass/terminal/data"
 MAX_IMAGE = 4 << 20
@@ -32,6 +32,12 @@ class Plan:
     access: int
     display: bool = False
     origin: str | None = None
+    service: bytes | None = field(default=None, repr=False)
+
+    def worker(self):
+        if self.service is not None:
+            from service_note import decode
+            return decode(self.service)
 
     @property
     def features(self):
@@ -42,7 +48,7 @@ class Plan:
             site = parse_url(self.origin, origin=True)
             check(site.origin == self.origin and (loopback(site) or (site.secure and public_host(site))),
                   "machine requires a canonical public HTTPS or loopback origin")
-        return int(self.display) | (2 if self.origin is not None else 0)
+        return int(self.display) | (2 if self.origin is not None else 0) | (4 if self.worker() else 0)
 
     @property
     def mask(self):
@@ -132,6 +138,9 @@ text = "{images.text_id(plan).hex()}"
     if plan.origin is not None:
         names += ("nic",)
         art += ((b"origin.v1", 1, plan.origin.encode("ascii")),)
+    if plan.service is not None:
+        art += ((b"service.v1", 1, plan.service),
+                (b"Reduction.lean", 1, (ROOT/"proofs/Reduction.lean").read_bytes()))
     return (
         (b"Loom.toml", 1, manifest.encode()),
         (b"Loom.lock", 1, pinned.encode()),
@@ -149,6 +158,7 @@ text = "{images.text_id(plan).hex()}"
 def build(directory, plan):
     """Sign only the fixed set of board and task files from a console export."""
     check(plan.origin is None, "network profiles require a fresh source build")
+    check(plan.service is None, "compiled services require a fresh source build")
     check(plan.mask)
     board = BOARD[plan.access]
     flat = _read(directory, board.removesuffix(".elf")+".bin") if plan.arch == "x86_64" else b""
@@ -177,11 +187,17 @@ def read_plan(package, arch):
     data = package.tree.read(b"machine.v1", limit=RECIPE.size)
     check(len(data) == RECIPE.size)
     _, _, harts, access, features, _ = RECIPE.unpack(data)
-    check(features <= 3, "unknown machine features")
+    check(features <= 7, "unknown machine features")
     check(bool(features & 2) == (b"origin.v1" in package.tree.index.entries),
           "inconsistent network grant")
     site = package.tree.read(b"origin.v1", limit=256).decode("ascii") if features & 2 else None
-    plan = Plan(arch, harts, access, bool(features & 1), site)
+    check(bool(features & 4) == (b"service.v1" in package.tree.index.entries),
+          "inconsistent service selection")
+    service = None
+    if features & 4:
+        from service_note import MAX_SIZE
+        service = package.tree.read(b"service.v1", limit=MAX_SIZE)
+    plan = Plan(arch, harts, access, bool(features & 1), site, service)
     check(plan.encode() == data and plan.mask == item.identity.cbom,
           "machine target, toolchain or authority mismatch")
     return plan
@@ -200,7 +216,7 @@ def _rebuild(plan):
                          quiet=True)
         grant = (False, "volume-ro", "volume-rw")[plan.access]
         boot = compile_machine(work, plan.target, plan.harts, loader, disk=grant, quiet=True,
-                               display=plan.display, network=plan.origin is not None)
+                               display=plan.display, network=plan.origin is not None, service=plan.worker())
         verify(work, plan.target, quiet=True)
         return Images((work/"board.elf").read_bytes(), (work/"user.elf").read_bytes(),
                       (work/"worker.elf").read_bytes(), boot.read_bytes() if plan.arch == "x86_64" else b"")
@@ -213,11 +229,14 @@ class Machine:
     image: bytes
     text: bytes
     proof: object
+    reduction: dict | None = None
 
     def summary(self):
         return dict(root=self.root.hex(), arch=self.plan.arch, harts=self.plan.harts,
                     access=GRANTS[self.plan.access], display=self.plan.display,
                     origin=self.plan.origin, text=self.text.hex(),
+                    service=digest(self.plan.service).hex() if self.plan.service else None,
+                    reduction=self.reduction,
                     theorems=self.proof.audit.theorems, kernel=self.proof.closure.kernel,
                     checked=self.proof.closure.checked, controls=self.proof.closure.controls)
 
@@ -255,8 +274,13 @@ def reproduce(package, arch, ceiling, checkpoint):
     checkpoint()
     proof = machine_image.certify()
     checkpoint()
+    reduction = None
+    if plan.service is not None:
+        from reduction_proof import verify
+        reduction = verify(plan.worker())
+        checkpoint()
     image = signed.flat if arch == "x86_64" else signed.board
-    return Machine(package.manifest.root, plan, image, package.manifest.text, proof)
+    return Machine(package.manifest.root, plan, image, package.manifest.text, proof, reduction)
 
 
 def active(store, requested, checkpoint=lambda: None):
@@ -264,7 +288,7 @@ def active(store, requested, checkpoint=lambda: None):
     with store._lock:
         package = store.package("current")
         plan = read_plan(package, store.arch)
-        check(plan == requested, "requested machine, display, broker or volume rights differ from the selected profile")
+        check(plan == requested, "requested machine, display, service, broker or volume rights differ from the selected profile")
         current = store.profiles["system"]
         prior, evidence = store._admissions.get("system", (None, None))
         if prior != current or not evidence or not evidence.machine:

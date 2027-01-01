@@ -192,7 +192,7 @@ volume. The store and disk are distinct resources.
   directory. It checks the [boot layout](machine/) before signing.
   A publisher could still supply an inconsistent grant description.
   At switch time the local compiler rebuilds the board with the exact
-  signed hart count, volume, broker and display grants. The checker compares all bytes
+  signed hart count, service, volume, broker and display grants. The checker compares all bytes
   and ABIs, including code outside the kernel text range. No script,
   linker argument or proof policy is loaded from a package.
 * The [admission gate](../scripts/astral_machine.py) replays the
@@ -233,6 +233,33 @@ a generation to move it to another toolchain.
 Run `NOCTURNE_MACHINE_REPLAY=1 sh scripts/test-console.sh` for the
 end-to-end test, including independent publisher and owner denials and a
 failed rollback. The full local suite enables that replay.
+
+### Signed frame reductions
+
+This diskless profile uses the builder identity created above. It
+binds the [telemetry service](../examples/vesh/slow.vesh) to an isolated
+worker without granting a disk, a display or a network device.
+
+```sh
+bin/astral init boot-demo/stats --publisher boot-demo/builder.npb --allow-boot diskless
+bin/astral machine --from-source --service examples/vesh/slow.vesh \
+  --vault boot-demo/keys --key builder > boot-demo/stats.vpkg
+bin/prism --store boot-demo/stats astral import < boot-demo/stats.vpkg
+bin/prism --store boot-demo/stats astral switch 1
+bin/nocturne run riscv64 --store boot-demo/stats --service examples/vesh/slow.vesh
+```
+
+At the prompt, enter `frame put "0,3,50,200,9,0\n0,4,49,200,8,1"` and
+then `prism service`. Only the first row meets the threshold, giving
+`{"count":1,"sum":50}`.
+
+The package carries a [closed description](machine/#numeric-worker-descriptions)
+of the scan, comparisons and totals. Literal search strings are visible
+to anyone with the package. At launch the local file asserts the expected
+descriptor. Omitting it requests the standard worker. Either a mismatch
+or a failed proof prevents launch. A new service requires a new signed
+generation. The report gives the service digest and the separate model
+replay for the decoded rows. The model excludes parsing and code generation.
 
 ## Proof-carrying grafts
 

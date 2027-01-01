@@ -30,10 +30,11 @@ pub fn authority(isa: u64, harts: u64, access: u64) -> u64 {
 // display builds also enable per-task SIMD context management. None of
 // these grants imply GPU command queues, input devices or file access.
 // Bit zero selects RAMFB. Bit one selects a single-origin network
-// broker. The latter uses its own queue pair even without storage.
+// broker with its own queue pair. Bit two binds a compiled worker
+// that can only use the existing scalar endpoint.
 pub fn profile(isa: u64, harts: u64, access: u64, features: u64) -> u64 {
     let base = authority(isa, harts, access);
-    if base == 0 || features > 3 {
+    if base == 0 || features > 7 {
         return 0;
     }
     let network = if (features & 2) != 0 {
@@ -41,7 +42,11 @@ pub fn profile(isa: u64, harts: u64, access: u64, features: u64) -> u64 {
     } else {
         0u64
     };
-    let dma = if features != 0 { 1u64 <<% 9 } else { 0u64 };
+    let dma = if (features & 3) != 0 {
+        1u64 <<% 9
+    } else {
+        0u64
+    };
     let screen = if (features & 1) != 0 {
         (1u64 <<% 26) | (if isa == 1 { 0u64 } else { 1u64 <<% 2 })
     } else {

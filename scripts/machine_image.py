@@ -37,6 +37,7 @@ THEOREMS = tuple("Machine."+name for name in (
     "boardInterface", "noExtraHarts",
     "diskRead", "diskWrite", "noImplicitWrite", "privateClient", "clearedGap",
     "privateWorker", "taskEquality", "currentOnly", "rollbackRechecks",
+    "serviceChange", "serviceAuthority",
 ))
 
 

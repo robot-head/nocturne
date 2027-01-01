@@ -57,8 +57,15 @@ def pack(args):
     if args.command == "machine":
         from guest_network import requested
         site = requested(args.net_origin, args.local_origin)
+        service = None
+        if args.service is not None:
+            check(args.from_source, "compiled services require a fresh source build")
+            from guest_service import reduction
+            from service_note import encode as describe
+            with args.service.open("rb") as source:
+                service = describe(reduction(source.read(65537)))
         plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access),
-                                   args.display, site)
+                                   args.display, site, service)
         if args.from_source:
             archive = astral_machine.build_local(plan)
         else:
@@ -130,6 +137,8 @@ def main(argv):
     machine.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     machine.add_argument("--access", choices=astral_machine.GRANTS, default="diskless")
     machine.add_argument("--display", action="store_true", help="require the guest display at boot")
+    machine.add_argument("--service", type=Path, metavar="FILE",
+                         help="bind a Vesh frame reduction to the worker with --from-source")
     build = commands.add_parser("pack", help="sign a Castore stream or an explicit directory")
     build.add_argument("--source", help="read an explicit host directory instead of Castore stdin")
     policy = commands.add_parser("policy", help="build and sign a fixed Vesper policy model")

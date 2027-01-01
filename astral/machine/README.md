@@ -26,19 +26,21 @@ the diskless, read-only and writable profiles. Only RV64 accepts more
 than one hart. The x86-64 signature covers the flat Multiboot image
 corresponding to the same grant as the ELF.
 
-`profile` checks the same parameters and two feature bits. A display
+`profile` checks the same parameters and three feature bits. A display
 requires `Display` (bit 26) and `Dma` (bit 9) even on a diskless board.
 AArch64 and x86-64 also require `Isa` (bit 2) for the user vector state.
 The grant confers no input, GPU, or filesystem permission. Both the
 publisher and the store must cover every required bit. A single origin
 requires `NetBroker` (bit 16) and `Dma` on any board. In the
 [Lean model](../../proofs/Machine.lean), zero denotes an offline machine.
-A positive value identifies an origin. A change in this identifier or
-in the display flag invalidates an existing decision. The launcher
-checks exact equality of canonical origin strings.
+A positive value identifies an origin. The service has a separate
+identifier, zero for the standard worker. Changing either identifier
+or the display flag invalidates an existing decision. The launcher
+compares canonical origin strings and complete service descriptors.
 
 Byte 11 of the 32-byte `NSERIAL1` recipe contains bit 0 for the
-[guest display](../../vesperglass/terminal/) and bit 1 for a broker.
+[guest display](../../vesperglass/terminal/), bit 1 for a broker and
+bit 2 for a compiled frame reduction.
 Other bits must be clear. Only broker packages include `nic.json` and
 `origin.v1`. The latter holds up to 256 ASCII bytes with no trailing
 newline, path, credentials or explicit default port. The package root
@@ -71,3 +73,14 @@ UTF-8 and re-encodes the complete descriptor. Projection is resolved to
 source column numbers. Equivalent bindings with different variable names
 produce the same descriptor. There is no provision for shell source,
 compiler switches, runtime filenames, imports or additional grants.
+
+Only a machine with bit 2 includes `service.v1` and `Reduction.lean`.
+The signer builds from the descriptor, so the exact transformation
+repeats on activation. Admission checks file membership, modes and
+contents against local inputs. It reconstructs the worker using the
+local templates, compares the full images and replays the local
+[reduction theorems](../../proofs/Reduction.lean) with the selected
+numeric comparisons and sum column. No Lean source from a package
+is compiled. The report includes the descriptor digest and the proof
+inventory. The scanner, code generator and machine code remain outside
+the row reduction theorem.

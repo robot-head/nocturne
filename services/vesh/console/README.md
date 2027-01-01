@@ -137,8 +137,9 @@ The client supplies all display labels.
 A guest with no bound reduction reports `service unavailable`.
 Malformed metrics report `service rejected input`. Each request starts
 with fresh reduction state and leaves the live frame unchanged. The
-`--service` option cannot override the worker of a selected `--store`
-generation. Use `bin/nocturne test` to exercise the same service in all
+`--service` option on a [signed generation](../../../astral/#signed-frame-reductions)
+must reproduce its exact service descriptor. Omission requests the
+standard worker. Use `bin/nocturne test` to exercise the same service in all
 three guests, including a full 4096-byte telemetry page loaded from Oxbow.
 
 ## Portable images
