@@ -1,0 +1,204 @@
+use @nocturne/frames::{
+    begin_writeback,
+    dirty_count,
+    end_writeback,
+    next_dirty,
+    pin,
+    reclaim_cold,
+    resident,
+    scalar_count,
+    table,
+    touch,
+    track,
+};
+use @nocturne/frames::reclaim::{Extent, enqueue, outstanding, pop, queue, splice};
+
+fn writeback() -> bool {
+    let mut t = match table(1, 128) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if track(inout t, 1, 19, 7) != Option::Some(128)
+        || pin(inout t, 128, false)
+        || !touch(inout t, 128, 9, true)
+        || touch(inout t, 128, 8, false)
+        || dirty_count(in t) != 1
+        || !pin(inout t, 128, true)
+        || dirty_count(in t) != 0
+        || begin_writeback(inout t, 128).is_some()
+        || !pin(inout t, 128, false)
+    {
+        return false;
+    }
+    let first = match begin_writeback(inout t, 128) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut q = queue();
+    if dirty_count(in t) != 0
+        || reclaim_cold(inout t, inout q, 64, 10) != 0
+        || !touch(inout t, 128, 12, true)
+        || !end_writeback(inout t, first, true)
+        || end_writeback(inout t, first, true)
+        || dirty_count(in t) != 1
+    {
+        return false;
+    }
+    let retry = match begin_writeback(inout t, 128) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if end_writeback(inout t, first, true)
+        || !end_writeback(inout t, retry, false)
+        || next_dirty(in t) != Option::Some(128)
+    {
+        return false;
+    }
+    match begin_writeback(inout t, 128) {
+        Option::None => false,
+        Option::Some(done) =>
+            end_writeback(inout t, done, true)
+                && dirty_count(in t) == 0
+                && next_dirty(in t).is_none()
+                && reclaim_cold(inout t, inout q, 12, 10) == 0
+                && reclaim_cold(inout t, inout q, 13, 10) == 1
+                && resident(in t) == 0
+                && !touch(inout t, 128, 13, true)
+                && !pin(inout t, 128, true)
+                && outstanding(in q) == 1,
+    }
+}
+
+fn partial_tiles() -> bool {
+    let mut t = match table(1, 0) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut count = 0u64;
+    for i in 0u64..131u64 {
+        if track(inout t, 1, 2, 1) != Option::Some(i) {
+            return false;
+        }
+        if (i & 3) != 1 {
+            if !touch(inout t, i, 5, true) {
+                return false;
+            }
+            if (i & 7) == 4 {
+                if !pin(inout t, i, true) {
+                    return false;
+                }
+            } else {
+                count = count +% 1;
+            }
+        }
+        if dirty_count(in t) != count || scalar_count(in t) != count {
+            return false;
+        }
+    }
+    resident(in t) == 131 && next_dirty(in t) == Option::Some(0)
+}
+
+fn reclaim() -> bool {
+    let mut t = match table(4, 200) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut q = queue();
+    for i in 0u64..10u64 {
+        let owner = if i < 4 { 1u64 } else { 2u64 };
+        if track(inout t, owner, 7, 0).is_none() {
+            return false;
+        }
+    }
+    if !pin(inout t, 207, true)
+        || !touch(inout t, 208, 1, true)
+        || reclaim_cold(inout t, inout q, 2, 6) != 6
+        || resident(in t) != 4
+        || reclaim_cold(inout t, inout q, 2, 64) != 2
+        || outstanding(in q) != 8
+        || pop(inout q, 0).is_some()
+    {
+        return false;
+    }
+    let sizes: [u64; 5] = [3, 1, 2, 1, 1];
+    let starts: [u64; 5] = [200, 203, 204, 206, 209];
+    for i in 0..5 {
+        match pop(inout q, 3) {
+            Option::Some(e) => {
+                if e.count != sizes[i] || e.base != starts[i] || (e.owner == 1) != (i < 2) {
+                    return false;
+                }
+            },
+            Option::None => {
+                return false;
+            },
+        }
+    }
+    outstanding(in q) == 0
+        && pop(inout q, 1).is_none()
+        && resident(in t) == 2
+        && !enqueue(inout q, Extent { base: u64::MAX, count: 1, owner: 1 })
+}
+
+// Far deeper than the worker's stack. Drain both sides of a concatenation
+// and interleave a fresh enqueue with an already forced front.
+fn deep() -> bool {
+    let mut a = queue();
+    let mut b = queue();
+    for i in 0u64..65536u64 {
+        let run = Extent { base: i, count: 1, owner: 1 };
+        if i < 32768 {
+            if !enqueue(inout a, run) {
+                return false;
+            }
+        } else if !enqueue(inout b, run) {
+            return false;
+        }
+    }
+    if !splice(inout a, inout b) || outstanding(in b) != 0 {
+        return false;
+    }
+    for i in 0u64..65537u64 {
+        if i == 16 && !enqueue(inout a, Extent { base: 65536, count: 1, owner: 1 }) {
+            return false;
+        }
+        match pop(inout a, 1) {
+            Option::Some(e) => {
+                if e.base != i {
+                    return false;
+                }
+            },
+            Option::None => {
+                return false;
+            },
+        }
+    }
+    outstanding(in a) == 0 && pop(inout a, 1).is_none()
+}
+
+pub fn main() -> u64 {
+    if !deep() {
+        return 4;
+    }
+
+    if !writeback() {
+        return 1;
+    }
+    if !partial_tiles() {
+        return 2;
+    }
+    if !reclaim() {
+        return 3;
+    }
+    42
+}

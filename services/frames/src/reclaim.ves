@@ -1,0 +1,139 @@
+// Metadata only. Nucleus frame tokens remain quarantined through scrubbing.
+pub copy struct Extent {
+    pub base: u64,
+    pub count: u64,
+    pub owner: u64,
+}
+
+affine enum ReclaimSpine {
+    Nil,
+    Run(Extent, Box[ReclaimSpine]),
+    lazy Append(left: !Box[ReclaimSpine], right: Box[ReclaimSpine]) => match left {
+        Box(ReclaimSpine::Nil) => {
+            let Box(rest) = right;
+            rest
+        },
+        Box(ReclaimSpine::Run(e, more)) =>
+            ReclaimSpine::Run(e, Box::new(ReclaimSpine::Append(sink more, sink right))),
+    },
+}
+
+pub struct Queue {
+    pending: Option[ReclaimSpine],
+    incoming: Option[ReclaimSpine],
+    ready: u64,
+    pages: u64,
+}
+
+pub fn queue() -> Queue {
+    Queue { pending: Option::None, incoming: Option::None, ready: 0, pages: 0 }
+}
+
+pub fn outstanding(in q: Queue) -> u64 {
+    q.pages
+}
+
+// New runs are consed in reverse order. A full drain of N consecutive
+// enqueues visits each run twice, even when the scrubber takes one page.
+fn harvest(inout q: Queue) -> ReclaimSpine {
+    let mut back = ReclaimSpine::Nil;
+    let mut left = q.pages -% q.ready;
+    while left > 0 {
+        match replace(inout q.incoming, Option::None) {
+            Option::Some(list) => match list {
+                ReclaimSpine::Run(e, Box(next)) => {
+                    let prev = replace(inout back, ReclaimSpine::Nil);
+                    back = ReclaimSpine::Run(e, Box::new(sink prev));
+                    q.incoming = Option::Some(next);
+                    left = left -% e.count;
+                },
+                ReclaimSpine::Nil => {
+                    left = 0;
+                },
+            },
+            Option::None => {
+                left = 0;
+            },
+        }
+    }
+    q.ready = 0;
+    q.pages = 0;
+    match replace(inout q.pending, Option::None) {
+        Option::Some(front) => ReclaimSpine::Append(Box::new(sink front), Box::new(sink back)),
+        Option::None => back,
+    }
+}
+
+// Seal the outstanding batches and concatenate them in constant stack.
+// Only the left spine of an append is needed for the next extent.
+pub fn splice(inout dst: Queue, inout src: Queue) -> bool {
+    if src.pages > u64::MAX -% dst.pages {
+        return false;
+    }
+    if src.pages == 0 {
+        return true;
+    }
+    let pages = src.pages +% dst.pages;
+    let a = harvest(inout dst);
+    let b = harvest(inout src);
+    dst.pending = Option::Some(ReclaimSpine::Append(Box::new(sink a), Box::new(sink b)));
+    dst.ready = pages;
+    dst.pages = pages;
+    true
+}
+
+pub fn enqueue(inout q.{incoming, pages}: Queue, e: Extent) -> bool {
+    if e.owner == 0
+        || e.count == 0
+        || e.base > u64::MAX -% e.count
+        || e.count > u64::MAX -% q.pages
+    {
+        return false;
+    }
+    let rest = match replace(inout q.incoming, Option::None) {
+        Option::Some(prev) => prev,
+        Option::None => ReclaimSpine::Nil,
+    };
+    q.incoming = Option::Some(ReclaimSpine::Run(e, Box::new(sink rest)));
+    q.pages = q.pages +% e.count;
+    true
+}
+
+// Return a bounded prefix. Each batch is reversed at most once.
+pub fn pop(inout q: Queue, budget: u64) -> Option[Extent] {
+    if budget == 0 || q.pages == 0 {
+        return Option::None;
+    }
+    if q.ready == 0 {
+        let pages = q.pages;
+        let next = harvest(inout q);
+        q.ready = pages;
+        q.pages = pages;
+        q.pending = Option::Some(next);
+    }
+    match replace(inout q.pending, Option::None) {
+        Option::None => Option::None,
+        Option::Some(list) => match list {
+            ReclaimSpine::Nil => Option::None,
+            ReclaimSpine::Run(e, next) => {
+                if e.count > budget {
+                    let rest = Extent {
+                        base: e.base +% budget,
+                        count: e.count -% budget,
+                        owner: e.owner,
+                    };
+                    q.pending = Option::Some(ReclaimSpine::Run(rest, next));
+                    q.pages = q.pages -% budget;
+                    q.ready = q.ready -% budget;
+                    Option::Some(Extent { base: e.base, count: budget, owner: e.owner })
+                } else {
+                    let Box(tail) = next;
+                    q.pending = Option::Some(tail);
+                    q.pages = q.pages -% e.count;
+                    q.ready = q.ready -% e.count;
+                    Option::Some(e)
+                }
+            },
+        },
+    }
+}

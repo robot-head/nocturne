@@ -32,3 +32,24 @@ These records describe policy. The pager must use a distinct live root
 identity per address space, hold the VM exclusively during commit and
 order publication and teardown with the nucleus mapping and fence tokens.
 Dropping a reservation releases accounting only.
+
+## Frame metadata and reclamation
+
+The [page daemon](frames/src/lib.ves) owns a 16-lane tiled sequence. The
+unprivileged worker has its own explicit `Alloc` capability.
+Its metadata contains no frame authority. Pin overflow, stale completions
+and epoch regression fail closed. A write racing an outstanding flush
+keeps the page dirty regardless of how that flush completes.
+
+The vector sweep masks unused lanes. AVX2 and AVX-512 machines maintain a
+compact candidate column for wider loads. Baseline128, SVE2 and RVV use the
+same 16 initialized lanes with a portable scalar fallback. The native
+regression compares the selected path with the scalar result at every
+length from 1 through 131. Feature dispatch only exercises hardware
+available on the test host.
+
+Cold runs are split at owner boundaries. The [scrub queue](frames/src/reclaim.ves)
+reverses incoming batches iteratively and joins batches by lazy
+concatenation. Popping a partial extent leaves the suffix queued. The
+stress case checks FIFO order, batch transfers and mid-drain enqueues
+on a 512 KiB stack.
