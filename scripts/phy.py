@@ -1,66 +1,28 @@
 #!/usr/bin/env python3
 """Build and boot the unprivileged vendor PHY fixture through the Astral loader."""
 import argparse
-import json
 import os
 from pathlib import Path
 import re
 import shutil
-import struct
 import subprocess
 import tempfile
 
 import ports
 import rv64
+from capsule import TARGETS, capsule as link_user
 from native import Library, compile_object
-from rv64 import ROOT, SPLASH, require, zig
+from rv64 import ROOT, SPLASH, require
 
 PHY = ROOT / "drivers/phy"
-TARGETS = {
-    "riscv64": (1, "riscv64gc", "elf64lriscv"),
-    "aarch64": (2, "aarch64", "aarch64elf"),
-    "x86_64": (3, "x86_64", "elf_x86_64"),
-}
 MESSAGE = (b"PHY  1000 Mbps, rejected 7 invalid reports and calls\n"
            b"Nucleus  donation retired\n")
 
 
 def capsule(work, arch, envelope, loader, negative):
-    isa, _, machine = TARGETS[arch]
-    opts = [] if arch == "riscv64" else ["-mgeneral-regs-only"]
-    if negative:
-        opts.append("-DBAD_DRIVER")
-    objects = []
-    for source in ("vendor.c", "task.c", "arch/user.S"):
-        obj = work / (Path(source).name + ".o")
-        subprocess.run([*zig(), "cc", "-target", f"{arch}-linux-gnu", *opts,
-                        "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-fno-pic",
-                        "-fno-builtin", "-ffunction-sections", "-Oz", "-g0", "-c",
-                        PHY / source, "-o", obj], check=True)
-        objects.append(obj)
-    elf = work / "driver.elf"
-    subprocess.run([*zig(), "ld.lld", "-m", machine, "-static", "--gc-sections",
-                    "--no-relax", "-z", "max-page-size=4096", "-T", PHY / "arch/user.ld",
-                    *objects, envelope, "-o", elf], check=True)
-    raw = elf.read_bytes()
-    text = loader.call("capsule", isa, raw)
-    require(0 < text <= 65536, f"{arch} capsule denied by Astral")
-    require(loader.call("capsule", isa, raw[:100]) == 0 and
-            loader.call("capsule", isa, raw[:68] + b"\x07" + raw[69:]) == 0,
-            "truncated or writable code admitted")
-    # Copy the exact buffer checked above, never reopen a package by path.
-    payload = bytearray(0x12000)
-    for i in range(3):
-        _, _, offset, va, _, size, _, _ = struct.unpack_from("<IIQQQQQQ", raw, 64 + 56 * i)
-        start = va - 0x400000
-        payload[start:start + size] = raw[offset:offset + size]
-    require(len(payload) == 0x12000, "bad load range")
-    flat = work / "driver.bin"
-    flat.write_bytes(payload)
-    init = work / "payload.S"
-    init.write_text('.section .user,"ax"\n.globl init\ninit:\n.incbin ' +
-                    json.dumps(str(flat)) + '\n.globl image_end\nimage_end:\n')
-    return init, text
+    flags = ["-DBAD_DRIVER"] if negative else []
+    return link_user(work, arch, envelope, loader, [PHY/"vendor.c", PHY/"task.c"],
+                     name="driver", defines=flags)
 
 
 def boot(work, image, arch, negative, size):
