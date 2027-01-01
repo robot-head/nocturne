@@ -7,14 +7,27 @@ vesper=${VESPER:-vesper}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 
+lint_checked() {
+    target=$1
+    if ! "$vesper" lint "$target" --json > "$scratch/lint.json"; then
+        cat "$scratch/lint.json"
+        return 1
+    fi
+    cat "$scratch/lint.json"
+    python3 scripts/check_lint.py "$target" "$scratch/lint.json"
+}
+
 "$vesper" check nucleus --json
+lint_checked nucleus
 "$vesper" check tests/extent --json
+lint_checked tests/extent
 test "$("$vesper" run tests/extent)" = 42
 
 # White-box controls are concatenated with the exact implementation so they
 # can exercise internal authority transitions without exporting test destructors.
 cat nucleus/src/lib.ves tests/replay.ves > "$scratch/replay.ves"
 "$vesper" check "$scratch/replay.ves" --json
+lint_checked "$scratch/replay.ves"
 test "$("$vesper" run "$scratch/replay.ves")" = 42
 test "$("$vesper" jit "$scratch/replay.ves")" = 42
 "$vesper" build "$scratch/replay.ves" --simple -o "$scratch/replay-native"

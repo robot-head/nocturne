@@ -1,0 +1,35 @@
+name: Nocturne CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  nucleus:
+    name: Nucleus checks, lint and replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out Nocturne
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify Vesper bootstrap and replay nucleus
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "${RUNNER_TEMP}/nocturne-vesper.XXXXXX")"
+          trap 'rm -rf "$scratch"' EXIT
+          archive="$scratch/vesper.tar.xz"
+          curl --fail --show-error --silent --location --retry 3 \
+            --output "$archive" \
+            https://github.com/robot-head/vesper/releases/download/bootstrap-vesper-4/vesper-bootstrap-4-x86_64-unknown-linux-gnu.tar.xz
+          printf '%s  %s\n' ecca1b5da4fbec45fdc50794e7cdf534e6289aac01f1987c1f518e6a9a44893d "$archive" | sha256sum --check
+          tar -xJf "$archive" -C "$scratch"
+          vesper="$scratch/vesper-bootstrap-4/vesper"
+          printf '%s  %s\n' 9221ead24b110205e5bc3f95bb6f670cf85be9a3c60835004060acae90adec38 "$vesper" | sha256sum --check
+          VESPER="$vesper" sh scripts/test-nucleus.sh
