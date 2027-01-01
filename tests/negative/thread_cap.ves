@@ -1,0 +1,5 @@
+type ThreadCap = {
+    n: u16 | n >= 1 && n <= 256
+};
+
+fn oversubscribed() -> ThreadCap { 257u16 }

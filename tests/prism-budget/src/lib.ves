@@ -1,0 +1,5 @@
+pub fn allocate() -> ChunkSeq[u64] eff [] {
+    let mut q = ChunkSeq::new[u64]();
+    q.push(42);
+    q
+}

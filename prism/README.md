@@ -1,0 +1,48 @@
+# Prism
+
+[The 24 Args declarations](src/args.ves) define flag names, types, required
+arguments, stream types, rights and effect ceilings. A field prefixed
+`arg_` is positional. An Option is optional. A bool is a switch.
+An unwrapped field of any other type requires a value. A schema may have
+up to 32 fields. Flag names occupy up to eight ASCII bytes. Underscores
+in a field name become hyphens on the command line.
+
+Run `python3 scripts/prism_schema.py` to emit a Loom target for each
+command under `build/prism`, with help files, completion tables and
+`Prism.lean`. Each implements the four associated types of `CliTool`.
+The parser and common decoder declare an empty effect row. Per-target
+ceilings match Table 4. Service rights are checked separately by Vesh
+against an actual wallet. The labels in a manifest confer no authority.
+
+The current Vesper Forge expression interface cannot consume a struct
+as macro input. [The build adapter](../scripts/prism_schema.py) recognizes
+a deliberately small subset of formatted Vesper declarations. It rejects
+unknown field types and layouts. Vesper checks the source and independently
+checks each generated implementation. The Lean witnesses prove distinct
+argument keys, a 32-slot bound, the rights mask bound and nonempty numeric
+intervals. They do not establish correctness of the generator.
+
+## Packet contract
+
+The shell supplies the key separately from the expanded value. The
+[decoder](src/lib.ves) has no heap or service effects. It borrows a
+schema, one packet of up to 128 KiB, and an exclusive result buffer.
+All numeric fields are little endian.
+
+* Each 32-byte schema entry contains four u64s. The first is a padded
+  flag name or a one-based positional index. Next come a kind with
+  required bit 8, an unsigned minimum and an unsigned maximum.
+* Each argument begins with its original source byte offset (u32), name
+  length (u8), kind (u8) and value length (u16). The name and value
+  follow without terminators. Tags 0 to 3 identify a switch, ordinary
+  value, SecretToken and explicit glob. Positionals have zero name bytes.
+* Each 16-byte result slot contains a presence word (tag plus one) and
+  a value. A text value packs its original packet position in the high
+  32 bits and its length in the low 32 bits. Diagnostics carry a code,
+  byte offset and optional undo epoch. Discard the whole result buffer
+  if decoding fails.
+
+Run `sh scripts/test-prism.sh` with Vesper and Lean 4. The suite checks
+the empty effect row and ThreadCap with compile failures. It compares
+every isolated parser to the shared decoder, then links all 24 targets
+into a native replay with valid and truncated messages.

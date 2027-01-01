@@ -21,6 +21,7 @@ sh scripts/test-control.sh
 sh scripts/test-wallet.sh
 sh scripts/test-vesh.sh
 sh scripts/test-syntax.sh
+sh scripts/test-prism.sh
 sh scripts/test-rv64.sh
 sh scripts/test-ports.sh
 sh scripts/test-astral.sh

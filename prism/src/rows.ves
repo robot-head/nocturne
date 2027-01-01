@@ -1,0 +1,76 @@
+// Nominal views of a Conduit descriptor. The lane owns its backing pages.
+pub copy struct Any {
+    pub descriptor: u64,
+}
+
+pub copy struct AttenuatedCap {
+    pub descriptor: u64,
+}
+
+pub copy struct Bytes {
+    pub descriptor: u64,
+}
+
+pub copy struct CastoreMerkleWire {
+    pub descriptor: u64,
+}
+
+pub copy struct CopyReceipt {
+    pub descriptor: u64,
+}
+
+pub copy struct DirEntryWire {
+    pub descriptor: u64,
+}
+
+pub copy struct GraftReceipt {
+    pub descriptor: u64,
+}
+
+pub copy struct GrantWire {
+    pub descriptor: u64,
+}
+
+pub copy struct InstalledGen {
+    pub descriptor: u64,
+}
+
+pub copy struct MatchWire {
+    pub descriptor: u64,
+}
+
+pub copy struct PodAck {
+    pub descriptor: u64,
+}
+
+pub copy struct Resp {
+    pub descriptor: u64,
+}
+
+pub copy struct SigWire {
+    pub descriptor: u64,
+}
+
+pub copy struct SpanEventWire {
+    pub descriptor: u64,
+}
+
+pub copy struct Start {
+    pub descriptor: u64,
+}
+
+pub copy struct Table {
+    pub descriptor: u64,
+}
+
+pub copy struct TaskTile {
+    pub descriptor: u64,
+}
+
+pub copy struct UndoToken {
+    pub descriptor: u64,
+}
+
+pub copy struct ValidatedWire {
+    pub descriptor: u64,
+}

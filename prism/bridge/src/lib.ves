@@ -1,0 +1,7 @@
+use @nocturne/prism::decode;
+
+pub fn parse_flags(in schema: Slice[u8], in packet: Slice[u8], inout slots: Slice[u8]) -> u64
+    eff [] {
+    let d = decode(in schema, in packet, inout slots);
+    (widen_u64(d.err_code) <<% 32) | d.byte_offset
+}

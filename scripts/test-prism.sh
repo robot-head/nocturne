@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+vesper=${VESPER:-vesper}
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+. scripts/vesper.sh
+check_package prism
+check_package prism/bridge
+replay_package tests/prism
+reject tests/negative/thread_cap.ves E1599
+reject tests/prism-budget E0401
+python3 scripts/test_schema.py
+python3 scripts/prism_schema.py "$scratch/targets"
+for target in "$scratch"/targets/*/; do
+    "$vesper" fmt "$target"
+    check_impl_package "${target%/}"
+done
+python3 scripts/test_schema.py "$scratch/targets"
+python3 scripts/test_schema.py --replay "$scratch/targets"
+"$vesper" fmt "$scratch/targets/replay"
+check_package "$scratch/targets/replay"
+native_package "$scratch/targets/replay"
+"${VESPER_LEAN:-lean}" "$scratch/targets/Prism.lean"

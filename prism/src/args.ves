@@ -1,0 +1,216 @@
+// Offsets into the borrowed invocation packet. Secret spans can only
+// originate in secret tokens. Nothing here is a capability handle.
+pub copy struct Text {
+    pub span: u64,
+}
+
+pub copy struct Field {
+    pub span: u64,
+}
+
+pub copy struct Relative {
+    pub span: u64,
+}
+
+pub copy struct Pattern {
+    pub span: u64,
+    pub glob: bool,
+}
+
+pub copy struct SecretToken {
+    pub span: u64,
+}
+
+pub type ThreadCap = {
+    n: u16 | n >= 1 && n <= 256
+};
+pub type Depth = {
+    n: u64 | n >= 1 && n <= 31
+};
+pub type Limit = {
+    n: u64 | n >= 1 && n <= 65536
+};
+pub type Length = {
+    n: u64 | n >= 0 && n <= 1048576
+};
+pub type Rights = {
+    n: u64 | n >= 0 && n <= 8191
+};
+pub type Width = {
+    n: u64 | n >= 1 && n <= 8
+};
+
+// prism walk Start DirEntryWire LOOKUP,READ FsRead
+// Walk a delegated directory in byte order. Depth starts at one.
+pub copy struct WalkArgs {
+    pub depth: Option[Depth],
+    pub arg_path: Option[Relative],
+}
+
+// prism lsd Start DirEntryWire LOOKUP,READ FsRead
+// List one directory or stat one file.
+pub copy struct LsdArgs {
+    pub arg_path: Option[Relative],
+}
+
+// prism cp-ref Start CopyReceipt LOOKUP,READ,CREATE,TRUNCATE FsRead,FsWrite,IoReap
+// Clone an Oxbow file. Use replace to overwrite a live name.
+pub copy struct CopyArgs {
+    pub replace: bool,
+    pub arg_source: Relative,
+    pub arg_target: Relative,
+}
+
+// prism xmv Start CopyReceipt LOOKUP,CREATE,UNLINK FsRead,FsWrite,IoReap
+// Move a file or directory to an unoccupied name atomically.
+pub copy struct MoveArgs {
+    pub arg_source: Relative,
+    pub arg_target: Relative,
+}
+
+// prism unlink Start UndoToken LOOKUP,READ,UNLINK FsWrite,ConstTime
+// Stage removal of a relative name or explicit glob. No directory recursion.
+pub copy struct UnlinkArgs {
+    pub arg_name: Pattern,
+}
+
+// prism scrub Start UndoToken LOOKUP,READ,TRUNCATE,UNLINK FsWrite,ConstTime
+// Clear the live file before removal. Snapshots can retain the old contents.
+pub copy struct ScrubArgs {
+    pub arg_name: Pattern,
+}
+
+// prism archive Bytes CastoreMerkleWire - Isa,Pulse
+// Pack bytes into a content-addressed block stream or check and unpack it.
+pub copy struct ArchiveArgs {
+    pub unpack: bool,
+    pub name: Option[Relative],
+}
+
+// prism vscan Bytes MatchWire - Isa,Pulse
+// Find a literal byte pattern. Metrics selects structured telemetry input.
+pub copy struct ScanArgs {
+    pub threads: Option[ThreadCap],
+    pub metrics: bool,
+    pub arg_needle: Option[Text],
+}
+
+// prism vrel Table Table - Isa,Pulse,DetFloat
+// Filter, project, group or aggregate typed fields. Comparisons use unsigned integers.
+pub copy struct RelArgs {
+    pub field: Option[Field],
+    pub gt: Option[u64],
+    pub ge: Option[u64],
+    pub eq: Option[u64],
+    pub lt: Option[u64],
+    pub project: Option[Text],
+    pub group: Option[Field],
+    pub sum: Option[Field],
+    pub count: bool,
+    pub join: Option[Field],
+}
+
+// prism vsort Table Table - Isa,Region
+// Stable external sort by field. Reverse orders equal keys stably.
+pub copy struct SortArgs {
+    pub by: Field,
+    pub reverse: bool,
+}
+
+// prism vtop Table Table - Isa,Region
+// Take the first rows or select the highest keys with a fixed bound.
+pub copy struct TopArgs {
+    pub by: Option[Field],
+    pub limit: Option[Limit],
+    pub tail: bool,
+}
+
+// prism vwire Any ValidatedWire - Isa
+// Validate or convert bytes, words, telemetry, diagnostic records and tables.
+pub copy struct WireArgs {
+    pub format: Option[Text],
+    pub offset: Option[Length],
+    pub width: Option[Width],
+    pub little: bool,
+}
+
+// prism vpatch Bytes ValidatedWire - Isa
+// Replace an unsigned word at offset with bounds and width checks.
+pub copy struct PatchArgs {
+    pub offset: Length,
+    pub width: Width,
+    pub value: u64,
+    pub little: bool,
+}
+
+// prism cap Start AttenuatedCap ADMIN CapAdmin
+// Narrow a delegated grant to a numeric rights mask.
+pub copy struct CapArgs {
+    pub rights: Rights,
+}
+
+// prism vault Bytes SigWire KEY ConstTime
+// Use a broker-held key to sign, check, seal or open bytes.
+pub copy struct VaultArgs {
+    pub action: Text,
+    pub key: Text,
+}
+
+// prism ps-cap Start TaskTile SYSSTAT Realtime,SysStat
+// Inspect tasks that belong to this supervisor.
+pub copy struct PsArgs {
+    pub active: bool,
+}
+
+// prism pulse-top Start TaskTile SYSSTAT Realtime,SysStat
+// Sample task budgets and outstanding work within the session.
+pub copy struct PulseArgs {
+    pub samples: Option[Limit],
+}
+
+// prism trace-span Start SpanEventWire TRACE TraceRead
+// Read the committed span ring from a sequence number.
+pub copy struct TraceArgs {
+    pub since: Option[u64],
+    pub limit: Option[Limit],
+}
+
+// prism graft Bytes GraftReceipt GRAFT GraftAdmin,DetFloat
+// Install a checked policy package into a designated slot.
+pub copy struct GraftArgs {
+    pub slot: Text,
+}
+
+// prism fetch Start Resp NETWORK NetBroker
+// Issue a brokered GET to one granted origin and path.
+pub copy struct FetchArgs {
+    pub token: Option[SecretToken],
+    pub arg_url: Text,
+}
+
+// prism net-cap Start GrantWire NETWORK NetBroker
+// Inspect the current origin binding without returning credentials.
+pub copy struct NetArgs {
+    pub origin: Option[Text],
+}
+
+// prism pod Any PodAck POD ChorusPod
+// Inspect, synchronize or transfer between explicitly bound pod members.
+pub copy struct PodArgs {
+    pub peer: Text,
+    pub arg_action: Text,
+}
+
+// prism try Start InstalledGen STORE StoreAdmin
+// Inspect staged changes or manage a retained semisolate.
+pub copy struct TryArgs {
+    pub arg_action: Text,
+    pub arg_layer: Option[Text],
+}
+
+// prism astral Any InstalledGen STORE StoreAdmin
+// Inspect, import, activate or roll back an Astral generation.
+pub copy struct AstralArgs {
+    pub arg_action: Text,
+    pub arg_target: Option[Text],
+}

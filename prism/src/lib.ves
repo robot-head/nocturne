@@ -1,0 +1,226 @@
+// A schema is an array of LE (name, flags, minimum, maximum) words.
+// Decoding borrows the original packet. Strings never appear in the
+// returned slots, diagnostics or allocation requests.
+use @nocturne/wallet::path_depth;
+
+pub copy struct CliDiag {
+    pub err_code: u32,
+    pub byte_offset: u64,
+    pub undo_tx_epoch: u64,
+}
+
+pub trait CliTool {
+    type Args: mod copy;
+    type InRow: mod copy;
+    type OutRow: mod copy;
+    type Diag: mod copy;
+    fn parse(in self, in packet: Slice[u8]) -> Result[Self::Args, Self::Diag] eff [];
+}
+
+const SWITCH: u64 = 1;
+const NUMBER: u64 = 2;
+const TEXT: u64 = 3;
+const RELATIVE: u64 = 4;
+const SECRET: u64 = 5;
+const FIELD: u64 = 6;
+const PATTERN: u64 = 7;
+const REQUIRED: u64 = 256;
+const BAD_WIRE: u32 = 1;
+const UNKNOWN: u32 = 2;
+const DUPLICATE: u32 = 3;
+const MISSING: u32 = 4;
+const BAD_TYPE: u32 = 5;
+const BAD_RANGE: u32 = 6;
+const BAD_PATH: u32 = 7;
+
+fn error(code: u32, at: u64) -> CliDiag eff [] {
+    CliDiag { err_code: code, byte_offset: at, undo_tx_epoch: 0 }
+}
+
+fn byte(in data: Slice[u8], at: u64) -> u64 eff [] {
+    widen_u64(data.try_get(at).unwrap_or(0))
+}
+
+fn word(in data: Slice[u8], at: u64) -> u64 eff [] {
+    data.try_read_u64_le(at).unwrap_or(0)
+}
+
+fn field_byte(b: u64, first: bool) -> bool eff [] {
+    b == 95 || (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (!first && b >= 48 && b <= 57)
+}
+
+fn key(in raw: Slice[u8], start: u64, n: u64) -> u64 eff [] {
+    if n > 8 {
+        return 0;
+    }
+    let mut result = 0u64;
+    for i in 0..n {
+        let b = byte(in raw, start +% i);
+        if !field_byte(b, i == 0) && !(i != 0 && b == 45) {
+            return 0;
+        }
+        result = result | (b <<% (i *% 8));
+    }
+    result
+}
+
+fn read_num(in raw: Slice[u8], start: u64, n: u64, lo: u64, hi: u64) -> Option[u64] eff [] {
+    if n == 0 || n > 20 {
+        return Option::None;
+    }
+    let mut value = 0u64;
+    for i in 0..n {
+        let digit = byte(in raw, start +% i) -% 48;
+        if digit > 9 || digit > hi || value > (hi -% digit) / 10 {
+            return Option::None;
+        }
+        value = value *% 10 +% digit;
+    }
+    if value >= lo {
+        Option::Some(value)
+    } else {
+        Option::None
+    }
+}
+
+fn valid_field(in raw: Slice[u8], start: u64, n: u64) -> bool eff [] {
+    let skip = if byte(in raw, start) == 64 {
+        1u64
+    } else {
+        0u64
+    };
+    if n <= skip || n > 64 {
+        return false;
+    }
+    for i in skip..n {
+        if !field_byte(byte(in raw, start +% i), i == skip) {
+            return false;
+        }
+    }
+    true
+}
+
+fn check_value(
+    in schema: Slice[u8],
+    index: u64,
+    in packet: Slice[u8],
+    at: u64,
+    n: u64,
+    tag: u64,
+) -> Result[u64, u32] eff [] {
+    let kind = word(in schema, index +% 8) & 255;
+    if kind == SWITCH {
+        if tag != 0 || n != 0 {
+            return Result::Err(BAD_TYPE);
+        }
+        return Result::Ok(1);
+    }
+    if tag == 0 || tag > 3 || (tag == 2) != (kind == SECRET) || (tag == 3 && kind != PATTERN) {
+        return Result::Err(BAD_TYPE);
+    }
+    if kind == NUMBER {
+        return match read_num(
+            in packet,
+            at,
+            n,
+            word(in schema, index +% 16),
+            word(in schema, index +% 24),
+        ) {
+            Option::Some(v) => Result::Ok(v),
+            Option::None => Result::Err(BAD_RANGE),
+        };
+    }
+    if kind < TEXT || kind > PATTERN || (kind == SECRET && n == 0) {
+        return Result::Err(BAD_TYPE);
+    }
+    if kind == FIELD && !valid_field(in packet, at, n) {
+        return Result::Err(BAD_TYPE);
+    }
+    if kind == RELATIVE || kind == PATTERN {
+        if at > packet.len() || n > packet.len() -% at {
+            return Result::Err(BAD_WIRE);
+        }
+        let depth = path_depth(in packet[at..at +% n]);
+        if depth == 0 || (tag == 3 && depth != 1) {
+            return Result::Err(BAD_PATH);
+        }
+    }
+    Result::Ok((at <<% 32) | n)
+}
+
+// Input records are (source byte offset:u32, name length:u8, tag:u8,
+// value length:u16, name, value). A positional has no name. The shell
+// decides this *before* it substitutes data, including glob results.
+pub fn decode(in schema: Slice[u8], in packet: Slice[u8], inout slots: Slice[u8]) -> CliDiag
+    eff [] {
+    let count = schema.len() >> 5;
+    if count > 32
+        || (schema.len() & 31) != 0
+        || slots.len() != 16 *% count
+        || packet.len() > 131072
+    {
+        return error(BAD_WIRE, 0);
+    }
+    for i in 0..count {
+        let at = 32 *% i;
+        let flags = word(in schema, at +% 8);
+        if word(in schema, at) == 0
+            || (flags & ~263) != 0
+            || (flags & 7) == 0
+            || word(in schema, at +% 16) > word(in schema, at +% 24)
+            || !slots.try_write_u64_le(i *% 16, 0)
+            || !slots.try_write_u64_le(i *% 16 +% 8, 0)
+        {
+            return error(BAD_WIRE, 0);
+        }
+    }
+    let mut at = 0u64;
+    let mut positional = 0u64;
+    while at < packet.len() {
+        let source = widen_u64(packet.try_read_u32_le(at).unwrap_or(0));
+        let name = byte(in packet, at +% 4);
+        let tag = byte(in packet, at +% 5);
+        let n = widen_u64(packet.try_read_u16_le(at +% 6).unwrap_or(0));
+        let begin = at +% 8 +% name;
+        if begin +% n > packet.len() || (positional != 0 && name != 0) || (name == 0 && tag == 0) {
+            return error(BAD_WIRE, source);
+        }
+        let code = if name == 0 {
+            positional = positional +% 1;
+            if positional > 32 {
+                return error(UNKNOWN, source);
+            }
+            positional
+        } else {
+            key(in packet, at +% 8, name)
+        };
+        let mut idx = 0u64;
+        while idx < count && word(in schema, idx *% 32) != code {
+            idx = idx +% 1;
+        }
+        if idx == count {
+            return error(UNKNOWN, source);
+        }
+        if word(in slots, idx *% 16) != 0 {
+            return error(DUPLICATE, source);
+        }
+        let value = match check_value(in schema, idx *% 32, in packet, begin, n, tag) {
+            Result::Ok(v) => v,
+            Result::Err(err) => {
+                return error(err, source);
+            },
+        };
+        if !slots.try_write_u64_le(idx *% 16, tag +% 1)
+            || !slots.try_write_u64_le(idx *% 16 +% 8, value)
+        {
+            return error(BAD_WIRE, source);
+        }
+        at = begin +% n;
+    }
+    for i in 0..count {
+        if (word(in schema, i *% 32 +% 8) & REQUIRED) != 0 && word(in slots, i *% 16) == 0 {
+            return error(MISSING, 0);
+        }
+    }
+    error(0, 0)
+}
