@@ -1,0 +1,266 @@
+// Strict HTML tokenizer. A caller supplies immutable UTF-8 and a bounded
+// table of byte ranges. No strings, handles, callbacks or pointers escape.
+const OPEN: u64 = 1;
+const CLOSE: u64 = 2;
+const SINGLE: u64 = 3;
+const ATTRIBUTE: u64 = 4;
+const TEXT: u64 = 5;
+const RAW: u64 = 6;
+const RECORD: u64 = 5;
+const LIMIT: u64 = 65536;
+
+// Big-endian ASCII names up to eight bytes. Longer names never compare equal.
+const SCRIPT: u64 = 0x736372697074;
+const STYLE: u64 = 0x7374796c65;
+const TITLE: u64 = 0x7469746c65;
+const TEXTAREA: u64 = 0x7465787461726561;
+const DOCTYPE: u64 = 0x646f6374797065;
+
+copy struct Cursor {
+    at: u64,
+    used: u64,
+}
+
+fn byte(in data: Slice[u8], i: u64) -> u8 {
+    data.try_get(i).unwrap_or(0)
+}
+
+fn space(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13 || b == 12
+}
+
+fn skip(in data: Slice[u8], start: u64) -> u64 {
+    let mut pos = start;
+    while space(byte(in data, pos)) {
+        pos = pos +% 1;
+    }
+    pos
+}
+
+fn alpha(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn name_end(in data: Slice[u8], start: u64) -> u64 {
+    let mut pos = start;
+    while pos < data.len() {
+        let b = byte(in data, pos);
+        if !(alpha(b) || b == 95 || b == 58 || b == 45 || b == 46 || (b >= 48 && b <= 57)) {
+            break;
+        }
+        pos = pos +% 1;
+    }
+    pos
+}
+
+fn name(in data: Slice[u8], start: u64, end: u64) -> u64 {
+    if end <= start || end -% start > 8 {
+        return 0;
+    }
+    let mut code = 0u64;
+    for i in start..end {
+        code = (code <<% 8) | ((byte(in data, i) | 32) as% u64);
+    }
+    code
+}
+
+fn emit(inout events: Slice[u64], index: u64, op: u64, a: u64, b: u64, c: u64, d: u64) -> bool {
+    let offset = index *% RECORD;
+    if index >= LIMIT || offset +% RECORD > events.len() {
+        return false;
+    }
+    let _op = events.try_set(offset, op);
+    let _a = events.try_set(offset +% 1, a);
+    let _b = events.try_set(offset +% 2, b);
+    let _c = events.try_set(offset +% 3, c);
+    let _d = events.try_set(offset +% 4, d);
+    true
+}
+
+fn stop() -> Cursor {
+    Cursor { at: 0, used: 0 }
+}
+
+fn attribute(in data: Slice[u8], current: Cursor, inout events: Slice[u64]) -> Cursor {
+    let start = current.at;
+    let end = name_end(in data, start);
+    if end == start || end -% start > 128 {
+        return stop();
+    }
+    let mut pos = skip(in data, end);
+    let mut value = end;
+    let mut last = end;
+    if byte(in data, pos) == 61 {
+        pos = skip(in data, pos +% 1);
+        let quote = byte(in data, pos);
+        if quote == 34 || quote == 39 {
+            value = pos +% 1;
+            pos = value;
+            while pos < data.len() && byte(in data, pos) != quote {
+                pos = pos +% 1;
+            }
+            if pos == data.len() {
+                return stop();
+            }
+            last = pos;
+            pos = pos +% 1;
+        } else {
+            value = pos;
+            while pos < data.len() {
+                let b = byte(in data, pos);
+                if space(b) || b == 62 {
+                    break;
+                }
+                if b == 34 || b == 39 || b == 60 || b == 61 || b == 96 {
+                    return stop();
+                }
+                pos = pos +% 1;
+            }
+            last = pos;
+            if last == value {
+                return stop();
+            }
+        }
+    } else {
+        pos = end;
+    }
+    if !emit(inout events, current.used, ATTRIBUTE, start, end, value, last) {
+        return stop();
+    }
+    Cursor { at: pos, used: current.used +% 1 }
+}
+
+fn raw_end(in data: Slice[u8], start: u64, code: u64) -> u64 {
+    let mut i = start;
+    while i < data.len() {
+        if byte(in data, i) == 60 && byte(in data, i +% 1) == 47 {
+            let at = i +% 2;
+            let end = name_end(in data, at);
+            if name(in data, at, end) == code && byte(in data, skip(in data, end)) == 62 {
+                break;
+            }
+        }
+        i = i +% 1;
+    }
+    i
+}
+
+fn tag(in data: Slice[u8], current: Cursor, inout events: Slice[u64]) -> Cursor {
+    let close = byte(in data, current.at +% 1) == 47;
+    let start = if close {
+        current.at +% 2
+    } else {
+        current.at +% 1
+    };
+    let end = name_end(in data, start);
+    if !alpha(byte(in data, start)) || end -% start > 128 {
+        return stop();
+    }
+    if close {
+        let at = skip(in data, end);
+        if byte(in data, at) != 62 || !emit(inout events, current.used, CLOSE, start, end, 0, 0) {
+            return stop();
+        }
+        return Cursor { at: at +% 1, used: current.used +% 1 };
+    }
+    let mut next = Cursor { at: end, used: current.used +% 1 };
+    while next.at < data.len() {
+        let pos = skip(in data, next.at);
+        let b = byte(in data, pos);
+        if b == 62 || b == 47 {
+            next.at = pos;
+            break;
+        }
+        if pos == next.at || next.used > current.used +% 128 {
+            return stop();
+        }
+        next.at = pos;
+        next = attribute(in data, next, inout events);
+        if next.at == 0 {
+            return stop();
+        }
+    }
+    let mut op = OPEN;
+    if byte(in data, next.at) == 47 {
+        op = SINGLE;
+        next.at = next.at +% 1;
+    }
+    if byte(in data, next.at) != 62 || !emit(inout events, current.used, op, start, end, 0, 0) {
+        return stop();
+    }
+    next.at = next.at +% 1;
+    let code = name(in data, start, end);
+    if op == OPEN && (code == SCRIPT || code == STYLE || code == TITLE || code == TEXTAREA) {
+        let last = raw_end(in data, next.at, code);
+        let mode = if code == SCRIPT || code == STYLE {
+            RAW
+        } else {
+            TEXT
+        };
+        if last == data.len() || !emit(inout events, next.used, mode, next.at, last, 0, 0) {
+            return stop();
+        }
+        next.used = next.used +% 1;
+        next.at = last;
+    }
+    next
+}
+
+fn declaration(in data: Slice[u8], pos: u64) -> u64 {
+    if byte(in data, pos) == 45 && byte(in data, pos +% 1) == 45 {
+        let mut i = pos +% 2;
+        while i < data.len() {
+            if byte(in data, i) == 45
+                && byte(in data, i +% 1) == 45
+                && byte(in data, i +% 2) == 62
+            {
+                return i +% 3;
+            }
+            i = i +% 1;
+        }
+    } else if name(in data, pos, name_end(in data, pos)) == DOCTYPE {
+        let mut i = pos +% 7;
+        while i < data.len() {
+            let b = byte(in data, i);
+            if b == 62 {
+                return i +% 1;
+            }
+            if b == 60 || b == 91 {
+                return 0;
+            }
+            i = i +% 1;
+        }
+    }
+    0
+}
+
+// One plus the event count. An incomplete event or an overfull output
+// invalidates every previous event, including attributes already emitted.
+pub fn tokenize(in data: Slice[u8], inout events: Slice[u64]) -> u64 {
+    if data.len() > 4194304 || events.len() % RECORD != 0 {
+        return 0;
+    }
+    let mut next = Cursor { at: 0, used: 0 };
+    while next.at < data.len() {
+        let start = next.at;
+        if byte(in data, start) == 60 {
+            if byte(in data, start +% 1) == 33 {
+                next.at = declaration(in data, start +% 2);
+            } else {
+                next = tag(in data, next, inout events);
+            }
+        } else {
+            while next.at < data.len() && byte(in data, next.at) != 60 {
+                next.at = next.at +% 1;
+            }
+            if !emit(inout events, next.used, TEXT, start, next.at, 0, 0) {
+                return 0;
+            }
+            next.used = next.used +% 1;
+        }
+        if next.at <= start {
+            return 0;
+        }
+    }
+    next.used +% 1
+}

@@ -88,3 +88,12 @@ a closed descriptor table beyond standard streams and an empty environment.
 Only that wrapper has the pipe FFI grant. The [DOM package](dom/) has
 neither heap growth nor filesystem or network imports. Host process
 separation here does not provide a kernel-enforced syscall sandbox.
+
+The core [HTML tokenizer](html/) accepts balanced UTF-8 markup, quoted and
+unquoted attributes, void elements, comments, a doctype, raw style/script
+data and title/textarea text. The host assembles the event ranges into
+a snapshot and decodes character references. It accepts at most 4 MiB and
+65,536 events. No implicit network load or script execution occurs during
+parsing. Malformed nesting, duplicate attributes and nested iframe markup
+are refused. This is a strict document subset. It lacks HTML5 error recovery,
+legacy encodings and JavaScript.

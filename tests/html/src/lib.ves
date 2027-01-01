@@ -1,0 +1,44 @@
+use @nocturne/lumen-html::tokenize;
+
+pub fn main() -> u64 {
+    let page = [
+        60u8, 112u8, 32u8, 105u8, 100u8, 61u8, 34u8, 118u8, 34u8, 62u8, 97u8, 60u8, 98u8, 114u8,
+        47u8, 62u8, 60u8, 47u8, 112u8, 62u8,
+    ];
+    let mut events = [0u64; 32];
+    if tokenize(in page[0..20], inout events[0..25]) != 6
+        || events[0] != 1
+        || events[1] != 1
+        || events[2] != 2
+        || events[5] != 4
+        || events[6] != 3
+        || events[7] != 5
+        || events[8] != 7
+        || events[9] != 8
+        || events[10] != 5
+        || events[11] != 10
+        || events[12] != 11
+        || events[15] != 3
+        || events[20] != 2
+    {
+        return 1;
+    }
+    if tokenize(in page[0..19], inout events[0..25]) != 0
+        || tokenize(in page[0..20], inout events[0..20]) != 0
+    {
+        return 2;
+    }
+    let raw = [
+        60u8, 115u8, 116u8, 121u8, 108u8, 101u8, 62u8, 97u8, 60u8, 98u8, 62u8, 60u8, 47u8, 115u8,
+        116u8, 121u8, 108u8, 101u8, 62u8,
+    ];
+    if tokenize(in raw[0..19], inout events[0..15]) != 4
+        || events[5] != 6
+        || events[6] != 7
+        || events[7] != 11
+        || events[10] != 2
+    {
+        return 3;
+    }
+    42
+}

@@ -22,3 +22,6 @@ reject tests/dom-socket E0700
 reject tests/dom-files E0700
 check_package lumen/renderer
 python3 scripts/test_lumen_dom.py
+check_package lumen/html
+replay_package tests/html
+python3 scripts/test_lumen_html.py
