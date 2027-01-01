@@ -1,0 +1,43 @@
+use @nocturne/calculus::solve;
+
+fn main() -> i64 {
+    let mut slots = [99u64; 12];
+    let mut graph: [u64; 21] = [
+        3, 1, 20, 1, 0, 0, 21, 3, 1, 1, 20, 21, 1, 2, 22, 7, 1, 0, 20, 25, 3,
+    ];
+    if solve(in graph[0..21], 7, inout slots[0..12]) != 3
+        || slots[0] != 2
+        || slots[4] != 1
+        || slots[8] != 3
+        || solve(in graph[0..21], 3, inout slots[0..12]) != 0
+        || solve(in graph[0..20], 7, inout slots[0..12]) != 0
+        || solve(in graph[0..21], 7, inout slots[0..11]) != 0
+    {
+        return 1;
+    }
+    graph[9] = 2;
+    if solve(in graph[0..21], 7, inout slots[0..12]) != 0 {
+        return 2;
+    }
+    graph[9] = 1;
+    graph[17] = 1;
+    if solve(in graph[0..21], 7, inout slots[0..12]) != 0 {
+        return 3;
+    }
+    graph[17] = 0;
+    graph[20] = 1;
+    if solve(in graph[0..21], 7, inout slots[0..12]) != 0 {
+        return 4;
+    }
+    graph[20] = 3;
+    graph[19] = 21;
+    if solve(in graph[0..21], 7, inout slots[0..12]) != 0 {
+        return 5;
+    }
+    graph[19] = 22;
+    graph[13] = 1;
+    if solve(in graph[0..21], 7, inout slots[0..12]) != 0 {
+        return 6;
+    }
+    42
+}

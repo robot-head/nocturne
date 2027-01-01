@@ -21,3 +21,5 @@ check_hole_package astral/realisation
 check_hole_package tests/realisation
 execute_package tests/realisation
 python3 scripts/test_astral_profile.py
+check_package astral/calculus
+replay_package tests/calculus

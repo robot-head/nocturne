@@ -1,0 +1,95 @@
+// Check a fully locked DAG in dependency-first order. Exact pins bind
+// names to slots before entry. The caller donates four words per slot.
+// A half-open interval encodes both exact versions and compatible ranges.
+const WIDTH: u64 = 4;
+const MAX_PACKAGES: u64 = 4096;
+const MAX_EDGES: u64 = 65536;
+const MAX_VERSION: u64 = 0x8000000000000000;
+
+fn get(in graph: Slice[u64], at: u64) -> u64 eff [] {
+    graph.try_get(at).unwrap_or(u64::MAX)
+}
+
+fn subset(grant: u64, requested: u64) -> bool eff [] {
+    (requested & ~grant) == 0
+}
+
+fn edge(in graph: Slice[u64], at: u64, inout slots: Slice[u64], caller: u64) -> bool eff [] {
+    let dependency = get(in graph, at);
+    let low = get(in graph, at +% 1);
+    let high = get(in graph, at +% 2);
+    let grant = get(in graph, at +% 3);
+    if dependency >= MAX_PACKAGES || high > MAX_VERSION || !subset(caller, grant) {
+        return false;
+    }
+    let i = dependency *% WIDTH;
+    if i >= slots.len() || get(in slots, i) == 0 {
+        return false;
+    }
+    let version = get(in slots, i +% 1);
+    if low > version || high <= version || !subset(grant, get(in slots, i +% 2)) {
+        return false;
+    }
+    // Every vertex except the last must have a later consumer. Together
+    // with strict rank descent this proves reachability from one root.
+    slots.try_set(i +% 3, 1)
+}
+
+// Return one plus the root slot. On success the first field of each
+// workspace row records its positive topological rank. Discard on error.
+pub fn solve(in graph: Slice[u64], policy: u64, inout slots: Slice[u64]) -> u64 eff [] {
+    let count = get(in graph, 0);
+    if count == 0
+        || count > MAX_PACKAGES
+        || graph.len() > 1 +% WIDTH *% (count +% MAX_EDGES)
+        || slots.len() != count *% WIDTH
+    {
+        return 0;
+    }
+    for i in 0..slots.len() {
+        let _cleared = slots.try_set(i, 0);
+    }
+    let mut at = 1u64;
+    let mut root = 0u64;
+    for k in 0..count {
+        if at +% WIDTH > graph.len() {
+            return 0;
+        }
+        let key = get(in graph, at);
+        let version = get(in graph, at +% 1);
+        let mask = get(in graph, at +% 2);
+        let refs = get(in graph, at +% 3);
+        at = at +% WIDTH;
+        if key >= count
+            || version >= MAX_VERSION
+            || !subset(policy, mask)
+            || refs > MAX_EDGES
+            || at +% refs *% WIDTH > graph.len()
+        {
+            return 0;
+        }
+        let i = key *% WIDTH;
+        if get(in slots, i) != 0 {
+            return 0;
+        }
+        for _j in 0..refs {
+            if !edge(in graph, at, inout slots, mask) {
+                return 0;
+            }
+            at = at +% WIDTH;
+        }
+        let _rank = slots.try_set(i, k +% 1);
+        let _version = slots.try_set(i +% 1, version);
+        let _mask = slots.try_set(i +% 2, mask);
+        root = key;
+    }
+    if at != graph.len() {
+        return 0;
+    }
+    for k in 0..count {
+        if k != root && get(in slots, k *% WIDTH +% 3) == 0 {
+            return 0;
+        }
+    }
+    root +% 1
+}
