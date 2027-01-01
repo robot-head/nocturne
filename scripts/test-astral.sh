@@ -47,3 +47,4 @@ python3 scripts/test_astral_receipt.py
 check_package astral/seal
 replay_package tests/seal
 python3 scripts/test_policy_image.py
+python3 scripts/test_astral_policy.py

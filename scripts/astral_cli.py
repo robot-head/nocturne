@@ -5,9 +5,11 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 
-from astral_manifest import ISA, check, load, mask
+import astral_policy
+from astral_manifest import ISA, SLOTS, check, load, mask
 from astral_store import Publisher, initialize
 from castore import Archive, MAX_READ, encode
 from key_service import BUNDLE
@@ -51,13 +53,15 @@ def capture(fd, remaining, prefix=b""):
 
 
 def pack(args):
-    if args.source is not None:
+    if args.command == "policy":
+        archive = astral_policy.build(args.slot, "policy-"+args.preference+"-v1", args.arch)
+    elif args.source is not None:
         with subdirectory(args.source) as root:
-            raw = encode(capture(root, [MAX_READ]))
+            archive = Archive(encode(capture(root, [MAX_READ])))
     else:
         raw = sys.stdin.buffer.read(MAX_READ+1)
         check(len(raw) <= MAX_READ)
-    archive = Archive(raw)
+        archive = Archive(raw)
     package = load(archive)
     package.verify_files(archive)
     with Vault(args.vault) as vault:
@@ -85,9 +89,14 @@ def main(argv):
     init.add_argument("--arch", choices=sorted(ISA), default="rv64")
     build = commands.add_parser("pack", help="sign a Castore stream or an explicit directory")
     build.add_argument("--source", help="read an explicit host directory instead of Castore stdin")
-    build.add_argument("--vault", required=True)
-    build.add_argument("--key", required=True)
-    build.add_argument("--stamp", type=int, default=0, help="unsigned provenance timestamp")
+    policy = commands.add_parser("policy", help="build and sign a fixed Vesper policy model")
+    policy.add_argument("--slot", choices=sorted(SLOTS), required=True)
+    policy.add_argument("--preference", choices=("baseline", "ranked"), required=True)
+    policy.add_argument("--arch", choices=sorted(ISA), default="rv64")
+    for child in (build, policy):
+        child.add_argument("--vault", required=True)
+        child.add_argument("--key", required=True)
+        child.add_argument("--stamp", type=int, default=0, help="unsigned provenance timestamp")
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
@@ -95,6 +104,6 @@ def main(argv):
         else:
             pack(args)
         return 0
-    except (ValueError, OSError, CliDiag):
+    except (ValueError, OSError, CliDiag, subprocess.SubprocessError):
         print("astral: invalid grant, package, publisher or store", file=sys.stderr)
         return 2

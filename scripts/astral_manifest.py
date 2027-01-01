@@ -196,7 +196,7 @@ def load(tree, *, policy=ALL_CAPS, stamp=0):
     kind = config["kind"]
     check(type(kind) is str and kind in KINDS)
     arch, slot, entry = config.get("arch"), config.get("slot"), None
-    if kind in ("application", "driver", "kernel"):
+    if kind in ("application", "driver", "kernel") or kind == "graft" and arch is not None:
         check(type(arch) is str and arch in ISA)
     else:
         check(arch is None)
