@@ -37,3 +37,26 @@ It drops attributes other than a redaction marker. The replay checks
 sequences after wraparound, private selector redaction and the compiler's
 rejection of a forgotten close. The JIT and native executable run the
 trace replay. The bootstrap evaluator declines the built-in Trace walk.
+
+## Online policy feedback
+
+Run `sh scripts/test-tuner.sh`. A [controller](tuner/src/lib.ves) trains
+on one owner's completed observation windows. It samples both strategies,
+then favors the higher exponentially weighted reward and explores the
+alternative once every sixteen windows. It ignores fallback and stale
+feedback. The pager or scheduler supplies its own grants and measurements.
+Use a separate controller for each queue or table.
+
+Reward is the weighted natural log of one plus nonnegative extra hits,
+less an exponential penalty for tail latency. The latency input is in
+microseconds and the penalty saturates at 4 ms. Allowed weights are powers
+of two from 0.5 to 16, so multiplying the gain by the weight is exact.
+The wire result carries the IEEE-754 binary64 bits. Nonfinite measurements
+and negative latency fail without a training update.
+
+Vesper's implicit math helpers lack the effect declaration required by
+the native compiler. [These two functions](tuner/src/math.ves) use the
+same prelude algorithms with explicit `DetFloat` and wrapping operators.
+See [the source notice](tuner/NOTICE). The native verifier and evaluator
+run a 65-point comparison per function and an exploration replay. These
+checks make no claim about workload speedups.

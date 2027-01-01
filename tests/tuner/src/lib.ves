@@ -1,0 +1,86 @@
+use @nocturne/grafts::policy::{BASELINE, Offer, RANKED, schedule};
+use @nocturne/tuner::{controller, feedback, grant, mode, score_bits};
+use @nocturne/tuner::math::{det_exp, det_log};
+
+fn agreement() -> bool {
+    for i in 0..65 {
+        let x = nearest_f64(i) * 0.0625;
+        if to_bits_f64(det_log(1.0 + x)) != to_bits_f64(ln_f64(1.0 + x))
+            || to_bits_f64(det_exp(x)) != to_bits_f64(exp_f64(x))
+        {
+            return false;
+        }
+    }
+    let one = match score_bits(1.0, 0.0, 2.0) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let inf = from_bits_f64(0x7ff0000000000000);
+    let nan = from_bits_f64(0x7ff8000000000001);
+    one == 0x3fd8b90bfbe8e7bc
+        && score_bits(nan, 0.0, 1.0).is_none()
+        && score_bits(inf, 0.0, 1.0).is_none()
+        && score_bits(1.0, -0.01, 1.0).is_none()
+        && score_bits(1.0, inf, 1.0).is_none()
+        && score_bits(1.0, 0.0, nan).is_none()
+        && score_bits(1.0, 0.0, 3.0).is_none()
+        && score_bits(-5.0, 0.0, 2.0) == Option::Some(to_bits_f64(-1.0))
+        && score_bits(1.0, 4000.0, 2.0) == score_bits(1.0, 1.0e8, 2.0)
+}
+
+fn train() -> bool {
+    let mut t = match controller(42, 2.0) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    for i in 0..35 {
+        let mut o = Offer { domain: 42, epoch: i +% 1, eligible: 3, baseline: 0, ranked: 1 };
+        let g = match grant(in t, o, 1) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        let expected = if (i & 15) == 0 { BASELINE } else { RANKED };
+        if g.mode != expected || grant(in t, o, 0).is_some() {
+            return false;
+        }
+        let d = match schedule(g, o) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        let hits = if d.index == 0 { 0.0 } else { 8.0 };
+        let mut rejected = d;
+        rejected.fallback = true;
+        if feedback(inout t, g, rejected, 32.0, 0.0)
+            || feedback(inout t, g, d, 32.0, -1.0)
+            || !feedback(inout t, g, d, hits, 32.0)
+            || feedback(inout t, g, d, hits, 32.0)
+            || grant(in t, o, 1).is_some()
+        {
+            return false;
+        }
+        o.domain = 43;
+        o.epoch = i +% 2;
+        if grant(in t, o, 1).is_some() {
+            return false;
+        }
+    }
+    mode(in t) == RANKED
+}
+
+pub fn main() -> u64 {
+    if !agreement() {
+        return 1;
+    }
+    if !train() {
+        return 2;
+    }
+    42
+}

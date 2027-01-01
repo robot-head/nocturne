@@ -1,0 +1,3 @@
+fn score(gain: f64, scale: f64) -> f64 eff [ConstDenorm, DetFloat] {
+    gain * scale
+}

@@ -1,0 +1,111 @@
+use @nocturne/grafts::policy::{BASELINE, Decision, Graft, Offer, RANKED};
+use self::math::{det_exp, det_log};
+
+// Utility is measured per observation window. Invalid inputs never enter
+// the feedback loop and the latency penalty saturates at four milliseconds.
+fn allowed(weight: f64) -> bool eff [DetFloat] {
+    weight == 0.5
+        || weight == 1.0
+        || weight == 2.0
+        || weight == 4.0
+        || weight == 8.0
+        || weight == 16.0
+}
+
+fn finite(x: f64) -> bool eff [DetFloat] {
+    (to_bits_f64(x) & 0x7ff0000000000000) != 0x7ff0000000000000
+}
+
+pub fn score_bits(hits: f64, tail_us: f64, weight: f64) -> Option[u64] eff [DetFloat] {
+    if !finite(hits) || !finite(tail_us) || !allowed(weight) || tail_us < 0.0 {
+        return Option::None;
+    }
+    let gain = det_log(1.0 + (if hits < 0.0 { 0.0 } else { hits }));
+    let penalty = det_exp(
+        if tail_us >= 4000.0 {
+            4.0
+        } else {
+            tail_us * 0.001
+        }
+    );
+    // Power-of-two scaling is exact for this gain range. The only
+    // rounding in the final expression is the subtraction, as with fma.
+    Option::Some(to_bits_f64(gain * weight - penalty))
+}
+
+pub struct Tuner {
+    owner: u64,
+    weight: f64,
+    last_epoch: u64,
+    windows: u64,
+    baseline: f64,
+    ranked: f64,
+}
+
+pub fn controller(owner: u64, weight: f64) -> Option[Tuner] eff [DetFloat] {
+    if owner == 0 || !allowed(weight) {
+        return Option::None;
+    }
+    Option::Some(Tuner { owner, weight, last_epoch: 0, windows: 0, baseline: 0.0, ranked: 0.0 })
+}
+
+pub fn mode(in t: Tuner) -> u8 eff [DetFloat] {
+    if t.windows == 0 {
+        return BASELINE;
+    }
+    if t.windows == 1 {
+        return RANKED;
+    }
+    // Deterministic exploration once per sixteen completed windows.
+    let explore = (t.windows & 15) == 0;
+    if (t.ranked > t.baseline) != explore {
+        RANKED
+    } else {
+        BASELINE
+    }
+}
+
+pub fn grant(in t: Tuner, o: Offer, fuel: u64) -> Option[Graft] eff [DetFloat] {
+    if o.domain != t.owner || o.epoch <= t.last_epoch || o.eligible == 0 || fuel == 0 {
+        return Option::None;
+    }
+    Option::Some(Graft { domain: t.owner, epoch: o.epoch, mode: mode(in t), proposed: 0, fuel })
+}
+
+// A fallback was not selected by this controller. Learning from it
+// would attribute the baseline's reward to the wrong policy.
+pub fn feedback(inout t: Tuner, g: Graft, decision: Decision, hits: f64, tail_us: f64) -> bool
+    eff [DetFloat] {
+    if g.domain != t.owner
+        || g.epoch <= t.last_epoch
+        || g.mode != mode(in t)
+        || g.fuel == 0
+        || decision.fallback
+        || decision.error != 0
+    {
+        return false;
+    }
+    let bits = match score_bits(hits, tail_us, t.weight) {
+        Option::Some(score) => score,
+        Option::None => {
+            return false;
+        },
+    };
+    let sample = from_bits_f64(bits);
+    if g.mode == BASELINE {
+        t.baseline = if t.windows == 0 {
+            sample
+        } else {
+            (t.baseline * 3.0 + sample) * 0.25
+        };
+    } else {
+        t.ranked = if t.windows == 1 {
+            sample
+        } else {
+            (t.ranked * 3.0 + sample) * 0.25
+        };
+    }
+    t.last_epoch = g.epoch;
+    t.windows = t.windows +| 1;
+    true
+}
