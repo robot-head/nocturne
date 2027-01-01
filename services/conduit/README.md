@@ -50,3 +50,14 @@ borrows the mapping without a copy. Each table view can reorder row
 indices while the underlying data stays in its original tile layout.
 The [Chorus control lane](../control/) remains callable when all slots
 are occupied. This host harness keeps the roles in one process.
+
+## Keeping a result visible
+
+During `receive()`, `retain_table(frame)` can open an independent
+read-only mapping of the same sealed table. It accepts only the active
+object of that lane. A retained view can outlive the original descriptor
+and the ring. Its owner must exit its context to release it.
+[GlassTerm](../../vesperglass/#table-results) uses this to return the
+slot immediately after rendering the text transcript, then scroll
+and sort the same tiles without replaying the producer. The viewer
+holds the dictionary associated with each individual page.

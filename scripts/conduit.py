@@ -199,7 +199,7 @@ class DataLane:
         self._ring = [None] * capacity
         self._head = 0
         self._tail = 0
-        self._reading = False
+        self._reading = None
         self._closed = False
         self._lock = Lock()
         self._core = data_engine()
@@ -259,18 +259,30 @@ class DataLane:
             slot = self._head % len(self._ring)
             desc, handle = self._ring[slot]
             page = mmap.mmap(handle, desc.size, access=mmap.ACCESS_READ) if desc.size else b""
-            self._reading = True
+            self._reading = Frame(self._head+1, desc, memoryview(page))
         try:
-            with memoryview(page) as view:
-                yield Frame(self._head+1, desc, view)
+            with self._reading.data:
+                yield self._reading
         finally:
             with self._lock:
                 self._ring[slot] = None
                 self._head += 1
-                self._reading = False
+                self._reading = None
                 os.close(handle)
             if desc.size:
                 page.close()
+
+    @contextmanager
+    def retain_table(self, frame):
+        """Map the current sealed table independently without copying its payload."""
+        with self._lock:
+            if self._reading is None or frame is not self._reading or frame.descriptor.kind != TABLE:
+                raise ValueError("expected this lane's active table")
+            desc, handle = self._ring[self._head % len(self._ring)]
+            page = mmap.mmap(handle, desc.size, access=mmap.ACCESS_READ)
+        # This mapping owns the file reference after the FIFO slot is reused.
+        with page, memoryview(page) as view:
+            yield Frame(frame.sequence, desc, view)
 
     def close(self):
         with self._lock:

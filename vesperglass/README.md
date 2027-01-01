@@ -21,6 +21,27 @@ The terminal uses the same checked Vesh plan and Conduit lanes as the command
 line. Startup runs `prism sysinfo`. Values reflect this session, including the
 host account and wallet. A plain launch grants no directory.
 
+## Table results
+
+A command ending in a nonempty Prism table opens a grid. The text
+transcript stays available. For example, mount the project below and
+enter `prism lsd` or `vscan fn < evening.ves` in Conduit.
+
+Use the arrow keys, wheel, Page Up, Page Down, Home or End to move.
+Click a cell or navigate to it to select its text for X-Ray. Enter or
+a click on a column header cycles through ascending order, descending
+order and the original stream order. Press Esc to return to the prompt
+and Ctrl+G to reopen the table. Typing starts a new line. Submitting
+another command or clearing the transcript releases the old result.
+
+[GlassTerm](../scripts/glass_table.py) keeps the last complete result
+in [sealed Conduit mappings](../services/conduit/). The background
+[Prism sorter](../prism/order/) orders keys and original row numbers.
+Text keys use the dictionary entries from their own page. Equal keys
+retain source order in either direction. The viewer holds up to 64 pages,
+131,072 rows and 8 MiB of tiles and dictionaries. Larger results use
+the ordinary text scrollback. No partial grid is presented.
+
 ## Working with files
 
 Folio starts with an editable copy of [evening.ves](../examples/evening/src/lib.ves).
@@ -51,6 +72,8 @@ A large read-only SumTree can be streamed independently of that log.
 | Ctrl+Q | Quit. A modified document requires a second request |
 | Tab in Conduit | Complete from the active schema and wallet |
 | Ctrl+C in Conduit | Interrupt the foreground job |
+| Ctrl+G in Conduit | Toggle the last table and its transcript |
+| Enter on a table | Cycle the sort order for the current column |
 | Ctrl+L in Lumen | Select the location. Enter opens an address and Escape stops navigation |
 | Alt+Left or Alt+Right in Lumen | Go back or forward |
 | Ctrl+R or Ctrl+H in Lumen | Reload or open the local field guide |

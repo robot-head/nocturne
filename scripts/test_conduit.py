@@ -1,4 +1,5 @@
 """Data pressure, viewport protocol, shared pages and structured GlassTerm readers."""
+from dataclasses import replace
 import fcntl
 import os
 import struct
@@ -106,6 +107,29 @@ class ConduitTest(unittest.TestCase):
                 with self.assertRaises(IndexError):
                     grid.get(51, 0)
                 self.assertEqual(frame.data, page)
+
+    def test_retain_only_live_tables(self):
+        with c.DataLane(1) as lane, c.DataLane(1) as other:
+            lane.post(c.TABLE, c.tiled((1,), [(12,)]), 1, schema=17)
+            with lane.receive() as source:
+                with self.assertRaises(ValueError), other.retain_table(source):
+                    pass
+                with self.assertRaises(ValueError), lane.retain_table(replace(source)):
+                    pass
+                kept = self.enterContext(lane.retain_table(source))
+                self.assertTrue(kept.data.readonly)
+                self.assertEqual(kept.data, source.data)
+                self.assertIsNot(kept.data.obj, source.data.obj)
+            with self.assertRaises(ValueError):
+                bytes(source.data)
+            lane.post(c.TEXT, b"text")
+            with lane.receive() as text:
+                for invalid in (text, source, kept):
+                    with self.assertRaises(ValueError), lane.retain_table(invalid):
+                        pass
+            with self.assertRaises(ValueError), lane.retain_table(source):
+                pass
+        self.assertEqual(c.Table(kept, (1,)).get(0, 0), 12)
 
     def test_structured(self):
         with c.DataLane() as lane:

@@ -1,6 +1,7 @@
 """Keyboard, selection and Vello surface for the Conduit client."""
 from glass_art import TEAL, MOON, icon
 from glass_chrome import FAINT, MUTED, RED, TEXT, VIOLET, cell, label, mono
+from glass_grid import Grid
 from glass_terminal import Console
 from rv64 import ROOT
 
@@ -20,6 +21,19 @@ class ConsoleApp:
         self.displayed = -1
         self.stamp = self.state = None
         self.counter = 0
+        self.grid = None
+
+    def _sync_table(self):
+        current = self.console.table
+        if current is not (self.grid.table if self.grid else None):
+            self.grid = Grid(current, self.console.worker) if current else None
+            self.chosen = self.drag = self.state = None
+            self.page = ()
+
+    def _transcript(self):
+        if self.grid and self.grid.visible:
+            self.grid.show(False)
+        self.drag = self.chosen = None
 
     def start(self):
         self.console.insert("prism sysinfo")
@@ -29,7 +43,8 @@ class ConsoleApp:
 
     def version(self):
         t = self.console
-        value = (t.tape.revision, t.serial, self.chosen)
+        self._sync_table()
+        value = (t.tape.revision, t.serial, self.chosen, self.grid.version if self.grid else 0)
         if value != self.stamp:
             self.counter += 1
             self.stamp = value
@@ -39,12 +54,16 @@ class ConsoleApp:
         result = self.console.poll()
         if result is not None:
             self.chosen = self.drag = None
-        return result is not None or self.console.tape.revision != self.displayed
+        self._sync_table()
+        changed = self.grid is not None and self.grid.poll()
+        return changed or result is not None or self.console.tape.revision != self.displayed
 
     def badge(self):
         return self.console.runtime.wallet.badge()
 
     def has_selection(self):
+        if self.grid and self.grid.visible:
+            return bool(self.grid.selection())
         if self.chosen is None:
             return False
         tick, a, b = self.chosen
@@ -53,6 +72,8 @@ class ConsoleApp:
     def selection(self, at):
         if self.version() != at or not self.has_selection():
             return ""
+        if self.grid and self.grid.visible:
+            return self.grid.selection()
         tick, lines = self.console.tape.snapshot()
         revision, a, b = self.chosen
         if revision != tick:
@@ -66,15 +87,33 @@ class ConsoleApp:
         return self.insert(document.text)
 
     def insert(self, text):
-        self.chosen = None
-        return self.console.insert(text)
+        if not self.console.insert(text):
+            return False
+        self._transcript()
+        return True
 
     def scroll(self, amount):
+        if self.grid and self.grid.visible:
+            self.grid.scroll(amount)
+            return
         self.console.scroll = max(0, min(self.console.scroll-amount, 2048))
 
     def key(self, key, ctrl, shift):
         term = self.console
+        self._sync_table()
+        if ctrl and key == "g" and self.grid:
+            self.chosen = self.drag = self.state = None
+            self.grid.show(not self.grid.visible)
+            return True
+        if self.grid and self.grid.visible and not ctrl:
+            if self.grid.key(key):
+                return True
+            if key not in ("delete", "backspace", "tab"):
+                return False
+            self._transcript()
         if ctrl:
+            if key in ("c", "l", "u", "a", "e"):
+                self._transcript()
             if key == "c":
                 term.interrupt()
             elif key == "l":
@@ -95,6 +134,9 @@ class ConsoleApp:
         return term.key(key)
 
     def pointer(self, phase, x, y, *, ctrl=False, shift=False):
+        if self.grid and self.grid.visible:
+            self.grid.pointer(phase, x, y)
+            return
         if not self.state or not self.page:
             return
         left, top, advance, step, last, prompt_x, first = self.state
@@ -174,6 +216,11 @@ class ConsoleApp:
         bottom = box.y+box.h-47
         cols, rows = int((box.w-36)//advance), (bottom-top-6)//step
         t.resize(cols, rows)
+        self._sync_table()
+        if self.grid and self.grid.visible:
+            self.displayed = t.tape.revision
+            self.grid.paint(scene, box, active)
+            return
         self._rows(cols, rows)
         scene.rect(box.x, box.y, box.w, box.h, "0c1520")
         for n, item in enumerate(self.page):
@@ -191,6 +238,8 @@ class ConsoleApp:
         start = max(0, t.cursor-count+1)
         value = "Running…" if t.busy else t.line[start:start+count]
         mono(scene, x, bottom+29, value, FAINT if t.busy else MOON, size)
+        if self.grid and not t.line and box.w >= 350:
+            label(scene, box.x+box.w-103, bottom+29, "Ctrl+G   Table", MUTED, 12)
         if active and not t.busy and clock:
             scene.rect(x+(t.cursor-start)*advance, bottom+15, 2, 18, TEAL)
         self.state = left, top, advance, step, bottom, x, start

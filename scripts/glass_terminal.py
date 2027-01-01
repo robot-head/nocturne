@@ -7,10 +7,10 @@ from threading import Event, Lock
 from unicodedata import category
 
 from conduit import DataLane, Operation, Session, viewport
+from glass_table import GlassTerminal
 from identity import login
 from prism_schema import CliDiag
 from prism_services import Services
-from prism_stream import Terminal
 from vesh_complete import Sample, candidates, lex
 from vesh_history import History
 from vesh_runtime import Runtime
@@ -102,13 +102,16 @@ class Console:
         self.serial = 1
         self.cancel = Event()
         self.future = None
+        self.table = None
         self.selection = None
         self._stack = ExitStack()
         with ExitStack() as stack:
             self.session = Session()
             stack.callback(self._close_session)
             lane = stack.enter_context(DataLane())
-            self.terminal = Terminal(lane, Sink(self.tape, "output"), Sink(self.tape, "error"))
+            self.terminal = GlassTerminal(lane, Sink(self.tape, "output"), Sink(self.tape, "error"))
+            stack.callback(self.terminal.clear)
+            stack.callback(self.clear_table)
             self.terminal.capture = Sample.capture
             services = DesktopServices(stack, args, connections)
             self.runtime = stack.enter_context(Runtime(wallet, self.terminal, services=services, history=History()))
@@ -116,6 +119,12 @@ class Console:
             if greet:
                 self.terminal.text(login(wallet))
             self._stack = stack.pop_all()
+
+    def clear_table(self):
+        if self.table is not None:
+            self.table.close()
+            self.table = None
+            self.serial += 1
 
     def _close_session(self):
         self.session.request(Operation.CLOSE)
@@ -159,6 +168,7 @@ class Console:
         elif key == "delete":
             self.replace(n, min(n+1, len(self.line)), "")
         elif key == "clear":
+            self.clear_table()
             self.tape.clear()
             self.scroll = 0
         elif key == "erase":
@@ -202,6 +212,7 @@ class Console:
             echo = line if len(line.encode()) <= 2048 and not any(k == Kind.SECRET for k, *_ in lex(line.encode())) else "…"
         except ValueError:
             echo = "…"
+        self.clear_table()
         self.tape.put(echo+"\n", "prompt")
         self.cancel = Event()
         self.future = self.worker.submit(self._run, line)
@@ -210,7 +221,15 @@ class Console:
         if not self.busy or not (wait or self.future.done()):
             return None
         task, self.future = self.future, None
-        return task.result()
+        try:
+            status = task.result()
+            if status == 0 and not self.cancel.is_set():
+                self.table = self.terminal.take()
+                if self.table is not None:
+                    self.serial += 1
+            return status
+        finally:
+            self.terminal.clear()
 
     def interrupt(self):
         cols, rows = self.session.dimensions

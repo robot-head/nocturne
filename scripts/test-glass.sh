@@ -58,6 +58,7 @@ check_package vesperglass/planes
 python3 scripts/test_glass_planes.py
 python3 scripts/test_glass_manager.py
 python3 scripts/test_glass_terminal.py
+python3 scripts/test_glass_grid.py
 check_hole_package examples/evening
 execute_package examples/evening
 python3 scripts/test_glass_clients.py

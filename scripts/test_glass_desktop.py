@@ -60,6 +60,28 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(d.desk.front)
         d.scene(now=NOW).finish()
 
+    def test_table_transfer(self):
+        d = self.d
+        d.console.runtime._input = lambda: b"red red red"
+        d.text("vscan red")
+        d.key("return")
+        self.assertEqual(d.console.poll(wait=True), 0)
+        d.tick()
+        d.scene(now=NOW).finish()
+        d.key("down")
+        d.key("c", ctrl=True, shift=True)
+        self.assertFalse(d.desk.seat.offer)
+        d.key("f12")
+        d.key("c", ctrl=True, shift=True)
+        self.assertTrue(d.desk.seat.offer)
+        d.key("tab", alt=True)
+        editor = d.apps[FOLIO].editor
+        editor.select(0)
+        old = editor.tree.text()
+        d.key("v", ctrl=True, shift=True)
+        self.assertEqual(editor.tree.text(), "4"+old)
+        self.assertFalse(d.desk.seat.offer)
+
     def test_transfer(self):
         d = self.d
         d.scene(now=NOW)

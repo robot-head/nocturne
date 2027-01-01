@@ -187,9 +187,12 @@ class Terminal:
                 # be used by a future frame with the same schema.
                 conduit.Table(frame, stream.layout.ids)
                 lease = replace(batch, data=frame.data)
-                render = line if self.tty and not self.machine else encode
-                for row in lease.rows():
-                    self.output.write(render(row))
-                self.output.flush()
+                self._render(frame, lease)
                 if self.capture is not None:
                     self.sample = self.capture(lease)
+
+    def _render(self, frame, lease):
+        render = line if self.tty and not self.machine else encode
+        for row in lease.rows():
+            self.output.write(render(row))
+        self.output.flush()
