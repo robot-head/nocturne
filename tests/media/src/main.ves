@@ -1,0 +1,32 @@
+use @nocturne/lumen-media::frame;
+
+pub fn main() -> u64 {
+    let mut buf = [0u8; 25];
+    buf[0] = 78;
+    buf[1] = 68;
+    buf[2] = 70;
+    buf[3] = 49;
+    buf[4] = 2;
+    buf[8] = 1;
+    buf[12] = 1;
+    if frame(in buf[0..24]) != 0x200000001
+        || frame(in buf[0..23]) != 0
+        || frame(in buf[0..25]) != 0
+    {
+        return 1;
+    }
+    for i in 0..16 {
+        let old = buf[i];
+        buf[i] = old ^ 1;
+        if frame(in buf[0..24]) != 0 {
+            return 2;
+        }
+        buf[i] = old;
+    }
+    buf[4] = 1;
+    buf[19] = 255;
+    if frame(in buf[0..20]) != 0x100000001 {
+        return 3;
+    }
+    42
+}

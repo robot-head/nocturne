@@ -1,0 +1,30 @@
+// NDF1. Never interpret a pointer, GPU handle, pitch or allocation request
+// from a decoder. The only payload is tightly packed, straight-alpha RGBA8.
+pub wire struct DecodedImageFrameWire {
+    const magic: u32be = 0x4e444631,
+    width_px: u32le,
+    height_px: u32le,
+    const pixel_format: u16le = 1,
+    const flags: u16le = 0,
+}
+
+pub fn frame(in packet: Slice[u8]) -> u64 {
+    if packet.len() < 20 || packet.len() > 4194320 {
+        return 0;
+    }
+    let info = match packet.view_wire_checked[DecodedImageFrameWire]() {
+        Result::Ok(value) => value,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let width = info.width_px as% u64;
+    let height = info.height_px as% u64;
+    if width == 0 || height == 0 || width > 2048 || height > 2048 {
+        return 0;
+    }
+    if packet.len() != 16 +% width *% height *% 4 {
+        return 0;
+    }
+    (width <<% 32) | height
+}

@@ -56,3 +56,5 @@ check_package lumen/integer
 replay_package tests/integer
 check_package lumen/image
 replay_package tests/guest-image
+check_package lumen/media
+replay_package tests/media
