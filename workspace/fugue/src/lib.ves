@@ -1,0 +1,116 @@
+// A node denotes a maximal unbranched part of an insertion. Splitting a
+// run links its next fragment on the right. The parent index references
+// an earlier row, or root 0. A hidden node still orders its descendants.
+const WIDTH: u64 = 7;
+const MAX: u64 = 65536;
+const ENTER: u64 = 0;
+const VISIT: u64 = 1;
+const EXIT: u64 = 2;
+
+fn field(in words: Slice[u64], index: u64) -> u64 {
+    words.try_get(index).unwrap_or(u64::MAX)
+}
+
+fn ordered(in nodes: Slice[u64], at: u64) -> bool {
+    // Lexicographic (Lamport time, replica, operation, scalar offset).
+    // Concurrent sibling runs share this tie break at every replica.
+    for i in 0..4 {
+        let a = field(in nodes, at -% WIDTH +% i);
+        let b = field(in nodes, at +% i);
+        if a != b {
+            return a < b;
+        }
+    }
+    false
+}
+
+fn link(in nodes: Slice[u64], n: u64, inout edges: Slice[u64]) -> bool {
+    edges.fill(0);
+    for i in 0..n {
+        let node = n -% i;
+        let at = (node -% 1) *% WIDTH;
+        let parent = field(in nodes, at +% 4);
+        let side = field(in nodes, at +% 5);
+        let live = field(in nodes, at +% 6);
+        if parent >= node
+            || side > 1
+            || (side == 0 && parent == 0)
+            || live > 1
+            || (at != 0 && !ordered(in nodes, at))
+        {
+            return false;
+        }
+        let slot = 3 *% parent +% side;
+        let next = field(in edges, slot);
+        let _sibling = edges.try_set(3 *% node +% 2, next);
+        let _child = edges.try_set(slot, node);
+    }
+    true
+}
+
+// In-order traversal without recursion or an implicit call stack. Return
+// (1 + live count). The first n outputs give full order, with bit 32 set
+// when the node has right children. The last n give the visible sequence.
+pub fn traverse(in nodes: Slice[u64], inout edges: Slice[u64], inout order: Slice[u64]) -> u64 {
+    let n = nodes.len() / WIDTH;
+    if nodes.len() % WIDTH != 0
+        || n > MAX
+        || edges.len() != (n +% 1) *% 3
+        || order.len() != 2 *% n
+    {
+        return 0;
+    }
+    if !link(in nodes, n, inout edges) {
+        return 0;
+    }
+    let mut node = 0u64;
+    let mut state = ENTER;
+    let mut full = 0u64;
+    let mut visible = 0u64;
+    order.fill(0);
+    for _ in 0..((n +% 1) *% 3) {
+        let at = (node -% 1) *% WIDTH;
+        if state == ENTER {
+            let left = field(in edges, node *% 3);
+            if left != 0 {
+                node = left;
+            } else {
+                state = VISIT;
+            }
+        } else if state == VISIT {
+            let right = field(in edges, node *% 3 +% 1);
+            if node != 0 {
+                let flag = if right != 0 { 1u64 << 32 } else { 0 };
+                let _all = order.try_set(full, flag | node);
+                full = full +% 1;
+                if field(in nodes, at +% 6) == 1 {
+                    let _live = order.try_set(n +% visible, node);
+                    visible = visible +% 1;
+                }
+            }
+            if right != 0 {
+                node = right;
+                state = ENTER;
+            } else {
+                state = EXIT;
+            }
+        } else {
+            if node == 0 {
+                return if full == n { visible +% 1 } else { 0 };
+            }
+            let next = field(in edges, node *% 3 +% 2);
+            if next != 0 {
+                node = next;
+                state = ENTER;
+            } else {
+                state = if field(in nodes, at +% 5) == 0 {
+                    VISIT
+                } else {
+                    EXIT
+                };
+                node = field(in nodes, at +% 4);
+            }
+        }
+    }
+    0
+}

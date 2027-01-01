@@ -33,3 +33,4 @@ sh scripts/test-ports.sh
 sh scripts/test-astral.sh
 sh scripts/test-proofs.sh
 sh scripts/test-glass.sh
+sh scripts/test-documents.sh
