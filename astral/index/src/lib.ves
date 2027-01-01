@@ -1,0 +1,151 @@
+// A flat, sorted projection of a Castore DAG. Scan exactly the index
+// section before taking even one page fault on the body.
+wire struct CastoreMerkleWire {
+    const magic: u32le = 0x3141434e,
+    const revision: u8 = 1,
+    const page_shift: u8 = 12,
+    const reserved: u16le = 0,
+    entries: u32le,
+    leaves: u32le,
+    expanded: u64le,
+    index_bytes: u64le,
+    root: ByteArray[32],
+}
+
+const PAGE: u64 = 4096;
+const MAX_INDEX: u64 = 134217728;
+const MAX_EXPANDED: u64 = 4294967296;
+
+fn byte(in src: Slice[u8], at: u64) -> u8 eff [] {
+    src.try_get(at).unwrap_or(0)
+}
+
+fn segment(in src: Slice[u8], lo: u64, hi: u64) -> bool eff [] {
+    let n = hi -% lo;
+    if n == 0 || n > 255 {
+        return false;
+    }
+    if byte(in src, lo) != 46 {
+        return true;
+    }
+    n != 1 && (n != 2 || byte(in src, lo +% 1) != 46)
+}
+
+fn relative(in src: Slice[u8], lo: u64, hi: u64) -> bool eff [] {
+    if lo >= hi || hi > src.len() || hi -% lo > 4095 {
+        return false;
+    }
+    let mut start = lo;
+    let mut separators = 0u64;
+    for i in lo..hi {
+        let b = byte(in src, i);
+        // Ban drive letters, alternate separators, NULs and control bytes.
+        if b < 32 || b == 127 || b == 58 || b == 92 {
+            return false;
+        }
+        if b == 47 {
+            if !segment(in src, start, i) {
+                return false;
+            }
+            start = i +% 1;
+            separators = separators +% 1;
+        }
+    }
+    separators < 64 && segment(in src, start, hi)
+}
+
+pub fn name(in path: Slice[u8]) -> u64 eff [] {
+    if relative(in path, 0, path.len()) {
+        1
+    } else {
+        0
+    }
+}
+
+fn ascending(in src: Slice[u8], a: u64, an: u64, b: u64, bn: u64) -> bool eff [] {
+    let size = if an < bn { an } else { bn };
+    for i in 0..size {
+        let first = byte(in src, a +% i);
+        let second = byte(in src, b +% i);
+        if first != second {
+            return first < second;
+        }
+    }
+    an < bn
+}
+
+// The return value is the exact byte offset of the first page record.
+// A caller may supply an index with no body, or a whole mapped archive.
+pub fn inspect(in src: Slice[u8]) -> u64 eff [] {
+    let h = match src.view_wire_checked[CastoreMerkleWire]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    if h.index_bytes > MAX_INDEX
+        || h.expanded > MAX_EXPANDED
+        || h.entries > 65535
+        || h.leaves > 1048576
+    {
+        return 0;
+    }
+    let end = 64u64 +% h.index_bytes;
+    if end > src.len() {
+        return 0;
+    }
+    let mut pos = 64u64;
+    let mut last = 0u64;
+    let mut length = 0u64;
+    let mut total = 0u64;
+    let mut count = 0u64;
+    for _i in 0..widen_u64(h.entries) {
+        if pos +% 16 > end {
+            return 0;
+        }
+        let n = widen_u64(src.try_read_u16_le(pos).unwrap_or(0));
+        let mode = src.try_read_u16_le(pos +% 2).unwrap_or(0);
+        let blocks = widen_u64(src.try_read_u32_le(pos +% 4).unwrap_or(0));
+        let size = src.try_read_u64_le(pos +% 8).unwrap_or(0);
+        let path = pos +% 16;
+        pos = path +% n +% blocks *% 32;
+        if pos > end
+            || size > MAX_EXPANDED
+            || mode > 15
+            || (mode & 7) == 0
+            || ((mode & 8) != 0 && size != 0)
+            || blocks != ((size +% (PAGE -% 1)) >>% 12)
+            || !relative(in src, path, path +% n)
+            || !ascending(in src, last, length, path, n)
+        {
+            return 0;
+        }
+        total = total +% size;
+        count = count +% blocks;
+        last = path;
+        length = n;
+    }
+    if pos != end
+        || total != h.expanded
+        || count < widen_u64(h.leaves)
+        || (count == 0) != (h.leaves == 0)
+    {
+        return 0;
+    }
+    end
+}
+
+// A zero compressed length denotes raw bytes. Compress only for a
+// strict saving. One physical record can never expand beyond one page.
+pub fn record(in src: Slice[u8], at: u64, expected: u64) -> u64 eff [] {
+    if expected == 0 || expected > PAGE || at > src.len() || src.len() -% at < 4 {
+        return 0;
+    }
+    let size = widen_u64(src.try_read_u16_le(at).unwrap_or(0));
+    let compressed = widen_u64(src.try_read_u16_le(at +% 2).unwrap_or(0));
+    let bytes = if compressed == 0 { size } else { compressed };
+    if size != expected || compressed >= size || bytes > src.len() -% at -% 4 {
+        return 0;
+    }
+    4 +% bytes
+}

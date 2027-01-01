@@ -1,0 +1,57 @@
+use @nocturne/castore-index::{inspect, name, record};
+
+fn main() -> i64 {
+    let mut src = [0u8; 120];
+    src[0] = 78;
+    src[1] = 67;
+    src[2] = 65;
+    src[3] = 49;
+    src[4] = 1;
+    src[5] = 12;
+    if inspect(in src[0..64]) != 64 || inspect(in src[0..63]) != 0 {
+        return 1;
+    }
+    src[8] = 1;
+    src[12] = 1;
+    src[16] = 1;
+    src[24] = 51;
+    src[64] = 3;
+    src[66] = 3;
+    src[68] = 1;
+    src[72] = 1;
+    src[80] = 97;
+    src[81] = 98;
+    src[82] = 99;
+    src[115] = 1;
+    src[119] = 15;
+    if inspect(in src[0..120]) != 115
+        || inspect(in src[0..115]) != 115
+        || inspect(in src[0..114]) != 0
+        || record(in src[0..120], 115, 1) != 5
+        || record(in src[0..119], 115, 1) != 0
+        || record(in src[0..120], u64::MAX, 1) != 0
+        || record(in src[0..120], 115, 2) != 0
+        || name(in src[80..83]) != 1
+    {
+        return 2;
+    }
+    src[81] = 47;
+    if inspect(in src[0..115]) != 115 || name(in src[81..83]) != 0 {
+        return 3;
+    }
+    src[80] = 46;
+    if inspect(in src[0..115]) != 0 {
+        return 4;
+    }
+    src[81] = 46;
+    src[82] = 47;
+    if inspect(in src[0..115]) != 0 || name(in src[80..82]) != 0 {
+        return 5;
+    }
+    src[82] = 99;
+    src[68] = 2;
+    if inspect(in src[0..115]) != 0 {
+        return 6;
+    }
+    42
+}
