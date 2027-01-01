@@ -45,3 +45,20 @@ theorem proves successful instantiation under the stated allocations.
 The host must separately check actual allocations before entering a
 guest. The proof assumes a faithful parser and image binding. It covers
 the boundary model and leaves instruction selection to the compiler.
+
+## Compiler release check
+
+`sh scripts/test-codegen.sh` rebuilds 15 Lean modules from the Vesper
+revision in [tools/vesper.rev](../tools/vesper.rev). Its three independent
+root lists cover instruction selection, RV64 simulation for ordinary and
+compacted rows, and checked, caught, uncaught and aborting image edges.
+The test runs Vesper's Lean auditor directly to allow large dependency
+graphs more than the CLI's five minutes. It checks the same axiom policy,
+module paths, immutable build inventory and named roots. The external
+Logos kernel then checks the exported closure for each list. The final
+JSON line binds the source, artifact and checker identities to the results.
+
+This is an upstream model audit at test time. It does not establish
+compiler-wide correctness or prove the lowering of an individual binary.
+The native guest path checks per-build certificates separately. The
+Cranelift compatibility path relies on Wasmtime for instruction selection.
