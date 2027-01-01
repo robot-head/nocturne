@@ -39,3 +39,20 @@ UTF-8 boundaries and the full token partition. Each call has a 1 MiB
 source limit and a 4 MiB result limit. Refusals become marked document
 roots. All coordinates are UTF-8 bytes. Folio translates them to Unicode
 scalar or UTF-16 positions using its rope summaries.
+
+## Revision and dependency queries
+
+[Revisions](../scripts/atelier_revisions.py) holds ordered declarations
+over immutable Folio roots. A contained edit reparses one complete function.
+A split, an edit to a header, a new recovery site or an uncertain boundary
+triggers whole-module recovery. Locations are relative to each declaration,
+so a changed length can move the following intervals without rebuilding
+their contents. Prefix and suffix arrays still take linear time to splice.
+
+Queries are demanded by declaration. A direct caller can reuse a result
+across private body edits. A change to a public signature or its effect
+grades invalidates it. The [quotient](../contracts/atelier.ves) hides the
+private edit counter. Full token sequences, including public type layouts,
+generic bodies and opaque syntax, are compared after hashing. The short
+caller key alone is insufficient. The cache serves editor queries over
+declared interfaces. Compilers and proof verifiers perform their own checks.
