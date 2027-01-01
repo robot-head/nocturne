@@ -331,6 +331,32 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/block-bus-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/block-transport": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/transport"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/block-transport",
           "version": "0.1.0",
           "edition": "2026",
@@ -1260,7 +1286,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.8a57ff10f01504acd9e7025a5e23c81cb956e796be6d90a01fa6099d12c83781",
+          "version": "0.1.0+blake3.7781717e29776220b478a100d1ed63114b8073bf72b2858bebca781e7d7a7714",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1329,6 +1355,12 @@
               "Alloc",
               "Fail"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/block-bus-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },

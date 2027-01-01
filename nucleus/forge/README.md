@@ -1,7 +1,7 @@
 # Forge boot tables
 
 The supervisor and boot images link the checked-in [dispatcher](../src/dispatch.ves)
-and [VirtIO register offsets](../rv64/src/mmio.ves). The build-time macro
+and [VirtIO register offsets](../../drivers/transport/src/mmio.ves). The build-time macro
 runs outside the Nucleus. It has no WASI imports, host file handles or
 access to guest memory.
 

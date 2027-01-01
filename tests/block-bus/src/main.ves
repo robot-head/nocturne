@@ -1,0 +1,224 @@
+// A synchronous board model. The response to each action is delivered
+// separately, including reset and publication of queue entries.
+use @nocturne/block-transport::Command;
+use @nocturne/block-transport::device::{Action, advance, begin};
+use @nocturne/block-transport::mmio::{
+    CAPACITY_HIGH,
+    CAPACITY_LOW,
+    CONFIG_GENERATION,
+    DEVICE_FEATURES,
+    DEVICE_FEATURES_SEL,
+    DEVICE_ID,
+    DEVICE_STATUS,
+    INTERRUPT_STATUS,
+    MAGIC,
+    QUEUE_NOTIFY,
+    QUEUE_NUM_MAX,
+    QUEUE_READY,
+    VERSION,
+};
+use @nocturne/block-transport::virtio::{AVAIL, HEADER, STATUS, USED};
+
+fn attempt(grant: u64, read: bool, info: bool, index: u64, fault: u64) -> u64 {
+    let cmd = Command { cid: 1, iova: 0x11000, bytes: 4096, write: !read };
+    let req = if info {
+        Option::None
+    } else {
+        Option::Some(cmd)
+    };
+    let base = if fault == 15 { 0x11000u64 } else { 0x12000u64 };
+    let mut bus = begin(grant, 0x11000, base, req, index);
+    let mut reply = 0u64;
+    let mut resets = 0u64;
+    let mut notifications = 0u64;
+    let mut high = false;
+    let mut status = 0u64;
+    let mut clock = 0u64;
+    let mut generation = 11u64;
+    let mut armed = false;
+    let mut pending = false;
+    for _tick in 0..112 {
+        reply = match advance(inout bus, reply) {
+            Action::Reset => {
+                resets = resets +% 1;
+                0
+            },
+            Action::Read(offset) => {
+                if offset == MAGIC {
+                    0x74726976
+                } else if offset == DEVICE_ID {
+                    if fault == 1 { 3 } else { 2 }
+                } else if offset == VERSION {
+                    2
+                } else if offset == DEVICE_FEATURES {
+                    if high {
+                        if fault == 2 { 0 } else { 1 }
+                    } else if fault == 3 {
+                        0
+                    } else if fault == 4 {
+                        544
+                    } else {
+                        512
+                    }
+                } else if offset == DEVICE_STATUS {
+                    status
+                } else if offset == CONFIG_GENERATION {
+                    if fault == 5 {
+                        generation = generation +% 1;
+                    }
+                    generation
+                } else if offset == CAPACITY_LOW {
+                    512
+                } else if offset == CAPACITY_HIGH {
+                    if fault == 6 { 1 } else { 0 }
+                } else if offset == QUEUE_NUM_MAX {
+                    if fault == 7 { 15 } else { 16 }
+                } else if offset == QUEUE_READY {
+                    if fault == 8 { 1 } else { 0 }
+                } else if offset == INTERRUPT_STATUS {
+                    1
+                } else {
+                    return 99;
+                }
+            },
+            Action::Write(offset, value) => {
+                if offset == DEVICE_FEATURES_SEL {
+                    high = value == 1;
+                } else if offset == DEVICE_STATUS {
+                    status = value;
+                } else if offset == QUEUE_NOTIFY {
+                    if !pending || !armed || value != 0 || resets != 1 || status != 15 {
+                        return 98;
+                    }
+                    notifications = notifications +% 1;
+                    pending = false;
+                    armed = false;
+                }
+                0
+            },
+            Action::Store(at, value) => {
+                if at == HEADER {
+                    let expected = if notifications == 1 {
+                        4u64
+                    } else if read {
+                        0u64
+                    } else {
+                        1u64
+                    };
+                    if value != expected {
+                        return 97;
+                    }
+                } else if at == HEADER +% 8 {
+                    if value
+                        != (
+                            if notifications == 1 {
+                                0u64
+                            } else {
+                                index <<% 3
+                            }
+                        )
+                    {
+                        return 96;
+                    }
+                } else if at == STATUS {
+                    pending = value == 255;
+                } else if at == AVAIL && value != 0 {
+                    armed = pending && value == ((notifications +% 1) <<% 16);
+                } else if at == 16 {
+                    let expected = if notifications == 1 {
+                        base +% STATUS
+                    } else {
+                        0x11000
+                    };
+                    if value != expected {
+                        return 95;
+                    }
+                }
+                0
+            },
+            Action::Time => {
+                clock = clock +% 10000001;
+                clock
+            },
+            Action::Load(at) => {
+                if at == USED {
+                    if fault == 9 {
+                        0
+                    } else if fault == 10 {
+                        196608
+                    } else if fault == 11 {
+                        (notifications <<% 16) | (1u64 <<% 32)
+                    } else {
+                        notifications <<% 16
+                    }
+                } else if at == STATUS {
+                    if fault == 13 || (fault == 14 && notifications == 2) {
+                        1
+                    } else {
+                        0
+                    }
+                } else if at == USED +% 8 || at == USED +% 16 {
+                    if fault == 12 {
+                        0
+                    } else if read {
+                        4097
+                    } else {
+                        1
+                    }
+                } else {
+                    return 94;
+                }
+            },
+            Action::Complete(code) => {
+                match advance(inout bus, 0) {
+                    Action::Complete(13) => {},
+                    _ => {
+                        return 93;
+                    },
+                }
+                return code | (notifications <<% 32) | (resets <<% 40);
+            },
+        };
+    }
+    92
+}
+
+pub fn main() -> u64 {
+    if attempt(3, true, true, 0, 0) != 0x4f580040 || attempt(4, true, true, 0, 0) != 0x4f588040 {
+        return 1;
+    }
+    if attempt(3, false, false, 0, 0) != 13
+        || attempt(4, false, false, 4096, 0) != 13
+        || attempt(0, true, true, 0, 0) != 13
+        || attempt(4, false, false, 0, 15) != 13
+        || attempt(4, false, false, 0, 1) != 13
+    {
+        return 2;
+    }
+    let fenced = 2u64 <<% 40;
+    let one = 1u64 <<% 32;
+    if attempt(3, true, false, 63, 0) != (fenced | one)
+        || attempt(4, false, false, 63, 0) != (fenced | (one <<% 1))
+        || attempt(4, false, false, 64, 0) != (fenced | 13)
+    {
+        return 3;
+    }
+    for fault in 2u64..15 {
+        let posts = if fault < 9 {
+            0u64
+        } else if fault < 14 {
+            one
+        } else {
+            one <<% 1
+        };
+        let status = if fault == 3 || fault == 4 {
+            13u64
+        } else {
+            5u64
+        };
+        if attempt(4, false, false, 0, fault) != (fenced | posts | status) {
+            return fault +% 10;
+        }
+    }
+    42
+}

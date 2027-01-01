@@ -1,0 +1,397 @@
+// Single-flight, identity-DMA VirtIO block transport. The board chooses the
+// DMA address. A volume grant and a test-sector grant are disjoint.
+use self::Command;
+use self::virtio::{AVAIL, HEADER, STATUS, USED, block_control};
+
+use self::mmio::{
+    CAPACITY_HIGH,
+    CAPACITY_LOW,
+    CONFIG_GENERATION,
+    DEVICE_FEATURES,
+    DEVICE_FEATURES_SEL,
+    DEVICE_ID,
+    DEVICE_STATUS,
+    DRIVER_FEATURES,
+    DRIVER_FEATURES_SEL,
+    INTERRUPT_ACK,
+    INTERRUPT_STATUS,
+    MAGIC,
+    QUEUE_AVAIL_HIGH,
+    QUEUE_AVAIL_LOW,
+    QUEUE_DESC_HIGH,
+    QUEUE_DESC_LOW,
+    QUEUE_NOTIFY,
+    QUEUE_NUM,
+    QUEUE_NUM_MAX,
+    QUEUE_READY,
+    QUEUE_SEL,
+    QUEUE_USED_HIGH,
+    QUEUE_USED_LOW,
+    VERSION,
+};
+const COMMAND_TIMEOUT: u64 = 10000000;
+const IO_ERROR: u64 = 5;
+const DENIED: u64 = 13;
+
+const FEATURE_RO: u64 = 32;
+const FEATURE_FLUSH: u64 = 512;
+
+// Actions take offsets into board-private regions. No register or queue
+// pointer comes from user space. Reset is a blocking fence. If it cannot
+// finish, the adapter must stop the machine without resuming the loan.
+pub copy enum Action {
+    Read(u64),
+    Write(u64, u64),
+    Load(u64),
+    Store(u64, u64),
+    Reset,
+    Time,
+    Complete(u64),
+}
+
+copy enum Phase {
+    Deny,
+    Probe,
+    Magic,
+    Version,
+    Identity,
+    Cleared,
+    Acknowledge,
+    Driver,
+    UpperSelected,
+    Upper,
+    LowerSelected,
+    Lower,
+    FeaturesSelected,
+    Features,
+    VersionSelected,
+    VersionWritten,
+    Accept,
+    Check,
+    Capacity,
+    Low,
+    High,
+    Stable,
+    ClearAvail,
+    ClearUsed,
+    ClearHeads,
+    ClearLengths,
+    Select,
+    Limit,
+    Ready,
+    Size,
+    DescLow,
+    DescHigh,
+    AvailLow,
+    AvailHigh,
+    UsedLow,
+    UsedHigh,
+    Online,
+    DriverOk,
+    Status,
+    HeaderAddress,
+    HeaderControl,
+    BodyAddress,
+    BodyControl,
+    ResultAddress,
+    ResultControl,
+    Opcode,
+    Sector,
+    Pending,
+    Available,
+    Notify,
+    Start,
+    Poll,
+    Retry,
+    Head,
+    Length,
+    Result,
+    Interrupt,
+    AcknowledgeIo,
+    Retired,
+    Closed,
+}
+
+pub struct Cycle {
+    phase: Phase,
+    volume: bool,
+    info: bool,
+    writable: bool,
+    write: bool,
+    flush: bool,
+    address: u64,
+    base: u64,
+    sector: u64,
+    bytes: u64,
+    features: u64,
+    generation: u64,
+    capacity: u64,
+    timer: u64,
+    outcome: u64,
+}
+
+pub fn begin(grant: u64, expected: u64, base: u64, request: Option[Command], index: u64) -> Cycle {
+    let volume = grant == 3 || grant == 4;
+    let writable = grant == 4;
+    let info = request == Option::None;
+    let op = request.unwrap_or(Command { cid: 0, iova: 0, bytes: 0, write: false });
+    let valid = if info {
+        volume
+    } else {
+        expected != 0
+            && op.iova == expected
+            && (expected & 4095) == 0
+            && base != 0
+            && (base & 4095) == 0
+            && base != expected
+            && if volume
+        {
+            op.bytes == 4096 && index < 4096 && (!op.write || writable)
+        } else {
+            grant == 1 && op.bytes == 512 && index == 0
+        }
+    };
+    Cycle {
+        phase: if valid { Phase::Probe } else { Phase::Deny },
+        volume,
+        info,
+        writable,
+        write: op.write,
+        flush: false,
+        address: expected,
+        base,
+        sector: index <<% 3,
+        bytes: op.bytes,
+        features: 0,
+        generation: 0,
+        capacity: 0,
+        timer: 0,
+        outcome: IO_ERROR,
+    }
+}
+
+fn fail(info: bool, status: u64) -> (Phase, Action) {
+    if info {
+        (Phase::Closed, Action::Complete(status))
+    } else {
+        (Phase::Retired, Action::Reset)
+    }
+}
+
+// The last bus reply advances one state. Reads may inspect the grant
+// without modifying the device status. Transfers negotiate VERSION_1
+// and no optional features except RO and, for durable writes, FLUSH.
+pub fn advance(
+    inout c.{
+        capacity,
+        features,
+        flush,
+        generation,
+        outcome,
+        phase,
+        timer,
+        address,
+        base,
+        bytes,
+        info,
+        sector,
+        volume,
+        writable,
+        write
+    }: Cycle,
+    reply: u64,
+) -> Action {
+    let bytes = if c.flush { 0u64 } else { c.bytes };
+    let sync = c.volume && c.write;
+    let (phase, op) = match c.phase {
+        Phase::Deny => (Phase::Closed, Action::Complete(DENIED)),
+        Phase::Probe => (Phase::Magic, Action::Read(MAGIC)),
+        Phase::Magic => if reply == 0x74726976 {
+            (Phase::Version, Action::Read(VERSION))
+        } else {
+            (Phase::Closed, Action::Complete(DENIED))
+        },
+        Phase::Version => if reply == 2 {
+            (Phase::Identity, Action::Read(DEVICE_ID))
+        } else {
+            (Phase::Closed, Action::Complete(DENIED))
+        },
+        Phase::Identity => if reply != 2 {
+            (Phase::Closed, Action::Complete(DENIED))
+        } else if c.info {
+            (Phase::LowerSelected, Action::Write(DEVICE_FEATURES_SEL, 0))
+        } else {
+            (Phase::Cleared, Action::Reset)
+        },
+        Phase::Cleared => (Phase::Acknowledge, Action::Write(DEVICE_STATUS, 1)),
+        Phase::Acknowledge => (Phase::Driver, Action::Write(DEVICE_STATUS, 3)),
+        Phase::Driver => (Phase::UpperSelected, Action::Write(DEVICE_FEATURES_SEL, 1)),
+        Phase::UpperSelected => (Phase::Upper, Action::Read(DEVICE_FEATURES)),
+        Phase::Upper => if (reply & 1) == 1 {
+            (Phase::LowerSelected, Action::Write(DEVICE_FEATURES_SEL, 0))
+        } else {
+            (Phase::Retired, Action::Reset)
+        },
+        Phase::LowerSelected => (Phase::Lower, Action::Read(DEVICE_FEATURES)),
+        Phase::Lower => {
+            c.features = (reply & FEATURE_RO) | (if sync { FEATURE_FLUSH } else { 0u64 });
+            if (c.write && (reply & FEATURE_RO) != 0)
+                || (c.writable && (reply & (FEATURE_RO | FEATURE_FLUSH)) != FEATURE_FLUSH)
+            {
+                c.outcome = DENIED;
+                fail(c.info, DENIED)
+            } else if c.info {
+                (Phase::Capacity, Action::Read(CONFIG_GENERATION))
+            } else {
+                (Phase::FeaturesSelected, Action::Write(DRIVER_FEATURES_SEL, 0))
+            }
+        },
+        Phase::FeaturesSelected => (Phase::Features, Action::Write(DRIVER_FEATURES, c.features)),
+        Phase::Features => (Phase::VersionSelected, Action::Write(DRIVER_FEATURES_SEL, 1)),
+        Phase::VersionSelected => (Phase::VersionWritten, Action::Write(DRIVER_FEATURES, 1)),
+        Phase::VersionWritten => (Phase::Accept, Action::Write(DEVICE_STATUS, 11)),
+        Phase::Accept => (Phase::Check, Action::Read(DEVICE_STATUS)),
+        Phase::Check => if reply == 11 {
+            (Phase::Capacity, Action::Read(CONFIG_GENERATION))
+        } else {
+            (Phase::Retired, Action::Reset)
+        },
+        Phase::Capacity => {
+            c.generation = reply;
+            (Phase::Low, Action::Read(CAPACITY_LOW))
+        },
+        Phase::Low => {
+            c.capacity = reply;
+            (Phase::High, Action::Read(CAPACITY_HIGH))
+        },
+        Phase::High => if reply == 0 {
+            (Phase::Stable, Action::Read(CONFIG_GENERATION))
+        } else {
+            fail(c.info, IO_ERROR)
+        },
+        Phase::Stable => {
+            if reply != c.generation
+                || (c.volume && (c.capacity < 88 || c.capacity > 32768 || (c.capacity & 7) != 0))
+            {
+                fail(c.info, IO_ERROR)
+            } else if !c.info && c.capacity < c.sector +% (bytes >>% 9) {
+                c.outcome = DENIED;
+                (Phase::Retired, Action::Reset)
+            } else if c.info {
+                let access = if c.writable { 0x8000u64 } else { 0u64 };
+                (Phase::Closed, Action::Complete(0x4f580000 | access | (c.capacity >>% 3)))
+            } else {
+                (Phase::ClearAvail, Action::Store(AVAIL, 0))
+            }
+        },
+        Phase::ClearAvail => (Phase::ClearUsed, Action::Store(USED, 0)),
+        Phase::ClearUsed => (Phase::ClearHeads, Action::Store(USED +% 8, 0)),
+        Phase::ClearHeads => (Phase::ClearLengths, Action::Store(USED +% 16, 0)),
+        Phase::ClearLengths => (Phase::Select, Action::Write(QUEUE_SEL, 0)),
+        Phase::Select => (Phase::Limit, Action::Read(QUEUE_NUM_MAX)),
+        Phase::Limit => if reply < 16 {
+            (Phase::Retired, Action::Reset)
+        } else {
+            (Phase::Ready, Action::Read(QUEUE_READY))
+        },
+        Phase::Ready => if reply == 0 {
+            (Phase::Size, Action::Write(QUEUE_NUM, 16))
+        } else {
+            (Phase::Retired, Action::Reset)
+        },
+        Phase::Size => (Phase::DescLow, Action::Write(QUEUE_DESC_LOW, c.base & 0xffffffff)),
+        Phase::DescLow => (Phase::DescHigh, Action::Write(QUEUE_DESC_HIGH, c.base >>% 32)),
+        Phase::DescHigh =>
+            (Phase::AvailLow, Action::Write(QUEUE_AVAIL_LOW, (c.base +% AVAIL) & 0xffffffff)),
+        Phase::AvailLow => (Phase::AvailHigh, Action::Write(QUEUE_AVAIL_HIGH, c.base >>% 32)),
+        Phase::AvailHigh =>
+            (Phase::UsedLow, Action::Write(QUEUE_USED_LOW, (c.base +% USED) & 0xffffffff)),
+        Phase::UsedLow => (Phase::UsedHigh, Action::Write(QUEUE_USED_HIGH, c.base >>% 32)),
+        Phase::UsedHigh => (Phase::Online, Action::Write(QUEUE_READY, 1)),
+        Phase::Online => (Phase::DriverOk, Action::Write(DEVICE_STATUS, 15)),
+        Phase::DriverOk => (Phase::Status, Action::Read(DEVICE_STATUS)),
+        Phase::Status => if reply == 15 {
+            (Phase::HeaderAddress, Action::Store(0, c.base +% HEADER))
+        } else {
+            (Phase::Retired, Action::Reset)
+        },
+        Phase::HeaderAddress =>
+            (Phase::HeaderControl, Action::Store(8, block_control(0, c.write, bytes))),
+        Phase::HeaderControl => {
+            let buf = if c.flush { c.base +% STATUS } else { c.address };
+            (Phase::BodyAddress, Action::Store(16, buf))
+        },
+        Phase::BodyAddress =>
+            (Phase::BodyControl, Action::Store(24, block_control(1, c.write, bytes))),
+        Phase::BodyControl => (Phase::ResultAddress, Action::Store(32, c.base +% STATUS)),
+        Phase::ResultAddress =>
+            (Phase::ResultControl, Action::Store(40, block_control(2, c.write, bytes))),
+        Phase::ResultControl => {
+            let opcode = if c.flush {
+                4u64
+            } else if c.write {
+                1u64
+            } else {
+                0u64
+            };
+            (Phase::Opcode, Action::Store(HEADER, opcode))
+        },
+        Phase::Opcode =>
+            (Phase::Sector, Action::Store(HEADER +% 8, if c.flush { 0u64 } else { c.sector })),
+        Phase::Sector => (Phase::Pending, Action::Store(STATUS, 255)),
+        Phase::Pending =>
+            (Phase::Available, Action::Store(AVAIL, if c.flush { 131072u64 } else { 65536u64 })),
+        Phase::Available => (Phase::Notify, Action::Write(QUEUE_NOTIFY, 0)),
+        Phase::Notify => (Phase::Start, Action::Time),
+        Phase::Start => {
+            c.timer = reply;
+            (Phase::Poll, Action::Load(USED))
+        },
+        Phase::Poll => {
+            let prior = if c.flush { 1u64 } else { 0u64 };
+            let next = (reply >>% 16) & 65535;
+            if next == prior {
+                (Phase::Retry, Action::Time)
+            } else if next == prior +% 1 {
+                (Phase::Head, Action::Load(USED +% (prior <<% 3)))
+            } else {
+                (Phase::Retired, Action::Reset)
+            }
+        },
+        Phase::Retry => if reply -% c.timer > COMMAND_TIMEOUT {
+            (Phase::Retired, Action::Reset)
+        } else {
+            (Phase::Poll, Action::Load(USED))
+        },
+        Phase::Head => if reply >>% 32 != 0 {
+            (Phase::Retired, Action::Reset)
+        } else {
+            (Phase::Length, Action::Load(USED +% (if c.flush { 16u64 } else { 8u64 })))
+        },
+        Phase::Length => {
+            let expected = if c.write { 1u64 } else { bytes +% 1 };
+            if (reply & 0xffffffff) != expected {
+                (Phase::Retired, Action::Reset)
+            } else {
+                (Phase::Result, Action::Load(STATUS))
+            }
+        },
+        Phase::Result => if (reply & 255) == 0 {
+            (Phase::Interrupt, Action::Read(INTERRUPT_STATUS))
+        } else {
+            (Phase::Retired, Action::Reset)
+        },
+        Phase::Interrupt => (Phase::AcknowledgeIo, Action::Write(INTERRUPT_ACK, reply & 3)),
+        Phase::AcknowledgeIo => if sync && !c.flush {
+            c.flush = true;
+            (Phase::HeaderAddress, Action::Store(0, c.base +% HEADER))
+        } else {
+            c.outcome = 0;
+            (Phase::Retired, Action::Reset)
+        },
+        Phase::Retired => (Phase::Closed, Action::Complete(c.outcome)),
+        Phase::Closed => (Phase::Closed, Action::Complete(DENIED)),
+    };
+    c.phase = phase;
+    op
+}

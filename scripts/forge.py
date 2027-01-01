@@ -13,7 +13,7 @@ from rv64 import ROOT, VESPER, require
 FORGE = ROOT/"nucleus/forge"
 HOST = ROOT/"scripts/forge_host.py"
 HEADER = "// Forge output from scripts/forge.py. Edit nucleus/forge/data and regenerate.\n"
-OFFSETS = ROOT/"nucleus/rv64/src/mmio.ves"
+OFFSETS = ROOT/"drivers/transport/src/mmio.ves"
 DISPATCH = ROOT/"nucleus/src/dispatch.ves"
 
 

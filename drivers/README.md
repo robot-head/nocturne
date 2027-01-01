@@ -11,6 +11,23 @@ validate the DMA descriptor before making that projection. Only the
 kernel handles the loan. The transport shares the VirtIO codecs with
 the public driver API.
 
+[The split queue controller](transport/src/device.ves) has no FFI
+authority. A cycle consumes one reply at a time and emits a register
+access, a queue word access, a clock sample, a blocking reset or a
+terminal status. The [RV64 adapter](../nucleus/rv64/src/block.ves)
+executes each action in the supervisor. Reads and writes accept only the
+single donated frame and a separate aligned queue. The untrusted block
+number cannot name either address. A writable volume requires FLUSH.
+The queue may reuse a completed head to send that request only after
+checking the first status byte. A reset must complete before the
+loan can return, including on the timeout and failed-flush paths.
+
+[The bus model](../tests/block-bus/) checks read and write grants,
+capacity changes, read-only devices, missing features, ring state,
+timeouts, completion metadata and failure of the second command. It
+counts resets and notifications independently. The RV64 tests also
+compare the device trace and disk contents against a QEMU controller.
+
 - NVMe uses one PRP for 1–8 logical sectors. The interrupt path takes an
   exact 16-byte CQE. It checks reserved bits, SQID and head, then submits
   the CID, controller incarnation, phase and status to the Nucleus ring.
