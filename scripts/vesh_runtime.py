@@ -530,6 +530,9 @@ class Runtime:
             for r in rows:
                 r["undo"] = run.token
             return Stream.table(stage.output, rows)
+        if name == "archive":
+            from prism_archive import archive
+            return Stream.raw(archive(wallet, args, source.data if source else b"", check))
         if name == "vwire":
             return source.wire(args)
         if name == "vpatch":

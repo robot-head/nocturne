@@ -203,6 +203,12 @@ def tool_shape(name, args, source, at):
     if name in FILES:
         return START, (DIR_ROWS if name in ("walk", "lsd") else
                        COPY if name in ("cp-ref", "xmv") else REMOVED)
+    if name == "archive":
+        if "name" in args and (args.get("unpack") or "tree" in args):
+            raise CliDiag("E_FLAG", at, "a name is only needed when packing one file")
+        if "tree" in args and not args.get("unpack"):
+            return START, BYTES
+        return RAW, BYTES
     if name == "vault":
         if args["action"] not in ACTIONS or not valid_name(args["key"]):
             raise CliDiag("E_FLAG", at, "invalid key alias or operation")
@@ -324,6 +330,10 @@ class Compiler:
 
     def _project(self, tool, bindings, args, env, direct):
         rights = tool.rights
+        if tool.name == "archive" and "tree" in args:
+            # Only the I/O adapter sees this grant. The codec receives
+            # plain rows and byte slices under its original pure ceiling.
+            rights = Right.LOOKUP | Right.CREATE if args.get("unpack") else RO
         need = rights
         if tool.name == "unlink" and not isinstance(args.get("arg_name"), Value):
             need &= ~Right.READ
@@ -384,10 +394,11 @@ class Compiler:
             except PermissionError:
                 raise CliDiag("E_CAP_DENIED", at, "missing or excessive stage grant") from None
             if (source is None and (tool.in_row == "Bytes" or name == "vwire")
+                    and (name != "archive" or "tree" not in args or args.get("unpack"))
                     and (name != "vault" or args["action"] in NEED_INPUT)):
                 source = BYTES
             expected, output = tool_shape(name, args, source, at)
-            if "FsWrite" in tool.effects:
+            if "FsWrite" in tool.effects or (name == "archive" and args.get("unpack") and "tree" in args):
                 effects = WRITE
             if name in ("pod", "fetch"):
                 effects = EMIT
@@ -397,8 +408,6 @@ class Compiler:
                 if nested or self.jobs:
                     raise CliDiag("E_EFFECT", at, "settle jobs before reducing session rights")
                 self.wallet = narrow(self.wallet, env, args["rights"], at)
-            if name == "archive" and args.get("unpack") and "name" in args:
-                raise CliDiag("E_FLAG", at, "a name is only needed when packing")
         elif name == "sysinfo":
             if params and not (len(params) == 1 and params[0][:2] == ("--json", None)):
                 raise CliDiag("E_FLAG", at, "sysinfo accepts only --json")

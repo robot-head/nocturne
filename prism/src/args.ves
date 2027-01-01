@@ -81,8 +81,9 @@ pub copy struct ScrubArgs {
 }
 
 // prism archive Bytes CastoreMerkleWire - Isa,Pulse
-// Pack bytes into a content-addressed block stream or check and unpack it.
+// Pack bytes or a granted Oxbow tree. Unpack a single file or create a fresh tree.
 pub copy struct ArchiveArgs {
+    pub tree: Option[Relative],
     pub unpack: bool,
     pub name: Option[Relative],
 }
