@@ -1,0 +1,48 @@
+use @nocturne/lumen-boxes::{LayoutBox, LayoutTree, reflow};
+
+fn empty() -> Box[LayoutTree] {
+    Box::new(LayoutTree::Empty)
+}
+
+fn width(in tree: Box[LayoutTree]) -> u64 {
+    match tree {
+        Box(LayoutTree::Empty) => 0,
+        Box(LayoutTree::Branch(item, _, _)) => item.width,
+    }
+}
+
+fn first(in tree: Box[LayoutTree]) -> u64 {
+    match tree {
+        Box(LayoutTree::Empty) => 0,
+        Box(LayoutTree::Branch(_, child, _)) => width(in child),
+    }
+}
+
+pub fn main() -> u64 {
+    let box0 = LayoutBox {
+        arena: 7,
+        generation: 2,
+        slot: 1,
+        parent: 0,
+        x: 0,
+        y: 0,
+        width: 30,
+        height: 10,
+    };
+    let mut child = box0;
+    child.parent = 1;
+    child.slot = 2;
+    child.width = 2;
+    let inner = Box::new(LayoutTree::Branch(child, empty(), empty()));
+    let outer = Box::new(LayoutTree::Branch(box0, inner, empty()));
+    let mut resized = box0;
+    resized.width = 40;
+    let shifted = reflow(sink outer, resized);
+    let mut stale = box0;
+    stale.generation = 1;
+    let same = reflow(sink shifted, stale);
+    let mut foreign = box0;
+    foreign.arena = 8;
+    let final_tree = reflow(sink same, foreign);
+    width(in final_tree) +% first(in final_tree)
+}

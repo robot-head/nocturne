@@ -123,3 +123,12 @@ before inheriting text styles from the parent. Supported properties include
 text size, color, weight, background color, outer and inner spacing, widths,
 equal grid columns, flex growth and gaps. Stylesheets cannot open URLs.
 The adapter bounds CSS input, selector count and total matching work.
+
+The [layout tree](boxes/) replaces a node's geometry in its existing
+destination hole under `@fip`, retaining its child and sibling. A packed
+[reflow pass](reflow/) applies the same per-box predicates to borrowed rows
+with an empty effect row. The first pass checks the entire candidate and
+the second updates changed cells and dirty bits. The host owns the table
+per document, reusing it while its length is unchanged. A new DOM generation
+invalidates every older handle. The no-allocation checks cover those Vesper
+operations. Constructing and recording the host frame still allocates.

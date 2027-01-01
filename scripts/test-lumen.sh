@@ -33,3 +33,10 @@ check_package tests/cascade
 native_package tests/cascade
 python3 scripts/test_lumen_style.py
 python3 scripts/test_lumen_css.py
+check_hole_package lumen/boxes
+check_hole_package tests/layout-box
+execute_package tests/layout-box
+check_hole_package lumen/reflow
+check_hole_package tests/reflow
+execute_package tests/reflow
+python3 scripts/test_lumen_reflow.py

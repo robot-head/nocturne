@@ -1,0 +1,29 @@
+use @nocturne/lumen-reflow::commit;
+
+pub fn main() -> u64 {
+    let mut input = [9u64, 1, 1, 0, 0, 0, 80, 60, 9, 1, 2, 1, 10, 1, 40, 10];
+    let mut boxes = [0u64; 18];
+    if commit(in input[0..16], inout boxes[0..18]) != 3
+        || boxes[8] != 1
+        || boxes[17] != 1
+        || commit(in input[0..16], inout boxes[0..18]) != 1
+        || boxes[8] != 0
+        || boxes[17] != 0
+    {
+        return 1;
+    }
+    input[6] = 81;
+    input[8] = 11;
+    if commit(in input[0..16], inout boxes[0..18]) != 0 || boxes[6] != 80 {
+        return 2;
+    }
+    input[8] = 9;
+    if commit(in input[0..16], inout boxes[0..18]) != 2
+        || boxes[6] != 81
+        || boxes[8] != 1
+        || boxes[17] != 0
+    {
+        return 3;
+    }
+    42
+}

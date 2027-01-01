@@ -1,0 +1,66 @@
+// The owner and slot of a donated box never change. A newer generation
+// may replace its geometry. Children and sibling storage survive reflow.
+pub copy struct LayoutBox {
+    pub arena: u64,
+    pub generation: u64,
+    pub slot: u64,
+    pub parent: u64,
+    pub x: u64,
+    pub y: u64,
+    pub width: u64,
+    pub height: u64,
+}
+
+pub enum LayoutTree {
+    Empty,
+    Branch(LayoutBox, Box[LayoutTree], Box[LayoutTree]),
+}
+
+@fip
+pub fn valid(item: LayoutBox) -> bool {
+    item.arena != 0
+        && item.generation != 0
+        && item.slot > 0
+        && item.slot <= 16384
+        && item.parent < item.slot
+        && (item.parent == 0) == (item.slot == 1)
+        && item.width <= 4194304
+        && item.height <= 4194304
+        && item.x <= 4194304 -% item.width
+        && item.y <= 4194304 -% item.height
+}
+
+@fip
+pub fn accepts(old: LayoutBox, next: LayoutBox) -> bool {
+    valid(next)
+        && (old.arena == 0
+            || (old.arena == next.arena
+                && old.slot == next.slot
+                && old.generation <= next.generation
+                && (old.generation < next.generation || old.parent == next.parent)))
+}
+
+@fip
+pub fn changed(old: LayoutBox, next: LayoutBox) -> bool {
+    old.arena == 0
+        || old.generation != next.generation
+        || old.parent != next.parent
+        || old.x != next.x
+        || old.y != next.y
+        || old.width != next.width
+        || old.height != next.height
+}
+
+@fip
+pub fn reflow(sink current: Box[LayoutTree], next: LayoutBox) -> Box[LayoutTree] eff [] {
+    let (node, slot) = unbox(sink current);
+    match node {
+        LayoutTree::Empty => reuse_hole(sink slot, |sink d| fill_leaf(sink d, LayoutTree::Empty)),
+        LayoutTree::Branch(old, child, sibling) => {
+            let geometry = if accepts(old, next) { next } else { old };
+            reuse_hole(sink slot, |sink d| {
+                fill_leaf(sink d, LayoutTree::Branch(geometry, child, sibling))
+            })
+        },
+    }
+}

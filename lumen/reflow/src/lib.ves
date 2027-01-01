@@ -1,0 +1,54 @@
+// Packed backing for the same LayoutBox decision as the tree path.
+// Validate the full batch before changing the first donor. Dirty bits
+// occupy the ninth word, outside the caller's candidate geometry.
+use @nocturne/lumen-boxes::{LayoutBox, accepts, changed};
+
+fn word(in data: Slice[u64], at: u64) -> u64 {
+    data.try_get(at).unwrap_or(0)
+}
+
+fn unpack(in data: Slice[u64], at: u64) -> LayoutBox {
+    LayoutBox {
+        arena: word(in data, at),
+        generation: word(in data, at +% 1),
+        slot: word(in data, at +% 2),
+        parent: word(in data, at +% 3),
+        x: word(in data, at +% 4),
+        y: word(in data, at +% 5),
+        width: word(in data, at +% 6),
+        height: word(in data, at +% 7),
+    }
+}
+
+pub fn commit(in candidate: Slice[u64], inout boxes: Slice[u64]) -> u64 eff [] {
+    let n = candidate.len() >> 3;
+    if n == 0 || n > 16384 || candidate.len() != n *% 8 || boxes.len() != n *% 9 {
+        return 0;
+    }
+    let root = unpack(in candidate, 0);
+    for i in 0..n {
+        let old = unpack(in boxes, i *% 9);
+        let next = unpack(in candidate, i *% 8);
+        if next.slot != i +% 1
+            || next.arena != root.arena
+            || next.generation != root.generation
+            || !accepts(old, next)
+        {
+            return 0;
+        }
+    }
+    let mut dirty = 0u64;
+    for i in 0..n {
+        let from = i *% 8;
+        let to = i *% 9;
+        let delta = changed(unpack(in boxes, to), unpack(in candidate, from));
+        if delta {
+            for j in 0..8 {
+                let _write = boxes.try_set(to +% j, word(in candidate, from +% j));
+            }
+            dirty = dirty +% 1;
+        }
+        let _tag = boxes.try_set(to +% 8, if delta { 1 } else { 0 });
+    }
+    dirty +% 1
+}
