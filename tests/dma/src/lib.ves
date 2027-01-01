@@ -18,9 +18,11 @@ use @nocturne/nucleus::dma::{
     finish,
     new_ring,
     outstanding,
+    quiescent,
     revoke_iova,
     stop_queue,
     submit,
+    submit_copy,
 };
 
 fn key(epoch: u64) -> QueueKey {
@@ -203,6 +205,63 @@ fn notification(status: u16, stopped: bool, want: u64) -> bool
     deliver(inout ring, id) == Option::Some(want)
 }
 
+fn copy_reservations() -> bool {
+    let mut ring = match new_ring(key(9), 4096) {
+        Option::Some(q) => q,
+        Option::None => {
+            return false;
+        },
+    };
+    if submit_copy(inout ring, 9, 9, 4).is_some()
+        || submit_copy(inout ring, 9, u64::MAX, 4).is_some()
+        || outstanding(in ring) != 0
+    {
+        return false;
+    }
+    let (a, b) = match submit_copy(inout ring, 9, 10, 4096) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if a.id.cid != 1
+        || b.id.cid != 2
+        || a.direction != TO_DEVICE
+        || b.direction != FROM_DEVICE
+        || submit_copy(inout ring, 11, 10, 4096).is_some()
+        || outstanding(in ring) != 2
+        || quiescent(in ring, b.id)
+    {
+        return false;
+    }
+    for p in 11..24 {
+        if submit(inout ring, p, 1, TO_DEVICE).is_none() {
+            return false;
+        }
+    }
+    if submit_copy(inout ring, 40, 41, 64).is_some()
+        || outstanding(in ring) != 15
+        || submit(inout ring, 40, 1, FROM_DEVICE).is_none()
+    {
+        return false;
+    }
+    if !accept_cqe(inout ring, completion(b.id, true)) {
+        return false;
+    }
+    let done = match revoke_iova(inout ring, b.id) {
+        Option::Some(f) => f,
+        Option::None => {
+            return false;
+        },
+    };
+    !quiescent(in ring, b.id)
+        && accept_fence(inout ring, done)
+        && quiescent(in ring, b.id)
+        && !quiescent(in ring, a.id)
+        && finish(inout ring, b.id).is_some()
+        && !quiescent(in ring, b.id)
+}
+
 pub fn main() -> u64 eff [IoReap @<= 3, EscrowMem @<= 24] {
     if admitted(key(0), 4096)
         || admitted(key(1), 0)
@@ -210,6 +269,9 @@ pub fn main() -> u64 eff [IoReap @<= 3, EscrowMem @<= 24] {
         || admitted(key(1), 0xfffffffffffff000)
     {
         return 1;
+    }
+    if !copy_reservations() {
+        return 5;
     }
     if !abort_barrier() {
         return 2;

@@ -270,3 +270,34 @@ pub fn finish(inout q: Ring, id: LoanId) -> Option[Outcome] {
 pub fn can_destroy(in q: Ring) -> bool {
     q.stopped && q.live == 0
 }
+
+// Reserve a read and a write as one unpublished request. The caller does
+// not see either descriptor until both reservations have succeeded.
+// Failure restores the original command serial as well as slot liveness.
+pub fn submit_copy(
+    inout q.{entries, live, serial, base, key, stopping}: Ring,
+    source: u64,
+    target: u64,
+    bytes: u64,
+) -> Option[(Descriptor, Descriptor)] {
+    let serial = q.serial;
+    let read = match submit(inout q, source, bytes, TO_DEVICE) {
+        Option::Some(d) => d,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    match submit(inout q, target, bytes, FROM_DEVICE) {
+        Option::Some(write) => Option::Some((read, write)),
+        Option::None => {
+            q.live = q.live & ~bit(read.id.slot);
+            q.entries[read.id.slot & 15] = empty();
+            q.serial = serial;
+            Option::None
+        },
+    }
+}
+
+pub fn quiescent(in q: Ring, id: LoanId) -> bool {
+    present(in q, id) && (q.fenced & bit(id.slot)) != 0
+}
