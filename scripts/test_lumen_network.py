@@ -113,8 +113,8 @@ class SocketSite(BaseRequestHandler):
 
 
 @contextmanager
-def site(path=None, websocket=False):
-    server = TCPServer((LOOP, 0), SocketSite) if websocket else ThreadingHTTPServer((LOOP, 0), Site)
+def site(path=None, websocket=False, handler=Site):
+    server = TCPServer((LOOP, 0), SocketSite) if websocket else ThreadingHTTPServer((LOOP, 0), handler)
     server.log = []
     with server:
         if path:

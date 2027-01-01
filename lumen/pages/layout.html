@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>From text to tiles</title>
+<style>
+body {margin:0; padding:0; color:#25384c; font-size:16px; line-height:25px}
+main {padding:26px 38px 42px; max-width:740px}
+nav {background:#122536; padding:18px 38px}
+a {color:#00747b; font-weight:bold; text-decoration:none}
+nav a {color:#66e3df}
+h1 {font-size:34px; line-height:44px; margin:4px 0 18px}
+h2 {font-size:20px; margin:22px 0 4px}
+p {margin:5px 0 13px}
+code {font-family:monospace; color:#116f7a}
+pre {background:#e9f1f4; color:#133752; padding:15px; border-radius:7px}
+footer {margin:28px 0 0; padding:15px 0}
+@media (max-width:500px) {main,nav {padding:16px} h1{font-size:26px}}
+</style>
+</head>
+<body>
+<nav><a href="lumen:home">← &nbsp; Nocturne field guide</a></nav>
+<main>
+<h1>From text to tiles</h1>
+<p>Resize this window and watch the paragraph wrap. The display server and the page use advances from the same font files, so the line breaks follow the glyphs.</p>
+<h2>Match the style</h2>
+<p>Vesper groups tags, IDs and classes into tiles of sixteen lanes. A selector produces one bit per matching element. A partial tile masks out unused lanes. Pulse can split a large batch between two workers.</p>
+<h2>Reflow a box</h2>
+<p>When the width changes, the layout engine checks the complete set of new bounds before publishing any changes. Vesper’s <code>@fip</code> tree operation reuses a donated cell and retains its children.</p>
+<h2>Paint the result</h2>
+<p>Visible text and shapes join the Vello display list. VesperGlass clips the page to its viewport and draws the protected window controls separately.</p>
+<footer><a href="lumen:workspace">Next &nbsp; Local documents →</a></footer>
+</main>
+</body>
+</html>

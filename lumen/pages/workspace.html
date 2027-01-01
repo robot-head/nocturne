@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Local documents</title>
+<style>
+body {margin:0; padding:0; color:#25384c; font-size:16px; line-height:25px}
+main {padding:26px 38px 42px; max-width:740px}
+nav {background:#122536; padding:18px 38px}
+a {color:#00747b; font-weight:bold; text-decoration:none}
+nav a {color:#66e3df}
+h1 {font-size:34px; line-height:44px; margin:4px 0 18px}
+h2 {font-size:20px; margin:22px 0 4px}
+p {margin:5px 0 13px}
+code {font-family:monospace; color:#116f7a}
+pre {background:#e9f1f4; color:#133752; padding:15px; border-radius:7px}
+footer {margin:28px 0 0; padding:15px 0}
+@media (max-width:500px) {main,nav {padding:16px} h1{font-size:26px}}
+</style>
+</head>
+<body>
+<nav><a href="lumen:home">← &nbsp; Nocturne field guide</a></nav>
+<main>
+<h1>Local documents</h1>
+<p>Folio and Lumen can open files inside the same explicitly granted Oxbow directory. Lumen receives a read-only projection of the directory.</p>
+<h2>Open a file</h2>
+<p>With an Oxbow directory attached, enter an address like this in the location field.</p>
+<pre>oxbow:notes.html</pre>
+<p>HTML files use the document renderer. Other files open as plain UTF-8 text. A web page cannot navigate into this directory.</p>
+<h2>Keep a revision</h2>
+<p>In Folio, edits create new versions of the document. The editor checks the stored version when saving so that it can report a concurrent change before overwriting it. Reload the page in Lumen to read the new file.</p>
+<footer><a href="lumen:home">Return to the field guide →</a></footer>
+</main>
+</body>
+</html>

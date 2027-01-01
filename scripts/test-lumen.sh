@@ -41,3 +41,4 @@ check_hole_package tests/reflow
 execute_package tests/reflow
 python3 scripts/test_lumen_reflow.py
 python3 scripts/test_lumen_flow.py
+python3 scripts/test_lumen_frames.py

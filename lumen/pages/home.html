@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Nocturne field guide</title>
+<style>
+body {margin:0; padding:0; color:#203446; background:#edf2f4; font-size:15px}
+header {display:flex; gap:36px; background:#122536; color:#fff; padding:34px 36px 36px}
+.tag, .number {font-family:monospace; color:#69e2dc; font-size:12px; font-weight:bold}
+h1 {font-size:38px; line-height:48px; margin:11px 0 9px}
+header img {width:134px; height:134px}
+header p {color:#bfd0da; font-size:16px; margin:0; max-width:640px}
+main {padding:26px 36px 32px}
+h2 {font-size:18px; margin:0 0 16px}
+section {display:grid; grid-template-columns:repeat(3, 1fr); gap:15px}
+a {background:white; color:#203446; text-decoration:none; display:block; padding:19px; border-radius:9px}
+.number {color:#047278}
+h3 {font-size:19px; margin:14px 0 5px}
+p {margin:0; color:#4b6374}
+footer {margin:22px 0 0; padding:14px 18px; background:#dce9eb; border-radius:8px; color:#285462}
+code {font-family:monospace; font-size:13px}
+@media (max-width:800px) {header img {display:none}}
+@media (max-width:630px) {
+  main, header {padding:18px}
+  section {display:block}
+  a {margin-bottom:10px}
+  h1 {font-size:29px; line-height:34px}
+}
+</style>
+</head>
+<body>
+<header>
+<div>
+<div class="tag">LUMEN  /  LOCAL LIBRARY</div>
+<h1>Nocturne field guide</h1>
+<p>Follow a request from a Vesh grant to an isolated page, then see how VesperGlass puts the page on screen.</p>
+</div>
+<img src="lumen:emblem" alt="Nocturne">
+</header>
+<main>
+<h2>Inside the system</h2>
+<section>
+<a href="lumen:origins">
+<div class="number">01  /  LUMEN</div>
+<h3>Origin boundaries</h3>
+<p>See what a page can request and what stays private.</p>
+</a>
+<a href="lumen:layout">
+<div class="number">02  /  VESPERGLASS</div>
+<h3>From text to tiles</h3>
+<p>Trace a paragraph through layout, paint and scanout.</p>
+</a>
+<a href="lumen:workspace">
+<div class="number">03  /  FOLIO</div>
+<h3>Local documents</h3>
+<p>Open a file in a granted directory and follow its revisions.</p>
+</a>
+</section>
+<footer><strong>In Conduit,</strong> run <code>prism sysinfo</code> to see the wallet attached to this session.</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Origin boundaries</title>
+<style>
+body {margin:0; padding:0; color:#25384c; font-size:16px; line-height:25px}
+main {padding:26px 38px 42px; max-width:740px}
+nav {background:#122536; padding:18px 38px}
+a {color:#00747b; font-weight:bold; text-decoration:none}
+nav a {color:#66e3df}
+h1 {font-size:34px; line-height:44px; margin:4px 0 18px}
+h2 {font-size:20px; margin:22px 0 4px}
+p {margin:5px 0 13px}
+code {font-family:monospace; color:#116f7a}
+pre {background:#e9f1f4; color:#133752; padding:15px; border-radius:7px}
+footer {margin:28px 0 0; padding:15px 0}
+@media (max-width:500px) {main,nav {padding:16px} h1{font-size:26px}}
+</style>
+</head>
+<body>
+<nav><a href="lumen:home">← &nbsp; Nocturne field guide</a></nav>
+<main>
+<h1>Origin boundaries</h1>
+<p>An origin is a scheme, a host and a port. Changing just the port changes the origin. Each navigation also gets a fresh surface and a private DOM arena.</p>
+<h2>Follow a request</h2>
+<p>A session starts without network access. At launch, a grant such as <code>--net-origin https://example.org</code> authorizes one exact HTTPS origin. In Conduit, inspect your binding with this command.</p>
+<pre>net-cap [@net=api_grant]</pre>
+<p>The broker checks the complete destination before looking up an address. It verifies the server certificate against the original host name. A redirect never carries the grant to another site.</p>
+<h2>Inside a frame</h2>
+<p>The parent reserves a rectangle. The compositor fits a separate view inside it and routes pointer events to the child. Selecting text in the parent leaves the child’s text private.</p>
+<footer><a href="lumen:layout">Next &nbsp; From text to tiles →</a></footer>
+</main>
+</body>
+</html>

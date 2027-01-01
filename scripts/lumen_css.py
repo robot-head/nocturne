@@ -104,7 +104,25 @@ def declarations(content):
     return normal, important
 
 
-def sheets(snapshot):
+def _sheet(text, width):
+    for rule in tinycss2.parse_stylesheet(text, skip_comments=True, skip_whitespace=True):
+        if rule.type == "qualified-rule":
+            yield rule
+        elif rule.type == "at-rule" and rule.lower_at_keyword == "media" and rule.content:
+            condition = tinycss2.serialize(rule.prelude).strip().lower()
+            query = re.fullmatch(r"(?:screen\s+and\s+)?\(\s*(max|min)-width\s*:\s*([0-9]{1,5})px\s*\)",
+                                 condition)
+            if not query:
+                continue
+            threshold = int(query[2])
+            active = width <= threshold if query[1] == "max" else width >= threshold
+            if active:
+                for nested in tinycss2.parse_rule_list(rule.content, skip_comments=True, skip_whitespace=True):
+                    if nested.type == "qualified-rule":
+                        yield nested
+
+
+def sheets(snapshot, width):
     rules, inline = [], {}
     budget = MAX_STYLE
     for i, row in enumerate(snapshot.rows):
@@ -113,9 +131,7 @@ def sheets(snapshot):
             budget -= len(text.encode())
             if budget < 0:
                 raise Invalid()
-            for rule in tinycss2.parse_stylesheet(text, skip_comments=True, skip_whitespace=True):
-                if rule.type != "qualified-rule":
-                    continue
+            for rule in _sheet(text, width):
                 props = declarations(rule.content)
                 for selector in tinycss2.serialize(rule.prelude).split(","):
                     path = chain(selector)
@@ -149,8 +165,8 @@ def _matches(path, hits, rows):
     return mask
 
 
-def _values(snapshot):
-    rules, inline = sheets(snapshot)
+def _values(snapshot, width):
+    rules, inline = sheets(snapshot, width)
     rows = snapshot.rows
     atoms = dict.fromkeys(a for path, _ in rules for a, _ in path)
     hits = match(rows, atoms)
@@ -260,9 +276,9 @@ def _style(row, parent, data):
                  vertical=data.get("flex-direction") == "column")
 
 
-def compute(snapshot):
+def compute(snapshot, width=1024):
     try:
-        data = _values(snapshot)
+        data = _values(snapshot, width)
         styles = []
         for row, properties in zip(snapshot.rows, data, strict=True):
             parent = styles[row.parent-1] if row.parent else Style()

@@ -139,3 +139,22 @@ blocks, wrapped inline runs, links, preformatted text and frame
 placeholders. Visible text, backgrounds and underlines enter VesperGlass's
 bounded display list directly. Text shaping is limited to individual glyph
 advances. The renderer has no bidi or complex-script shaping engine yet.
+
+## Frame host
+
+A local [field guide](pages/) opens at `lumen:home`. It exercises actual
+HTML, inline styling, width media queries, links and the built-in Nocturne
+mark. `oxbow:manual.html` reads an explicitly selected file under a directory
+grant. A web link cannot enter either namespace. Local pages cannot trigger
+automatic network or directory reads.
+
+The [frame host](../scripts/lumen_frames.py) assigns every navigation a
+fresh window, capsule, document and draw list. It fits child views into
+the visible portions of the parent slots through the VesperGlass view-pair
+transaction. Pointer picking uses that same clipped geometry. Parent text
+and link lookup never traverse a child document. Recursion stops at eight
+levels, 32 views, 31 child requests, 32,768 DOM nodes or 8 MiB of source
+per navigation. An unavailable child leaves a placeholder. The broker
+honors X-Frame-Options and a subset of CSP covering frame ancestors and
+frame sources with exact origins, self, none and wildcard. It does not
+implement general CSP or automatic subresource requests.

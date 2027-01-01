@@ -6,6 +6,7 @@ import unicodedata
 
 from fontTools.ttLib import TTFont
 
+from glass_art import emblem
 from glass_manager import Rect
 from glass_render import DEFAULT_FONTS
 from lumen_css import compute, pixels
@@ -52,6 +53,7 @@ class Fragment:
     radius: int = 0
     value: str = ""
     anchor: int = 0
+    mark: bool = False
 
 
 @dataclass(frozen=True)
@@ -215,6 +217,9 @@ class Flow:
         if row.tag == "iframe":
             height = max(1, min(4096, pixels(st.height, st.size, default=180)))
             self.frames.append(Placeholder(i, Rect(x, y, width, height), row.attr("src")))
+        elif row.tag == "img" and row.attr("src") == "lumen:emblem":
+            height = min(width, pixels(st.height, st.size, default=width))
+            self.record(Fragment(i, Rect(x, y, width, height), "", anchor=anchor, mark=True))
         elif row.tag == "hr":
             height = max(1, pixels(st.height, st.size, default=1))
         else:
@@ -266,13 +271,18 @@ class Page:
         head = self.doc.head
         if self.head is head and self.width == width:
             return 0
-        styles = self.styles if head is self.head else compute(head)
+        if head is not self.head:
+            self.responsive = any(row.tag == "style" and "@media" in head.text(head.ref(i+1)).lower()
+                                  for i, row in enumerate(head.rows))
+        styles = self.styles if head is self.head and not self.responsive else compute(head, width)
         result = Flow(head, styles, width)
         dirty = self.boxes.publish(head, result.geometry)
         self.head, self.width, self.styles = head, width, styles
         self.height = result.height
         self.fragments = tuple(result.fragments)
         self.frames = tuple(result.frames)
+        self.background = next((style.background for row, style in zip(head.rows, styles)
+                                if row.tag == "body" and style.background), "ffffff")
         self.title = ""
         for i, row in enumerate(head.rows):
             if row.tag == "title":
@@ -309,13 +319,18 @@ class Page:
             raise Invalid()
         draws, text = MAX_VISIBLE, MAX_TEXT
         with scene.clip(view.x, view.y, view.w, view.h):
-            scene.rect(view.x, view.y, view.w, view.h, "ffffff")
+            scene.rect(view.x, view.y, view.w, view.h, self.background)
             for piece in self.fragments:
                 r = piece.box
                 if not r.w or not r.h or r.y >= scroll+view.h or r.y+r.h <= scroll or r.x >= view.w:
                     continue
                 x, y = view.x+r.x, view.y+r.y-scroll
-                if piece.value:
+                if piece.mark:
+                    draws -= 200
+                    if draws < 0:
+                        raise Invalid()
+                    emblem(scene, x+(r.w-r.h)/2, y, r.h, "122536")
+                elif piece.value:
                     text -= len(piece.value.encode())
                     draws -= 2
                     if text < 0 or draws < 0:

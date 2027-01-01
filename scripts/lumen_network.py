@@ -25,6 +25,40 @@ def _preflight(q, result, plan, method, names):
         raise Denied()
 
 
+def _frame_sources(policy, origin, names):
+    directives = {}
+    for part in policy.split(";"):
+        words = part.split()
+        if words:
+            directives.setdefault(words[0].lower(), words[1:])
+    for key in names:
+        if key in directives:
+            allow = set()
+            for word in directives[key]:
+                if word == "*":
+                    return None
+                if word == "'self'":
+                    allow.add(origin)
+                elif word.startswith(("https://", "http://")):
+                    allow.add(parse_url(word, origin=True).origin)
+            return frozenset(allow)
+    return None
+
+
+def _frame_policy(q, reply, ancestors):
+    policy = reply.header("content-security-policy")
+    target = q.target.origin
+    if q.operation == FRAME:
+        parents = {q.session.origin, *ancestors}
+        directive = reply.header("x-frame-options").upper()
+        if directive and (directive != "SAMEORIGIN" or parents != {target}):
+            raise Denied()
+        allowed = _frame_sources(policy, target, ("frame-ancestors",))
+        if allowed is not None and not parents <= allowed:
+            raise Denied()
+    return _frame_sources(policy, target, ("frame-src", "child-src", "default-src"))
+
+
 def _id(data):
     return int.from_bytes(sha256(data).digest()[:8], "little") or 1
 
@@ -34,6 +68,7 @@ class Resource:
     status: int
     media: str
     data: bytes = field(repr=False)
+    frames: frozenset | None = None
 
 
 class Broker:
@@ -91,7 +126,7 @@ class Broker:
             raise Denied()
         return reply
 
-    def _run(self, q, action, check):
+    def _run(self, q, action, check, ancestors=()):
         plan = self.policy.consume(q, self.policy.declared(q) if action is None else action)
         protocol = rendezvous.Protocol.ORIGIN
         rendezvous.project(protocol)
@@ -103,18 +138,19 @@ class Broker:
         response = _id(q.tag + reply.status.to_bytes(2, "little") + reply.data)
         rendezvous.complete(protocol, q.session.surface, q.id, q.id, response)
         media = reply.header("content-type").split(";", 1)[0].strip().lower()
-        return Resource(reply.status, media, reply.data)
+        frames = _frame_policy(q, reply, ancestors) if q.operation in (NAVIGATE, FRAME) else None
+        return Resource(reply.status, media, reply.data, frames)
 
     def read(self, q, *, action=None, check=lambda: None):
         if q.operation not in (GET, POST, SOCKET):
             raise Denied()
         return self._run(q, action, check)
 
-    def navigate(self, q, *, action=None, check=lambda: None):
+    def navigate(self, q, *, action=None, check=lambda: None, ancestors=()):
         """Only the supervisor receives a new surface and its private body."""
         if q.operation not in (NAVIGATE, FRAME):
             raise Denied()
-        result = self._run(q, action, check)
+        result = self._run(q, action, check, ancestors)
         return self.policy.open(q.target.url), result
 
     def fetch(self, address, *, token=None, check=lambda: None):
