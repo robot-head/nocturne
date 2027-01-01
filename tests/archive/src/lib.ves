@@ -1,0 +1,33 @@
+use @nocturne/archive::{compress, inflate};
+
+fn main() -> i64 {
+    let mut encoded = [0u8; 4128];
+    let mut page = [0u8; 4096];
+    let mut decoded = [0u8; 4096];
+    if compress(in page[0..0], inout encoded[0..4128]) != 1
+        || inflate(in encoded[0..1], inout decoded[0..0]) != 1
+        || compress(in page[0..1], inout encoded[0..4127]) != 0
+    {
+        return 1;
+    }
+    page[0] = 127;
+    page[4095] = 9;
+    let n = compress(in page[0..4096], inout encoded[0..4128]);
+    if n > 32 || n == 0 || inflate(in encoded[0..n], inout decoded[0..4096]) != 4097 {
+        return 2;
+    }
+    if decoded[0] != 127 || decoded[4095] != 9 || decoded[29] != 0 {
+        return 3;
+    }
+    if inflate(in encoded[0..n], inout decoded[0..4095]) != 0
+        || inflate(in encoded[0..n -% 1], inout decoded[0..4096]) != 0
+    {
+        return 4;
+    }
+    // The distance after the first two literals would point to itself.
+    encoded[3] = 0;
+    if inflate(in encoded[0..n], inout decoded[0..4096]) != 0 {
+        return 5;
+    }
+    42
+}

@@ -25,6 +25,7 @@ sh scripts/test-prism.sh
 sh scripts/test-workspace.sh
 sh scripts/test-observer.sh
 sh scripts/test-vault.sh
+sh scripts/test-archive.sh
 sh scripts/test-pipeline.sh
 sh scripts/test-rv64.sh
 sh scripts/test-ports.sh

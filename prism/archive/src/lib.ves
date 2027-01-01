@@ -1,0 +1,152 @@
+// Raw independent LZ4 blocks. The outer Merkle index owns the exact
+// expanded length. No previous block is part of the dictionary.
+const PAGE: u64 = 4096;
+const BOUND: u64 = 4128;
+
+fn octet(in a: Slice[u8], i: u64) -> u64 eff [] {
+    widen_u64(a.try_get(i).unwrap_or(0))
+}
+
+fn store(inout a: Slice[u8], i: u64, v: u64) eff [] {
+    let _written = a.try_set(i, v as% u8);
+}
+
+fn nibble(v: u64) -> u64 eff [] {
+    if v < 15 { v } else { 15 }
+}
+
+fn extend(inout dst: Slice[u8], start: u64, n: u64) -> u64 eff [] {
+    if n < 15 {
+        return start;
+    }
+    let mut pos = start;
+    let mut left = n -% 15;
+    while left >= 255 {
+        store(inout dst, pos, 255);
+        pos = pos +% 1;
+        left = left -% 255;
+    }
+    store(inout dst, pos, left);
+    pos +% 1
+}
+
+fn literals(in raw: Slice[u8], lo: u64, hi: u64, inout dst: Slice[u8], at: u64, extra: u64) -> u64
+    eff [] {
+    let size = hi -% lo;
+    store(inout dst, at, (nibble(size) <<% 4) | nibble(extra));
+    let base = extend(inout dst, at +% 1, size);
+    for i in 0..size {
+        store(inout dst, base +% i, octet(in raw, lo +% i));
+    }
+    base +% size
+}
+
+// Position zero uses the same dictionary as all other positions. Match
+// sources are stored biased by one so that an empty bucket is unambiguous.
+pub fn compress(in raw: Slice[u8], inout dst: Slice[u8]) -> u64 eff [] {
+    let n = raw.len();
+    if n > PAGE || dst.len() < BOUND {
+        return 0;
+    }
+    let mut table = [0u16; 1024];
+    encode_block(in raw, inout dst, inout table[0..1024])
+}
+
+fn encode_block(in raw: Slice[u8], inout dst: Slice[u8], inout table: Slice[u16]) -> u64 eff [] {
+    let n = raw.len();
+    let mut anchor = 0u64;
+    let mut pos = 0u64;
+    let mut at = 0u64;
+    // LZ4 requires the last match to start at least 12 bytes before EOF
+    // and the final five bytes to be literals.
+    while pos +% 12 <= n {
+        let word = raw.try_read_u32_le(pos).unwrap_or(0);
+        let bucket = widen_u64((word *% 2654435761u32) >>% 22);
+        let older = widen_u64(table.try_get(bucket).unwrap_or(0));
+        let _inserted = table.try_set(bucket, (pos +% 1) as% u16);
+        let found = older -% 1;
+        if older == 0 || raw.try_read_u32_le(found).unwrap_or(0) != word {
+            pos = pos +% 1;
+            continue;
+        }
+        let mut size = 4u64;
+        while pos +% size +% 5 < n && octet(in raw, pos +% size) == octet(in raw, found +% size) {
+            size = size +% 1;
+        }
+        at = literals(in raw, anchor, pos, inout dst, at, size -% 4);
+        let distance = pos -% found;
+        store(inout dst, at, distance);
+        store(inout dst, at +% 1, distance >>% 8);
+        at = extend(inout dst, at +% 2, size -% 4);
+        pos = pos +% size;
+        anchor = pos;
+    }
+    literals(in raw, anchor, n, inout dst, at, 0)
+}
+
+copy struct Length {
+    next: u64,
+    count: u64,
+}
+
+fn length(in src: Slice[u8], start: u64, field: u64) -> Length eff [] {
+    let mut n = field;
+    let mut pos = start;
+    if field == 15 {
+        while pos < src.len() {
+            let b = octet(in src, pos);
+            pos = pos +% 1;
+            n = n +% b;
+            if b < 255 {
+                return Length { next: pos, count: n };
+            }
+        }
+        return Length { next: pos, count: PAGE +% 1 };
+    }
+    Length { next: pos, count: n }
+}
+
+// A successful return is one plus the exact expanded length. Callers
+// must discard the private destination on any failure.
+pub fn inflate(in src: Slice[u8], inout dst: Slice[u8]) -> u64 eff [] {
+    if dst.len() > PAGE || src.is_empty() || src.len() > BOUND {
+        return 0;
+    }
+    let mut pos = 0u64;
+    let mut written = 0u64;
+    while pos < src.len() {
+        let code = octet(in src, pos);
+        let lit = length(in src, pos +% 1, code >>% 4);
+        if lit.next +% lit.count > src.len() || written +% lit.count > dst.len() {
+            return 0;
+        }
+        for i in 0..lit.count {
+            store(inout dst, written +% i, octet(in src, lit.next +% i));
+        }
+        pos = lit.next +% lit.count;
+        written = written +% lit.count;
+        if pos == src.len() {
+            if written != dst.len() || (written > lit.count && lit.count < 5) {
+                return 0;
+            }
+            return written +% 1;
+        }
+        if pos +% 2 > src.len() || written +% 12 > dst.len() {
+            return 0;
+        }
+        let distance = widen_u64(src.try_read_u16_le(pos).unwrap_or(0));
+        let run = length(in src, pos +% 2, code & 15);
+        let n = run.count +% 4;
+        if distance == 0 || distance > written || written +% n +% 5 > dst.len() {
+            return 0;
+        }
+        // Sequential copying, including overlapping runs of period one.
+        for i in 0..n {
+            let byte = octet(in dst, (written -% distance) +% i);
+            store(inout dst, written +% i, byte);
+        }
+        written = written +% n;
+        pos = run.next;
+    }
+    0
+}
