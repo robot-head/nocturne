@@ -274,6 +274,9 @@ class Page:
         self.boxes = Boxes()
         self.reflow(width)
 
+    def close(self):
+        self.doc.close()
+
     def reflow(self, width):
         if type(width) is not int or not 1 <= width <= 16384:
             raise Invalid()

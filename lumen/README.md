@@ -346,3 +346,38 @@ text. A new DOM generation drops the old decoded frames.
 CRC-checked Ogg start page and HarfBuzz shaping of one UTF-8 run against
 an explicit OpenType face. These are packet and glyph services. The
 desktop continues to use its three trusted fonts.
+
+## Legacy HTML and scripts
+
+Install the Rust `wasm32-unknown-unknown` standard library and use the
+same renderer and proof tools as the media path. Cargo.lock pins
+Servo's html5ever, the reference RcDom and Boa. The release target
+is configurable with `NOCTURNE_SERVO_TARGET`.
+
+~~~sh
+sh scripts/test-servo.sh
+bin/lumen-servo --image gallery.img --cwd images --json oxbow:story.html
+bin/vesperglass --servo --image gallery.img --cwd images --url oxbow:story.html
+python3 scripts/wpt_projection.py --lane both --cache build/wpt
+~~~
+
+The [guest](servo/) parses up to 128 KiB of UTF-8 HTML. It repairs
+malformed markup and runs up to eight inline classic scripts in
+document order after parsing. Its small DOM surface supports title,
+body text, ID lookup, simple selectors and text writes. Time is fixed
+and there is no host entropy. Each navigation gets a fresh bounded
+Wasm instance. A script that traps, loops past its budget or throws
+discards the page. The startup receipt binds this image to the same
+boundary checks as the media guest. Wasmtime and Cranelift are trusted.
+
+The guest returns a fixed, scrollable text canvas through the Vesper
+display broker. Guest text cannot install links, request child frames,
+open a network connection or issue shell commands. This covers a subset
+of browser behavior. General DOM mutation, CSS layout, external scripts
+and Servo's full rendering engine are outside this guest.
+
+The last command fetches six revision- and SHA-256-pinned files from
+Web Platform Tests if absent. It reports matches, differences and
+refusals by case for a limited projection of text order. It excludes
+whitespace, element structure, attributes and parse errors. The result
+does not measure WPT conformance.

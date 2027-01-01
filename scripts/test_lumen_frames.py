@@ -2,6 +2,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
+from unittest.mock import patch
+
+import rendezvous
 
 from glass_manager import Rect
 from glass_render import Scene
@@ -88,6 +91,21 @@ class Frames(unittest.TestCase):
         next_page.authority.live(next_page.session)
         next_page.close()
         self.assertFalse(self.loader.broker.policy._active)
+
+    def test_first_projection_precedes_the_navigation_clock(self):
+        project = rendezvous.project
+        elapsed = 0
+
+        def cold(protocol):
+            nonlocal elapsed
+            elapsed = 60
+            return project(protocol)
+
+        with patch("lumen_frames.monotonic", side_effect=lambda: elapsed), \
+             patch("rendezvous.project", side_effect=cold):
+            loader = self.make_loader()
+            self.assertEqual(elapsed, 60)
+            self.assertTrue(self.open(loader=loader).children)
 
     def test_denial_and_ancestry(self):
         for path in ("/recursive", "/drop"):

@@ -34,11 +34,13 @@ def main():
     cli.add_argument("--arch", choices=("x86_64", "rv64", "aarch64"), help="Wasm compilation target")
     cli.add_argument("--fuel", type=int, help="maximum Wasm work budget")
     cli.set_defaults(write=False, unlink=False)
-    cli.add_argument("--media", action="store_true", help="admit the local WebP and AV1 Wasm decoder")
+    lane = cli.add_mutually_exclusive_group()
+    lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
+    lane.add_argument("--media", action="store_true", help="admit the local WebP and AV1 Wasm decoder")
     args = cli.parse_args()
     with open_wallet(args) as wallet:
         if args.wasm:
-            if args.media or args.follow or args.allow_action or args.allow_frame or args.http3:
+            if args.media or args.servo or args.follow or args.allow_action or args.allow_frame or args.http3:
                 cli.error("a local Wasm invocation cannot also browse")
             result = guest(wallet, args.address, export=args.export, args=tuple(args.arg or ()),
                            arch=args.arch, fuel=args.fuel)
@@ -51,10 +53,13 @@ def main():
                 cli.error("Wasm options require --wasm")
             from contextlib import nullcontext
             from lumen_codecs import Media
-            with Media() if args.media else nullcontext() as media:
-                result = browse(wallet, bind(args), args.address, args.follow, args.width, media=media)
-                if media:
-                    result["media"] = media.receipt.binding
+            from lumen_servo import Servo
+            renderer = "media" if args.media else "servo" if args.servo else None
+            with Media() if args.media else Servo() if args.servo else nullcontext() as app:
+                options = {renderer: app} if renderer else {}
+                result = browse(wallet, bind(args), args.address, args.follow, args.width, **options)
+                if app:
+                    result[renderer] = app.receipt.binding
             print(json.dumps(result) if args.json else result["text"])
 
 

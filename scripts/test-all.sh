@@ -39,5 +39,6 @@ sh scripts/test-codegen.sh
 sh scripts/test-folio.sh
 sh scripts/test-lumen.sh
 sh scripts/test-codecs.sh
+sh scripts/test-servo.sh
 sh scripts/test-atelier.sh
 sh scripts/test-pod.sh

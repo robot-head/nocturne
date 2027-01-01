@@ -11,12 +11,15 @@ from glass_layout import Layer, compose
 from glass_manager import Rect
 from glass_render import Scene
 from lumen_crypto import SubtleCrypto
-from lumen_dom import Invalid
+from lumen_dom import Invalid, worker
 from lumen_flow import Page
-from lumen_html import document
+from lumen_html import document, tokenizer
 from lumen_network import Broker
+import lumen_reflow
+import lumen_style
+import rendezvous
 from lumen_media import MAX_FRAME
-from lumen_origin import Authority, Denied, FRAME, NAVIGATE, Request, Session, parse_url
+from lumen_origin import Authority, Denied, FRAME, NAVIGATE, Request, Session, gate, parse_url
 from wallet import RO, relative
 
 ROOT = Path(__file__).resolve().parents[1]/"lumen"/"pages"
@@ -68,7 +71,7 @@ class Window:
                 child.close()
             self.children.clear()
             self.crypto.close()
-            self.page.doc.close()
+            self.page.close()
             self.authority.close(self.session)
 
     def seek(self, value, height):
@@ -111,12 +114,23 @@ def resolve(site, href):
 
 
 class Loader:
-    def __init__(self, wallet, broker=None, *, media=None):
-        self.media = media
+    def __init__(self, wallet, broker=None, *, media=None, servo=None):
+        if media is not None and servo is not None:
+            raise Denied()
+        self.media, self.servo = media, servo
         self.broker = broker or Broker(Authority())
         self._internal = Authority([INTERNAL, PRIVATE])
         self._reader = wallet.project(RO, RO, RO) if wallet.rights & RO == RO else None
         self._serial = count(2)
+        # Native dependencies can take minutes to build on a cold checkout.
+        # Resolve them once, outside every navigation's wall-clock budget.
+        gate()
+        tokenizer()
+        worker()
+        lumen_style.engine()
+        lumen_reflow.engine()
+        if self.broker.policy.origins:
+            rendezvous.project(rendezvous.Protocol.ORIGIN)
 
     def direct(self, address):
         if not isinstance(address, str) or len(address) > 8192 or any(ord(c) < 32 for c in address):
@@ -196,14 +210,19 @@ class Loader:
             budget.check()
             if budget.input < 0 or budget.views < 0 or depth > DEPTH:
                 raise Denied()
-            if self.media:
-                doc, images = self.media.page(session.arena, data, media, budget)
+            if self.servo and media == "text/html":
+                # The compatibility guest owns its DOM for one invocation.
+                # Only a clipped, inert display list survives.
+                page = self.servo.page(data, width)
             else:
-                doc, images = document(session.arena, data, media), {}
-            budget.nodes -= len(doc.head.rows)
-            if budget.nodes < 0:
-                raise Denied()
-            page = Page(doc, width, images=images)
+                if self.media:
+                    doc, images = self.media.page(session.arena, data, media, budget)
+                else:
+                    doc, images = document(session.arena, data, media), {}
+                budget.nodes -= len(doc.head.rows)
+                if budget.nodes < 0:
+                    raise Denied()
+                page = Page(doc, width, images=images)
             node = Window(next(self._serial), address, session, auth, page)
             if "#" in address:
                 node.scroll = page.anchor_y(address.split("#", 1)[1])

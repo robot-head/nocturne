@@ -26,7 +26,10 @@ class Browser:
         self.loader = Loader(wallet, bind(args, trusted_path=self._consume))
         if self.loader.broker.policy.origins and not wallet.rights & Right.NETWORK:
             raise Denied()
-        if getattr(args, "media", False):
+        if getattr(args, "servo", False):
+            from lumen_servo import Servo
+            self.loader.servo = Servo()
+        elif getattr(args, "media", False):
             from lumen_codecs import Media
             self.loader.media = Media()
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="lumen")
@@ -154,6 +157,9 @@ class Browser:
         if self.root:
             self.root.close()
             self.root = self.host = None
+        if self.loader.servo:
+            self.loader.servo.close()
+            self.loader.servo = None
         if self.loader.media:
             self.loader.media.close()
             self.loader.media = None
