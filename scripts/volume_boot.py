@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from capsule import TARGETS, capsule, pair
 from guest_disk import attach
+import machine_image
 import rv64
 from rv64 import ROOT, SPLASH, require
 
@@ -54,6 +55,7 @@ def link_session(work, loader, harts, grant):
     require(size and peer, "volume client or worker was not admitted")
     image = work/(grant+".elf")
     rv64.link(work, harts, pair(work), image, disk=grant, text=size, peer=peer)
+    machine_image.inspect(work, "riscv64", image)
     return image
 
 

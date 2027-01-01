@@ -1,0 +1,40 @@
+use @nocturne/machine::{authority, text};
+
+fn grants() -> bool {
+    let rv = authority(1, 1, 0);
+    let arm = authority(2, 1, 0);
+    let disk = authority(1, 2, 1);
+    let write = authority(1, 4, 2);
+    rv != 0
+        && rv == authority(1, 4, 0)
+        && (rv & (7u64 <<% 44)) == (7u64 <<% 44)
+        && arm == authority(3, 1, 0)
+        && (rv ^ arm) == (3u64 <<% 10)
+        && (disk & rv) == rv
+        && (disk ^ rv) == ((1u64 <<% 9) | (1u64 <<% 13))
+        && (write & disk) == disk
+        && (write ^ disk) == (1u64 <<% 14)
+        && authority(0, 1, 0) == 0
+        && authority(4, 1, 0) == 0
+        && authority(1, 0, 0) == 0
+        && authority(1, 5, 0) == 0
+        && authority(1, 1, 3) == 0
+        && authority(2, 2, 0) == 0
+        && authority(2, 1, 1) == 0
+        && authority(3, 1, 2) == 0
+}
+
+pub fn main() -> u64 {
+    let empty = [0u8; 288];
+    if !grants() {
+        return 1;
+    }
+    for isa in 0..5 {
+        if text(isa, in empty[0..288], in empty[0..0], in empty[0..0], in empty[0..0]) != 0
+            || text(isa, in empty[0..16], in empty[0..288], in empty[0..1], in empty[0..0]) != 0
+        {
+            return 2;
+        }
+    }
+    42
+}

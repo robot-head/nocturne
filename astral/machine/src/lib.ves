@@ -1,0 +1,247 @@
+// The system profile has four PT_LOADs. The last holds the complete
+// zero-expanded pair of user payloads. Only the three segments admitted
+// by the capsule loader may contribute bytes to either private slot.
+use @nocturne/capsule-loader::capsule;
+
+const PAGE: u64 = 4096;
+const PEER: u64 = 0x100000;
+const PAYLOAD: u64 = 0x68000;
+const EXTENT: u64 = 0x168000;
+const BASE: u64 = 0x400000;
+
+// Stable VPKG v1 capability assignments, mirrored by astral_manifest.
+// Serial boot always requires both tasks, the board interface and
+// explicit system boot authority. Only the client can be lent a volume.
+pub fn authority(isa: u64, harts: u64, access: u64) -> u64 {
+    if isa == 0
+        || isa > 3
+        || harts == 0
+        || harts > 4
+        || access > 2
+        || (isa != 1 && (harts != 1 || access != 0))
+    {
+        return 0;
+    }
+    let board = if isa == 1 { 1u64 <<% 11 } else { 1u64 <<% 10 };
+    let always = (7u64 <<% 44) | (7u64 <<% 35) | (1u64 <<% 23) | (1u64 <<% 8);
+    let disk = if access == 0 {
+        0u64
+    } else {
+        (1u64 <<% 9) | (1u64 <<% 13) | (if access == 2 { 1u64 <<% 14 } else { 0u64 })
+    };
+    always | board | disk
+}
+
+wire struct Header {
+    const ident: u64le = 0x00010102464c457f,
+    const abi: u64le = 0,
+    const kind: u16le = 2,
+    machine: u16le,
+    const version: u32le = 1,
+    entry: u64le,
+    const phoff: u64le = 64,
+    sections: u64le,
+    flags: u32le,
+    const size: u16le = 64,
+    const stride: u16le = 56,
+    const count: u16le = 4,
+    shsize: u16le,
+    shcount: u16le,
+    names: u16le,
+}
+
+wire struct Segment {
+    const kind: u32le = 1,
+    flags: u32le,
+    offset: u64le,
+    address: u64le,
+    physical: u64le,
+    files: u64le,
+    memory: u64le,
+    const alignment: u64le = 4096,
+}
+
+fn identical(in a: Slice[u8], in b: Slice[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let end = a.len() & ~7u64;
+    let mut i = 0u64;
+    while i < end {
+        if a.try_read_u64_le(i) != b.try_read_u64_le(i) {
+            return false;
+        }
+        i = i +% 8;
+    }
+    for j in end..a.len() {
+        if a.try_get(j) != b.try_get(j) {
+            return false;
+        }
+    }
+    true
+}
+
+fn empty(in bytes: Slice[u8]) -> bool {
+    let end = bytes.len() & ~7u64;
+    let mut i = 0u64;
+    while i < end {
+        if bytes.try_read_u64_le(i).unwrap_or(1) != 0 {
+            return false;
+        }
+        i = i +% 8;
+    }
+    for j in end..bytes.len() {
+        if bytes.try_get(j).unwrap_or(1) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn task(isa: u64, in raw: Slice[u8], in slot: Slice[u8]) -> bool {
+    if slot.len() != PAYLOAD || raw.len() > PEER || capsule(isa, in raw) == 0 {
+        return false;
+    }
+    let mut cursor = 0u64;
+    for i in 0u64..3 {
+        let at = 64 +% i *% 56;
+        let offset = raw.try_read_u64_le(at +% 8).unwrap_or(u64::MAX);
+        let start = raw.try_read_u64_le(at +% 16).unwrap_or(0) -% BASE;
+        let n = raw.try_read_u64_le(at +% 32).unwrap_or(u64::MAX);
+        if start < cursor
+            || start > PAYLOAD
+            || n > PAYLOAD -% start
+            || offset > raw.len()
+            || n > raw.len() -% offset
+            || !empty(in slot[cursor..start])
+            || !identical(in slot[start..(start +% n)], in raw[offset..(offset +% n)])
+        {
+            return false;
+        }
+        cursor = start +% n;
+    }
+    empty(in slot[cursor..PAYLOAD])
+}
+
+// Multiboot v1 scans the first 8192 bytes for its address header.
+// The transport must load the entire image at the declared base.
+fn multiboot(in raw: Slice[u8]) -> bool {
+    if raw.len() != 0x368000 {
+        return false;
+    }
+    for i in 0u64..2048 {
+        let at = i *% 4;
+        if raw.try_read_u32_le(at).unwrap_or(0) == 0x1badb002 {
+            return at <= 8192 - 32
+                && raw.try_read_u32_le(at +% 4).unwrap_or(0) == 0x10003
+                && raw.try_read_u32_le(at +% 8).unwrap_or(0) == 0xe4514ffb
+                && widen_u64(raw.try_read_u32_le(at +% 12).unwrap_or(0)) == 0x100000 +% at
+                && raw.try_read_u32_le(at +% 16).unwrap_or(0) == 0x100000
+                && raw.try_read_u32_le(at +% 20).unwrap_or(0) == 0x468000
+                && raw.try_read_u32_le(at +% 24).unwrap_or(1) == 0
+                && raw.try_read_u32_le(at +% 28).unwrap_or(0) == 0x100000;
+        }
+    }
+    false
+}
+
+// Return the exact kernel text length starting at file offset 4096.
+// This is a layout check. Publisher and derivation equality are separate.
+pub fn text(
+    isa: u64,
+    in board: Slice[u8],
+    in client: Slice[u8],
+    in worker: Slice[u8],
+    in flat: Slice[u8],
+) -> u64 {
+    let h = match board.view_wire_checked[Header]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    if board.len() < 288
+        || board.len() > 0x400000
+        || isa == 0
+        || isa > 3
+        || (isa == 1 && (h.machine != 243 || h.entry != 0x80000000 || (h.flags & 6) != 4))
+        || (isa == 2 && (h.machine != 183 || h.entry != 0x40080000))
+        || (isa == 3 && (h.machine != 62 || h.entry != 0x100000 || !multiboot(in flat)))
+        || (isa != 3 && !flat.is_empty())
+        || (isa != 1 && h.flags != 0)
+    {
+        return 0;
+    }
+    let user = if isa == 1 {
+        0x80200000u64
+    } else if isa == 2 {
+        0x40200000u64
+    } else {
+        0x300000u64
+    };
+    let mut va = h.entry;
+    let mut cursor = PAGE;
+    let mut copied = 0u64;
+    let mut code = 0u64;
+    for i in 0u64..4 {
+        let at = 64 +% i *% 56;
+        let p = match board[at..(at +% 56)].view_wire_checked[Segment]() {
+            Result::Ok(v) => v,
+            Result::Err(_) => {
+                return 0;
+            },
+        };
+        let flags = if i == 1 {
+            4u32
+        } else if i == 2 {
+            6u32
+        } else {
+            5u32
+        };
+        if p.flags != flags
+            || p.physical != p.address
+            || (p.address & 4095) != 0
+            || p.address < va
+            || p.address > user
+            || p.offset < cursor
+            || p.offset > board.len()
+            || (p.offset & 4095) != 0
+            || p.files > board.len() -% p.offset
+            || p.files > p.memory
+            || p.memory == 0
+            || (i != 2 && p.files != p.memory)
+            || (i != 3 && p.memory > user -% p.address)
+            || (i == 0 && (p.offset != PAGE || p.address != h.entry))
+            || (i == 3 && (p.address != user || p.memory != EXTENT))
+        {
+            return 0;
+        }
+        va = p.address +% p.memory;
+        cursor = p.offset +% p.files;
+        if i == 0 {
+            code = p.files;
+        }
+        if isa == 3 {
+            let start = p.address -% h.entry;
+            let end = start +% p.files;
+            if end > flat.len()
+                || start < copied
+                || !empty(in flat[copied..start])
+                || !identical(in board[p.offset..cursor], in flat[start..end])
+            {
+                return 0;
+            }
+            copied = end;
+        }
+        if i == 3 {
+            let bytes = board[p.offset..cursor];
+            if !task(isa, in client, in bytes[0..PAYLOAD])
+                || !empty(in bytes[PAYLOAD..PEER])
+                || !task(isa, in worker, in bytes[PEER..EXTENT])
+            {
+                return 0;
+            }
+        }
+    }
+    code
+}

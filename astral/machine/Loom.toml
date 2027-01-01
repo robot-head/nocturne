@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/machine"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/capsule-loader" = { version = "^0.1", path = "../loader" }

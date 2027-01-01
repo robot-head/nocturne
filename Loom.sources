@@ -16,6 +16,8 @@
 {"blake3":"9967c3a804056384cdc95ceafe0efac0d1dad9f292375445024350d68409e49a","path":"nocturne/astral/index/src/lib.ves"}
 {"blake3":"4e5ba7202c2d6fede22720dba347d1cbec311327970de2b030994d6df35c6f0c","ceiling":[],"package":"@nocturne/capsule-loader","path":"nocturne/astral/loader/Loom.toml"}
 {"blake3":"e10415e19ca8efe4255ab67f860be8b96c2c404601e4612eb1bb2e79efe2b3a2","path":"nocturne/astral/loader/src/lib.ves"}
+{"blake3":"66c8b2ef8a85c6092e08e00c3e628ed9d42844604195c7fc66b612e50624e4aa","ceiling":[],"package":"@nocturne/machine","path":"nocturne/astral/machine/Loom.toml"}
+{"blake3":"1a630adf51f33b4d2012dd0ae59e389551962a17fb4ec94a17e8544918a4be3e","path":"nocturne/astral/machine/src/lib.ves"}
 {"blake3":"c83288761c3c07b392913031d9dba712101fe6998f500297c2c2ba6df2145dc1","ceiling":[],"package":"@nocturne/pager","path":"nocturne/astral/pager/Loom.toml"}
 {"blake3":"15f1f2820783bcf30abb3939e5c0917918cfb09a353f597c86051ce9d6cc0b0a","path":"nocturne/astral/pager/src/lib.ves"}
 {"blake3":"fc628ac52795ff32c056a72b2dd1d4004a84c3748cb7f0fd2688d702c680e1cb","ceiling":[],"package":"@nocturne/profile","path":"nocturne/astral/profile/Loom.toml"}
@@ -405,6 +407,8 @@
 {"blake3":"6913336dbd3f452ac27d45f7093c55ead8521941ab4831275ba1ef09147323a4","path":"nocturne/tests/layout/src/lib.ves"}
 {"blake3":"a5aec5d31331a51ed13cfb127a688b4ea22d5fa8789bef544e5c00c8cc4c47e3","ceiling":[],"package":"@nocturne/literal-check","path":"nocturne/tests/literal/Loom.toml"}
 {"blake3":"e3fc366d070399ea4315ed9e4b900057266553f4af241e731dfd07d7a72658f0","path":"nocturne/tests/literal/src/lib.ves"}
+{"blake3":"b8b821d277c914a903f5447469b0b6217cd7e5ac23233fe4b27c5439215ad0ba","ceiling":[],"package":"@nocturne/machine-check","path":"nocturne/tests/machine/Loom.toml"}
+{"blake3":"b21521fd586aebea296d84e6000d0cb17b1178122b8ac9f854ed79e38c5d4947","path":"nocturne/tests/machine/src/lib.ves"}
 {"blake3":"ef400e09e4b6ca0725568dfdd707b892ef7f3c3102f683b3c19a92a3ef578f86","ceiling":[],"package":"@nocturne/media-check","path":"nocturne/tests/media/Loom.toml"}
 {"blake3":"6b04000dcc418d97db4cf286604810d7ac30f58833148d808ff63adb24b74a24","path":"nocturne/tests/media/src/main.ves"}
 {"blake3":"1e5ee8e42b49ba6e80726106302c27223213cc778050c57eb4b4167c027c9b80","ceiling":["Alloc","Region"],"package":"@nocturne/prism-mixed-order-tests","path":"nocturne/tests/mixed-run/Loom.toml"}

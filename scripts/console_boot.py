@@ -16,6 +16,7 @@ from capsule import ABI, TARGETS, capsule, pair
 from console_bundle import pack
 from guest_disk import attach
 from native import Library, compile_object
+import machine_image
 import paired
 import ports
 import rv64
@@ -188,7 +189,8 @@ def build(work, arch, harts, loader, *, disk=False):
     else:
         board = ports.compile_board(work, arch)
         image = ports.link(work, arch, image, board, False, init, size, peer)
-    print(f"{arch} admitted {size} client and {peer} worker code bytes", file=sys.stderr)
+    kernel = machine_image.inspect(work, arch, image)
+    print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
 
 

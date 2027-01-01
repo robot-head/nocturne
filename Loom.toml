@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.095c83d697f48efc6954ff5f2a4f6d4d8af8d21450005e2290c9ea3cdcbca7de"
+version = "0.1.0+blake3.e5d5363ad3aff83a830cfcfc5821b84d84a66e9045dbbd7213dc55e7f04cc577"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -19,7 +19,6 @@ forbid_unsafe_ffi = false
 "@nocturne/cadence-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/calculus-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/capsule-check" = { version = "=0.1.0", effects = [] }
-"@nocturne/capsule-loader" = { version = "=0.1.0", effects = [] }
 "@nocturne/cascade-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Isa", "Pulse"] }
 "@nocturne/castore-index-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/cells-check" = { version = "=0.1.0", effects = ["Alloc"] }
@@ -69,6 +68,7 @@ forbid_unsafe_ffi = false
 "@nocturne/lumen-envelope" = { version = "=0.1.0", effects = ["Alloc", "Ffi[DisplayPipe]"] }
 "@nocturne/lumen-gate" = { version = "=0.1.0", effects = [] }
 "@nocturne/lumen-renderer" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Ffi[RenderPipe]", "Isa", "Pulse"] }
+"@nocturne/machine-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/media-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/mmu-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/nucleus-public-api" = { version = "=0.1.0", effects = [] }

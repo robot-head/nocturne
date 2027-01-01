@@ -1,0 +1,70 @@
+"""Check the board-to-task binding on the actual linked console releases."""
+from pathlib import Path
+import struct
+import sys
+import unittest
+
+from astral_manifest import mask
+from capsule import TARGETS
+from machine_image import validate, verifier
+
+
+ARTIFACT = None
+if __name__ == "__main__" and len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+    ARTIFACT = Path(sys.argv.pop(1))
+
+
+def edited(data, at):
+    raw = bytearray(data)
+    raw[at] ^= 1
+    return bytes(raw)
+
+
+class Machine(unittest.TestCase):
+    def test_principals(self):
+        for arch, (isa, *_) in TARGETS.items():
+            keys = ["Ffi[InitialTask]", "Ffi[Worker]", "SystemBoot", "Clock", "Irq",
+                    "VSpace", "CapAdmin", "Mmio", "Ffi[Virt]" if isa == 1 else "Ffi[Board]"]
+            for harts in range(6):
+                for access in range(4):
+                    invalid = not 1 <= harts <= 4 or access > 2 or (isa != 1 and (harts != 1 or access))
+                    grants = ["Dma", "FsRead"] if access else []
+                    if access == 2:
+                        grants.append("FsWrite")
+                    with self.subTest(arch=arch, harts=harts, access=access):
+                        self.assertEqual(verifier().call("authority", isa, harts, access),
+                                         0 if invalid else mask(keys+grants))
+
+    @unittest.skipUnless(ARTIFACT, "supply the console image directory")
+    def test_binding(self):
+        for arch in TARGETS:
+            folder = ARTIFACT/arch
+            board, client, worker = ((folder/(n+".elf")).read_bytes() for n in ("board", "user", "worker"))
+            flat = (folder/"board.bin").read_bytes() if arch == "x86_64" else b""
+            text, = struct.unpack_from("<Q", board, 64+32)
+            start, = struct.unpack_from("<Q", board, 64+3*56+8)
+            with self.subTest(arch=arch):
+                self.assertEqual(validate(arch, board, client, worker, flat), text)
+                self.assertRaises(ValueError, validate, arch, board, worker, client, flat)
+                self.assertRaises(ValueError, validate, arch, board, client[:96], worker, flat)
+                self.assertRaises(ValueError, validate, arch, board, client, edited(worker, 4097), flat)
+                self.assertRaises(ValueError, validate, arch, board[:start+0x167fff],
+                                  client, worker, flat)
+                for offset in (0, 18, 24, 32, 56, 64+4, 64+8, 64+24, 64+56+4, 64+112+16,
+                               64+168+32, start+12, start+0x67fff, start+0x68000, start+0xfffff,
+                               start+0x100000, start+0x167fff):
+                    with self.subTest(offset=offset):
+                        self.assertRaises(ValueError, validate, arch, edited(board, offset),
+                                          client, worker, flat)
+                if flat:
+                    for offset in (0, 4, 12, 24, 0x100000, 0x200000, len(flat)-1):
+                        self.assertRaises(ValueError, validate, arch, board, client, worker, edited(flat, offset))
+                else:
+                    self.assertRaises(ValueError, validate, arch, board, client, worker, b"unexpected")
+                if arch == "riscv64":
+                    for name in ("volume-ro.elf", "volume-rw.elf"):
+                        self.assertGreater(validate(arch, (folder/name).read_bytes(), client, worker), 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

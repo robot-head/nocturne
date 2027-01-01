@@ -8,6 +8,8 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package astral
 replay_package tests/admission
+check_package astral/machine
+replay_package tests/machine
 "$vesper" check contracts/realisation.ves --json
 test "$("$vesper" run contracts/realisation.ves)" = 42
 sed 's/self.repr.a$/self.repr.stamp/' contracts/realisation.ves > "$scratch/provenance.ves"

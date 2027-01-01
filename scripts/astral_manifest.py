@@ -18,6 +18,7 @@ CAPABILITIES = (
     "GraftAdmin", "CapAdmin", "KeyBroker", "Gpu", "Display", "Input", "Clipboard",
     "FaultPolicy", "SchedPolicy", "CacheEvict", "Polymorph", "Xdp", "Cxl", "Clock",
     "Irq", "VSpace", "Entropy", "Workspace", "Conduit", "Origin", "Wasm", "Window",
+    "Ffi[InitialTask]", "Ffi[Worker]", "SystemBoot",
 )
 BITS = {name: 1 << i for i, name in enumerate(CAPABILITIES)}
 ALL_CAPS = (1 << len(CAPABILITIES))-1
