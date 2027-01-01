@@ -1,0 +1,296 @@
+// Oxbow v1 recovery in a single pass over the two checkpoints and eight
+// journal slots. The caller supplies exactly one complete block at a time.
+// The same state machine runs on DMA pages and on ordinary byte slices.
+use @nocturne/volume::{checksum, follows, validate};
+
+pub const DONE: u64 = 4096;
+pub const FAILED: u64 = 4097;
+pub const MAX_REQUESTS: u64 = 2490; // 10 roots, each with up to 31 * 8 pages
+
+pub copy struct Mount {
+    pub volume: u64,
+    pub blocks: u64,
+    pub generation: u64,
+    pub checkpoint: u64,
+    pub primary: u64,
+    pub retire: u64,
+    pub free: u64,
+}
+
+pub struct Recovery {
+    required: u64,
+    blocks: u64,
+    request: u64,
+    index: u64,
+    slot: u64,
+    pair: u64,
+    number: u64,
+    volume: u64,
+    primary: u64,
+    floor: u64,
+    checkpoint: u64,
+    generation: u64,
+    retire: u64,
+    held: [u64; 64],
+    current: [u8; 4096],
+    trial: [u8; 4096],
+}
+
+pub fn begin(blocks: u64, required: u64) -> Recovery {
+    Recovery {
+        required,
+        blocks,
+        request: if blocks > 10 && blocks <= 4096 {
+            0
+        } else {
+            FAILED
+        },
+        index: 0,
+        slot: 0,
+        pair: 0,
+        number: 0,
+        volume: 0,
+        primary: 0,
+        floor: 0,
+        checkpoint: 0,
+        generation: 0,
+        retire: 0,
+        held: [0; 64],
+        current: [0; 4096],
+        trial: [0; 4096],
+    }
+}
+
+pub fn request(in state: Recovery) -> u64 {
+    state.request
+}
+
+pub fn journal(generation: u64) -> u64 {
+    if generation < 2 {
+        FAILED
+    } else {
+        2 +% ((generation -% 2) & 7)
+    }
+}
+
+fn word(in page: Slice[u8], offset: u64) -> u64 {
+    page.try_read_u64_le(offset).unwrap_or(0)
+}
+
+fn small(in page: Slice[u8], offset: u64) -> u64 {
+    widen_u64(page.try_read_u32_le(offset).unwrap_or(0))
+}
+
+// For each page reference, the final page must have zero padding
+// independently of the integrity check on the whole block.
+pub fn payload(in page: Slice[u8], count: u64, crc: u64) -> bool {
+    if page.len() != 4096 || count == 0 || count > 4096 || checksum(in page) != crc {
+        return false;
+    }
+    for i in count..4096 {
+        if page.try_get(i).unwrap_or(1) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn offset(pair: u64) -> u64 {
+    192 +% (pair / 8) *% 128 +% (pair & 7) *% 8
+}
+
+fn pin(inout state.{held, blocks, trial}: Recovery) {
+    for i in 0..248 {
+        let lba = small(in state.trial[0..4096], offset(i));
+        if lba >= 10 && lba < state.blocks {
+            let at = (lba >>% 6) & 63;
+            state.held[at] = state.held[at] | (1u64 <<% (lba & 63));
+        }
+    }
+}
+
+fn same(in state: Recovery) -> bool {
+    for i in 0..4096 {
+        if state.current[i & 4095] != state.trial[i & 4095] {
+            return false;
+        }
+    }
+    true
+}
+
+fn select(inout state.{current, generation, number, trial}: Recovery) {
+    state.generation = state.number;
+    for i in 0..4096 {
+        state.current[i & 4095] = state.trial[i & 4095];
+    }
+}
+
+fn checkpoint(inout state: Recovery, intact: bool) -> bool {
+    if !intact {
+        state.retire = state.retire | (1u64 <<% state.slot);
+        return true;
+    }
+    let id = word(in state.trial[0..4096], 8);
+    if (state.volume != 0 && state.volume != id)
+        || (state.number == state.checkpoint && !same(in state))
+    {
+        return false;
+    }
+    pin(inout state);
+    state.volume = id;
+    if state.floor == 0 || state.number < state.floor {
+        state.floor = state.number;
+    }
+    if state.number > state.checkpoint {
+        state.primary = state.slot;
+        state.checkpoint = state.number;
+        select(inout state);
+    }
+    true
+}
+
+fn record(
+    inout state.{
+        blocks,
+        current,
+        generation,
+        held,
+        number,
+        retire,
+        trial,
+        checkpoint,
+        floor,
+        slot
+    }: Recovery,
+    intact: bool,
+) {
+    if state.number <= state.checkpoint {
+        if intact && state.number > state.floor {
+            pin(inout state);
+        }
+    } else if intact
+        && state.number == state.generation +% 1
+        && follows(in state.current[0..4096], in state.trial[0..4096]) == state.number
+    {
+        pin(inout state);
+        select(inout state);
+    } else {
+        // A later write could restore a missing data page. Retire the
+        // unreachable record first so it cannot then reappear on reboot.
+        state.retire = state.retire | (1u64 <<% state.slot);
+    }
+}
+
+fn advance(inout state: Recovery, intact: bool) {
+    if state.slot < 2 {
+        if !checkpoint(inout state, intact) {
+            state.request = FAILED;
+            return;
+        }
+    } else {
+        record(inout state, intact);
+    }
+    state.index = state.index +% 1;
+    if state.index == 2 && state.generation == 0 {
+        state.request = FAILED;
+        return;
+    }
+    if state.index == 10 {
+        state.request = DONE;
+        return;
+    }
+    // Start at the expected successor of the newest checkpoint, then
+    // visit every physical journal slot exactly once, including wrap.
+    state.slot = if state.index == 1 {
+        1
+    } else {
+        2 +% ((state.checkpoint -% 1 +% (state.index -% 2)) & 7)
+    };
+    state.request = state.slot;
+}
+
+fn candidate(
+    inout state.{number, pair, trial, blocks, floor, slot, volume, required}: Recovery,
+    in page: Slice[u8],
+) -> bool {
+    let id = if state.required != 0 {
+        state.required
+    } else if state.slot < 2 {
+        word(in page, 8)
+    } else {
+        state.volume
+    };
+    let n = validate(in page, id, state.blocks);
+    state.number = n;
+    if n == 0 || (state.slot >= 2 && (n <= state.floor || journal(n) != state.slot)) {
+        return false;
+    }
+    state.pair = 0;
+    for i in 0..4096 {
+        state.trial[i & 4095] = page.try_get(i).unwrap_or(0);
+    }
+    true
+}
+
+fn check_data(in state: Recovery, in page: Slice[u8]) -> bool {
+    let row = 128 +% (state.pair / 8) *% 128;
+    let size = small(in state.trial[0..4096], row +% 16);
+    let left = size -% (state.pair & 7) *% 4096;
+    let crc = small(in state.trial[0..4096], offset(state.pair) +% 4);
+    payload(in page, if left < 4096 { left } else { 4096 }, crc)
+}
+
+pub fn feed(inout state: Recovery, lba: u64, in page: Slice[u8]) -> bool {
+    if state.request >= DONE || lba != state.request || page.len() != 4096 {
+        state.request = FAILED;
+        return false;
+    }
+    let intact = if lba < 10 {
+        candidate(inout state, in page)
+    } else {
+        let ok = check_data(in state, in page);
+        state.pair = state.pair +% 1;
+        ok
+    };
+    if intact {
+        while state.pair < 248 {
+            let next = small(in state.trial[0..4096], offset(state.pair));
+            if next != 0 {
+                state.request = next;
+                return true;
+            }
+            state.pair = state.pair +% 1;
+        }
+    }
+    advance(inout state, intact);
+    state.request != FAILED
+}
+
+fn first_free(in state: Recovery) -> u64 {
+    for i in 10.. state.blocks {
+        let mask = 1u64 <<% (i & 63);
+        if (state.held[(i >>% 6) & 63] & mask) == 0 {
+            return i;
+        }
+    }
+    0
+}
+
+// No intermediate or partially validated root ever becomes observable.
+pub fn finish(in state: Recovery, inout root: Slice[u8]) -> Option[Mount] {
+    if state.request != DONE || root.len() != 4096 {
+        return Option::None;
+    }
+    for i in 0..4096 {
+        let _stored = root.try_set(i, state.current[i & 4095]);
+    }
+    Option::Some(Mount {
+        volume: state.volume,
+        blocks: state.blocks,
+        generation: state.generation,
+        checkpoint: state.checkpoint,
+        primary: state.primary,
+        retire: state.retire,
+        free: first_free(in state),
+    })
+}

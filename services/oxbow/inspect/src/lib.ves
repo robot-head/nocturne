@@ -1,0 +1,30 @@
+// Read-only image adapter for the same request sequence used on RV64.
+use @nocturne/oxbow-recovery::{DONE, MAX_REQUESTS, begin, feed, finish, request};
+
+pub fn recover(in disk: Slice[u8], volume: u64, inout report: Slice[u8]) -> u64 {
+    if disk.len() % 4096 != 0 || report.len() != 4152 {
+        return 0;
+    }
+    let count = disk.len() / 4096;
+    let mut state = begin(count, volume);
+    let mut n = 0u64;
+    while request(in state) < DONE && n < MAX_REQUESTS {
+        let lba = request(in state);
+        let start = lba *% 4096;
+        if lba >= count || !feed(inout state, lba, in disk[start..(start +% 4096)]) {
+            return 0;
+        }
+        n = n +% 1;
+    }
+    let Option::Some(m) = finish(in state, inout report[0..4096]) else {
+        return 0;
+    };
+    let ok = report.try_write_u64_le(4096, m.volume)
+        && report.try_write_u64_le(4104, m.blocks)
+        && report.try_write_u64_le(4112, m.generation)
+        && report.try_write_u64_le(4120, m.checkpoint)
+        && report.try_write_u64_le(4128, m.primary)
+        && report.try_write_u64_le(4136, m.retire)
+        && report.try_write_u64_le(4144, m.free);
+    if ok { n } else { 0 }
+}

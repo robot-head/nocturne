@@ -1246,7 +1246,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.db84075ebac10bdba0d926c07bd9752a84a53178e0488b9936a05f3759db54a7",
+          "version": "0.1.0+blake3.3209e787aa7d132598a597f58b779d3bd4e284e67109bb035d4419682782149f",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1761,6 +1761,12 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/oxbow-inspect": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/pager-check": {
             "version": "=0.1.0",
             "effects": [
@@ -1985,6 +1991,12 @@
             "features": []
           },
           "@nocturne/reconcile-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/recovery-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -4337,6 +4349,58 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/oxbow-inspect",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/oxbow-recovery": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../recovery"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/oxbow-recovery",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/volume": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../volume"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/pager",
           "version": "0.1.0",
           "edition": "2026",
@@ -5878,6 +5942,39 @@
             "optional": false,
             "features": [],
             "path": "../../services/reconcile"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/recovery-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/oxbow-recovery": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/oxbow/recovery"
+          },
+          "@nocturne/volume": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/oxbow/volume"
           }
         },
         "build-sandbox": null,

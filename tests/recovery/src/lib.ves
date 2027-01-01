@@ -1,0 +1,102 @@
+use @nocturne/oxbow-recovery::{DONE, FAILED, begin, feed, finish, journal, payload, request};
+use @nocturne/volume::{checksum, initialize, put, remove, validate};
+
+fn reject() -> bool {
+    let mut empty = begin(10, 0);
+    let mut wrong = begin(64, 0);
+    let mut short = begin(64, 0);
+    let mut outbuf = [77u8; 4096];
+    let raw = [0u8; 4096];
+    request(in empty) == FAILED
+        && !feed(inout empty, 0, in raw[0..4096])
+        && !feed(inout wrong, 1, in raw[0..4096])
+        && request(in wrong) == FAILED
+        && !feed(inout short, 0, in raw[0..4095])
+        && finish(in short, inout outbuf[0..4096]).is_none()
+        && outbuf[0] == 77
+        && outbuf[4095] == 77
+        && journal(0) == FAILED
+        && journal(1) == FAILED
+        && journal(2) == 2
+        && journal(9) == 9
+        && journal(10) == 2
+}
+
+fn reference(inout pair: Slice[u8], crc: u64) -> bool {
+    pair.try_write_u32_le(0, 10) && pair.try_write_u32_le(4, crc as% u32)
+}
+
+fn recover(corrupt: bool) -> bool {
+    let mut root = [0u8; 4096];
+    let mut outbuf = [0u8; 4096];
+    let mut page = [0u8; 4096];
+    let mut pair = [0u8; 8];
+    let empty = [0u8; 4096];
+    page[0] = 86;
+    let crc = checksum(in page[0..4096]);
+    let mut pass = begin(64, 0);
+    if initialize(inout root[0..4096], 73, 64) == 0
+        || !feed(inout pass, 0, in root[0..4096])
+        || !feed(inout pass, 1, in root[0..4096])
+        || !reference(inout pair[0..8], crc)
+    {
+        return false;
+    }
+    let name = [110u8];
+    let inode = put(inout root[0..4096], 1, in name[0..1], 3, 1, in pair[0..8]);
+    if inode != 2
+        || !feed(inout pass, 2, in root[0..4096])
+        || request(in pass) != 10
+        || finish(in pass, inout outbuf[0..4096]).is_some()
+    {
+        return false;
+    }
+    if corrupt {
+        page[4095] = 88;
+        if payload(in page[0..4096], 1, checksum(in page[0..4096])) {
+            return false;
+        }
+    }
+    if !feed(inout pass, 10, in page[0..4096])
+        || remove(inout root[0..4096], 2) == 0
+        || !feed(inout pass, 3, in root[0..4096])
+    {
+        return false;
+    }
+    for i in 4..10 {
+        if !feed(inout pass, i, in empty[0..4096]) {
+            return false;
+        }
+    }
+    let Option::Some(m) = finish(in pass, inout outbuf[0..4096]) else {
+        return false;
+    };
+    if request(in pass) != DONE
+        || m.volume != 73
+        || m.blocks != 64
+        || m.checkpoint != 1
+        || m.primary != 0
+        || validate(in outbuf[0..4096], 73, 64) != m.generation
+    {
+        return false;
+    }
+    if corrupt {
+        m.generation == 1 && m.retire == 12 && m.free == 10
+    } else {
+        // The deleted page is still needed for the intervening commit.
+        m.generation == 3 && m.retire == 0 && m.free == 11
+    }
+}
+
+pub fn main() -> u64 {
+    if !reject() {
+        return 1;
+    }
+    if !recover(false) {
+        return 2;
+    }
+    if !recover(true) {
+        return 3;
+    }
+    42
+}

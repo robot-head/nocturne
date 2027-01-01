@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.db84075ebac10bdba0d926c07bd9752a84a53178e0488b9936a05f3759db54a7"
+version = "0.1.0+blake3.3209e787aa7d132598a597f58b779d3bd4e284e67109bb035d4419682782149f"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -74,6 +74,7 @@ forbid_unsafe_ffi = false
 "@nocturne/nucleus-public-api" = { version = "=0.1.0", effects = [] }
 "@nocturne/origin-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/overlay-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/oxbow-inspect" = { version = "=0.1.0", effects = [] }
 "@nocturne/pager-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/planes" = { version = "=0.1.0", effects = ["Ffi[DisplayPipe]"] }
 "@nocturne/pod-cpu-check" = { version = "=0.1.0", effects = [] }
@@ -104,6 +105,7 @@ forbid_unsafe_ffi = false
 "@nocturne/realtime-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/receipt-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/reconcile-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/recovery-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/reflow-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/rendezvous-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/reused-origin" = { version = "=0.1.0", effects = [] }

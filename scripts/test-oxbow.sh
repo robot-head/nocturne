@@ -20,6 +20,12 @@ check_package tests/volume
 test "$("$vesper" jit tests/volume)" = 42
 native_package tests/volume
 echo "checked CRC-32C, inode continuity, copy-on-write updates and failed-edit atomicity"
+check_package services/oxbow/recovery
+check_package services/oxbow/inspect
+check_package tests/recovery
+test "$("$vesper" jit tests/recovery)" = 42
+native_package tests/recovery
+python3 scripts/test_recovery.py
 python3 scripts/test_oxbow.py
 image="$scratch/sandbox.oxbow"
 test "$(bin/oxbow "$image" --volume 10 new --blocks 32)" = 10
@@ -30,4 +36,9 @@ test "$(bin/oxbow "$image" checkpoint)" = 4
 test "$(bin/oxbow "$image" --volume 10 get apps/new)" = test
 test "$(bin/oxbow "$image" remove apps/new)" = 5
 test "$(bin/oxbow "$image" list apps)" = '[]'
+bin/oxbow "$image" --volume 10 verify | python3 -c '
+import json, sys
+report = json.load(sys.stdin)
+assert report["generation"] == 5 and report["checkpoint"] == 4
+assert report["retire_slots"] == [] and report["volume"] == 10'
 python3 scripts/test_semisolate.py

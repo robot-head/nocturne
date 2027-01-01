@@ -54,6 +54,36 @@ activates the feature. Older readers reject roots with this extension.
 Use a matching reader for recovery after enabling sharing. Checksums cover accidental damage
 and incomplete writes. They provide no origin authentication.
 
+## Streaming recovery
+
+[Recovery](recovery/src/lib.ves) has an empty capability ceiling. It
+requests one LBA at a time and accepts exactly 4096 bytes in response.
+Supplying a different block, short input or another response after the
+terminal state invalidates the scan. The state uses two root buffers and
+a bitmap of the data pages retained by the checkpoints and journal.
+Even a full volume with maximum-size files takes at most 2490 requests.
+
+The scan validates both checkpoints and their referenced data. It checks
+the checksum of each complete page and the zero padding beyond EOF.
+Conflicting volume IDs or two different valid roots at the same epoch
+fail recovery. The newest valid checkpoint starts a walk over the eight
+physical log slots. Each successor must match the generation and parent
+checksum of the accepted root. A gap ends the chain. The scan continues
+to identify abandoned records that must be retired before reusing space.
+
+`bin/oxbow disk.oxbow verify` opens a regular file read-only under a
+shared lock. The [image adapter](inspect/src/lib.ves) supplies the
+requested blocks. The JSON report includes the selected generation,
+checkpoint slot, records to retire, first free block and read count.
+A successful report means a consistent state can be recovered. Damaged
+or incomplete newer transactions may have been discarded. The command
+does not repair or checkpoint the image. Supply `--volume ID` before
+`verify` to accept only checkpoints belonging to that volume.
+
+[Comparison tests](../../scripts/test_recovery.py) check the exact root
+and retention decisions against the independent host mount through log
+wraparound, reflinks, a full device, torn writes and page corruption.
+
 ## Disposable image and recovery
 
 With a matching Vesper toolchain, Python 3.11+ and a host C linker, try
@@ -69,6 +99,7 @@ bin/oxbow sample.oxbow get notes/hello
 bin/oxbow sample.oxbow reflink notes/hello notes/copy
 bin/oxbow sample.oxbow list notes
 bin/oxbow sample.oxbow checkpoint
+bin/oxbow sample.oxbow verify
 bin/oxbow sample.oxbow info
 ```
 

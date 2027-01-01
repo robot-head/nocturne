@@ -18,6 +18,7 @@ def main():
     create = actions.add_parser("new", help="create a fresh image exclusively")
     create.add_argument("--blocks", type=int, default=1024)
     actions.add_parser("info")
+    actions.add_parser("verify", help="report recoverable state without write access")
     actions.add_parser("checkpoint")
     actions.add_parser("list").add_argument("path", nargs="?", default="/")
     for op in ("mkdir", "put", "get", "remove", "rename", "reflink"):
@@ -28,6 +29,10 @@ def main():
     args = parser.parse_args()
     if args.op == "new":
         print(format_volume(args.image, blocks=args.blocks, volume=args.volume))
+        return
+    if args.op == "verify":
+        from oxbow_recovery import verify
+        print(json.dumps(verify(args.image, args.volume).info()))
         return
     with Volume(args.image, volume=args.volume) as fs:
         if args.op == "info":
