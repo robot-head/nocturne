@@ -1,0 +1,63 @@
+use @nocturne/domain::{
+    BusController,
+    Domain,
+    Handoff,
+    Restart,
+    claim,
+    handoff_mount_domain,
+    publish,
+    receive,
+    snapshot,
+};
+
+fn transfer(in audit: AppendBuffer[u64], seq: u64, domain: u32, write: bool, gen: u64) -> u64 {
+    let snap = snapshot(1, 42, 7, true);
+    let bus: Box[dyn BusController] = Box::new(Domain { id: domain });
+    match handoff_mount_domain(sink snap, in audit, seq, in bus) {
+        Handoff::Accepted(image) => receive(sink image, 1, gen, write).unwrap_or(0),
+        Handoff::Returned(image) => {
+            if receive(sink image, 1, 7, false) == Option::Some(42) {
+                1
+            } else {
+                2
+            }
+        },
+    }
+}
+
+pub fn main() -> u64 {
+    let audit = AppendBuffer::with_capacity[u64](3);
+    if transfer(in audit, 0, 0, false, 7) != 1
+        || audit.len() != 0
+        || transfer(in audit, 0, 9, false, 7) != 42
+        || transfer(in audit, 0, 9, false, 7) != 1
+        || transfer(in audit, 1, 9, true, 7) != 0
+        || transfer(in audit, 2, 9, false, 8) != 0
+        || transfer(in audit, 3, 9, false, 7) != 1
+        || audit.len() != 3
+        || audit.get(2) != Option::Some(0x900000003)
+    {
+        return 3;
+    }
+    let slot = AtomicBox::empty[Restart]();
+    let first = Box::new(Restart { domain: 9, generation: 7 });
+    let Option::None = publish(in slot, sink first) else {
+        return 4;
+    };
+    let second = Box::new(Restart { domain: 9, generation: 8 });
+    let Option::Some(prior) = publish(in slot, sink second) else {
+        return 5;
+    };
+    let Box(old) = prior;
+    let Option::Some(ticket) = claim(in slot) else {
+        return 6;
+    };
+    let Box(next) = ticket;
+    if old.generation != 7 || next.domain != 9 || next.generation != 8 {
+        return 7;
+    }
+    let Option::None = claim(in slot) else {
+        return 8;
+    };
+    42
+}

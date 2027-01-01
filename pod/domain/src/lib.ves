@@ -1,0 +1,89 @@
+// A closed mount image is exchanged through a capsule. The bus identifies
+// the recipient but has no path to its mount objects or the backing store.
+pub pinned + uncontended struct VfsMountSnapshot {
+    id: u64,
+    root_inode: u64,
+    generation: u64,
+    read_only: bool,
+}
+
+pub trait BusController {
+    fn bus_domain_id(in self) -> u32;
+}
+
+pub struct Domain {
+    pub id: u32,
+}
+
+impl BusController for Domain {
+    fn bus_domain_id(in self) -> u32 {
+        self.id
+    }
+}
+
+pub fn snapshot(
+    sink id: u64,
+    sink root_inode: u64,
+    sink generation: u64,
+    sink read_only: bool,
+) -> Capsule[VfsMountSnapshot] {
+    let image = VfsMountSnapshot { id, root_inode, generation, read_only };
+    Capsule::seal(sink image)
+}
+
+pub linear enum Handoff {
+    Accepted(Capsule[VfsMountSnapshot]),
+    Returned(Capsule[VfsMountSnapshot]),
+}
+
+pub fn handoff_mount_domain(
+    sink image: Capsule[VfsMountSnapshot],
+    in audit: AppendBuffer[u64],
+    expected: u64,
+    in bus: Box[dyn BusController],
+) -> Handoff {
+    let domain = bus.bus_domain_id();
+    if domain == 0 || expected >= 4294967295 {
+        return Handoff::Returned(image);
+    }
+    let tag = ((domain :> u64) <<% 32) | (expected +% 1);
+    if !audit.try_push(expected, tag) {
+        return Handoff::Returned(image);
+    }
+    Handoff::Accepted(image)
+}
+
+pub fn receive(
+    sink sealed: Capsule[VfsMountSnapshot],
+    id: u64,
+    generation: u64,
+    write: bool,
+) -> Option[u64] {
+    let image = Capsule::open(sink sealed);
+    if id != 0
+        && generation != 0
+        && generation == image.generation
+        && id == image.id
+        && image.root_inode != 0
+        && (!write || !image.read_only)
+    {
+        Option::Some(image.root_inode)
+    } else {
+        Option::None
+    }
+}
+
+// A mailbox owns at most one restart ticket. Taking it transfers the
+// unpublished replacement. Swapping always returns the displaced ticket.
+pub struct Restart {
+    pub domain: u32,
+    pub generation: u64,
+}
+
+pub fn publish(in slot: AtomicBox[Restart], sink ticket: Box[Restart]) -> Option[Box[Restart]] {
+    slot.swap(Option::Some(ticket), MemoryOrder::AcqRel)
+}
+
+pub fn claim(in slot: AtomicBox[Restart]) -> Option[Box[Restart]] {
+    slot.take(MemoryOrder::AcqRel)
+}
