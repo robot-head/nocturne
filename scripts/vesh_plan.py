@@ -270,6 +270,8 @@ class Compiler:
                     raise CliDiag("E_BIND", t[1].start, "job name already bound")
                 pipe, timeout = node.children
                 plan = self.pipeline(pipe, env, nested=True)
+                if plan.effects & (AUTHORITY | EMIT | DEVICE):
+                    raise CliDiag("E_EFFECT", node.offset, "background jobs require deferrable effects")
                 unit = timeout.tokens[0].raw.replace(".", "")
                 value = int(unit[:-2]) if unit.endswith("ms") else 1000*int(unit[:-1])
                 slot = next((i for i in range(64) if i not in self.serials), None)
@@ -396,6 +398,8 @@ class Compiler:
             elif name in LAYER_COMMANDS:
                 if nested or (len(words) != 1 and not (name == "commit" and words)):
                     raise CliDiag("E_FLAG", at, "expected a retained layer or undo number")
+                if name == "undo" and self.wallet.rights & DIRECTORY != DIRECTORY:
+                    raise CliDiag("E_CAP_DENIED", at, "undo requires full directory authority")
                 args["layer"] = words[0]
                 if name == "commit" and words[1:]:
                     if any(not re.fullmatch("[0-9]{1,2}", w) or int(w) >= 31 for w in words[1:]):
@@ -406,6 +410,8 @@ class Compiler:
                 if len(words) > 1 or (words and words[0] not in TOOLS):
                     raise CliDiag("E_COMMAND", at, "expected a Prism tool name")
                 args["tool"] = words[0] if words else None
+            elif name == "exit" and self.jobs:
+                raise CliDiag("E0302", at, ERROR[3][1])
             elif words or nested:
                 raise CliDiag("E_FLAG", at, "expected a foreground session command")
             else:
