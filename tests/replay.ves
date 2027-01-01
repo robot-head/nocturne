@@ -26,7 +26,10 @@ fn rejected_pool(sink value: Option[FramePool]) -> bool {
     }
 }
 
-fn release_ok(inout pool: FramePool, sink frame: PhysFrame4K) -> bool {
+fn release_ok(
+    inout pool.{base, pages, region_id, available}: FramePool,
+    sink frame: PhysFrame4K,
+) -> bool {
     rejected_frame(release(inout pool, sink frame))
 }
 
