@@ -9,7 +9,7 @@ use @nocturne/nucleus::{EXECUTE, Machine, PAGE_BYTES, READ, WRITE, run_initial_t
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
 use @nocturne/nucleus::mmu::PtePerms;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
-use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, USER_PC, UserContext, VOLUME, WINDOW};
+use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, NETWORK, USER_PC, UserContext, VOLUME, WINDOW};
 use self::block::{bind_pci, transfer, volume_info};
 use sys::board::{
     architecture,
@@ -17,6 +17,7 @@ use sys::board::{
     disk_capability,
     install,
     invalidate,
+    network,
     overlay_supported,
     poll_byte,
     put_byte,
@@ -130,6 +131,24 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         }
     } else if drive != 0 {
         return 5;
+    }
+    let nic = network(0, 0);
+    if nic != 0 {
+        if arm && nic == 1 {
+            // The two 512-byte transports share a privileged Device page.
+            if drive == 0 {
+                install(5, 1, 0x6000000a000407);
+            }
+        } else if !arm && nic == 0xe0010000 {
+            if drive == 0 {
+                child(false, tables, 2, SERIAL >>% 21, 5);
+            }
+            for i in 0u64..4 {
+                install(5, i +% 5, (nic +% (i <<% 12)) | 0x800000000000001b);
+            }
+        } else {
+            return 6;
+        }
     }
     let mut va = start;
     while va < end {
@@ -267,6 +286,11 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
             } else {
                 tasks.client.words[10] = poll_byte();
             }
+            action = AGAIN;
+        } else if action == NETWORK {
+            let op = tasks.client.words[11];
+            let word = tasks.client.words[12];
+            tasks.client.words[10] = network(op, word);
             action = AGAIN;
         } else if action == VOLUME {
             tasks.client.words[10] = volume_info();

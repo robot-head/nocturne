@@ -1,6 +1,14 @@
 // QEMU virt, block function on virtio-mmio-bus.0. The supervisor maps
 // one device page and limits accesses to its first 512-byte register bank.
 .text
+
+#ifndef NOCTURNE_NIC
+.globl network
+network:
+    mov x0, xzr
+    ret
+#endif
+
 .globl disk_capability
 disk_capability:
 #ifdef VOLUME_RW

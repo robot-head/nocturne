@@ -85,11 +85,15 @@ def audit(image, arch, capsule=False, peer=False):
     return image
 
 
-def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False):
+def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False, network=False):
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
     objects = []
+    if network:
+        import nic
+        require(0 < peer and not negative, "invalid network grant")
+        objects.extend(nic.driver(work, arch))
     if display:
         from ramfb import driver
         require(0 < peer and not negative, "invalid display grant")
@@ -100,6 +104,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
         source = PORTS / arch / (name + ".S")
         if display:
             args.append("-DNOCTURNE_DISPLAY")
+        if network:
+            args.append("-DNOCTURNE_NIC")
         if name == "disk" and disk:
             args.append("-DVOLUME_RW" if disk == "volume-rw" else "-DVOLUME_RO")
         if peer:

@@ -117,6 +117,7 @@
         "disk_write",
         "install",
         "invalidate",
+        "network",
         "overlay_supported",
         "pci_bind",
         "pci_config",

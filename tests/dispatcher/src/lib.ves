@@ -1,6 +1,6 @@
 use @nocturne/dispatcher::{BUDGET, MESSAGE, Tasks, serving, start, step};
 use @nocturne/nucleus::arch::{CALL, Event, LOAD_FAULT, RV64, TICK};
-use @nocturne/nucleus::trap::{AGAIN, CONSOLE, RETYPE, USER_PC, WINDOW};
+use @nocturne/nucleus::trap::{AGAIN, CONSOLE, NETWORK, RETYPE, USER_PC, WINDOW};
 
 fn deliver(inout t: Tasks, cause: u64) -> u64 {
     let event = Event { isa: RV64, pc: USER_PC, cause, fault: WINDOW, user: true };
@@ -53,6 +53,10 @@ fn live() -> bool {
         || call(inout t, 4, 1, 65) != AGAIN
         || t.service.words[10] != 13
         || call(inout t, 3, 129, 1) != AGAIN
+        || t.service.words[10] != 13
+        || call(inout t, 3, 129, 5) != AGAIN
+        || t.service.words[10] != 13
+        || call(inout t, 3, 129, 8) != AGAIN
         || t.service.words[10] != 13
         || call(inout t, 2, 129, WINDOW) != AGAIN
         || t.service.words[10] != 13
@@ -123,8 +127,34 @@ fn failure() -> bool {
     step(inout solo, event, 0, false) == RETYPE
 }
 
+fn broker() -> bool {
+    let mut t = start(4096, 4096);
+    for op in 5..10 {
+        if call(inout t, 3, 129, op) != NETWORK
+            || call(inout t, 3, 128, op) != AGAIN
+            || t.client.words[10] != 13
+        {
+            return false;
+        }
+    }
+    let event = Event { isa: RV64, pc: USER_PC, cause: CALL, fault: 0, user: true };
+    t.client.words[10] = 129;
+    t.client.words[11] = 9;
+    t.client.words[12] = 128;
+    if deliver(inout t, CALL) != AGAIN || t.client.words[10] != 13 {
+        return false;
+    }
+    t.client.words[10] = 129;
+    t.client.words[12] = 127;
+    if deliver(inout t, CALL) != NETWORK {
+        return false;
+    }
+    t.client.words[10] = 129;
+    step(inout t, event, 129, false) == AGAIN && t.client.words[10] == 13
+}
+
 fn main() -> u64 {
-    if live() && failure() && timeout() {
+    if broker() && live() && failure() && timeout() {
         42
     } else {
         1

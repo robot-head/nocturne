@@ -3,9 +3,17 @@ use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::arch::{Event, RV64, rv64_event};
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, SLOT_PAGES, rights};
-use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, VOLUME};
+use @nocturne/nucleus::trap::{AGAIN, CONSOLE, NETWORK, UserContext, VOLUME};
 use self::block::{transfer, volume_info};
-use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user, pmp_exchange};
+use sys::virt::{
+    board_flush,
+    board_pte,
+    console,
+    disk_capability,
+    enter_user,
+    network,
+    pmp_exchange,
+};
 
 fn run_pmp(inout ctx.{words}: UserContext, mapped: bool) eff [Ffi[Virt]] {
     if !mapped {
@@ -44,7 +52,12 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });
         }
-        if action == VOLUME {
+        if action == NETWORK {
+            let op = tasks.client.words[11];
+            let word = tasks.client.words[12];
+            tasks.client.words[10] = network(op, word);
+            action = AGAIN;
+        } else if action == VOLUME {
             tasks.client.words[10] = volume_info();
             action = AGAIN;
         } else if action == CONSOLE {
@@ -157,6 +170,12 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         leaf(6, 0x10001000, 0x30008000, READ | WRITE, false);
         leaf(6, 0x10002000, 0x40000000, READ | WRITE, false);
         leaf(6, 0x10003000, 0x40001000, READ | WRITE, false);
+    }
+    if network(0, 0) == 1 {
+        if disk_capability() == 2 {
+            return 0;
+        }
+        leaf(6, 0x10002000, 0x10002000, READ | WRITE, false);
     }
     let text = capsule_text();
     if text > MAX_TEXT || WINDOW != USER_PC +% DATA_WINDOW *% SIZE {

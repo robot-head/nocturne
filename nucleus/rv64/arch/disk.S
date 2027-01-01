@@ -3,6 +3,14 @@
 .option nopic
 .option norelax
 .text
+
+#ifndef NOCTURNE_NIC
+.globl network
+network:
+    li a0, 0
+    ret
+#endif
+
 .globl disk_capability
 disk_capability:
 #ifdef NVME_TEST

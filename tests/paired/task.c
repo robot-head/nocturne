@@ -50,7 +50,9 @@ _Noreturn void task(void) {
     CHECK(!*PRIVATE && full_extent(COOKIE));
     *PRIVATE = COOKIE;
     uint64_t cap = invoke(1, 0, 3, 0);
-    CHECK(cap == 129 && !invoke(2, cap, (uintptr_t)WINDOW, 3));
+    CHECK(cap == 129 && invoke(3, cap, 5, 0) == 13);
+    CHECK(!invoke(2, cap, (uintptr_t)WINDOW, 3));
+    CHECK(!invoke(3, cap, 5, 0) && invoke(3, cap, 9, 128) == 13);
     *WINDOW = COOKIE;
 #ifdef DISPLAY_PROBE
     volatile uint32_t *screen = (volatile uint32_t *)(uintptr_t)0x800000;
@@ -102,7 +104,8 @@ _Noreturn void task(void) {
     if (*PRIVATE || !full_extent(~COOKIE)) stop(32);
     *PRIVATE = ~challenge;
     if (invoke(1, 0, 3, 0) != 13 || invoke(2, 129, (uintptr_t)WINDOW, 3) != 13 ||
-        invoke(3, 129, 0, 0) != 13 || invoke(4, 1, '!', 0) != 13 ||
+        invoke(3, 129, 0, 0) != 13 || invoke(3, 129, 5, 0) != 13 ||
+        invoke(3, 129, 8, 1) != 13 || invoke(4, 1, '!', 0) != 13 ||
         invoke(4, 2, 0, 0) != 13 || invoke(5, 1, 0, 0) != 13 ||
         invoke(5, 3, 0, 0) != 13 || invoke(5, 4, 0, 0) != 13) stop(33);
     while (!invoke(4, 0, 0, 0)) {}

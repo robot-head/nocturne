@@ -2,6 +2,14 @@
 // supervisor page tables. The four UC pages are at VA 0x09001000.
 .text
 .code64
+
+#ifndef NOCTURNE_NIC
+.globl network
+network:
+    xorl %eax, %eax
+    ret
+#endif
+
 .globl disk_capability
 disk_capability:
 #ifdef VOLUME_RW

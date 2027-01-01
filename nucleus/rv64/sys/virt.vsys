@@ -23,3 +23,6 @@ fn capsule_text() -> u64;
 // A second, disjoint address space is present only in a paired image.
 fn worker_text() -> u64;
 fn select_space(slot: u64);
+
+// This board supplies an inert adapter unless explicitly linked with a NIC.
+fn network(action: u64, word: u64) -> u64;

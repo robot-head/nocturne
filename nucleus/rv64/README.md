@@ -157,3 +157,18 @@ and confirms PCI bus mastering is disabled before returning. A failed
 reset halts with the loan outstanding. This is a coherent QEMU transport
 with a fixed device and queue layout. It has no physical IOMMU isolation,
 hotplug, interrupt-driven scheduling or concurrent command submission.
+
+### Private broker device
+
+A network build maps the second VirtIO MMIO function at 0x10002000 in
+supervisor space. Machine entry sets PMP entry 8 to one RW, non-executable
+4 KiB page and checks the configuration readback. The UART aperture
+stays at 4 KiB unless storage was granted as well. A PCI NVMe test image
+cannot take the network grant because it already uses this virtual page.
+
+Only the initial task can submit a [broker transaction](../../drivers/nic/).
+It needs its own live frame selector and a mapping. RingSubmit operations
+5 through 9 query availability, start an empty mailbox, append a word,
+submit the request and read a reply word. The device only sees the
+supervisor's two dedicated queue pages. A normal boot links an inert
+adapter and leaves the network page out of the supervisor mappings.

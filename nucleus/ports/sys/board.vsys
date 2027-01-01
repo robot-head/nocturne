@@ -31,3 +31,6 @@ fn queue_store(offset: u64, value: u64);
 fn timebase() -> u64;
 fn pci_config(offset: u64) -> u64;
 fn pci_bind(address: u64) -> u64;
+
+// This board supplies an inert adapter unless explicitly linked with a NIC.
+fn network(action: u64, word: u64) -> u64;

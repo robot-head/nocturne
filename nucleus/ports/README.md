@@ -142,3 +142,18 @@ to RV64. The guests create a note, clone it, overwrite the source,
 rename the clone and checkpoint. No host mount intervenes. A final
 read-only guest and independent host mount must agree on both contents
 and the committed generation.
+
+### Optional private broker
+
+On Arm the second VirtIO MMIO device uses its own 512-byte bank at
+0x0a000200. Both functions share a privileged Device page. On the PC
+the network function is at 00:06.0. Its 16 KiB BAR maps at virtual
+address 0x09005000 through four supervisor-only UC pages. Configuration
+decoding is separate from the disk function. The driver disables PCI bus
+mastering after each reset and bounds each queue notification offset.
+
+Only a linked initial task with a mapped frame can issue network
+operations. Both boards reuse the [same queue engine](../../drivers/nic/)
+as RV64. The launcher creates an isolated socket pair and gives QEMU
+one endpoint. The [host peer](../../scripts/guest_network.py) checks one
+origin and consumes the grant when the session ends.
