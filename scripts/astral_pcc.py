@@ -43,6 +43,8 @@ def admit(packages, policy, arch, checkpoint):
         ceiling = policy & package.header.publisher.ceiling
         check(satisfies(ceiling, item.identity.cbom))
         check(item.arch is None or item.arch == arch)
+        if item.kind == "sysroot":
+            raise PermissionError("read-only development inputs cannot enter a system profile")
         if item.kind == "graft":
             check(item.root not in grafts)
             grafts[item.root] = astral_policy.reproduce(package.tree, item, arch, ceiling, checkpoint)

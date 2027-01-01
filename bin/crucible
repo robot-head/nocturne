@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Pin and page a workspace toolchain. No host search path or activation fallback."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+from astral_cli import capture, subdirectory
+from astral_store import Store
+from crucible import Catalog, MAX_READ, TOOLS, lock, metadata, package
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    sub = parser.add_subparsers(dest="op", required=True)
+    pack = sub.add_parser("pack", help="sign one immutable tool directory to stdout")
+    pack.add_argument("role", choices=TOOLS)
+    pack.add_argument("source")
+    pack.add_argument("--vault", required=True)
+    pack.add_argument("--key", required=True)
+    pack.add_argument("--name", required=True)
+    pack.add_argument("--release", default="0.1.0")
+    pack.add_argument("--entry", help="relative entry for headers, such as include/board.vsys")
+    pack.add_argument("--startup", type=int, action="append", default=[])
+    for op in ("lock", "inspect", "read", "mount"):
+        cmd = sub.add_parser(op, allow_abbrev=False)
+        cmd.add_argument("workspace")
+        cmd.add_argument("--store", required=True)
+        if op == "lock":
+            for role in TOOLS:
+                cmd.add_argument("--"+role, metavar="ROOT", required=True)
+        if op == "read":
+            cmd.add_argument("path")
+            cmd.add_argument("--start", type=int, default=0)
+            cmd.add_argument("--length", type=int, default=MAX_READ)
+        if op == "mount":
+            cmd.add_argument("directory")
+    args = parser.parse_args()
+    if args.op == "pack":
+        from prism_vault import Vault
+        from vpkg import write
+        entry = args.entry or "bin/"+args.role
+        with subdirectory(args.source) as directory:
+            archive = package(args.role, args.name, args.release, entry,
+                              capture(directory, [512 << 20]), tuple(args.startup))
+        with Vault(args.vault) as vault:
+            write(sys.stdout.buffer, archive, vault, args.key, 0)
+        print(archive.index.root.hex(), file=sys.stderr)
+        return
+    with Store(args.store) as store:
+        if args.op == "lock":
+            with subdirectory(args.workspace) as root:
+                raw = metadata(root, "Loom.toml")
+            pins = {k: getattr(args, k) for k in TOOLS}
+            sys.stdout.buffer.write(lock(store, raw, pins))
+            return
+        with Catalog(store).workspace(args.workspace) as env:
+            if args.op == "inspect":
+                print(json.dumps(env.summary(), sort_keys=True))
+            elif args.op == "read":
+                sys.stdout.buffer.write(env.read(args.path, args.start, args.length))
+            else:
+                from crucible_fuse import mount
+                mount(env, args.directory)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError) as err:
+        sys.exit(f"crucible: {err}")

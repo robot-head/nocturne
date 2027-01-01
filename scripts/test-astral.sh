@@ -49,3 +49,4 @@ replay_package tests/seal
 python3 scripts/test_policy_image.py
 python3 scripts/test_astral_policy.py
 python3 scripts/test_graft_service.py
+python3 scripts/test_crucible.py

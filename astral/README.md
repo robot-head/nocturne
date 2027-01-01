@@ -219,3 +219,62 @@ rebuilt image. Reopening the store repeats admission before the pager
 compares the signed module with the checked input. A missing checker,
 a nonempty ceiling or a changed digest stops admission. The generation
 switch commits only after all members of the closure pass.
+
+## Crucible workspaces
+
+A workspace carries its normal Vesper 2026 Loom.toml and a Crucible v1
+Loom.lock. The lock pins the manifest bytes, all five Castore roots,
+publisher identities and exact package names and versions. A signed
+sysroot has an empty ceiling, no dependencies and no writable or
+executable files. Both direct and transitive system activation are denied.
+Each tool directory is self-contained. Place the tool at bin/vesper,
+bin/lean, bin/logos42 or bin/prism inside its respective tree. For headers,
+pass an explicit .vsys path. Each input tree has a 512 MiB capture budget
+and reserves its top-level Loom.toml and Loom.lock for the signed metadata.
+
+For each of the five roles, package and import the tree, then keep the
+full printed root. This example assumes the store and publisher above.
+
+~~~sh
+bin/crucible pack vesper tools/vesper --vault demo/keys --key builder \
+  --name @tools/vesper --startup 0 > demo/vesper.vpkg
+bin/crucible pack headers tools/sdk --vault demo/keys --key builder \
+  --name @tools/sdk --entry include/board.vsys > demo/sdk.vpkg
+bin/prism --store demo/store astral import < demo/vesper.vpkg
+bin/prism --store demo/store astral import < demo/sdk.vpkg
+~~~
+
+With all five packages installed, write the lock for a new workspace.
+Inspect or read a range without extracting an archive.
+
+~~~sh
+bin/crucible lock project --store demo/store --vesper "$compiler" \
+  --lean "$lean" --logos42 "$logos" --headers "$sdk" --prism "$prism" \
+  > project/Loom.lock
+bin/crucible inspect project --store demo/store
+bin/crucible read project headers/include/board.vsys --length 256 --store demo/store
+~~~
+
+The in-process Catalog keeps checked indexes within one open store. Each
+Environment has fresh private mappings. Reopening an unchanged metadata
+pair reuses its prior signature and pin checks. A changed pair is checked
+again. Pages are verified and faulted through the Vesper pager and Copier.
+The timings in inspect start after opening the store and exclude first
+use of each tool. They are measurements for that run, without a latency
+guarantee.
+
+On Linux with libfuse3, mfusepy 3.2.0 and unprivileged mounting enabled,
+create a private empty directory and run the foreground adapter.
+
+~~~sh
+mkdir -m 700 sdk-view
+bin/crucible mount project sdk-view --store demo/store
+# In another terminal, after use
+fusermount3 -u sdk-view
+~~~
+
+Mounts are read-only, nodev, nosuid and noexec. This exposes pinned
+development inputs. The host adapter never executes a workspace-selected
+native binary. An isolated tool runner must supply its own admission policy
+and runtime. Run python3 scripts/test_crucible.py for the paging, lock,
+signing, denial and optional Linux callback tests.

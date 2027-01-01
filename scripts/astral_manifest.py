@@ -22,8 +22,8 @@ CAPABILITIES = (
 BITS = {name: 1 << i for i, name in enumerate(CAPABILITIES)}
 ALL_CAPS = (1 << len(CAPABILITIES))-1
 SLOTS = frozenset(("SchedPolicy", "CacheEvict", "FaultPolicy", "Polymorph"))
-KINDS = frozenset(("data", "system", "wasm", "application", "driver", "kernel", "graft", "xdp"))
-NATIVE = KINDS-{"data", "system", "wasm"}
+KINDS = frozenset(("data", "system", "sysroot", "wasm", "application", "driver", "kernel", "graft", "xdp"))
+NATIVE = KINDS-{"data", "system", "sysroot", "wasm"}
 ISA = frozenset(("rv64", "aarch64", "x86_64"))
 METADATA_LIMIT = 1 << 20
 VERSION = r"(0|[1-9][0-9]{0,6})"
@@ -227,7 +227,14 @@ def load(tree, *, policy=ALL_CAPS, stamp=0):
     if entry:
         needed.add(entry)
     check(needed == pinned.keys(), "executable or foreign file is not locked")
-    check(kind in NATIVE or needed == ({entry} if entry else set()), "unprivileged native payload")
+    if kind == "sysroot":
+        # These are read-only development inputs. They cannot be activated as
+        # applications, opened with execute permission or inherit other grants.
+        check(not bits and not doc.get("dependencies") and not config.get("features"))
+        check(all(e.mode == (13 if e.directory else 1) for e in tree.index.entries.values()),
+              "sysroot contains writable or executable files")
+    else:
+        check(kind in NATIVE or needed == ({entry} if entry else set()), "unprivileged native payload")
     model = text = None
     if kind in NATIVE:
         proof = lock.get("proof")
