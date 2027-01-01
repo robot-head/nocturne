@@ -44,3 +44,7 @@ python3 -m unittest discover -s scripts -p 'test_atelier_c*.py'
 python3 scripts/test_atelier_lense.py
 python3 scripts/test_glass_atelier.py
 python3 scripts/test_atelier_extension.py
+check_package atelier/unit
+python3 scripts/test_atelier_unit.py
+python3 scripts/test_atelier_review.py
+python3 scripts/test_glass_review.py

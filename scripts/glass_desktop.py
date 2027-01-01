@@ -33,6 +33,7 @@ class Desktop:
         self.stamp = {}
         self.epoch = {}
         self.connections = {}
+        self.inspector = None
         self.review_frame = self.visible_review = None
         self.apps = {}
         self._minute = None
@@ -58,6 +59,15 @@ class Desktop:
             if getattr(args, "url", None):
                 self.apps[LUMEN].open(args.url)
                 self.show(LUMEN)
+            if getattr(args, "review", None) is not None:
+                from atelier_review import Review
+                from glass_review import Inspector
+                draft = stack.enter_context(Review(self.wallet, args.review))
+                self.inspector = Inspector(draft)
+                self.desk.focus(FOLIO)
+                if not self.desk.windows[FOLIO].zoom:
+                    self.desk.maximize(FOLIO)
+                self.attention()
             self.apps[CONDUIT].start()
             self._stack = stack.pop_all()
 
@@ -140,6 +150,9 @@ class Desktop:
     def attention(self):
         if self.desk.seat.xray:
             self.apps[LUMEN].browser.dismiss()
+            if self.inspector:
+                self.inspector.review.close()
+                self.inspector = None
         self.visible_review = None
         self.drag = None
         self.status = ""
@@ -148,6 +161,8 @@ class Desktop:
 
     def review(self):
         d = self.desk
+        if d.seat.xray and d.front == FOLIO and self.inspector:
+            return d.seat.focus, self.inspector.layout(d.width, d.height), d.width, d.height
         if d.seat.xray and d.front == LUMEN:
             action = self.apps[LUMEN].browser.review
             if action:
@@ -156,6 +171,21 @@ class Desktop:
 
     def presented(self, ticket):
         self.visible_review = ticket if ticket == self.review() else None
+        if self.visible_review and self.inspector:
+            self.inspector.presented(ticket[1])
+
+    def _apply_edit(self, focus, page):
+        from folio import Editor
+        panel = self.inspector
+        try:
+            head = panel.approve(self.desk.seat, focus, page)
+        finally:
+            if not panel.review.action:
+                self.inspector = None
+        app = self.apps[FOLIO]
+        app.editor = Editor.open(app.wallet, panel.review.files[0].name)
+        app.reveal = True
+        app.message = f"Applied to Oxbow generation {head}"
 
     def _gesture(self, gesture):
         accepted = self._app(self.desk.transfer, gesture, self.apps)
@@ -172,10 +202,16 @@ class Desktop:
         if self.review():
             if key == "escape":
                 self.attention()
+            elif self.inspector and self.inspector.step(key):
+                self.visible_review = None
+                self.changed()
             elif key == "return" and ctrl and not shift and self.visible_review == self.review():
                 focus, action, _, _ = self.visible_review
                 self.visible_review = None
-                self._app(self.apps[LUMEN].browser.approve, desk.seat, focus, action)
+                if self.inspector:
+                    self._app(self._apply_edit, focus, action)
+                else:
+                    self._app(self.apps[LUMEN].browser.approve, desk.seat, focus, action)
             return
         if ctrl and shift and key in ("c", "v"):
             if desk.seat.xray:
@@ -380,7 +416,8 @@ class Desktop:
         elif self.status:
             ui.hint(frame, self.status)
         self.review_frame = self.review()
-        if self.review_frame and not ui.review(frame, self.review_frame[1]):
+        paint = self.inspector.paint if self.inspector else ui.review
+        if self.review_frame and not paint(frame, self.review_frame[1]):
             self.review_frame = None
         self.pending = False
         return frame

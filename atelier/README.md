@@ -233,3 +233,53 @@ Use the imported root and the byte range of the token "old". The last
 command emits a review plan and writes no workspace file. An unchanged
 selection produces no plan and exits with status 3. The binding goes to
 standard error. No system profile is switched.
+
+### Testing and reviewing a draft
+
+An extension can hand off a plan to either of these commands. Preview
+writes a JSON description of the changes to standard output and discards
+the draft. Open the same plan in Folio for a physical approval.
+
+~~~sh
+bin/atelier preview change.json --image project.ox --cwd work
+bin/vesperglass --image project.ox --cwd work --write --review change.json
+~~~
+
+An example plan creates one file and requests a test of its contents.
+
+~~~json
+{
+  "format": 1,
+  "files": [{
+    "path": "example.ves",
+    "before": null,
+    "edits": [{
+      "start": 0, "end": 0,
+      "text": "fn answer() -> u64 { 42 }\ntest { fn test_answer() -> bool { answer() == 42 } }\n"
+    }],
+    "tests": ["test_answer"]
+  }]
+}
+~~~
+
+For an existing file, set "before" to the lowercase BLAKE3 hex digest
+of its original bytes. Each range is half-open and uses UTF-8 byte
+offsets in that original file. Supply disjoint edits in increasing order.
+All paths must be canonical relative paths under the delegated directory.
+A plan can include up to 24 files, 128 edits and 16 tests.
+
+The optional tests run on the staged files. Each test takes one
+standalone source and a zero-argument Boolean function named test_*.
+Run one from the host with bin/atelier test example.ves test_answer.
+The isolated Vesper component checks the syntax and types, lowers the
+test program and evaluates one entry with a fuel limit. It has no imports
+or file access. Only a true result passes. A recovered parse, trap,
+timeout or declined check prevents approval. This covers pure single-file
+tests. No workspace build scripts are executed.
+
+Page through the compositor's escaped diff with Page Up and Page Down.
+Only the last page can accept Ctrl+Enter, after the presenter has shown
+every page for this plan. Esc discards the layer. If the base generation
+changed, approval fails and the user must open a fresh review. A successful
+approval commits all files in one Oxbow generation. The capture option
+can save a picture of the review without authorizing it.

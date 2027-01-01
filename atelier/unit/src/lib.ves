@@ -1,0 +1,70 @@
+// One standalone unit test per WIT instance. No package hooks, native test
+// gates, linked libraries or fallbacks. The WIT caller supplies a second,
+// independent fuel budget for checking and lowering the source.
+use @vesper/check-diagnostics::CheckedFields;
+use @vesper/check-lower-input::{checked_all_tests, lowered_run_tests};
+use @vesper/front::parse_editor_tables;
+use @vesper/run::{RUN_DECLINED, RUN_OK};
+use @vesper/run-input::{run_unit_test, unit_tests};
+
+fn run(in source: Str, in entry: Str) -> ChunkSeq[u8] {
+    let mut reply = ChunkSeq::new[u8]();
+    // Checking and lowering may recover a useful prefix for editing. A
+    // workspace change needs the complete file. The editor wire starts
+    // with status, decls, sites, leaves, nodes, diagnostics.
+    let rows = parse_editor_tables(in source, 0, 0);
+    if rows.try_get(0).unwrap_or(1) != 0 || rows.try_get(5).unwrap_or(1) != 0 {
+        reply.push(7);
+        return reply;
+    }
+    match checked_all_tests(in source) {
+        CheckedFields::Fields(n, _rows) => {
+            if n != 0 {
+                reply.push(5);
+                return reply;
+            }
+        },
+        CheckedFields::Declined(_why) => {
+            reply.push(3);
+            return reply;
+        },
+    }
+    let mut code: u64 = 0;
+    let mut atomic = false;
+    let Option::Some(lowered) = lowered_run_tests(in source, inout atomic, inout code) else {
+        reply.push(6);
+        return reply;
+    };
+    let mut program = lowered;
+    let mut units = unit_tests();
+    let answer = run_unit_test(inout units, inout program, in entry, 1048576);
+    if answer.message.len() <= 16384 {
+        if answer.status == RUN_OK {
+            reply.push(1);
+        } else if answer.status == RUN_DECLINED {
+            reply.push(3);
+        } else {
+            reply.push(2);
+        }
+        reply.extend(in answer.message.as_slice());
+    }
+    reply
+}
+
+pub fn main(in packet: Slice[u8]) -> ChunkSeq[u8] {
+    let bad = ChunkSeq::new[u8]();
+    if packet.is_empty() || packet.len() > 262273 {
+        return bad;
+    }
+    let stop = 1 +% widen_u64(packet.try_get(0).unwrap_or(0));
+    if stop < 2 || stop > 129 || stop >= packet.len() {
+        return bad;
+    }
+    let Option::Some(name) = String::from_utf8(in packet[1..stop]) else {
+        return bad;
+    };
+    let Option::Some(text) = String::from_utf8(in packet[stop..packet.len()]) else {
+        return bad;
+    };
+    run(in text.as_str(), in name.as_str())
+}

@@ -4,14 +4,13 @@ from functools import lru_cache
 from struct import unpack_from
 
 import wasmtime as w
-from wasmtime.component import Component, Linker
+from isolated import Isolated
 
 from atelier_front import Span, boundary
 from local_program import build
 
 MAX_INPUT = 1 << 18
 MAX_REPLY = 4 << 20
-MAX_MEMORY = 512 << 20
 MAX_FUEL = 1 << 34
 
 
@@ -84,22 +83,9 @@ def decode(data, source):
     return Report(tuple(findings))
 
 
-class Checker:
+class Checker(Isolated):
     def __init__(self):
-        config = w.Config()
-        config.consume_fuel = True
-        config.wasm_component_model = True
-        config.memory_reservation = MAX_MEMORY
-        config.max_wasm_stack = 2 << 20
-        # Compile the large Vesper query engine once per toolchain.
-        # Wasmtime manages cache keys and compatibility checks. Never
-        # deserialize caller-supplied native images.
-        config.cache = True
-        config.cranelift_opt_level = "none"
-        self.engine = w.Engine(config)
-        self.component = Component.from_file(self.engine, build("atelier/checker", component=True))
-        require(not self.component.type.imports(self.engine))
-        self.linker = Linker(self.engine)
+        super().__init__(build("atelier/checker", component=True))
 
     def query(self, source, *, fuel=MAX_FUEL):
         if type(source) is str:
@@ -112,21 +98,7 @@ class Checker:
             raise ValueError("invalid checker fuel")
         try:
             source.decode("utf-8")
-            # A separate Store per query. No WASI, paths, ambient imports or retained
-            # guest pointers. A trap cannot spoil the heap of the next revision.
-            with w.Store(self.engine) as store:
-                store.set_limits(memory_size=MAX_MEMORY, instances=8, tables=8, memories=4)
-                store.set_fuel(fuel)
-                instance = self.linker.instantiate(store, self.component)
-                entry = instance.get_export_index(store, "vesper:program/entry@0.1.0")
-                require(entry is not None)
-                index = instance.get_export_index(store, "main", entry)
-                require(index is not None)
-                main = instance.get_func(store, index)
-                require(main is not None)
-                packet = main(store, source)
-                main.post_return(store)
-                return decode(packet, source)
+            return decode(self.call(source, fuel), source)
         except (w.Trap, w.WasmtimeError):
             return Report(refusal="checker failed or exceeded its resource limit")
         except ValueError:

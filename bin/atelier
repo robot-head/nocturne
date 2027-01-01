@@ -72,6 +72,15 @@ def parse():
     edit.add_argument("--root", required=True, help="exact signed BLAKE3 package root")
     edit.add_argument("--start", required=True, type=int, metavar="BYTE")
     edit.add_argument("--end", required=True, type=int, metavar="BYTE")
+    preview = actions.add_parser("preview", allow_abbrev=False,
+                                 help="test an Oxbow edit plan, report the diff and discard")
+    preview.add_argument("plan", help="JSON plan or - for stdin")
+    preview.add_argument("--image", required=True)
+    preview.add_argument("--cwd", required=True)
+    test = actions.add_parser("test", allow_abbrev=False,
+                              help="evaluate one standalone Boolean unit with no host imports")
+    test.add_argument("source")
+    test.add_argument("entry")
     return cli.parse_args()
 
 
@@ -101,6 +110,23 @@ def extension(args):
 
 def main():
     args = parse()
+    if args.op == "preview":
+        from atelier_review import MAX_PLAN, Review
+        from oxbow import Volume
+        from wallet import RW, Wallet
+        raw = read(args.plan, MAX_PLAN)
+        with Volume(args.image, background=False) as fs:
+            with Review(Wallet.attach(fs, args.cwd, RW), raw) as draft:
+                files = [dict(path=f.name, create=f.create, changes=[asdict(h) for h in f.hunks])
+                         for f in draft.files]
+                cases = [dict(path=path, entry=name, **asdict(v)) for path, name, v in draft.tests]
+                print(message(dict(files=files, tests=cases, preview=True, **asdict(draft.action))))
+                return 0 if draft.passed else 2
+    if args.op == "test":
+        from atelier_unit import unit
+        result = unit().test(read(args.source, MAX_SOURCE), args.entry)
+        print(message(asdict(result)))
+        return 0 if result.passed else 2
     if args.op == "extension":
         return extension(args)
     source = read(args.source, MAX_SOURCE)
