@@ -15,6 +15,7 @@ if "$vesper" check "$scratch/leak.ves" > "$scratch/error" 2>&1; then
     exit 1
 fi
 grep -q E1598 "$scratch/error"
-check_hole_package atelier/marks
+check_package atelier/marks
+check_hole_package atelier/mark-tree
 check_hole_package tests/editor-marks
 execute_package tests/editor-marks

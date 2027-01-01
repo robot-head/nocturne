@@ -6,3 +6,4 @@ capability_ceiling = ["Alloc"]
 
 [dependencies]
 "@nocturne/marks" = { version = "^0.1", path = "../../atelier/marks" }
+"@nocturne/mark-tree" = { version = "^0.1", path = "../../atelier/mark-tree" }

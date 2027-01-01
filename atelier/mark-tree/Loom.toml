@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/mark-tree"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/marks" = { version = "^0.1", path = "../marks" }

@@ -1,12 +1,5 @@
-use @nocturne/marks::{
-    ConsistencyMark,
-    HoleStaticContext,
-    Proposal,
-    RopeTree,
-    check_candidate,
-    code,
-    restamp_rope_mark_fip,
-};
+use @nocturne/mark-tree::{RopeTree, restamp_rope_mark_fip};
+use @nocturne/marks::{ConsistencyMark, HoleStaticContext, Proposal, check_candidate, code};
 
 fn marks() -> bool {
     let ctx = HoleStaticContext {

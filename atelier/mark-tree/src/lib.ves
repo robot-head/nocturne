@@ -1,0 +1,21 @@
+use @nocturne/marks::ConsistencyMark;
+
+pub enum RopeTree {
+    EmptyLeaf,
+    Internal(u64, u64, ConsistencyMark, Box[RopeTree], Box[RopeTree]),
+}
+
+@fip
+pub fn restamp_rope_mark_fip(sink node: Box[RopeTree], next: ConsistencyMark) -> Box[RopeTree]
+    eff [] {
+    let (old, place) = unbox(sink node);
+    match old {
+        RopeTree::EmptyLeaf =>
+            reuse_hole(sink place, |sink h| fill_leaf(sink h, RopeTree::EmptyLeaf)),
+        RopeTree::Internal(bytes, lines, _, left, right) => {
+            reuse_hole(sink place, |sink h| {
+                fill_leaf(sink h, RopeTree::Internal(bytes, lines, next, left, right))
+            })
+        },
+    }
+}
