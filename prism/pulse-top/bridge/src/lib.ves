@@ -1,0 +1,8 @@
+use @nocturne/pulse-top::{Meter, TaskTile, advance};
+
+// Only the previous visible sample may influence the next trend.
+pub fn trend(previous: u64, fuel: u64) -> u64 {
+    let tile = TaskTile { sequence: 0, fuel, stack: 0, escrow_bytes: 0, cache: 0 };
+    let meter = Meter { sample: tile, remaining: 1, trend: previous };
+    advance(meter, 1).trend
+}

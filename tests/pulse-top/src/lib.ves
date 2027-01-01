@@ -1,0 +1,20 @@
+use @nocturne/pulse-top::{Meter, TaskTile, advance, occupied};
+
+fn main() -> i64 {
+    let snap = TaskTile { sequence: 13, fuel: 100, stack: 10, escrow_bytes: 20, cache: 12 };
+    let meter = Meter { sample: snap, remaining: 4, trend: 20 };
+    let result = advance(meter, 2);
+    if result.trend != 80 || result.remaining != 2 || result.sample.sequence != 15 {
+        return 1;
+    }
+    let end = advance(result, 88);
+    if end.sample.sequence != 17 || end.remaining != 0 || end.trend != 95 {
+        return 2;
+    }
+    if occupied(snap.stack, snap.escrow_bytes, snap.cache) != 42
+        || occupied(u64::MAX, 1, 0) != u64::MAX
+    {
+        return 3;
+    }
+    42
+}

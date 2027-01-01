@@ -1,0 +1,7 @@
+linear struct Token {
+    n: u64,
+}
+
+fn carry[k: clock](sink s: Token) -> Token {
+    guarded_fix[k](s, 1, |sink p: Later[k, Token]| force_tick[k](sink p))
+}

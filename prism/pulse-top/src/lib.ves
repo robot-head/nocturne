@@ -1,0 +1,55 @@
+// A tick is a locally sampled ledger. Modal feedback cannot close
+// over the supervisor or retain a handle to an earlier task snapshot.
+pub copy struct TaskTile {
+    pub sequence: u64,
+    pub fuel: u64,
+    pub stack: u64,
+    pub escrow_bytes: u64,
+    pub cache: u64,
+}
+
+pub copy struct Meter {
+    pub sample: TaskTile,
+    pub remaining: u64,
+    pub trend: u64,
+}
+
+fn tick(state: Meter) -> Meter eff [] {
+    let old = state.sample;
+    let sample = TaskTile {
+        sequence: old.sequence +| 1,
+        fuel: old.fuel,
+        stack: old.stack,
+        escrow_bytes: old.escrow_bytes,
+        cache: old.cache,
+    };
+    Meter {
+        sample,
+        remaining: state.remaining -| 1,
+        trend: (state.trend >> 1) +| (old.fuel >> 1) +| (state.trend & old.fuel & 1),
+    }
+}
+
+fn loop_clock[k: clock](state: Meter, ticks: u64) -> Meter {
+    guarded_fix[k](state, ticks, |prior: Later[k, Meter]| tick(force_tick[k](prior)))
+}
+
+pub fn advance(state: Meter, ticks: u64) -> Meter {
+    let requested = if ticks > 65536 { 65536 } else { ticks };
+    let n = if requested < state.remaining {
+        requested
+    } else {
+        state.remaining
+    };
+    loop_clock[u64](state, n)
+}
+
+// The arithmetic combine is the periodic operation. It takes no
+// callbacks and cannot allocate, block or make a device request.
+@realtime(stack_budget_bytes = 2048, period_us = 8333) pub fn occupied(
+    stack_bytes: u64,
+    escrow_bytes: u64,
+    cache_bytes: u64,
+) -> u64 eff [Realtime, Pulse @<= (2, 2), Fuel @<= 2, Stack @<= 32, EscrowMem @<= 0] {
+    stack_bytes +| escrow_bytes +| cache_bytes
+}
