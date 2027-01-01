@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/rope-nodes-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+
+[dependencies]
+"@nocturne/rope-nodes" = { version = "^0.1", path = "../../folio/nodes" }
+"@nocturne/rope-metrics" = { version = "^0.1", path = "../../folio/metrics" }

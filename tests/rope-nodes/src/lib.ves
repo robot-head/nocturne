@@ -1,0 +1,38 @@
+use @nocturne/rope-metrics::{measure, zero};
+use @nocturne/rope-nodes::{aggregate, applied, make, propagate};
+
+pub fn main() -> u64 {
+    let open: [u8; 2] = [40u8, 10];
+    let close: [u8; 2] = [120u8, 41];
+    let a = measure(in open[0..2], 2).unwrap_or(zero(0));
+    let b = measure(in close[0..2], 3).unwrap_or(zero(0));
+    let mut rows = [a; 16];
+    let lower = match make(in rows, 16) {
+        Option::Some(n) => n,
+        Option::None => return 1,
+    };
+    rows[0] = aggregate(in lower);
+    rows[1] = rows[0];
+    let upper = match make(in rows, 2) {
+        Option::Some(n) => n,
+        Option::None => return 2,
+    };
+    let Box(changed) = propagate(Box::new(lower), 15, b);
+    let Box(root) = propagate(Box::new(upper), 1, aggregate(in changed));
+    let s = aggregate(in root);
+    if !applied(in changed) || !applied(in root) || s.line_breaks != 31 || s.column != 2 {
+        return 3;
+    }
+    if s.delimiter_balance != 30 || s.utf8_bytes != 64 || s.fugue_lamport_max != 3 {
+        return 4;
+    }
+    let Box(rejected) = propagate(Box::new(root), 2, a);
+    if applied(in rejected) || aggregate(in rejected).line_breaks != 31 {
+        return 5;
+    }
+    let Box(empty) = propagate(Box::new(rejected), 0, zero(7));
+    if applied(in empty) || aggregate(in empty).fugue_lamport_max != 3 {
+        return 6;
+    }
+    42
+}

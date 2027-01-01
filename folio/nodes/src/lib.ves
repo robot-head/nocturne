@@ -1,0 +1,63 @@
+use @nocturne/rope-metrics::{Summary, append, consistent, zero};
+
+// A path owner donates one cell at a time, starting above the changed
+// leaf. Siblings are immutable. A rejected replacement returns the same
+// cell with the old aggregate, so the caller can discard the new path.
+pub copy struct Node {
+    rows: [Summary; 16],
+    total: Summary,
+    count: u64,
+    applied: bool,
+}
+
+pub fn aggregate(in n: Node) -> Summary eff [] {
+    n.total
+}
+
+pub fn applied(in n: Node) -> bool eff [] {
+    n.applied
+}
+
+pub fn make(in rows: [Summary; 16], count: u64) -> Option[Node] eff [] {
+    if count < 2 || count > 16 {
+        return Option::None;
+    }
+    let mut total = zero(0);
+    for i in 0..count {
+        let row = rows[i & 15];
+        if !consistent(row) || row.utf8_bytes == 0 {
+            return Option::None;
+        }
+        total = append(total, row);
+    }
+    if !consistent(total) {
+        return Option::None;
+    }
+    Option::Some(Node { rows, total, count, applied: true })
+}
+
+fn replace(old: Node, at: u64, child: Summary) -> Node eff [] {
+    let mut next = old;
+    next.applied = false;
+    if at >= old.count || !consistent(child) || child.utf8_bytes == 0 {
+        return next;
+    }
+    let mut total = zero(0);
+    for i in 0..old.count {
+        let row = if i == at { child } else { old.rows[i & 15] };
+        total = append(total, row);
+    }
+    if consistent(total) {
+        next.rows[at & 15] = child;
+        next.total = total;
+        next.applied = true;
+    }
+    next
+}
+
+@fip
+pub fn propagate(sink current: Box[Node], at: u64, child: Summary) -> Box[Node] eff [] {
+    let (old, place) = unbox(sink current);
+    let fresh = replace(old, at, child);
+    reuse_hole(sink place, |sink d| fill_leaf(sink d, fresh))
+}

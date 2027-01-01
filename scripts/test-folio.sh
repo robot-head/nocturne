@@ -11,3 +11,6 @@ check_package tests/rope-metrics
 native_package tests/rope-metrics
 python3 scripts/test_folio_metrics.py
 python3 scripts/test_sumtree.py
+check_hole_package folio/nodes
+check_hole_package tests/rope-nodes
+execute_package tests/rope-nodes
