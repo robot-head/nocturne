@@ -56,3 +56,15 @@ if not errors or any(d["code"] != sys.argv[1] for d in errors):
     fi
     echo "rejected $1 ($2)"
 }
+
+check_impl_package() {
+    "$vesper" check "$1" --json
+    impl_copy=$(mktemp -d "$scratch/impl.XXXXXX")/mirror
+    "$vesper" lint "$1" --json > "$scratch/impl.json"
+    python3 scripts/check_impls.py "$1" "$scratch/impl.json" "$impl_copy"
+    "$vesper" lint "$impl_copy" --json > "$scratch/mirror.json" || {
+        head -c 1200 "$scratch/mirror.json" >&2
+        return 1
+    }
+    python3 scripts/check_impls.py "$1" "$scratch/mirror.json" "$impl_copy" --confirm
+}

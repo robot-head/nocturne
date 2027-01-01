@@ -1,0 +1,6 @@
+// A participant must close even a session that has reached End.
+use @vesper/chorus::typed::{End, Nil, Session};
+
+pub fn leak(sink channel: Session[End, Nil]) -> u64 {
+    0
+}
