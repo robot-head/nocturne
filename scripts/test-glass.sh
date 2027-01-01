@@ -37,3 +37,10 @@ python3 scripts/test_glass_input.py
 check_package vesperglass/spine
 replay_package tests/spine
 python3 scripts/test_glass_spine.py
+check_hole_package vesperglass/views
+check_hole_package tests/views
+execute_package tests/views
+check_hole_package vesperglass/tree
+check_hole_package tests/tree
+execute_package tests/tree
+python3 scripts/test_glass_views.py

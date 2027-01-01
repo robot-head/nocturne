@@ -1,0 +1,90 @@
+// A view describes the next frame. Only the matching widget's local state
+// may survive the reconciliation boundary. The model is always a value.
+pub copy struct View[T: mod copy] {
+    pub owner: u64,
+    pub key: u64,
+    pub parent: u64,
+    pub kind: u64,
+    pub revision: u64,
+    pub bounds: u64,
+    pub model: T,
+}
+
+pub copy struct Lines {
+    pub length: u64,
+    pub count: u64,
+}
+
+pub copy struct State {
+    pub cursor: u64,
+    pub first: u64,
+    pub focused: bool,
+}
+
+pub copy struct Widget {
+    pub view: View[Lines],
+    pub local: State,
+    pub change: u64,
+}
+
+pub const REUSE: u64 = 0;
+pub const PAINT: u64 = 1;
+pub const LAYOUT: u64 = 2;
+pub const MOUNT: u64 = 3;
+
+pub fn adapt[T: mod copy, U: mod copy](outer: View[T], field: U) -> View[U] {
+    View {
+        owner: outer.owner,
+        key: outer.key,
+        parent: outer.parent,
+        kind: outer.kind,
+        revision: outer.revision,
+        bounds: outer.bounds,
+        model: field,
+    }
+}
+
+pub fn initial(view: View[Lines]) -> Widget {
+    let local = State { cursor: 0, first: 0, focused: false };
+    Widget { view, local, change: MOUNT }
+}
+
+fn diff(old: View[Lines], next: View[Lines]) -> u64 {
+    if old.owner != next.owner
+        || old.key != next.key
+        || old.kind != next.kind
+        || old.parent != next.parent
+        || next.revision < old.revision
+    {
+        return MOUNT;
+    }
+    if old.bounds != next.bounds || old.model.count != next.model.count {
+        return LAYOUT;
+    }
+    if old.model.length != next.model.length || old.revision != next.revision {
+        return PAINT;
+    }
+    REUSE
+}
+
+pub fn update(prev: Widget, next: View[Lines]) -> Widget {
+    let change = diff(prev.view, next);
+    if change == MOUNT {
+        return initial(next);
+    }
+    let mut local = prev.local;
+    if local.cursor > next.model.length {
+        local.cursor = next.model.length;
+    }
+    if local.first >= next.model.count {
+        local.first = next.model.count -| 1;
+    }
+    Widget { view: next, local, change }
+}
+
+@fip
+pub fn reconcile(sink current: Box[Widget], next: View[Lines]) -> Box[Widget] eff [] {
+    let (prev, place) = unbox(sink current);
+    let fresh = update(prev, next);
+    reuse_hole(sink place, |sink d| fill_leaf(sink d, fresh))
+}

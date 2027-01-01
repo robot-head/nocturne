@@ -1,0 +1,110 @@
+// Two borrowed arenas. A parent must appear before its children. Identity
+// is owner-local, so one domain can never inherit another domain's state.
+use @nocturne/views::{View, Lines, State, Widget, update, initial, LAYOUT, MOUNT};
+const ITEM: u64 = 12;
+const SHAPE: u64 = 8;
+const MAX: u64 = 128;
+
+fn word(in words: Slice[u64], at: u64) -> u64 {
+    words.try_get(at).unwrap_or(0)
+}
+
+fn shape(in words: Slice[u64], at: u64) -> View[Lines] {
+    View {
+        owner: word(in words, at),
+        key: word(in words, at +% 1),
+        parent: word(in words, at +% 2),
+        kind: word(in words, at +% 3),
+        revision: word(in words, at +% 4),
+        bounds: word(in words, at +% 5),
+        model: Lines { length: word(in words, at +% 6), count: word(in words, at +% 7) },
+    }
+}
+
+fn find(in words: Slice[u64], stride: u64, count: u64, owner: u64, key: u64) -> u64 {
+    for i in 0..count {
+        let at = stride *% i;
+        if word(in words, at) == owner && word(in words, at +% 1) == key {
+            return i;
+        }
+    }
+    MAX
+}
+
+fn valid(in words: Slice[u64], stride: u64) -> bool {
+    let count = if stride == ITEM {
+        words.len() / ITEM
+    } else {
+        words.len() / SHAPE
+    };
+    if count > MAX || count *% stride != words.len() {
+        return false;
+    }
+    let mut focused = false;
+    for i in 0..count {
+        let at = stride *% i;
+        let v = shape(in words, at);
+        if v.owner == 0
+            || v.key == 0
+            || v.kind == 0
+            || v.revision == 0
+            || find(in words, stride, i, v.owner, v.key) != MAX
+            || (v.parent != 0 && find(in words, stride, i, v.owner, v.parent) == MAX)
+        {
+            return false;
+        }
+        if stride == ITEM {
+            let focus = word(in words, at +% 10);
+            if focus > 1 || (focus == 1 && focused) {
+                return false;
+            }
+            focused = focused || focus == 1;
+        }
+    }
+    true
+}
+
+fn restore(in prior: Slice[u64], index: u64) -> Widget {
+    let at = index *% ITEM;
+    let local = State {
+        cursor: word(in prior, at +% 8),
+        first: word(in prior, at +% 9),
+        focused: word(in prior, at +% 10) == 1,
+    };
+    Widget { view: shape(in prior, at), local, change: word(in prior, at +% 11) }
+}
+
+pub fn reconcile_tree(in prior: Slice[u64], in next: Slice[u64], inout current: Slice[u64]) -> u64 {
+    let count = next.len() / SHAPE;
+    if !valid(in prior, ITEM) || !valid(in next, SHAPE) || current.len() != count *% ITEM {
+        return 0;
+    }
+    let mut dirty = 0u64;
+    for i in 0..count {
+        let start = i *% SHAPE;
+        let at = i *% ITEM;
+        let v = shape(in next, start);
+        let old = find(in prior, ITEM, prior.len() / ITEM, v.owner, v.key);
+        let parent = find(in next, SHAPE, i, v.owner, v.parent);
+        let remount = parent != MAX && word(in current, parent *% ITEM +% 11) == MOUNT;
+        let mut widget = if old == MAX || remount {
+            initial(v)
+        } else {
+            update(restore(in prior, old), v)
+        };
+        if i != old && widget.change < LAYOUT {
+            widget.change = LAYOUT;
+        }
+        if widget.change != 0 {
+            dirty = dirty +% 1;
+        }
+        for j in 0..8 {
+            let _ = current.try_set(at +% j, word(in next, start +% j));
+        }
+        let _cursor = current.try_set(at +% 8, widget.local.cursor);
+        let _first = current.try_set(at +% 9, widget.local.first);
+        let _focus = current.try_set(at +% 10, if widget.local.focused { 1 } else { 0 });
+        let _change = current.try_set(at +% 11, widget.change);
+    }
+    dirty +% 1
+}

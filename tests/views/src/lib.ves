@@ -1,0 +1,53 @@
+use @nocturne/views::{
+    LAYOUT,
+    Lines,
+    MOUNT,
+    PAINT,
+    REUSE,
+    State,
+    View,
+    Widget,
+    adapt,
+    reconcile,
+    update,
+};
+
+pub fn main() -> u64 {
+    let host = View {
+        owner: 7,
+        key: 2,
+        parent: 1,
+        kind: 6,
+        revision: 9,
+        bounds: 100,
+        model: 45u64,
+    };
+    let text = adapt(host, Lines { length: host.model, count: 7 });
+    let local = State { cursor: 25, first: 5, focused: true };
+    let old = Widget { view: text, local, change: MOUNT };
+    let same = update(old, text);
+    if same.change != REUSE || same.local.cursor != 25 || !same.local.focused {
+        return 1;
+    }
+    let mut next = text;
+    next.revision = 11;
+    if update(old, next).change != PAINT {
+        return 2;
+    }
+    next.model = Lines { length: 9, count: 3 };
+    let Box(visible) = reconcile(Box::new(old), next);
+    if visible.change != LAYOUT || visible.local.first != 2 || visible.local.cursor != 9 {
+        return 3;
+    }
+    next.owner = 5;
+    let Box(fresh) = reconcile(Box::new(visible), next);
+    if fresh.change != MOUNT || fresh.local.cursor != 0 || fresh.local.focused {
+        return 4;
+    }
+    next.owner = text.owner;
+    next.revision = 3;
+    if update(visible, next).change != MOUNT {
+        return 5;
+    }
+    42
+}

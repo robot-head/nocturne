@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/views-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+
+[dependencies]
+"@nocturne/views" = { version = "^0.1", path = "../../vesperglass/views" }
