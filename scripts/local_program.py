@@ -36,12 +36,20 @@ def sources(package):
 
 
 def build(package, *, component=False):
-    compiler = shutil.which(VESPER)
+    stage2 = component and os.environ.get("VESPER_STAGE2")
+    if stage2:
+        from receipt_tools import checked_compiler, stage, upstream
+        compiler = checked_compiler(stage2)
+        tree = upstream()
+    else:
+        compiler = shutil.which(VESPER)
     if compiler is None:
         raise FileNotFoundError("Vesper compiler unavailable")
     compiler = Path(compiler)
     target = ["--target", "wasm32-wasip2"] if component else []
     key = hashlib.sha256(b"component" if component else b"worker")
+    if stage2:
+        key.update(b"direct-stage2\0")
     key.update(_compiler_digest(compiler, _identity(compiler.stat())))
     for text in (str(compiler), platform.system(), platform.machine(), os.environ.get("CC", "cc")):
         key.update(os.fsencode(text)+b"\0")
@@ -56,8 +64,12 @@ def build(package, *, component=False):
     if not path.is_file():
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             dst = Path(tmp)/("component.wasm" if component else "worker")
-            subprocess.run([compiler, "build", ROOT/package, "--simple", *target, "-o", dst],
-                           stdout=subprocess.DEVNULL, check=True)
+            if stage2:
+                relative = (ROOT/package).resolve().relative_to(ROOT)
+                stage(ROOT, compiler, relative, dst, upstream_tree=tree)
+            else:
+                subprocess.run([compiler, "build", ROOT/package, "--simple", *target, "-o", dst],
+                               stdout=subprocess.DEVNULL, check=True)
             dst.chmod(0o600 if component else 0o700)
             os.replace(dst, path)
     return path

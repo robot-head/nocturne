@@ -31,10 +31,11 @@ def upstream():
     return tree
 
 
-def stage(tree, compiler, package, target):
-    # Same Stage 2 entry point and package as aspect verify source-receipts.
+def stage(tree, compiler, package, target, *, upstream_tree=None):
+    # The upstream compiler tree can be a symlink outside the WASI preopen.
+    extra = ['--dir', f'{upstream_tree}::build/vesper'] if upstream_tree else []
     subprocess.run([WASMTIME, "run", "-C", "cache=n", "-O", "memory-reservation=17179869184",
-                    "--env", "VESPER_STAGE2_HEAP_PAGES=262144", "--dir", ".::.",
+                    "--env", "VESPER_STAGE2_HEAP_PAGES=262144", "--dir", ".::.", *extra,
                     "--dir", f"{target.parent}::/out", "--argv0", "stage2",
                     compiler, package, "/out/"+target.name, "main"],
                    cwd=tree, check=True, timeout=14400)
@@ -43,13 +44,19 @@ def stage(tree, compiler, package, target):
         raise ValueError(reason.read_text()[:1024] if reason.exists() else "Stage 2 failed")
 
 
-def build_exporter(tree, output):
-    # A local compiler is an optional speedup. Verify the compiler even
-    # when we just built both self-hosting passes from the LFS seed.
+def checked_compiler(path):
+    compiler = Path(path).resolve(strict=True)
     expected = (ROOT/"tools/receipt-stage2.sha256").read_text().strip()
+    if sha256(compiler) != expected:
+        raise ValueError("Vesper Stage 2 compiler digest mismatch")
+    return compiler
+
+
+def build_exporter(tree, output):
+    # Verify a supplied compiler and one rebuilt from the LFS seed identically.
     known = os.environ.get("VESPER_STAGE2")
     if known:
-        compiler = Path(known).resolve(strict=True)
+        compiler = known
     else:
         seed = tree/"bootstrap/stage2-seed/stage2.wasm"
         pointer = subprocess.check_output(
@@ -59,8 +66,7 @@ def build_exporter(tree, output):
         compiler = output/"second.wasm"
         stage(tree, seed, PACKAGE, output/"first.wasm")
         stage(tree, output/"first.wasm", PACKAGE, compiler)
-    if sha256(compiler) != expected:
-        raise ValueError("Vesper Stage 2 compiler digest mismatch")
+    compiler = checked_compiler(compiler)
     export = output/"producer.wasm"
     stage(tree, compiler, AUDIT, export)
     return export

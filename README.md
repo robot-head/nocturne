@@ -30,6 +30,13 @@ the [recorded revision](tools/vesper.rev) or `--source` to fetch the sources
 and LFS seed without running Bazel. Set `NOCTURNE_CACHE` to change the cache
 location. You can also supply `VESPER` directly. Every test runs locally.
 
+For import-free components such as [Atelier](atelier/) checks and
+[Forge](nucleus/forge/) macros, the builder normally uses the CLI.
+To reuse a locally bootstrapped second-pass compiler, set
+`VESPER_STAGE2` to the [matching Wasm file](proofs/README.md). The build
+checks its SHA-256 and upstream source revision before cache lookup.
+Native workers continue to use `VESPER`.
+
 ## Nucleus
 
 `nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, 3.1–3.2, 5.1 and 6.1. Its `capability_ceiling = []` omits ambient allocation and external host effects.
