@@ -1,5 +1,8 @@
 // Legacy IDT path (§4.2). Multiboot address fields describe a flat image,
 // including the zero gap between the kernel and the disjoint user page.
+#ifdef NOCTURNE_DISPLAY
+#include "vector.h"
+#endif
 .section .boot,"ax"
 .code32
 .globl _start
@@ -316,9 +319,15 @@ run_user:
     pushq %rax
     pushq $0x23
     pushq 256(%rdi)
+#ifdef NOCTURNE_DISPLAY
+    fxsave64 kernel_vectors(%rip)
+    vector_context
+    fxrstor64 user_vectors(%rax)
+#else
     movq %cr0, %rax
-    orq $8, %rax               // no user FP/SIMD state in this ABI
+    orq $8, %rax               // disable FP/SIMD in the scalar profile
     movq %rax, %cr0
+#endif
     movw $0x1b, %ax
     movw %ax, %ds
     movw %ax, %es
@@ -355,6 +364,11 @@ save:
     clts
     cld
     pushq %rax
+#ifdef NOCTURNE_DISPLAY
+    vector_context
+    fxsave64 user_vectors(%rax)
+    fxrstor64 kernel_vectors(%rip)
+#endif
     movq 64(%rsp), %rax
     movq %rcx, (%rax)
     movq %rsi, 8(%rax)

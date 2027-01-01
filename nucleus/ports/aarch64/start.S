@@ -1,5 +1,8 @@
 // QEMU virt, one PE, GICv3 and a physical EL1 timer. Enter with the MMU
 // off. The final TTBR0 uses 4 KiB granules, a 48-bit VA and ASID 1.
+#ifdef NOCTURNE_DISPLAY
+#include "vector.h"
+#endif
 .section .boot,"ax"
 .globl _start
 _start:
@@ -24,8 +27,12 @@ _start:
     mov sp, x0
     ldr x0, =vectors
     msr vbar_el1, x0
-    mov x0, #(1 << 20)
-    msr cpacr_el1, x0          // FP/SIMD allowed only at EL1
+#ifdef NOCTURNE_DISPLAY
+    mov x0, #(3 << 20)         // FP/SIMD at EL0, SVE and SME disabled
+#else
+    mov x0, #(1 << 20)         // FP/SIMD only at EL1
+#endif
+    msr cpacr_el1, x0
     isb
     ldr x0, =bss_begin
     ldr x1, =stack_top
@@ -254,6 +261,12 @@ run_user:
     stp x27, x28, [sp, #64]
     stp x29, x30, [sp, #80]
     str x0, [sp, #96]
+#ifdef NOCTURNE_DISPLAY
+    ldr x9, =kernel_vectors
+    save_vectors
+    vector_context
+    restore_vectors
+#endif
     mov x30, x0
     ldr x0, [x30, #16]
     msr sp_el0, x0
@@ -331,6 +344,12 @@ saved:
     mrs x2, esr_el1
     mrs x3, far_el1
     stp x2, x3, [x0, #272]
+#ifdef NOCTURNE_DISPLAY
+    vector_context
+    save_vectors
+    ldr x9, =kernel_vectors
+    restore_vectors
+#endif
     cbz x1, 1f
     mrs x2, ICC_IAR1_EL1
     cmp x2, #30

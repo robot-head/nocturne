@@ -29,7 +29,7 @@ donated pages before entering Vesper. TTBR0 holds four 4 KiB levels and
 ASID 1. Kernel text and data have separate permissions. The privileged
 stack has a guard page. Diskless images map only PL011 and GICv3 device pages. The nonsecure physical timer uses PPI 30. Synchronous entry saves
 ELR, SPSR, ESR and FAR. Only NZCV and the unprivileged register bank
-return to EL0. The boot handler enables FP/SIMD only at EL1.
+return to EL0. The serial profile enables FP/SIMD only at EL1.
 
 The init page runs at 0x400000. X10–X12 carry three arguments, X17 the
 operation. SVC 0 returns through X10. The task checks denial, donation,
@@ -66,6 +66,26 @@ clear and INVLPG retires the current translation. The trace must show
 CPL3 events from user CS and SS. The negative image reads supervisor-only
 text. The FRED decoder has a separate wire test. QEMU 10.0.13 TCG lacks
 FRED event delivery.
+
+## Display task registers
+
+The [display profile](../display/) permits the 128-bit vector loads used
+by Vesper when it lowers a scrolling copy. Both boards save supervisor
+state before entering a task and restore it on every trap. The active
+translation root selects one of two independent state records. No
+user register or address supplies that index.
+
+* Arm preserves all 32 Q registers plus FPCR and FPSR. The profile
+  enables FP and Advanced SIMD at EL0. SVE and SME remain disabled.
+* x86-64 uses aligned FXSAVE64 and FXRSTOR64 records. Each starts with
+  empty x87 tags, control word 0x037f, MXCSR 0x1f80 and clear register
+  data. OSXSAVE stays disabled. The serial profile sets CR0.TS at each
+  user entry to keep the scalar path independent of these records.
+
+The [paired fixture](../../tests/paired/vector.S) checks clean initial
+state and two different rounding modes, high and low vector halves
+and the last SIMD register across timer interrupts, IPC and handled
+faults. These ports currently use a single processor per machine.
 
 ## Permission overlays
 

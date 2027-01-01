@@ -17,9 +17,10 @@ def test(work, arch, harts, loader, boot, command):
         path = work/case
         path.mkdir(exist_ok=True)
         flags = ["-DTIMEOUT"] if timeout else ["-DDISPLAY_PROBE"] if display else []
-        _, text = capsule(path, arch, None, loader, [fixture/"task.c", fixture/"extent.S"], name="user",
+        task = [fixture/name for name in ("task.c", "extent.S", "vector.S")]
+        _, text = capsule(path, arch, None, loader, task, name="user",
                           defines=[*flags, "-DCLIENT"])
-        _, peer = capsule(path, arch, None, loader, [fixture/"task.c", fixture/"window.S", fixture/"extent.S"],
+        _, peer = capsule(path, arch, None, loader, [*task, fixture/"window.S"],
                           name="worker", defines=flags)
         require(min(text, peer) > 0x50000, "large entry test was discarded")
         raw = (path/"user.elf").read_bytes()
@@ -48,6 +49,8 @@ def test(work, arch, harts, loader, boot, command):
             gradient = b"".join(b"".join(bytes((18, y, x)) for x in range(256))*4 for y in range(256))
             require(frame == gradient*2, f"{arch} incorrect display pixels")
             print(arch, "display 1024x512, private scanout and worker faults passed")
+            if arch != "riscv64":
+                print(arch, "independent vector registers and FP controls passed")
         else:
             trace = boot(arch, image, harts, b"")
         expected = b"timer cut off worker" if timeout else b"unhandled fault closed endpoint"

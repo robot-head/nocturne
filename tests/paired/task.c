@@ -12,6 +12,14 @@ extern void on_fault(void);
 extern uint64_t extent(void);
 extern const volatile uint64_t far_constant;
 extern volatile uint64_t far_data;
+#if defined(DISPLAY_PROBE) && (defined(__aarch64__) || defined(__x86_64__))
+extern uint64_t vector_read(uint64_t);
+extern void vector_write(uint64_t);
+#else
+static inline uint64_t vector_read(uint64_t unused) { (void)unused; return 1; }
+static inline void vector_write(uint64_t unused) { (void)unused; }
+#endif
+
 #define LOW_STACK ((volatile uint64_t *)(uintptr_t)0x4a0000)
 
 static int full_extent(uint64_t value) {
@@ -37,6 +45,8 @@ static void print(const char *s) {
 #define CHECK(c) do { if (!(c)) { print("failed " #c "\n"); stop(31); } } while (0)
 
 _Noreturn void task(void) {
+    CHECK(vector_read(0));
+    vector_write(1);
     CHECK(!*PRIVATE && full_extent(COOKIE));
     *PRIVATE = COOKIE;
     uint64_t cap = invoke(1, 0, 3, 0);
@@ -56,6 +66,7 @@ _Noreturn void task(void) {
     while (invoke(5, 4, 2, 0) == DELIVERED) {}
     for (uint64_t i = 0; i < 4; ++i) {
         CHECK(invoke(5, 1, i, 0) == (DELIVERED | (COOKIE ^ i)));
+        CHECK(vector_read(1));
         CHECK(*PRIVATE == COOKIE && *WINDOW == COOKIE && intact(COOKIE));
         CHECK(!invoke(2, cap, (uintptr_t)WINDOW, 0));
         CHECK(!invoke(4, 5, 0, 0));
@@ -86,6 +97,8 @@ _Noreturn void task(void) {
 _Noreturn void task(void) {
     // Ensure a nonempty read-only segment and force a physical interrupt.
     static const volatile uint64_t challenge = COOKIE;
+    if (!vector_read(0)) stop(32);
+    vector_write(2);
     if (*PRIVATE || !full_extent(~COOKIE)) stop(32);
     *PRIVATE = ~challenge;
     if (invoke(1, 0, 3, 0) != 13 || invoke(2, 129, (uintptr_t)WINDOW, 3) != 13 ||
@@ -96,7 +109,7 @@ _Noreturn void task(void) {
     for (uint64_t i = 0; i < 4; ++i) {
         if (invoke(5, 2, 0, 0) != (DELIVERED | i)) stop(34);
         if (*PRIVATE != ~COOKIE || !intact(~COOKIE) || invoke(4, 4, (uintptr_t)on_fault, 0) || !read_window()) stop(35);
-        if (invoke(5, 3, challenge ^ i, 0)) stop(36);
+        if (!vector_read(2) || invoke(5, 3, challenge ^ i, 0)) stop(36);
     }
     if (invoke(5, 2, 0, 0) != (DELIVERED | 4)) stop(37);
 #ifdef TIMEOUT
