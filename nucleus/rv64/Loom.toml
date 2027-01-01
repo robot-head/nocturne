@@ -6,6 +6,7 @@ capability_ceiling = ["Ffi[Virt]"]
 
 [dependencies]
 "@nocturne/nucleus" = { version = "^0.1", path = ".." }
+"@nocturne/drivers" = { version = "^0.1", path = "../../drivers" }
 
 [vsys.virt]
 path = "sys/virt.vsys"

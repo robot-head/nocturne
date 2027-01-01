@@ -73,13 +73,14 @@ def audit(image):
             require(pa == USER and memsz <= PAGE, "user image outside its frame")
 
 
-def link(work, harts, init, image):
+def link(work, harts, init, image, disk=False):
     objects = [work / "rv64.o"]
-    for path in [ARCH / "start.S", ARCH / "trap.S", init]:
-        target = work / f"{path.stem}-{harts}.o"
+    options = ["-DDISK_TEST"] if disk else []
+    for path in [ARCH / "start.S", ARCH / "trap.S", ARCH / "disk.S", init]:
+        target = work / f"{path.stem}-{harts}-{disk}.o"
         if not target.exists():
             subprocess.run([*zig(), "cc", "-target", "riscv64-linux-gnu", "-ffreestanding",
-                            "-nostdlib", "-g0", f"-DHARTS={harts}", "-c", path, "-o", target],
+                            "-nostdlib", "-g0", *options, f"-DHARTS={harts}", "-c", path, "-o", target],
                            check=True)
         objects.append(target)
     subprocess.run([*zig(), "ld.lld", "-m", "elf64lriscv", "-static", "--gc-sections",
@@ -87,11 +88,16 @@ def link(work, harts, init, image):
     audit(image)
 
 
-def boot(image, harts, negative=False):
+def boot(image, harts, negative=False, disk=None):
     trace = image.with_suffix(".trace")
+    devices = []
+    if disk is not None:
+        devices = ["-global", "virtio-mmio.force-legacy=false",
+                   "-drive", f"if=none,format=raw,file={disk},id=disk0",
+                   "-device", "virtio-blk-device,drive=disk0,bus=virtio-mmio-bus.0"]
     result = subprocess.run([QEMU, "-machine", "virt", "-cpu", "rv64", "-m", "128M",
                              "-smp", str(harts), "-nographic", "-monitor", "none",
-                             "-serial", "stdio", "-bios", "none", "-kernel", image,
+                             "-serial", "stdio", "-bios", "none", "-kernel", image, *devices,
                              "-d", "int,guest_errors", "-D", trace],
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=30)
     output = result.stdout.decode("ascii")
@@ -102,6 +108,8 @@ def boot(image, harts, negative=False):
               "Init  unmap and protection faults delivered\n"
               "Init  timer and register round trip passed\n"
               "Nucleus  donation retired\n")
+    if disk is not None:
+        normal = normal.replace("Init  unmap", "Init  VirtIO sector read and write passed\nInit  unmap")
     require(output == greeting + ("!" if negative else normal), "incomplete console transcript")
     faults = []
     timer = ecalls = 0
@@ -121,6 +129,18 @@ def boot(image, harts, negative=False):
     expected = [(13, 0x10000000)] if negative else [(13, 0x420000), (15, RAM)]
     require(faults == expected, f"unexpected faults {faults}")
     require(ecalls == 0 if negative else timer > 0 and ecalls > 10, "missing trap coverage")
+
+
+def block_test(work, image):
+    link(work, 2, ARCH / "init.S", image, disk=True)
+    disk = work / "disposable.raw"
+    initial = struct.pack("<Q", 0x1122334455667788) * 64 + bytes([0xA5]) * (1024 * 1024 - 512)
+    disk.write_bytes(initial)
+    boot(image, 2, disk=disk)
+    expected = bytearray(initial)
+    struct.pack_into("<Q", expected, 0, 0x734678AB)
+    struct.pack_into("<q", expected, 504, ~0x734678AB)
+    require(disk.read_bytes() == expected, "unexpected contents after block DMA")
 
 
 def main():
@@ -144,6 +164,7 @@ def main():
             for count in (1, 2, 4):
                 link(work, count, ARCH / "init.S", image)
                 boot(image, count)
+            block_test(work, image)
             link(work, 1, NEGATIVE, image)
             boot(image, 1, negative=True)
             print("RV64 image, trap traces and unhandled fault control passed.")

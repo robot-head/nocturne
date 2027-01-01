@@ -392,13 +392,14 @@ fn uninstall_cspace(sink space: CapSpace) -> Result[FramePool, CapSpace] {
 }
 
 use self::mmu::{RADIX, activate, new_table, read_pte};
-use self::trap::{ASID, EXIT, MAP, RETYPE, UNMAP, WINDOW};
+use self::trap::{ASID, BLOCK_READ, BLOCK_WRITE, EXIT, MAP, RETYPE, UNMAP, WINDOW};
 
 // The board must stop on hardware failure. A successful fence return is
 // evidence for that specific hart, address and ASID, never a timeout.
 pub linear effect Machine {
     fn resume(reply: u64, selector: u64, mapped: bool) -> u64;
     fn set_leaf(pte: u64);
+    fn block(iova: u64, write: bool) -> u64;
     fn flush(hart: u64, va: u64, asid: u16);
 }
 
@@ -475,6 +476,8 @@ fn serve_initial(
     };
     let selector = (key.epoch <<% 6) | key.slot;
     let mut action = Machine::resume(selector, selector, false);
+    let mut response = 0u64;
+    let mut epoch = 0u64;
     while action == MAP {
         let frame = match cap_take_page(inout space, INIT_ACTOR, key, rights) {
             Option::Some(f) => f,
@@ -493,7 +496,8 @@ fn serve_initial(
         let pte = read_pte(in table, WINDOW).unwrap_or(0);
         Machine::set_leaf(pte);
         Machine::flush(0, WINDOW, ASID);
-        action = Machine::resume(0, selector, true);
+        action = Machine::resume(response, selector, true);
+        response = 0;
         Machine::set_leaf(0);
         let mut pending = match unmap_leaf(inout table, sink leaf) {
             Result::Ok(p) => p,
@@ -516,7 +520,23 @@ fn serve_initial(
                 return 109;
             },
         };
-        match release(inout space.pool, sink returned) {
+        let returned_page = if action == BLOCK_READ || action == BLOCK_WRITE {
+            epoch = epoch +% 1;
+            match block_loan(sink returned, epoch, action == BLOCK_WRITE) {
+                Option::Some(done) => {
+                    let ReturnedDma { frame: page, notification } = done;
+                    response = notification;
+                    action = MAP;
+                    page
+                },
+                Option::None => {
+                    return 112;
+                },
+            }
+        } else {
+            returned
+        };
+        match release(inout space.pool, sink returned_page) {
             Option::Some(f) => {
                 seal_frame(sink f);
                 return 110;
@@ -570,4 +590,53 @@ fn finish_dma(inout ring: Ring, sink loan: DmaTransfer) -> Result[ReturnedDma, D
         },
         Option::None => Result::Err(loan),
     }
+}
+
+use self::dma::{
+    Completion,
+    FROM_DEVICE,
+    QueueKey,
+    TO_DEVICE,
+    accept_cqe,
+    accept_fence,
+    finish,
+    new_ring,
+    revoke_iova,
+};
+
+// The virt board has coherent identity DMA. A synchronous reset and I/O
+// fence must finish before block returns. No IOMMU isolation is assumed on
+// this board. The sole outstanding command gets the complete ring epoch.
+fn block_loan(sink frame: PhysFrame4K, epoch: u64, write: bool) -> Option[ReturnedDma]
+    eff [Machine] {
+    let key = QueueKey { domain: 1, epoch, sqid: 1 };
+    let mut ring = match new_ring(key, frame.pfn <<% 12) {
+        Option::Some(q) => q,
+        Option::None => {
+            seal_frame(sink frame);
+            return Option::None;
+        },
+    };
+    let direction = if write { TO_DEVICE } else { FROM_DEVICE };
+    let transfer = match lend_dma(inout ring, sink frame, 512, direction) {
+        Result::Ok(loan) => loan,
+        Result::Err(f) => {
+            seal_frame(sink f);
+            return Option::None;
+        },
+    };
+    let id = transfer.descriptor.id;
+    let status = Machine::block(transfer.descriptor.iova, write);
+    let cqe = Completion { queue: key, cid: id.cid, phase: true, status: status as% u16 };
+    let completed = accept_cqe(inout ring, cqe);
+    let drained = match revoke_iova(inout ring, id) {
+        Option::Some(f) => accept_fence(inout ring, f),
+        Option::None => false,
+    };
+    let DmaTransfer { frame: held, descriptor: _ } = transfer;
+    if !completed || !drained || finish(inout ring, id).is_none() {
+        seal_frame(sink held);
+        return Option::None;
+    }
+    Option::Some(ReturnedDma { frame: held, notification: status })
 }

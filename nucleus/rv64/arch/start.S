@@ -18,7 +18,11 @@ _start:
     // No matching PMP region exists for any other S/U access.
     li t0, (0x80000000 >> 2) | (0x400000 / 8 - 1)
     csrw pmpaddr0, t0
+#ifdef DISK_TEST
+    li t0, (0x10000000 >> 2) | (8192 / 8 - 1)
+#else
     li t0, (0x10000000 >> 2) | (4096 / 8 - 1)
+#endif
     csrw pmpaddr1, t0
     li t0, (0x100000 >> 2) | (4096 / 8 - 1)
     csrw pmpaddr2, t0

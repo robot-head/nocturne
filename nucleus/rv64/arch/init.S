@@ -43,6 +43,38 @@ init:
     call .Lmap
     ld t0, 0(s1)
     bnez t0, .Lbad
+    mv a0, s0
+    li a1, 0
+    li a2, 1                 // never grant sector 1
+    li a7, 3
+    ecall
+    li t0, 13
+    bne a0, t0, .Lbad
+    mv a0, s0
+    li a2, 0
+    ecall
+#ifdef DISK_TEST
+    bnez a0, .Lbad
+    li t0, 0x1122334455667788
+    ld t1, 0(s1)
+    bne t0, t1, .Lbad
+    ld t1, 504(s1)
+    bne t0, t1, .Lbad
+    sd s2, 0(s1)
+    not t1, s2
+    sd t1, 504(s1)
+    mv a0, s0
+    li a1, 1
+    li a2, 0
+    li a7, 3
+    ecall
+    bnez a0, .Lbad
+    lla a1, disk_ok
+    call .Lputs
+#else
+    li t0, 13
+    bne a0, t0, .Lbad
+#endif
     sd s2, 0(s1)
     ld t0, 0(s1)
     bne t0, s2, .Lbad
@@ -117,6 +149,9 @@ init:
     addi t2, t2, 1
     j 1b
 2:  ret
+#ifdef DISK_TEST
+disk_ok: .asciz "Init  VirtIO sector read and write passed\n"
+#endif
 caps_ok:  .asciz "Init  capability checks passed\n"
 fault_ok: .asciz "Init  unmap and protection faults delivered\n"
 timer_ok: .asciz "Init  timer and register round trip passed\n"

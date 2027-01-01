@@ -58,6 +58,7 @@ the grant epoch above them. It is local to this one task.
 | --- | --- | --- |
 | 1 | root 0, rights 3 | Retype the donation and return its selector |
 | 2 | selector, window, rights 3 or 0 | Map or unmap the window, returning 0 |
+| 3 | selector, 0 for read or 1 for write, sector 0 | Test image only. Lend the mapped window for one 512-byte block |
 | 4 | 0 | Yield and read the timer tick count |
 | 4 | 1, byte | Write one byte to the console |
 | 4 | 2 | Read a byte or return all ones if empty |
@@ -65,5 +66,23 @@ the grant epoch above them. It is local to this one task.
 | 4 | 4, aligned user code address | Register a one-shot load/store page-fault upcall |
 
 An upcall receives cause, fault address and saved PC in `a0..a2`.
-The initial task receives no ring or pod authority. Status 13 denotes
+The normal image grants no ring or pod authority. Status 13 denotes
 denied authority, 22 an invalid argument and 38 an unknown operation.
+
+
+## VirtIO block test
+
+The test command also builds a separate two-hart image with a one-sector
+disk capability and creates a private 1 MiB raw backing file. The user
+task tests denial for sector 1, reads sector 0, changes its first and last
+words and writes it back. The host checks **all** disk bytes afterwards.
+The ordinary build command never enables this test capability.
+
+Before device access the kernel removes the user PTE, fences all joined
+harts, and lends the unmapped frame to the queue. The board negotiates a
+modern split queue on VirtIO MMIO bus 0 and posts three descriptors.
+A used entry must carry the expected head and byte count. The board must
+also complete a reset before returning, including after a timeout. The
+kernel remaps the frame only after loan retirement. This target trusts
+QEMU's coherent identity DMA and device reset semantics. Its software
+IOVA checks cannot constrain a rogue bus master without an IOMMU.

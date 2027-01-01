@@ -1,0 +1,115 @@
+// Single-flight, identity-DMA VirtIO block transport. Only the test image
+// has a disk capability. The board never accepts a guest-selected address.
+use @nocturne/drivers::virtio::{AVAIL, HEADER, STATUS, USED, block_desc_control, modern_block};
+use self::sys::virt::{
+    disk_capability,
+    disk_read,
+    disk_reset,
+    disk_write,
+    queue_address,
+    queue_load,
+    queue_store,
+    timebase,
+};
+
+const DEVICE_STATUS: u64 = 0x70;
+const COMMAND_TIMEOUT: u64 = 10000000;
+const IO_ERROR: u64 = 5;
+const DENIED: u64 = 13;
+
+// Queue 0 has a three-descriptor chain and 16 entries. Descriptor addresses
+// are split into low and high words as required by the modern MMIO ABI.
+fn register_address(offset: u64, address: u64) eff [Ffi[Virt]] {
+    disk_write(offset, address & 0xffffffff);
+    disk_write(offset +% 4, address >>% 32);
+}
+
+fn negotiate(write: bool) -> bool eff [Ffi[Virt]] {
+    disk_write(DEVICE_STATUS, 1);
+    disk_write(DEVICE_STATUS, 3);
+    disk_write(0x14, 1);
+    if !modern_block(disk_read(0), disk_read(4), disk_read(8), disk_read(0x10)) {
+        return false;
+    }
+    disk_write(0x14, 0);
+    if write && (disk_read(0x10) & 32) != 0 {
+        return false;
+    }
+    disk_write(0x24, 0);
+    disk_write(0x20, 0);
+    disk_write(0x24, 1);
+    disk_write(0x20, 1);
+    disk_write(DEVICE_STATUS, 11);
+    if (disk_read(DEVICE_STATUS) & 8) == 0 {
+        return false;
+    }
+    if (disk_read(0x100) | disk_read(0x104)) == 0 {
+        return false;
+    }
+    disk_write(0x30, 0);
+    if disk_read(0x34) < 16 || disk_read(0x44) != 0 {
+        return false;
+    }
+    disk_write(0x38, 16);
+    let base = queue_address();
+    register_address(0x80, base);
+    register_address(0x90, base +% AVAIL);
+    register_address(0xa0, base +% USED);
+    disk_write(0x44, 1);
+    disk_write(DEVICE_STATUS, 15);
+    disk_read(DEVICE_STATUS) == 15
+}
+
+fn post(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
+    let base = queue_address();
+    queue_store(0, base +% HEADER);
+    queue_store(8, block_desc_control(0, write));
+    queue_store(16, iova);
+    queue_store(24, block_desc_control(1, write));
+    queue_store(32, base +% STATUS);
+    queue_store(40, block_desc_control(2, write));
+    queue_store(HEADER, if write { 1 } else { 0 });
+    queue_store(HEADER +% 8, 0);
+    queue_store(STATUS, 255);
+    // A release precedes avail.idx = 1. The board performs an I/O fence
+    // before notifying queue 0. used.idx is polled with acquire ordering.
+    queue_store(AVAIL, 65536);
+    disk_write(0x50, 0);
+    let start = timebase();
+    let mut header = queue_load(USED);
+    while ((header >>% 16) & 65535) == 0 {
+        if timebase() -% start > COMMAND_TIMEOUT {
+            return IO_ERROR;
+        }
+        header = queue_load(USED);
+    }
+    let expected = if write { 1u64 } else { 513u64 };
+    let length = queue_load(USED +% 8) & 0xffffffff;
+    let status = queue_load(STATUS) & 255;
+    disk_write(0x64, disk_read(0x60) & 3);
+    if (header >>% 16) != 1 || length != expected || status != 0 {
+        return IO_ERROR;
+    }
+    0
+}
+
+pub fn transfer(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
+    if disk_capability() == 0 || iova != 0x80202000 {
+        return DENIED;
+    }
+    if disk_read(0) != 0x74726976 || disk_read(8) != 2 {
+        return DENIED;
+    }
+    disk_reset();
+    queue_store(AVAIL, 0);
+    queue_store(USED, 0);
+    queue_store(USED +% 8, 0);
+    let code = if negotiate(write) {
+        post(iova, write)
+    } else {
+        IO_ERROR
+    };
+    // Never hand back the loan after a timeout without reset confirmation.
+    disk_reset();
+    code
+}

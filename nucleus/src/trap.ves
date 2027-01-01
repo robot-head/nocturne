@@ -12,6 +12,8 @@ pub const UNMAP: u64 = 3;
 pub const EXIT: u64 = 4;
 pub const AGAIN: u64 = 5;
 pub const CONSOLE: u64 = 6;
+pub const BLOCK_READ: u64 = 7;
+pub const BLOCK_WRITE: u64 = 8;
 const SUPERVISOR: u64 = 256;
 const ECALL_U: u64 = 8;
 const TIMER: u64 = 0x8000000000000005;
@@ -130,7 +132,14 @@ pub fn dispatch(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 {
             }
             reply(inout ctx, INVALID)
         },
-        SyscallOp::RingSubmit => reply(inout ctx, DENIED),
+        SyscallOp::RingSubmit => {
+            // The board decides whether a one-sector block capability is
+            // installed. A task can lend only the current window, never a PA.
+            if !mapped || selector == 0 || arg != selector || ctx.words[12] != 0 || value > 1 {
+                return reply(inout ctx, DENIED);
+            }
+            if value == 0 { BLOCK_READ } else { BLOCK_WRITE }
+        },
         SyscallOp::ChorusGrant => reply(inout ctx, DENIED),
     }
 }

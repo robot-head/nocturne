@@ -1,6 +1,7 @@
 use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, dispatch, user_context};
-use sys::virt::{board_flush, board_pte, console, enter_user};
+use self::block::transfer;
+use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user};
 
 fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [Ffi[Virt]] {
     let mut action = AGAIN;
@@ -26,6 +27,7 @@ pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
             let action = resume_task(inout task, selector, mapped);
             k(action, sink task)
         },
+        block(iova, write, regs, k) => k(transfer(iova, write), sink regs),
         set_leaf(pte, regs, k) => {
             board_pte(pte);
             k((), sink regs)
@@ -101,6 +103,9 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
     }
     leaf(5, 0x100000, 0x100000, READ | WRITE, false);
     leaf(6, 0x10000000, 0x10000000, READ | WRITE, false);
+    if disk_capability() != 0 {
+        leaf(6, 0x10001000, 0x10001000, READ | WRITE, false);
+    }
     leaf(7, USER_PC, USER_FRAME, READ | EXECUTE, true);
     leaf(7, STACK_TOP -% SIZE, USER_FRAME +% SIZE, READ | WRITE, true);
     (9 <<% 60) | ((ASID :> u64) <<% 44) | (tables >>% 12)

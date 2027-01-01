@@ -8,3 +8,12 @@ fn board_pte(pte: u64);
 fn board_flush(hart: u64, va: u64, asid: u64);
 fn console(op: u64, value: u64) -> u64;
 fn install_pte(page: u64, index: u64, bits: u64);
+
+fn disk_capability() -> u64;
+fn disk_read(offset: u64) -> u64;
+fn disk_write(offset: u64, value: u64);
+fn disk_reset();
+fn queue_address() -> u64;
+fn queue_load(offset: u64) -> u64;
+fn queue_store(offset: u64, value: u64);
+fn timebase() -> u64;
