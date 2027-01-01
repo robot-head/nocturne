@@ -1,0 +1,8 @@
+use @nocturne/vesh-scope::{begin, settle};
+
+pub fn wrong_order(result: Settlement) -> u64 {
+    let outer = begin(17, 1, 9, 10);
+    let inner = begin(17, 2, 10, 11);
+    let wrong = settle(sink outer, result);
+    settle(sink inner, result) | wrong
+}

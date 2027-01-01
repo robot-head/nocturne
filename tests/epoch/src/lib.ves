@@ -1,0 +1,64 @@
+use @nocturne/vesh::{
+    Grant,
+    Progress,
+    Request,
+    Settlement,
+    adopt_daemon,
+    await_job,
+    drained,
+    exited,
+    identity,
+    issuer,
+    services,
+    spawn_job,
+};
+use @nocturne/vesh-scope::finish;
+
+fn request(directory: u64) -> Request {
+    Request {
+        grant: Grant { volume: 37, directory, rights: 31, requested: 3, ceiling: 3, required: 3 },
+        base: 0x10000,
+        sqid: 7,
+        start: 100,
+        timeout: 500,
+        pages: 1,
+        parent: 9,
+        staged: 10,
+    }
+}
+
+fn promotion(result: Settlement) -> bool {
+    region dst(4096) {
+        let ok = match finish[dst: Region](17, result.job_id, 9, 10, result) {
+            Option::Some(value) => result.commit && dst.get(value) == 10,
+            Option::None => !result.commit,
+        };
+        ok
+            && finish[dst: Region](17, 100, 9, 10, result).is_none()
+            && finish[dst: Region](17, result.job_id, 8, 10, result).is_none()
+    }
+}
+
+fn test(status: u64) -> bool {
+    let mut source = issuer(17);
+    let mut job = match spawn_job(inout source, request(2)) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(j) => j,
+    };
+    let key = identity(in job);
+    let ok = exited(inout job, status) && drained(inout job, key);
+    match await_job(sink job) {
+        Progress::Pending(p) => {
+            let mut owner = services();
+            adopt_daemon(inout owner, sink p);
+            false
+        },
+        Progress::Settled(s) => ok && promotion(s) && s.commit == (status == 0),
+    }
+}
+
+pub fn main() -> u64 {
+    if test(0) && test(2) { 42 } else { 1 }
+}

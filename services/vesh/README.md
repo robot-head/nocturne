@@ -20,3 +20,14 @@ acknowledgement. Only then can the escrow handler reap the continuation.
 `Settled` returns the staged epoch on success or the parent on failure.
 An untrusted script never supplies a hardware drain or a fence. The
 replay uses the same Nucleus metadata transitions with test completions.
+
+The [lexical semisolate](scope/src/lib.ves) uses `linear + lifo` custody
+and `@lean_notation` statement sugar. The temporary candidate is read once.
+Its scratch watermark is always rewound. A result matching the session,
+job, parent and staging epoch can promote the epoch into the destination
+region. The destination commits its own lexical watermark. Reversing
+the order of two semisolate guards is a negative compiler test.
+
+[The Oxbow adapter](../../scripts/semisolate.py) stores actual changed
+pages and publishes a validated root. It also supports previews, stacked
+layers and subset commit on the host.

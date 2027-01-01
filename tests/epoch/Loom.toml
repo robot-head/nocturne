@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/epoch-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+[dependencies]
+"@nocturne/vesh" = { version = "^0.1", path = "../../services/vesh" }
+"@nocturne/vesh-scope" = { version = "^0.1", path = "../../services/vesh/scope" }

@@ -1,0 +1,78 @@
+// A lexical staging lease. The owner keeps the physical Oxbow root
+// pinned until the returned epoch is atomically installed or discarded.
+use @nocturne/vesh::Settlement;
+
+pub linear + lifo struct FsSemisolate {
+    domain: u64,
+    job_id: u64,
+    parent: u64,
+    staged: u64,
+}
+
+pub fn begin(domain: u64, job_id: u64, parent: u64, staged: u64) -> FsSemisolate {
+    FsSemisolate { domain, job_id, parent, staged }
+}
+
+pub fn settle(sink layer: FsSemisolate, result: Settlement) -> u64 {
+    let FsSemisolate { domain, job_id, parent, staged } = layer;
+    if domain != 0
+        && job_id != 0
+        && staged > parent
+        && result.commit
+        && result.status == 0
+        && result.domain == domain
+        && result.job_id == job_id
+        && result.parent == parent
+        && result.epoch == staged
+    {
+        staged
+    } else {
+        parent
+    }
+}
+
+// A watermark can be consumed only in the lexical block that created
+// it. Evaluate the candidate once, and copy it to its lasting region
+// only after the matching job has settled.
+@lean_notation
+sugar vesh_try: stmt {
+    rule (vesh_try $value:ident using $ticket:ident with $answer:ident $body:block) => {
+        let candidate = $body;
+        let selected = settle(sink $ticket, $answer);
+        let $value = if selected == candidate {
+            Option::Some(selected)
+        } else {
+            Option::None
+        };
+    }
+}
+
+pub fn finish[dst: Region](
+    domain: u64,
+    job_id: u64,
+    parent: u64,
+    staged: u64,
+    result: Settlement,
+) -> Option[RegionBox[dst, u64]] eff [dst: Region] {
+    if staged <= parent {
+        return Option::None;
+    }
+    region scratch(4096) {
+        let mark = scratch.checkpoint();
+        let ticket = begin(domain, job_id, parent, staged);
+        vesh_try epoch using ticket with result {
+            let temporary = scratch.box(staged);
+            scratch.get(temporary)
+        }
+        scratch.rewind(sink mark);
+        match epoch {
+            Option::None => Option::None,
+            Option::Some(value) => {
+                let save = dst.checkpoint();
+                let cell = dst.box(value);
+                dst.commit(sink save);
+                Option::Some(cell)
+            },
+        }
+    }
+}

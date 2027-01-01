@@ -64,6 +64,7 @@ pub linear struct JobHandle {
 }
 
 pub copy struct Settlement {
+    pub parent: u64,
     pub job_id: u64,
     pub domain: u64,
     pub status: u64,
@@ -252,6 +253,7 @@ pub fn await_job(sink job: JobHandle) -> Progress {
     let JobHandle { task } = job;
     let commit = !task.aborted && task.outcome == Option::Some(0);
     Progress::Settled(Settlement {
+        parent: task.parent,
         job_id: task.key.epoch,
         domain: task.key.domain,
         status: task.outcome.unwrap_or(125),
