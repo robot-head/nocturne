@@ -361,10 +361,25 @@ An HTML image may have a canonical base64 data URL of type
 one scene's raster budget. Unavailable inline images retain their alt
 text. A new DOM generation drops the old decoded frames.
 
-[Media](../scripts/lumen_codecs.py) also exposes the first packet of a
-CRC-checked Ogg start page and HarfBuzz shaping of one UTF-8 run against
-an explicit OpenType face. These are packet and glyph services. The
-desktop continues to use its three trusted fonts.
+With `--media`, [Lumen](../scripts/lumen_type.py) also sends each new
+word to HarfBuzz in the import-free reactor. The host supplies the same
+three fixed OpenType faces as Vello. The [Vesper reader](media/src/lib.ves)
+checks glyph IDs, horizontal advances, signed offsets and monotonic
+UTF-8 cluster boundaries against the original word. Layout uses the
+returned advances for hit testing and wraps long words only between
+clusters. A ligature or base plus combining mark stays together.
+Source text remains in logical order. The display receives positioned
+glyphs, including visual-order right-to-left runs. The horizontal word
+profile does not implement the full Unicode bidi or line break algorithms,
+cross-word shaping, downloaded fonts or fallback font selection.
+
+A frame tree shares up to 1,024 shape calls and 65,536 glyphs per
+navigation, including repeats in the output limit. Unchanged words can
+be reused on resize within one document generation. The page drops its
+cache on mutation. A rejected shape or exhausted budget cannot publish
+partial geometry. The default mode continues to use scalar font metrics.
+[Media](../scripts/lumen_codecs.py) separately exposes the first packet
+of a CRC-checked Ogg start page.
 
 ## Legacy HTML and scripts
 

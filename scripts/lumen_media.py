@@ -8,7 +8,9 @@ MAX_FRAME = (4 << 20)+16
 
 @lru_cache(maxsize=1)
 def reader():
-    return local_library.load("lumen/media", "media", {"frame": ("bytes",)})
+    return local_library.load("lumen/media", "media", {
+        "frame": ("bytes",), "glyphs": ("bytes", "bytes", "u64"),
+    })
 
 
 def dimensions(packet):

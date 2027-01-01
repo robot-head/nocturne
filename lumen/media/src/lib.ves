@@ -28,3 +28,69 @@ pub fn frame(in packet: Slice[u8]) -> u64 {
     }
     (width <<% 32) | height
 }
+
+// HarfBuzz is asked for horizontal positions in 1/1024 em. The guest
+// chooses neither the display face nor the actual glyph count of that face.
+wire struct PositionedGlyph {
+    index: u32le,
+    cluster: u32le,
+    dx: u32le,
+    const dy: u32le = 0,
+    x: u32le,
+    y: u32le,
+}
+
+fn bounded(n: u32) -> bool {
+    n <= 32768 || n >= 0xffff8000
+}
+
+// The owner supplies the UTF-8 bytes it sent to the guest. Clusters
+// must start at code point boundaries, in logical or reverse logical
+// order. A success tag distinguishes zero advance from an invalid run.
+pub fn glyphs(in packet: Slice[u8], in text: Slice[u8], count: u64) -> u64 {
+    if count == 0
+        || count > 65536
+        || text.len() < 1
+        || text.len() > 65536
+        || packet.len() < 1
+        || packet.len() > 393216
+        || packet.len() % 24 != 0
+    {
+        return 0;
+    }
+    let mut last = 0u64;
+    let mut ascending = true;
+    let mut descending = true;
+    let mut advance = 0u64;
+    for i in 0..(packet.len() / 24) {
+        let at = i *% 24;
+        let item = match packet[at..(at +% 24)].view_wire_checked[PositionedGlyph]() {
+            Result::Ok(value) => value,
+            Result::Err(_) => {
+                return 0;
+            },
+        };
+        let start = item.cluster as% u64;
+        if item.index as% u64 >= count || item.dx > 32768 || !bounded(item.x) || !bounded(item.y) {
+            return 0;
+        }
+        if (text.try_get(start).unwrap_or(128) & 192) == 128 {
+            return 0;
+        }
+        if i == 0 {
+            ascending = start == 0;
+        } else {
+            ascending = ascending && start >= last;
+            descending = descending && start <= last;
+        }
+        last = start;
+        advance = advance +% (item.dx as% u64);
+    }
+    if ascending {
+        return 0x100000000 | advance;
+    }
+    if descending && last == 0 {
+        return 0x300000000 | advance;
+    }
+    0
+}

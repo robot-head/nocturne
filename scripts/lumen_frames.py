@@ -9,10 +9,11 @@ from urllib.parse import urljoin
 
 from glass_layout import Layer, compose
 from glass_manager import Rect
-from glass_render import Scene
+from glass_render import MAX_GLYPHS, Scene
 from lumen_crypto import SubtleCrypto
 from lumen_dom import Invalid, worker
 from lumen_flow import Page
+from lumen_type import MAX_WORDS
 from lumen_html import document
 from lumen_network import Broker
 import lumen_reflow
@@ -43,6 +44,8 @@ class Budget:
         self.nodes = MAX_TOTAL
         self.images = MAX_FRAME
         self.calls = 12
+        self.shapes = MAX_WORDS
+        self.glyphs = MAX_GLYPHS
 
     def check(self):
         if self.cancel.is_set() or monotonic() >= self.deadline:
@@ -221,7 +224,7 @@ class Loader:
                 budget.nodes -= len(doc.head.rows)
                 if budget.nodes < 0:
                     raise Denied()
-                page = Page(doc, width, images=images)
+                page = Page(doc, width, images=images, media=self.media, budget=budget)
             node = Window(next(self._serial), address, session, auth, page)
             if "#" in address:
                 node.scroll = page.anchor_y(address.split("#", 1)[1])

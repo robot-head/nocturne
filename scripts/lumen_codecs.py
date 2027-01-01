@@ -5,6 +5,7 @@ from struct import Struct
 
 from lumen_dom import Invalid
 from lumen_html import document
+from lumen_media import reader
 from display_pipe import broker, read, FRAME
 from rv64 import ROOT
 from wasm_plan import Refused, require
@@ -31,18 +32,20 @@ class Raster:
     packet: bytes
 
 
-def decode_run(payload, text):
-    require(0 < len(payload) <= GLYPH.size*16384 and len(payload) % GLYPH.size == 0)
+def decode_run(payload, text, count=65536):
+    require(type(payload) is bytes and type(text) is bytes and type(count) is int)
+    require(0 < len(payload) <= GLYPH.size*16384 and 0 < len(text) <= 65536 and 0 < count <= 65536)
+    stamp = reader().call("glyphs", payload, text, count)
+    require(stamp)
     glyphs = tuple(Glyph(*row) for row in GLYPH.iter_unpack(payload))
-    for g in glyphs:
-        require(g.index <= 65535 and g.cluster < len(text) and text[g.cluster] & 192 != 128)
-        require(all(abs(n) <= 32768 for n in (g.x, g.y, g.dx, g.dy)))
+    require(sum(g.dx for g in glyphs) == stamp & 0xffffffff)
     return glyphs
 
 
 class Media(Reactor):
     def __init__(self):
         broker()
+        reader()
         super().__init__((ROOT/"build/lumen-codecs.wasm").read_bytes())
 
     def image(self, mime, data):
@@ -56,11 +59,11 @@ class Media(Reactor):
         require(0 < len(data) <= min(65025, len(page)-28))
         return data
 
-    def shape(self, face, text):
+    def shape(self, face, text, *, count=65536):
         require(type(face) is bytes and type(text) is str and 0 < len(text) <= 65536)
         run = text.encode("utf-8")
         require(0 < len(face) <= MAX_INPUT-len(run) and len(run) <= 65536)
-        return decode_run(self.dispatch(4, face+run, len(face)).data, run)
+        return decode_run(self.dispatch(4, face+run, len(face)).data, run, count)
 
     def _admit(self, media, data, budget):
         budget.check()

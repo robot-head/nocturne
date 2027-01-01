@@ -59,6 +59,7 @@ check_package lumen/image
 replay_package tests/guest-image
 check_package lumen/media
 replay_package tests/media
+python3 scripts/test_lumen_media.py
 check_package lumen/servo
 replay_package tests/servo
 reject tests/servo-pipe E0700

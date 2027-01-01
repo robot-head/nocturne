@@ -1,4 +1,4 @@
-use @nocturne/lumen-media::frame;
+use @nocturne/lumen-media::{frame, glyphs};
 
 pub fn main() -> u64 {
     let mut buf = [0u8; 25];
@@ -27,6 +27,51 @@ pub fn main() -> u64 {
     buf[19] = 255;
     if frame(in buf[0..20]) != 0x100000001 {
         return 3;
+    }
+    let mut utf = [0u8; 4];
+    utf[0] = 65;
+    utf[1] = 206;
+    utf[2] = 178;
+    utf[3] = 66;
+    let mut run = [0u8; 72];
+    run[0] = 57;
+    run[8] = 17;
+    run[28] = 1;
+    run[52] = 3;
+    run[56] = 21;
+    for i in 20..24 {
+        run[i] = 255;
+    }
+    if glyphs(in run[0..72], in utf[0..4], 58) != 0x100000026
+        || glyphs(in run[0..72], in utf[0..4], 57) != 0
+        || glyphs(in run[0..71], in utf[0..4], 58) != 0
+        || glyphs(in run[0..72], in utf[0..3], 58) != 0
+    {
+        return 4;
+    }
+    run[4] = 3;
+    run[52] = 0;
+    if glyphs(in run[0..72], in utf[0..4], 58) != 0x300000026 {
+        return 5;
+    }
+    run[28] = 2;
+    if glyphs(in run[0..72], in utf[0..4], 58) != 0 {
+        return 6;
+    }
+    run[28] = 0;
+    run[52] = 1;
+    if glyphs(in run[0..72], in utf[0..4], 58) != 0 {
+        return 7;
+    }
+    run[4] = 0;
+    for offset in 10..20 {
+        if offset <= 15 || offset >= 18 {
+            run[offset] = 8;
+            if glyphs(in run[0..24], in utf[0..4], 58) != 0 {
+                return 8;
+            }
+            run[offset] = 0;
+        }
     }
     42
 }

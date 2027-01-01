@@ -13,6 +13,7 @@ from lumen_css import compute, pixels
 from lumen_dom import Invalid
 from lumen_reflow import Boxes
 from lumen_style import tracks
+from lumen_type import Shaper, measure, positions
 
 BUDGET = 65536
 MAX_VISIBLE = 3072
@@ -55,6 +56,7 @@ class Fragment:
     anchor: int = 0
     mark: bool = False
     raster: bool = False
+    glyphs: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -78,11 +80,12 @@ class Line:
             height = max(self.flow.styles[i-1].line for i, *_ in self.items)
             spare = max(0, self.width-self.used)
             shift = spare if self.style.align == "right" else spare/2 if self.style.align == "center" else 0
-            for i, start, end, chunks, anchor in self.items:
+            for i, start, end, chunks, anchor, shaped in self.items:
                 style = self.flow.styles[i-1]
                 box = Rect(self.x+round(start+shift), self.y, max(1, round(end-start)), height)
                 self.flow.include(i, box)
-                self.flow.record(Fragment(i, box, style.color, value="".join(chunks), anchor=anchor))
+                self.flow.record(Fragment(i, box, style.color, value="".join(chunks), anchor=anchor,
+                                          glyphs=positions(shaped, style.size)))
             self.y += height
         elif force:
             self.y += self.style.line
@@ -90,12 +93,13 @@ class Line:
         self.used = 0.0
         self.space = False
 
-    def run(self, slot, text, width, anchor):
+    def run(self, slot, text, width, anchor, shaped=()):
         if self.items and self.items[-1][0] == slot and self.items[-1][4] == anchor:
             self.items[-1][2] += width
             self.items[-1][3].append(text)
+            self.items[-1][5].extend(shaped)
         elif text:
-            self.items.append([slot, self.used, self.used+width, [text], anchor])
+            self.items.append([slot, self.used, self.used+width, [text], anchor, list(shaped)])
         self.used += width
 
     def text(self, slot, text, anchor):
@@ -112,14 +116,28 @@ class Line:
                     continue
                 word = word.expandtabs(4)
             prefix = " " if self.space and self.items else ""
-            extra = advance(prefix, style.size, font)
-            width = advance(word, style.size, font)
+            shaper = self.flow.shaper
+            if shaper:
+                before = shaper.word(font, prefix)
+                parts = shaper.word(font, word)
+                extra = measure(before, style.size)
+                width = measure(parts, style.size)
+            else:
+                before, parts = (), ()
+                extra = advance(prefix, style.size, font)
+                width = advance(word, style.size, font)
             if self.used+extra+width > self.width and self.items:
                 self.flush()
-                prefix, extra = "", 0
+                prefix, extra, before = "", 0, ()
             self.space = False
             if width <= self.width:
-                self.run(slot, prefix+word, extra+width, anchor)
+                self.run(slot, prefix+word, extra+width, anchor, before+parts)
+            elif shaper:
+                for part in parts:
+                    step = part.units*style.size/1024
+                    if self.used and self.used+step > self.width:
+                        self.flush()
+                    self.run(slot, part.value, step, anchor, (part,))
             else:
                 for char in word:
                     step = advance(char, style.size, font)
@@ -129,7 +147,8 @@ class Line:
 
 
 class Flow:
-    def __init__(self, head, styles, width, images=None):
+    def __init__(self, head, styles, width, images=None, shaper=None):
+        self.shaper = shaper
         self.images = images or {}
         self.head, self.styles = head, styles
         self.geometry = [BLANK]*len(head.rows)
@@ -266,18 +285,20 @@ class Flow:
 
 class Page:
     """The frame owner can inspect its own fragments and placeholder rectangles."""
-    def __init__(self, doc, width, *, images=None):
+    def __init__(self, doc, width, *, images=None, media=None, budget=None):
+        self.media, self.runs = media, {}
         self.images = dict(images or {})
         self.doc = doc
         self.head = None
         self.width = 0
         self.boxes = Boxes()
-        self.reflow(width)
+        self.reflow(width, budget=budget)
 
     def close(self):
+        self.runs.clear()
         self.doc.close()
 
-    def reflow(self, width):
+    def reflow(self, width, *, budget=None):
         if type(width) is not int or not 1 <= width <= 16384:
             raise Invalid()
         head = self.doc.head
@@ -288,10 +309,13 @@ class Page:
                                   for i, row in enumerate(head.rows))
         styles = self.styles if head is self.head and not self.responsive else compute(head, width)
         # A new DOM generation cannot inherit decoded bytes by slot number.
-        if self.head is not None and head is not self.head:
-            self.images.clear()
-        result = Flow(head, styles, width, self.images)
+        fresh = self.head is not None and head is not self.head
+        images = {} if fresh else self.images
+        shaper = Shaper(self.media, budget, None if fresh else self.runs) if self.media else None
+        result = Flow(head, styles, width, images, shaper)
         dirty = self.boxes.publish(head, result.geometry)
+        self.images = images
+        self.runs = shaper.cache if shaper else {}
         self.head, self.width, self.styles = head, width, styles
         self.height = result.height
         self.fragments = tuple(result.fragments)
@@ -357,7 +381,10 @@ class Page:
                         raise Invalid()
                     style = self.styles[piece.slot-1]
                     baseline = y+(r.h-style.size)/2+style.size*0.89
-                    scene.label(x, baseline, piece.value, piece.paint, size=style.size, font=face(style))
+                    if piece.glyphs:
+                        scene.glyphs(x, baseline, piece.glyphs, piece.paint, size=style.size, font=face(style))
+                    else:
+                        scene.label(x, baseline, piece.value, piece.paint, size=style.size, font=face(style))
                     if style.underline:
                         scene.rect(x, baseline+1.5, r.w, max(1, style.size/18), piece.paint)
                 elif piece.paint:

@@ -36,7 +36,7 @@ def main():
     cli.set_defaults(write=False, unlink=False)
     lane = cli.add_mutually_exclusive_group()
     lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
-    lane.add_argument("--media", action="store_true", help="admit the local WebP and AV1 Wasm decoder")
+    lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
     with open_wallet(args) as wallet:
         if args.wasm:
