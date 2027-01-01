@@ -1,0 +1,10 @@
+#!/bin/sh
+# Use a single compiler for every package and every boot image.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+export VESPER=${VESPER:-vesper}
+"$VESPER" --version
+sh scripts/test-nucleus.sh
+sh scripts/test-drivers.sh
+sh scripts/test-rv64.sh

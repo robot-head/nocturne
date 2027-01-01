@@ -11,6 +11,24 @@ Architecture and formal design manuscript, December 2026. This is a research/des
 
 The manuscript spans modal ownership and hardware state, scoped regions and lexical effects, asynchronous I/O, Vesh, Astral, VesperGlass, Lumen, distributed CXL pods and certificate-backed verification. See the [Vesper language repository](https://github.com/robot-head/vesper) for the language context.
 
+## Build and test from Vesper main
+
+On Linux, install Git LFS and Bazelisk as `bazel`. The upstream self-hosted
+`//:vesper_shipped` target reserves 24 GiB. The [RV64 guide](nucleus/rv64/README.md)
+lists the assembler and emulator requirements.
+
+```sh
+VESPER=$(sh scripts/build-vesper.sh) || exit 1
+export VESPER
+sh scripts/test-all.sh
+```
+
+The build resolves [Vesper main](https://github.com/robot-head/vesper/tree/main)
+each time and caches a detached checkout by commit. Use `--locked` to rebuild
+the [recorded revision](tools/vesper.rev) or `--source` to fetch the sources
+and LFS seed without running Bazel. Set `NOCTURNE_CACHE` to change the cache
+location. You can also supply `VESPER` directly. Every test runs locally.
+
 ## Nucleus
 
 `nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, 3.1–3.2, 4.1 and 5.1. Its `capability_ceiling = []` omits ambient allocation and external host effects.
