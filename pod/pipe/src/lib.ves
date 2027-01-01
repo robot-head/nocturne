@@ -1,0 +1,253 @@
+// The first sixteen words are the Vesh streaming state. The remaining
+// four are decoded row count, committed pages, unread bytes and EOF.
+// A checkpoint is published by the Pod queue only after node persistence.
+use @nocturne/machine::{service};
+use @nocturne/vesh-stream::{
+    accumulate,
+    line_step,
+    literal_step,
+    metric_step,
+    open_page,
+    prefix_table,
+    seal,
+};
+
+const ROWS: u64 = 16;
+const PAGES: u64 = 17;
+const PENDING: u64 = 18;
+const FINAL: u64 = 19;
+const READY: u64 = 1;
+const STAGED: u64 = 2;
+const SEALED: u64 = 3;
+const LIMIT: u64 = 32768;
+
+fn word(in s: Slice[u64], at: u64) -> u64 {
+    s.try_get(at).unwrap_or(u64::MAX)
+}
+
+fn byte(in s: Slice[u8], at: u64) -> u64 {
+    widen_u64(s.try_get(at).unwrap_or(255))
+}
+
+fn literal_size(in note: Slice[u8]) -> u64 {
+    widen_u64(note.try_read_u16_le(12).unwrap_or(0))
+}
+
+fn phase(queued: u64, eof: u64, done: u64) -> u64 {
+    if done != 0 {
+        return SEALED;
+    }
+    if queued != 0 || eof != 0 {
+        STAGED
+    } else {
+        READY
+    }
+}
+
+fn scanner(in note: Slice[u8], in s: Slice[u64]) -> bool {
+    let offset = word(in s, 0);
+    let lines = word(in s, 1);
+    let partial = word(in s, 2);
+    let cr = word(in s, 3);
+    let column = word(in s, 4);
+    let digits = word(in s, 5);
+    let done = word(in s, 14);
+    if cr > 1 || column > 5 || digits > 1 || lines > offset {
+        return false;
+    }
+    if byte(in note, 8) == 2 {
+        return lines == 0
+            && partial <= offset +% done
+            && (cr == 0 || (column == 5 && digits == 1))
+            && (done == 0 || (cr == 0 && column == 0 && digits == 0));
+    }
+    if column != 0 || digits != 0 || partial > offset {
+        return false;
+    }
+    if byte(in note, 8) == 1 {
+        if cr != 0 || partial >= literal_size(in note) {
+            return false;
+        }
+        let mut breaks = 0u64;
+        for i in 0..partial {
+            if byte(in note, 16 +% i) == 10 {
+                breaks = breaks +% 1;
+            }
+        }
+        return breaks <= lines;
+    }
+    let tail = if done == 1 && partial < offset {
+        1u64
+    } else {
+        0u64
+    };
+    word(in s, ROWS) == lines +% tail && (cr == 0 || partial < offset)
+}
+
+// Validate a restored cursor before indexing its partial scanner state.
+pub fn status(in note: Slice[u8], in s: Slice[u64]) -> u64 {
+    let flags = service(in note);
+    if flags == 0 || s.len() != 20 {
+        return 0;
+    }
+    let offset = word(in s, 0);
+    let count = word(in s, 12);
+    let total = word(in s, 13);
+    let done = word(in s, 14);
+    let rows = word(in s, ROWS);
+    let pages = word(in s, PAGES);
+    let queued = word(in s, PENDING);
+    let eof = word(in s, FINAL);
+    if queued > LIMIT
+        || offset >= u64::MAX -% queued
+        || done > 1
+        || eof > 1
+        || (done == 1 && (queued | eof) != 0)
+        || word(in s, 15) != 0
+        || rows > offset
+        || count > rows
+        || ((flags == 1 || count == 0) && total != 0)
+        || pages > offset +% done
+        || (offset != 0 && pages == 0)
+    {
+        return 0;
+    }
+    if offset == 0 {
+        if pages != done {
+            return 0;
+        }
+        for i in 1u64..14u64 {
+            if word(in s, i) != 0 {
+                return 0;
+            }
+        }
+    }
+    if !scanner(in note, in s) {
+        return 0;
+    }
+    phase(queued, eof, done)
+}
+
+pub fn stage(in note: Slice[u8], inout s: Slice[u64], at: u64, rows: u64, n: u64, eof: u64) -> u64 {
+    if status(in note, in s) != READY
+        || at != word(in s, 0)
+        || rows != word(in s, ROWS)
+        || n > LIMIT
+        || at >= u64::MAX -% n
+        || eof > 1
+        || (n == 0 && eof == 0)
+    {
+        return 0;
+    }
+    let _bytes = s.try_set(PENDING, n);
+    let _end = s.try_set(FINAL, eof);
+    STAGED
+}
+
+fn include(in note: Slice[u8], in work: Slice[u64]) -> bool {
+    let start = 16 +% literal_size(in note);
+    let n = widen_u64(note.try_read_u16_le(14).unwrap_or(0));
+    for i in 0..n {
+        let at = start +% i *% 10;
+        let current = word(in work, 6 +% byte(in note, at));
+        let threshold = note.try_read_u64_le(at +% 2).unwrap_or(0);
+        let keep = match byte(in note, at +% 1) {
+            1 => current == threshold,
+            2 => current > threshold,
+            3 => current >= threshold,
+            4 => current < threshold,
+            _ => false,
+        };
+        if !keep {
+            return false;
+        }
+    }
+    true
+}
+
+// Consume exactly the head of the durable staging window. Invalid data,
+// truncated transfers and repeated EOF leave every caller word intact.
+pub fn consume(in note: Slice[u8], in raw: Slice[u8], inout s: Slice[u64]) -> u64 {
+    if status(in note, in s) != STAGED {
+        return 0;
+    }
+    let queued = word(in s, PENDING);
+    let expected = if queued < 4096 { queued } else { 4096u64 };
+    if raw.len() != expected {
+        return 0;
+    }
+    let remaining = queued -% expected;
+    let eof = word(in s, FINAL);
+    let last = if remaining == 0 { eof } else { 0u64 };
+    let pages = word(in s, PAGES);
+    let mut rows = word(in s, ROWS);
+    let mut work = [0u64; 16];
+    for i in 0..16 {
+        work[i] = word(in s, i);
+    }
+    if !open_page(in work[0..16], expected, last) {
+        return 0;
+    }
+    let mode = byte(in note, 8);
+    let sum = byte(in note, 11);
+    let limit = 16 +% literal_size(in note);
+    if limit < 16 || limit > note.len() {
+        return 0;
+    }
+    let mut breaks = 0u64;
+    let mut links = [0u16; 4096];
+    if mode == 1 {
+        if !prefix_table(in note[16..limit], inout links[0..4096]) {
+            return 0;
+        }
+        for i in 16u64..limit {
+            if byte(in note, i) == 10 {
+                breaks = breaks +% 1;
+            }
+        }
+    }
+    let extent = expected +% last;
+    for j in 0..extent {
+        let symbol = if j == expected {
+            256u64
+        } else {
+            byte(in raw, j)
+        };
+        let event = match mode {
+            0 => line_step(inout work[0..16], symbol),
+            1 => literal_step(
+                inout work[0..16],
+                symbol,
+                in note[16..limit],
+                in links[0..4096],
+                breaks,
+            ),
+            _ => metric_step(inout work[0..16], symbol),
+        };
+        if event > 1 {
+            return 0;
+        }
+        if event == 1 {
+            rows = rows +% 1;
+            if include(in note, in work[0..16]) {
+                let amount = if sum == 255 {
+                    0u64
+                } else {
+                    word(in work[0..16], 6 +% sum)
+                };
+                accumulate(inout work[0..16], amount);
+            }
+        }
+    }
+    if last == 1 {
+        seal(inout work[0..16]);
+    }
+    for i in 0..16 {
+        let _written = s.try_set(i, work[i]);
+    }
+    let _rows = s.try_set(ROWS, rows);
+    let _pages = s.try_set(PAGES, pages +% 1);
+    let _remaining = s.try_set(PENDING, remaining);
+    let _final = s.try_set(FINAL, eof -% last);
+    phase(remaining, eof -% last, last)
+}

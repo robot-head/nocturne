@@ -13,6 +13,8 @@ check_package pod/transfer
 check_package tests/pod-transfer
 native_package tests/pod-transfer
 python3 scripts/test_pod_transport.py
+check_package pod/pipe
+replay_package tests/pod-pipe
 check_package services/reconcile
 reject tests/negative/clock_ghost.ves E1598
 reject tests/negative/clock_twice.ves E0303

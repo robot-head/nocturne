@@ -1,0 +1,123 @@
+use @nocturne/pod-pipe::{consume, stage, status};
+
+fn lines() -> bool {
+    let note: [u8; 16] = [78, 86, 83, 82, 86, 48, 48, 49, 0, 3, 3, 1, 0, 0, 0, 0];
+    let text: [u8; 8] = [110, 105, 103, 104, 116, 13, 10, 120];
+    let mut s = [0u64; 20];
+    if status(in note[0..16], in s[0..19]) != 0
+        || status(in note[0..16], in s[0..20]) != 1
+        || stage(in note[0..16], inout s[0..20], 0, 0, 0, 0) != 0
+        || stage(in note[0..16], inout s[0..20], 1, 0, 6, 0) != 0
+        || stage(in note[0..16], inout s[0..20], 0, 0, 32769, 0) != 0
+        || stage(in note[0..16], inout s[0..20], 0, 0, 6, 0) != 2
+        || stage(in note[0..16], inout s[0..20], 0, 0, 8, 1) != 0
+        || consume(in note[0..16], in text[0..5], inout s[0..20]) != 0
+        || consume(in note[0..16], in text[0..6], inout s[0..20]) != 1
+        || s[0] != 6
+        || s[3] != 1
+        || s[16] != 0
+        || s[17] != 1
+        || s[18] != 0
+    {
+        return false;
+    }
+    stage(in note[0..16], inout s[0..20], 0, 0, 2, 1) == 0
+        && stage(in note[0..16], inout s[0..20], 6, 1, 2, 1) == 0
+        && stage(in note[0..16], inout s[0..20], 6, 0, 2, 1) == 2
+        && consume(in note[0..16], in text[6..8], inout s[0..20]) == 3
+        && s[0] == 8
+        && s[12] == 2
+        && s[13] == 6
+        && s[16] == 2
+        && s[17] == 2
+        && status(in note[0..16], in s[0..20]) == 3
+        && consume(in note[0..16], in text[6..8], inout s[0..20]) == 0
+        && stage(in note[0..16], inout s[0..20], 8, 2, 0, 1) == 0
+}
+
+fn overlapping() -> bool {
+    let literal: [u8; 19] = [78, 86, 83, 82, 86, 48, 48, 49, 1, 3, 3, 0, 3, 0, 0, 0, 97, 98, 97];
+    let data: [u8; 5] = [97, 98, 97, 98, 97];
+    let mut s = [0u64; 20];
+    stage(in literal[0..19], inout s[0..20], 0, 0, 2, 0) == 2
+        && consume(in literal[0..19], in data[0..2], inout s[0..20]) == 1
+        && s[2] == 2
+        && s[16] == 0
+        && s[17] == 1
+        && stage(in literal[0..19], inout s[0..20], 2, 0, 3, 1) == 2
+        && consume(in literal[0..19], in data[2..5], inout s[0..20]) == 3
+        && s[0] == 5
+        && s[12] == 2
+        && s[13] == 2
+        && s[16] == 2
+        && status(in literal[0..19], in s[0..20]) == 3
+}
+
+fn metrics() -> bool {
+    let note: [u8; 26] = [
+        78, 86, 83, 82, 86, 48, 48, 49, 2, 3, 6, 2, 0, 0, 1, 0, 2, 3, 50, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let mut data: [u8; 24] = [
+        48, 44, 49, 44, 53, 48, 44, 50, 44, 51, 44, 48, 10,
+        48, 44, 49, 44, 57, 44, 50, 44, 51, 44, 33,
+    ];
+    let mut s = [0u64; 20];
+    if stage(in note[0..26], inout s[0..20], 0, 0, 24, 1) != 2
+        || consume(in note[0..26], in data[0..24], inout s[0..20]) != 0
+    {
+        return false;
+    }
+    // Even the first complete record is uncommitted on a bad page.
+    for i in 0..18 {
+        if s[i] != 0 {
+            return false;
+        }
+    }
+    if s[18] != 24 || s[19] != 1 {
+        return false;
+    }
+    data[23] = 48;
+    consume(in note[0..26], in data[0..24], inout s[0..20]) == 3
+        && s[0] == 24
+        && s[12] == 1
+        && s[13] == 50
+        && s[16] == 2
+        && s[17] == 1
+        && s[18] == 0
+        && s[19] == 0
+        && status(in note[0..26], in s[0..20]) == 3
+}
+
+fn empty() -> bool {
+    let note: [u8; 16] = [78, 86, 83, 82, 86, 48, 48, 49, 0, 1, 3, 255, 0, 0, 0, 0];
+    let mut s = [0u64; 20];
+    s[15] = 1;
+    if status(in note[0..16], in s[0..20]) != 0 {
+        return false;
+    }
+    s[15] = 0;
+    stage(in note[0..16], inout s[0..20], 0, 0, 0, 1) == 2
+        && consume(in note[0..16], in note[0..0], inout s[0..20]) == 3
+        && s[0] == 0
+        && s[12] == 0
+        && s[14] == 1
+        && s[16] == 0
+        && s[17] == 1
+        && status(in note[0..16], in s[0..20]) == 3
+}
+
+pub fn main() -> u64 {
+    if !lines() {
+        return 1;
+    }
+    if !overlapping() {
+        return 2;
+    }
+    if !metrics() {
+        return 3;
+    }
+    if !empty() {
+        return 4;
+    }
+    42
+}

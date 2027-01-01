@@ -1433,7 +1433,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.2fd45d84f517aab73f986feb9e4b578a27d744c705ca92b892eba99f4fced08e",
+          "version": "0.1.0+blake3.8765e1b694ae156e1ca47aa25e4067494beae97c0fc84b1decd54f8446ae0381",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2015,6 +2015,12 @@
             "features": []
           },
           "@nocturne/pod-ledger-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/pod-pipe-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -5002,6 +5008,65 @@
             "optional": false,
             "features": [],
             "path": "../../pod/ledger"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/pod-pipe",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/machine": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../astral/machine"
+          },
+          "@nocturne/vesh-stream": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/vesh/stream"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/pod-pipe-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/pod-pipe": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../pod/pipe"
           }
         },
         "build-sandbox": null,
