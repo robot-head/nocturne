@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 from oxbow import BLOCK, EXEC, READ, Volume, format_volume
-from prism_files import clear, copy_file, eraser, listing, remove
+from prism_files import clear, copy_file, eraser, listing, remove, undo
 from prism_schema import Value
 from semisolate import Layer
 from wallet import DIRECTORY, RO, Right, Wallet
@@ -15,6 +15,7 @@ class Files(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         image = Path(temp.name)/"disk"
         format_volume(image, blocks=80)
+        self.image = image
         fs = self.fs = Volume(image)
         self.addCleanup(fs.close)
         fs.mkdir("work")
@@ -87,6 +88,45 @@ class Files(unittest.TestCase):
             remove(draft.delegate(w), "-rf")
             draft.commit()
         self.assertEqual([r["path"] for r in listing(w)], ["--delete", "safe"])
+
+
+    def test_undo_after_remount(self):
+        w = self.wallet
+        w.mkdir("keep")
+        w.write("-a", b"a"*(BLOCK+51))
+        w.write("-b", b"b")
+        old = w.stat("-a").inode
+        with Layer(self.fs) as draft:
+            remove(draft.delegate(w), Value("-*", glob=True), scrub=True)
+            epoch = draft.commit()
+        self.fs.close()
+        with Volume(self.image) as fs:
+            w = Wallet.attach(fs, "work", DIRECTORY)
+            for wrong in (w.subdir("keep", DIRECTORY), w.project(RO, RO)):
+                with self.assertRaises(PermissionError):
+                    undo(wrong, epoch)
+            self.assertEqual(undo(w, epoch), epoch+1)
+            self.assertNotEqual(w.stat("-a").inode, old)
+            self.assertEqual(w.read("-a"), b"a"*(BLOCK+51))
+            self.assertEqual(w.read("-b"), b"b")
+            with self.assertRaises(ValueError):
+                undo(w, epoch)
+            self.assertEqual(fs.read("outside"), b"private")
+
+    def test_undo_requires_an_unmixed_removal(self):
+        w = self.wallet
+        w.write("victim", b"v")
+        with Layer(self.fs) as draft:
+            child = draft.delegate(w)
+            remove(child, "victim")
+            child.write("file", b"new")
+            epoch = draft.commit()
+        with self.assertRaises(ValueError):
+            undo(w, epoch)
+        self.assertEqual(w.read("file"), b"new")
+        self.fs.remove("outside")
+        with self.assertRaises(PermissionError):
+            undo(w, self.fs.generation)
 
 
 if __name__ == "__main__":

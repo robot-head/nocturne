@@ -111,3 +111,41 @@ def remove(wallet, name, *, scrub=False):
             wallet.remove(path)
             changes.append(dict(inode=inode, size=item.size, path=os.fsdecode(path), undo=0))
         return changes
+
+
+def undo(wallet, generation):
+    """Restore a deletion-only epoch from its immediate validated predecessor.
+
+    The generation identifies an edit on the explicitly mounted volume. It
+    conveys no authority. Mint new inode identities for the restored files.
+    """
+    from wallet import DIRECTORY
+    from semisolate import _path
+    with wallet._at(None, DIRECTORY, here=True) as (fs, prefix):
+        if isinstance(fs, Layer) or generation != fs.generation:
+            raise ValueError("stale undo epoch")
+        current = fs._current
+        previous = next((root for slot, root in fs._roots.items()
+                         if slot not in fs._orphans and root.generation == generation-1
+                         and fs._core.call("follows", root.data, current.data) == generation), None)
+        if not previous or any(previous.entries.get(i) != entry for i, entry in current.entries.items()):
+            raise ValueError("the previous edit was not a recoverable removal")
+        deleted = previous.entries.keys()-current.entries.keys()
+        if not deleted:
+            raise ValueError("nothing to restore")
+        paths = [(_path(previous, i), previous.entries[i]) for i in deleted]
+        if any(not p.startswith(prefix+b"/") for p, _ in paths):
+            raise PermissionError("undo crosses a grant boundary")
+        # Copy all pages before allocating. The first allocation can reuse
+        # a page once its last old checkpoint has been retired.
+        restore = []
+        for path, item in sorted(paths):
+            data = b"".join(fs._page(*ref, cache=False) for ref in item.pages)[:item.size]
+            restore.append((path, item.mode, data))
+        with Layer(fs) as layer:
+            for path, mode, data in restore:
+                if mode & DIR:
+                    layer.mkdir(path, mode=mode & 7)
+                else:
+                    layer.write(path, data, mode=mode)
+            return layer.commit()
