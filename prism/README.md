@@ -116,3 +116,12 @@ tag and contains up to 4096 pairs. All input pages must be strictly
 ordered before the first selection. The consumer gets an ordered list of
 winning runs and refills on exhaustion, so the first item on the next
 page can compete before any further output.
+
+[The external sort adapter](../scripts/prism_order.py) ranks unsigned
+keys while retaining references to the original tiles. Its key runs
+default to 131,072 pairs. The host provides private temporary files for
+larger inputs, a separate 8 MiB cache of encoded pages and labels, and
+bounded merge windows. The page cache and host interpreter overhead are
+additional to the Vesper region. The pure kernels never open a file.
+Display labels stay outside the comparison loop. Top without a key
+takes a prefix or retains a bounded tail in input order.

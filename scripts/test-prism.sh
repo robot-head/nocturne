@@ -43,3 +43,4 @@ test "$("$vesper" run tests/order)" = 42
 native_package tests/order
 reject tests/mixed-run E0200
 grep -q 'DescRun.*AscRun' "$scratch/diagnostics"
+python3 scripts/test_order.py
