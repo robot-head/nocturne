@@ -1,0 +1,45 @@
+use @nocturne/vesh-plan::{speculate, validate};
+
+fn main() -> i64 {
+    let mut data = [0u8; 200];
+    data[0] = 4;
+    data[4] = 7;
+    data[8] = 63;
+    data[40] = 2;
+    data[80] = 1;
+    data[84] = 20;
+    data[88] = 2;
+    data[96] = 2;
+    data[104] = 11;
+    data[120] = 3;
+    data[160] = 5;
+    data[168] = 63;
+    if validate(in data[0..200]) != 0 || validate(in data[0..160]) != 12884901895 {
+        return 1;
+    }
+    data[112] = 2;
+    if validate(in data[0..200]) != 25769803796 {
+        return 2;
+    }
+    data[112] = 1;
+    data[88] = 1;
+    if validate(in data[0..200]) != 8589934612 {
+        return 3;
+    }
+    data[88] = 2;
+    data[80] = 5;
+    data[88] = 63;
+    data[96] = 0;
+    data[104] = 0;
+    data[112] = 0;
+    if validate(in data[0..200]) != 21474836500 {
+        return 4;
+    }
+    if speculate(1, 0, 2, 3, 1) != 1
+        || speculate(1, 2, 2, 3, 1) != 0
+        || speculate(1, 0, 2, 2, 1) != 0
+    {
+        return 5;
+    }
+    42
+}
