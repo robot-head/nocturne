@@ -5,6 +5,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 export VESPER=${VESPER:-vesper}
 "$VESPER" --version
+python3 scripts/test_library_cache.py
 sh scripts/test-nucleus.sh
 sh scripts/test-engines.sh
 sh scripts/test-grafts.sh
