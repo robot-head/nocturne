@@ -1,0 +1,37 @@
+use @nocturne/vault::inspect;
+
+fn main() -> i64 {
+    let mut raw = [0u8; 3361];
+    let mut key = [0u8; 32];
+    raw[0] = 78;
+    raw[1] = 86;
+    raw[2] = 76;
+    raw[3] = 84;
+    raw[4] = 1;
+    raw[5] = 1;
+    raw[8] = 4;
+    raw[47] = 128;
+    key[31] = 128;
+    if inspect(in raw[0..3361], 1, in key[0..32]) != 5
+        || inspect(in raw[0..3360], 1, in key[0..32]) != 0
+        || inspect(in raw[0..3361], 2, in key[0..32]) != 0
+        || inspect(in raw[0..3361], 1, in key[0..31]) != 0
+    {
+        return 1;
+    }
+    key[31] = 0;
+    if inspect(in raw[0..3361], 1, in key[0..32]) != 0 {
+        return 2;
+    }
+    key[31] = 128;
+    raw[5] = 2;
+    raw[8] = 0;
+    if inspect(in raw[0..1164], 2, in key[0..32]) != 1 {
+        return 3;
+    }
+    raw[6] = 1;
+    if inspect(in raw[0..1164], 2, in key[0..32]) != 0 {
+        return 4;
+    }
+    42
+}

@@ -1,0 +1,64 @@
+// NVLT v1. Vesper checks the public envelope. Private keys stay at
+// the broker. Only the provider is responsible for authentication.
+wire struct SigWire {
+    const magic: u32le = 0x544c564e,
+    const version: u8 = 1,
+    suite: u8,
+    const reserved: u16le = 0,
+    size: u64le,
+    id: ByteArray[32],
+}
+
+const HEADER: u64 = 48;
+const MAX_BYTES: u64 = 67108864;
+const SIGNATURE: u64 = 3309;
+const ENCAPSULATION: u64 = 1088;
+const NONCE: u64 = 12;
+const TAG: u64 = 16;
+
+// Four independent public identifier words. Constant source cost.
+// This inexpensive test cannot establish possession of a key.
+fn same(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64) -> u64
+    eff [ConstTime @== 12] {
+    let x = (a ^ e) | (b ^ f) | (c ^ g) | (d ^ h);
+    1 ^ ((x | (0u64 -% x)) >>% 63)
+}
+
+fn word(in data: Slice[u8], i: u64) -> u64 eff [] {
+    data.try_read_u64_le(i).unwrap_or(0)
+}
+
+// Returns one plus the decoded message size, including for empty input.
+pub fn inspect(in packet: Slice[u8], suite: u64, in expected: Slice[u8]) -> u64 eff [] {
+    if expected.len() != 32 || packet.len() < HEADER || (suite != 1 && suite != 2) {
+        return 0;
+    }
+    let info = match packet.view_wire_checked[SigWire]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let bytes = if suite == 1 {
+        SIGNATURE
+    } else {
+        ENCAPSULATION +% NONCE +% TAG
+    };
+    if widen_u64(info.suite) != suite
+        || info.size > MAX_BYTES
+        || packet.len() != HEADER +% bytes +% info.size
+    {
+        return 0;
+    }
+    let good = same(
+        word(in packet, 16),
+        word(in packet, 24),
+        word(in packet, 32),
+        word(in packet, 40),
+        word(in expected, 0),
+        word(in expected, 8),
+        word(in expected, 16),
+        word(in expected, 24),
+    );
+    good *% (info.size +% 1)
+}
