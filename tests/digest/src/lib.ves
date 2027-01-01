@@ -1,0 +1,27 @@
+use @nocturne/digest::digest;
+
+fn main() -> i64 {
+    let mut input = [0u8; 3];
+    let mut dst = [0u8; 32];
+    if digest(in input[0..0], inout dst[0..32]) != 32
+        || dst[0] != 175
+        || dst[1] != 19
+        || dst[30] != 50
+        || dst[31] != 98
+    {
+        return 1;
+    }
+    input[0] = 97;
+    input[1] = 98;
+    input[2] = 99;
+    if digest(in input[0..3], inout dst[0..31]) != 0
+        || digest(in input[0..3], inout dst[0..32]) != 32
+        || dst[0] != 100
+        || dst[1] != 55
+        || dst[30] != 157
+        || dst[31] != 133
+    {
+        return 2;
+    }
+    42
+}

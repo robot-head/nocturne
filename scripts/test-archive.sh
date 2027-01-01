@@ -2,6 +2,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
+sh scripts/vesper-source.sh
 vesper=${VESPER:-vesper}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
@@ -9,3 +10,6 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package prism/archive
 replay_package tests/archive
 python3 scripts/test_lz4page.py
+check_package astral/digest
+replay_package tests/digest
+python3 scripts/test_castore_hash.py

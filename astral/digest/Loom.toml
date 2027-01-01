@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/digest"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+
+[dependencies]
+"@vesper-std/hash" = { version = "^0.1", path = "../../build/vesper/packages/vesper-std/hash" }

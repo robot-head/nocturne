@@ -1,0 +1,12 @@
+use @vesper-std/hash::blake3::{blake3, digest_byte};
+
+pub fn digest(in raw: Slice[u8], inout dst: Slice[u8]) -> u64 {
+    if dst.len() != 32 {
+        return 0;
+    }
+    let d = blake3(in raw);
+    for i in 0..32 {
+        let _ok = dst.try_set(i, digest_byte(d, i).unwrap_or(0));
+    }
+    32
+}
