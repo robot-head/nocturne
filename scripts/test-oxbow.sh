@@ -30,3 +30,4 @@ test "$(bin/oxbow "$image" checkpoint)" = 4
 test "$(bin/oxbow "$image" --volume 10 get apps/new)" = test
 test "$(bin/oxbow "$image" remove apps/new)" = 5
 test "$(bin/oxbow "$image" list apps)" = '[]'
+python3 scripts/test_semisolate.py

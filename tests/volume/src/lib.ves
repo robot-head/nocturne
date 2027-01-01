@@ -7,6 +7,7 @@ use @nocturne/volume::{
     put,
     remove,
     rename,
+    select_changes,
     validate,
 };
 
@@ -34,6 +35,18 @@ fn test(inout buf: Slice[u8]) -> u64 {
         || lookup(in buf, 1, in leaf[0..1]) != 0
     {
         return 2;
+    }
+    // Selecting the child alone would orphan its parent. The original
+    // root must survive the refusal and a later parent-only selection.
+    let mut selected = [0u8; 4096];
+    if initialize(inout selected[0..4096], 99, 100) != 1
+        || select_changes(inout selected[0..4096], in buf, 2) != 0
+        || validate(in selected[0..4096], 99, 100) != 1
+        || select_changes(inout selected[0..4096], in buf, 1) != 2
+        || lookup(in selected[0..4096], 1, in dir[0..1]) != 2
+        || lookup(in selected[0..4096], 2, in leaf[0..1]) != 0
+    {
+        return 8;
     }
     let old = checksum(in buf);
     if remove(inout buf, 2) != 0

@@ -86,3 +86,25 @@ boundaries, exercises partial block writes and corrupted media, and
 checks a concurrent snapshot and multiple ring wraps. This is a host
 file implementation with explicit barriers. It has no physical NVMe
 power-loss or computational-storage certification.
+
+## Nested edits and dry runs
+
+[Layer](../../scripts/semisolate.py) freezes a root and retains its live
+pages. Changes stay in private memory until explicit commit. Layers can
+nest and a parent cannot close or commit while its children are active.
+Leaving a scope discards its uncommitted pages. A mounted volume can
+continue serving an independent writer. A layer that loses that race
+can still read its snapshot, but its commit fails with `EAGAIN`.
+
+`diff()` identifies each changed directory slot, its old and new paths,
+sizes and operation. A caller can commit the entire change or pass slot
+numbers to select a subset. Replacement of one entry by another in the
+same slot is indivisible. Oxbow checks the chosen root for dangling
+parents, cycles, name collisions and address reuse before publishing
+one generation. The inode counter advances past all privately assigned
+numbers. Inner commits only update the parent layer. The outer commit
+uses the usual data and root barriers.
+
+Run `python3 scripts/test_semisolate.py`. The tests include selective
+commit, nested rollback, authority checks, a stale reader over multiple
+checkpoints and process exits before each foreground durability step.

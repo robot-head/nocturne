@@ -29,6 +29,7 @@ EXPORTS = {
     "validate": ("bytes", "u64", "u64"),
     "follows": ("bytes", "bytes"),
     "condense": ("buffer", "bytes"),
+    "select_changes": ("buffer", "bytes", "u64"),
     "lookup": ("bytes", "u64", "bytes"),
     "put": ("buffer", "u64", "bytes", "u64", "u64", "bytes"),
     "rename": ("buffer", "u64", "u64", "bytes"),
@@ -142,6 +143,7 @@ class Volume:
         self._background = background
         self._lock = RLock()
         self._cache = OrderedDict()
+        self._leases = {}
         self._future = None
         self._broken = False
         self._closed = False
@@ -347,7 +349,7 @@ class Volume:
         # Pin everything reachable by either checkpoint and the chain
         # since the older one, including the frozen background snapshot.
         floor = min(root.generation for slot, root in self._roots.items() if slot < 2)
-        held = set(self._current.blocks)
+        held = set(self._current.blocks).union(*self._leases.values())
         for slot, root in self._roots.items():
             if slot < 2 or root.generation > floor and slot not in self._orphans:
                 held.update(root.blocks)
@@ -487,6 +489,8 @@ class Volume:
     def close(self):
         with self._lock:
             if not self._closed:
+                if self._leases:
+                    raise BlockingIOError("settle live Oxbow layers first")
                 try:
                     self._join(True)
                 finally:

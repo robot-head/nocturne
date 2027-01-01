@@ -494,7 +494,26 @@ fn compatible(in base: Slice[u8], in candidate: Slice[u8]) -> bool {
     true
 }
 
-pub fn condense(inout base: Slice[u8], in candidate: Slice[u8]) -> u64 {
+// Selection is by directory slot. Include both halves of a replacement
+// together. Missing parents, cycles and duplicate names fail at seal().
+fn choose(inout draft: Slice[u8], in base: Slice[u8], rows: u64) -> bool {
+    let mut count = 0u64;
+    for i in 0..SLOTS {
+        let at = entry(i);
+        if (rows & (1u64 <<% i)) == 0 && !duplicate(inout draft, at, in base[at..at +% ROW]) {
+            return false;
+        }
+        if word(in draft, at) != 0 {
+            count = count +% 1;
+        }
+    }
+    draft.try_write_u64_le(48, count)
+}
+
+pub fn select_changes(inout base: Slice[u8], in candidate: Slice[u8], rows: u64) -> u64 {
+    if rows == 0 || rows > 0x7fffffff {
+        return 0;
+    }
     if !valid(in base)
         || !valid(in candidate)
         || word(in base, 8) != word(in candidate, 8)
@@ -507,10 +526,15 @@ pub fn condense(inout base: Slice[u8], in candidate: Slice[u8]) -> u64 {
     }
     let mut draft = [0u8; 4096];
     if duplicate(inout draft[0..4096], 0, in candidate)
+        && choose(inout draft[0..4096], in base, rows)
         && publish(inout base, inout draft[0..4096])
     {
         word(in base, 16)
     } else {
         0
     }
+}
+
+pub fn condense(inout base: Slice[u8], in candidate: Slice[u8]) -> u64 {
+    select_changes(inout base, in candidate, 0x7fffffff)
 }
