@@ -1,0 +1,153 @@
+use @nocturne/astral::plan;
+use @nocturne/astral::image::acceptable;
+use @nocturne/nucleus::arch::{ARM64, RV64, X64};
+
+fn arm() -> bool {
+    let mut a: [u8; 8] = [95, 36, 3, 213, 192, 3, 95, 214];
+    if !acceptable(ARM64, in a[0..8], 0, true)
+        || acceptable(ARM64, in a[0..7], 0, false)
+        || acceptable(ARM64, in a[0..8], 4, true)
+        || acceptable(ARM64, in a[0..8], 1, false)
+    {
+        return false;
+    }
+    a[5] = 162;
+    a[6] = 27;
+    a[7] = 213;
+    for n in 0..32 {
+        a[4] = 128 +% (n as% u8);
+        if acceptable(ARM64, in a[0..8], 0, true) {
+            return false;
+        }
+    }
+    a[5] = 50;
+    if acceptable(ARM64, in a[0..8], 0, true) {
+        return false;
+    }
+    a[5] = 51;
+    !acceptable(ARM64, in a[0..8], 0, false)
+}
+
+fn other() -> bool {
+    let mut x: [u8; 9] = [243, 15, 30, 250, 144, 144, 144, 144, 195];
+    if !acceptable(X64, in x[0..9], 0, true)
+        || acceptable(X64, in x[0..9], 1, true)
+        || acceptable(X64, in x[0..9], 9, false)
+        || !acceptable(RV64, in x[0..8], 2, false)
+        || acceptable(RV64, in x[0..8], 1, false)
+        || acceptable(0, in x[0..8], 0, false)
+    {
+        return false;
+    }
+    x[6] = 15;
+    x[7] = 1;
+    x[8] = 239;
+    if acceptable(X64, in x[0..9], 0, true) {
+        return false;
+    }
+    x[7] = 174;
+    x[8] = 40;
+    if acceptable(X64, in x[0..9], 0, true) {
+        return false;
+    }
+    x[7] = 199;
+    x[8] = 24;
+    !acceptable(X64, in x[0..9], 0, true)
+}
+
+fn load() -> bool {
+    let mut b: [u8; 8193] = [0; 8193];
+    b[0] = 127;
+    b[1] = 69;
+    b[2] = 76;
+    b[3] = 70;
+    b[4] = 2;
+    b[5] = 1;
+    b[6] = 1;
+    b[16] = 2;
+    b[18] = 62;
+    b[20] = 1;
+    b[26] = 64;
+    b[32] = 64;
+    b[52] = 64;
+    b[54] = 56;
+    b[56] = 2;
+    b[64] = 1;
+    b[68] = 5;
+    b[73] = 16;
+    b[82] = 64;
+    b[96] = 5;
+    b[104] = 5;
+    b[113] = 16;
+    b[120] = 1;
+    b[124] = 6;
+    b[129] = 32;
+    b[137] = 16;
+    b[138] = 64;
+    b[152] = 1;
+    b[161] = 16;
+    b[169] = 16;
+    b[4096] = 243;
+    b[4097] = 15;
+    b[4098] = 30;
+    b[4099] = 250;
+    b[4100] = 195;
+    let image = match plan(X64, in b[0..8193], true) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if image.count != 2
+        || image.entry != 0x400000
+        || image.loads[1].memory != 4096
+        || image.loads[1].files != 1
+        || image.loads[0].offset != 4096
+        || plan(ARM64, in b[0..8193], true).is_some()
+        || plan(X64, in b[0..8192], true).is_some()
+        || plan(X64, in b[0..120], true).is_some()
+        || plan(X64, in b[0..43], true).is_some()
+    {
+        return false;
+    }
+    b[68] = 7;
+    if plan(X64, in b[0..8193], true).is_some() {
+        return false;
+    }
+    b[68] = 5;
+    b[137] = 0;
+    if plan(X64, in b[0..8193], true).is_some() {
+        return false;
+    }
+    b[137] = 16;
+    b[129] = 16;
+    if plan(X64, in b[0..8193], true).is_some() {
+        return false;
+    }
+    b[129] = 32;
+    b[159] = 255;
+    if plan(X64, in b[0..8193], true).is_some() {
+        return false;
+    }
+    b[159] = 0;
+    b[120] = 3;
+    if plan(X64, in b[0..8193], true).is_some() {
+        return false;
+    }
+    b[120] = 1;
+    b[4096] = 144;
+    !plan(X64, in b[0..8193], true).is_some() && plan(X64, in b[0..8193], false).is_some()
+}
+
+pub fn main() -> u64 {
+    if !arm() {
+        return 1;
+    }
+    if !other() {
+        return 2;
+    }
+    if !load() {
+        return 3;
+    }
+    42
+}

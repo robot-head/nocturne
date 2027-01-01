@@ -1,0 +1,72 @@
+// §4.3, §9. Load-time policy for an immutable, contiguous RX extent.
+// This predicate operates on the actual bytes after relocation. Admission
+// returns only a decision. It never gives code a new ability to map pages.
+use @nocturne/nucleus::arch::{ARM64, RV64, X64};
+
+fn le32(in data: Slice[u8], i: u64) -> u32 {
+    let a = data.try_get(i).unwrap_or(0);
+    let b = data.try_get(i +% 1).unwrap_or(0);
+    let c = data.try_get(i +% 2).unwrap_or(0);
+    let d = data.try_get(i +% 3).unwrap_or(0);
+    (a :> u32) | ((b :> u32) <<% 8) | ((c :> u32) <<% 16) | ((d :> u32) <<% 24)
+}
+
+fn arm_text(in code: Slice[u8]) -> bool {
+    if (code.len() & 3) != 0 {
+        return false;
+    }
+    let mut off = 0u64;
+    while off < code.len() {
+        let op = le32(in code, off) & 0xffffffe0;
+        // S3_3_C10_C2_4 with any Rt. Also deny the two different words
+        // reserved by the prose and listing in the original document.
+        if op == 0xd51ba280 || op == 0xd51b3280 || op == 0xd51b3380 {
+            return false;
+        }
+        off = off +% 4;
+    }
+    true
+}
+
+fn x86_text(in code: Slice[u8]) -> bool {
+    // Check every byte alignment, including instruction interiors. The
+    // module has exactly one RX region, with zero padding and no executable
+    // neighbor. Conservatively reject both extended-state restore groups.
+    let mut i = 0u64;
+    while i +| 3 <= code.len() {
+        if code.try_get(i).unwrap_or(0) == 15 {
+            let group = code.try_get(i +% 1).unwrap_or(0);
+            let tail = code.try_get(i +% 2).unwrap_or(0);
+            if (group == 1 && tail == 239)
+                || (group == 174 && (tail & 56) == 40)
+                || (group == 199 && (tail & 56) == 24)
+            {
+                return false;
+            }
+        }
+        i = i +% 1;
+    }
+    true
+}
+
+// Require a suitable landing instruction for entry to a shared domain.
+// Control-flow enforcement and the checker for all other indirect targets
+// are separate prerequisites, supplied by the loader, never by the archive.
+pub fn acceptable(isa: u8, in code: Slice[u8], entry: u64, shared: bool) -> bool {
+    let len = code.len();
+    if len == 0 || len > 0x4000000 || entry >= len {
+        return false;
+    }
+    if isa == RV64 {
+        return (len & 1) == 0 && (entry & 1) == 0;
+    }
+    if shared && entry +% 4 > len {
+        return false;
+    }
+    if isa == ARM64 {
+        return (entry & 3) == 0
+            && (!shared || le32(in code, entry) == 0xd503245f)
+            && arm_text(in code);
+    }
+    isa == X64 && (!shared || le32(in code, entry) == 0xfa1e0ff3) && x86_text(in code)
+}

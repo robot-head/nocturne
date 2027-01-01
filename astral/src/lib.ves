@@ -1,0 +1,136 @@
+// Static capsule layout for Astral. Accept a single contiguous RX segment
+// followed by up to two disjoint R or RW segments. No ambient interpreter,
+// automatic relocator, executable stack, or shared writable aliases.
+use @nocturne/nucleus::arch::{ARM64, RV64, X64};
+use self::image::acceptable;
+
+wire struct Elf64 {
+    const magic: u32le = 0x464c457f,
+    const class: u8 = 2,
+    const order: u8 = 1,
+    const version: u8 = 1,
+    os: u8,
+    abi: u64le,
+    const kind: u16le = 2,
+    machine: u16le,
+    const revision: u32le = 1,
+    entry: u64le,
+    const phoff: u64le = 64,
+    shoff: u64le,
+    flags: u32le,
+    const header: u16le = 64,
+    const phsize: u16le = 56,
+    count: u16le,
+    shsize: u16le,
+    shcount: u16le,
+    names: u16le,
+}
+
+wire struct Load {
+    const kind: u32le = 1,
+    flags: u32le,
+    offset: u64le,
+    base: u64le,
+    physical: u64le,
+    files: u64le,
+    memory: u64le,
+    const align: u64le = 4096,
+}
+
+pub copy struct Segment {
+    pub base: u64,
+    pub offset: u64,
+    pub files: u64,
+    pub memory: u64,
+    pub flags: u32,
+}
+
+pub copy struct Image {
+    pub entry: u64,
+    pub count: u64,
+    pub loads: [Segment; 3],
+}
+
+fn architecture(machine: u16) -> u8 {
+    if machine == 62 {
+        X64
+    } else if machine == 183 {
+        ARM64
+    } else if machine == 243 {
+        RV64
+    } else {
+        0
+    }
+}
+
+pub fn plan(isa: u8, in raw: Slice[u8], shared: bool) -> Option[Image] {
+    let h = match raw.view_wire_checked[Elf64]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return Option::None;
+        },
+    };
+    let count = h.count :> u64;
+    let total = 64 +% count *% 56;
+    if isa == 0
+        || architecture(h.machine) != isa
+        || h.os != 0
+        || h.abi != 0
+        || count == 0
+        || count > 3
+        || raw.len() < total
+    {
+        return Option::None;
+    }
+    let empty = Segment { base: 0, offset: 0, files: 0, memory: 0, flags: 0 };
+    let mut image = Image { entry: h.entry, count, loads: [empty; 3] };
+    let mut va = 0x10000u64;
+    let mut cursor = total;
+    let mut index = 0u64;
+    while index < count {
+        let start = 64 +% index *% 56;
+        let p = match raw[start..total].view_wire_checked[Load]() {
+            Result::Ok(v) => v,
+            Result::Err(_) => {
+                return Option::None;
+            },
+        };
+        if (p.base & 4095) != 0
+            || (p.offset & 4095) != 0
+            || p.base < va
+            || p.base >= 0x800000000000
+            || p.offset < cursor
+            || p.offset > raw.len()
+            || p.memory == 0
+            || p.memory > 0x4000000
+            || p.memory > 0x800000000000 -% p.base
+            || p.files > raw.len() -% p.offset
+            || p.files > p.memory
+        {
+            return Option::None;
+        }
+        cursor = p.offset +% p.files;
+        va = p.base +% p.memory;
+        if index == 0 {
+            if p.flags != 5
+                || p.files != p.memory
+                || h.entry < p.base
+                || h.entry >= va
+                || !acceptable(isa, in raw[p.offset..cursor], h.entry -% p.base, shared)
+            {
+                return Option::None;
+            }
+        } else if p.flags != 4 && p.flags != 6 {
+            return Option::None;
+        }
+        image.loads[index] = Segment {
+            base: p.base,
+            offset: p.offset,
+            files: p.files,
+            memory: p.memory,
+            flags: p.flags,
+        };
+        index = index +% 1;
+    }
+    Option::Some(image)
+}
