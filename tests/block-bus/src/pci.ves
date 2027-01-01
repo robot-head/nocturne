@@ -1,0 +1,86 @@
+use @nocturne/block-transport::mmio::{
+    CAPACITY_HIGH,
+    CAPACITY_LOW,
+    CONFIG_GENERATION,
+    DEVICE_STATUS,
+    DRIVER_FEATURES,
+    INTERRUPT_ACK,
+    INTERRUPT_STATUS,
+    QUEUE_NOTIFY,
+    QUEUE_USED_HIGH,
+};
+use @nocturne/block-transport::pci::{Access, supported, translate};
+
+fn reg(offset: u64, write: bool, expected: u64, size: u64) -> bool {
+    match translate(offset, write) {
+        Access::Register(at, width) => at == expected && width == size,
+        _ => false,
+    }
+}
+
+pub fn registers() -> bool {
+    // QEMU pc, modern virtio-blk-pci at 00:05.0. The MSI-X and PCI_CFG
+    // capabilities precede the four regions used by the controller.
+    let mut config = [0u64; 64];
+    config[0] = 0x10421af4;
+    config[1] = 0x100000;
+    config[2] = 0x1000001;
+    config[8] = 12;
+    config[13] = 0x98;
+    config[16] = 0x01100009;
+    config[17] = 4;
+    config[19] = 4096;
+    config[20] = 0x03104009;
+    config[21] = 4;
+    config[22] = 4096;
+    config[23] = 4096;
+    config[24] = 0x04105009;
+    config[25] = 4;
+    config[26] = 8192;
+    config[27] = 4096;
+    config[28] = 0x02146009;
+    config[29] = 4;
+    config[30] = 12288;
+    config[31] = 4096;
+    config[32] = 4;
+    config[33] = 0x05147009;
+    config[38] = 0x18411;
+    if !supported(in config[0..64]) || supported(in config[0..63]) {
+        return false;
+    }
+    for i in 16..33 {
+        let prior = config[i];
+        config[i] = prior ^ 1;
+        if supported(in config[0..64]) {
+            return false;
+        }
+        config[i] = prior;
+    }
+    config[20] = 0x03105009;
+    if supported(in config[0..64]) {
+        return false;
+    }
+    config[20] = 0x03104009;
+    config[13] = 0x71;
+    if supported(in config[0..64]) {
+        return false;
+    }
+    config[13] = 0x98;
+    config[0] = 0x10011af4;
+    if supported(in config[0..64]) {
+        return false;
+    }
+    reg(DEVICE_STATUS, false, 20, 1)
+        && reg(DEVICE_STATUS, true, 20, 1)
+        && reg(CONFIG_GENERATION, false, 21, 1)
+        && reg(DRIVER_FEATURES, true, 12, 4)
+        && reg(INTERRUPT_STATUS, false, 4096, 1)
+        && reg(CAPACITY_LOW, false, 8192, 4)
+        && reg(CAPACITY_HIGH, false, 8196, 4)
+        && reg(QUEUE_USED_HIGH, true, 52, 4)
+        && translate(QUEUE_NOTIFY, true) == Access::Doorbell
+        && translate(INTERRUPT_ACK, true) == Access::Fixed(0)
+        && translate(QUEUE_NOTIFY, false) == Access::Invalid
+        && translate(CAPACITY_LOW, true) == Access::Invalid
+        && translate(0xffff, true) == Access::Invalid
+}

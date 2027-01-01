@@ -1,3 +1,4 @@
+use self::pci::registers;
 // A synchronous board model. The response to each action is delivered
 // separately, including reset and publication of queue entries.
 use @nocturne/block-transport::Command;
@@ -184,6 +185,9 @@ fn attempt(grant: u64, read: bool, info: bool, index: u64, fault: u64) -> u64 {
 }
 
 pub fn main() -> u64 {
+    if !registers() {
+        return 41;
+    }
     if attempt(3, true, true, 0, 0) != 0x4f580040 || attempt(4, true, true, 0, 0) != 0x4f588040 {
         return 1;
     }

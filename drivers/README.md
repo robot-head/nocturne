@@ -98,3 +98,14 @@ map relocation and feeds both objects to the upstream Vesper eBPF
 interpreter. It checks the packet bytes after every run and verifies
 the final ring log for submit, discard and full-ring behavior. It
 does not load programs into Linux or alter a host interface.
+
+### PCI register layout
+
+The [PCI adapter](transport/src/pci.ves) accepts a modern VirtIO block
+function with four 4 KiB regions in a 64-bit BAR 4. It follows the
+conventional capability list with a visited bitmap and checks lengths,
+page offsets, multiplicity and the notification multiplier. The common,
+interrupt, device and notification pages must occur at 0, 4096, 8192 and
+12288. Queue notification uses a 16-bit write. Reading the interrupt
+status clears it on PCI. The controller sees the same logical register
+interface as the MMIO device. This is a fixed board contract for QEMU.

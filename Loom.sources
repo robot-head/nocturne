@@ -66,6 +66,7 @@
 {"blake3":"6ec4120602fca0a2c80b2f244389fc8632cf43c44ba0cebda6e61959dd8ec814","path":"nocturne/drivers/transport/src/device.ves"}
 {"blake3":"c552dc818b77e0ea164295f35629ddd57cab30cd5184ac441b2ee8e6c24ebc61","path":"nocturne/drivers/transport/src/lib.ves"}
 {"blake3":"cdda27c565b6ed7598e1201190967db269108c07298c64737aea1a5c0f44d521","path":"nocturne/drivers/transport/src/mmio.ves"}
+{"blake3":"da27d4dd2169a912ed6e81da182514c9d2f944d0cfd05ade1b2f6948fed29692","path":"nocturne/drivers/transport/src/pci.ves"}
 {"blake3":"0f65bbb797c5d8f606f8bc34971d4481fab49ce509d858e11ecaae2fddf651a5","path":"nocturne/drivers/transport/src/virtio.ves"}
 {"blake3":"c2734d8a4e2f82824c6c60ce851950f2203f406f6b7603a5e71d5b20b78c986c","path":"nocturne/drivers/xdp/checksum.ves"}
 {"blake3":"b9e9fdecc515cfcf849b51e43878e3eee675f5322158e5ba7455ea0d3c919089","path":"nocturne/drivers/xdp/ingress.ves"}
@@ -303,7 +304,8 @@
 {"blake3":"0bccd848fd73b64cf1ff35a527ec92f09b93669fdbe895d27c7f472e4fc63bfb","ceiling":["Isa","Pulse"],"package":"@nocturne/archive-tests","path":"nocturne/tests/archive/Loom.toml"}
 {"blake3":"6a5f30d3256e18eefe433c20df1f7453a7beb8b1b3552891cc26ade1eb8750f5","path":"nocturne/tests/archive/src/lib.ves"}
 {"blake3":"8e60fe5d0a35d07c7a37d36028dee2bd61cb08aa77b445d3d08b728fb5a43116","ceiling":[],"package":"@nocturne/block-bus-check","path":"nocturne/tests/block-bus/Loom.toml"}
-{"blake3":"d27126c9b6c8f9983546bc007c05ad1b3e44c18a2de2479318f1cdf1e56f4c43","path":"nocturne/tests/block-bus/src/main.ves"}
+{"blake3":"8b9fd696bd9bef59ebdc23915ced1f73dbcd7eb33fb3072814821d693c9c7cd6","path":"nocturne/tests/block-bus/src/main.ves"}
+{"blake3":"f650c172e91fb68529fac0434699013e7b513f1eb9810a0c83af185d47cbbb76","path":"nocturne/tests/block-bus/src/pci.ves"}
 {"blake3":"2eab28ba78a905828801b7c6a7b35a790c81249c68ff2d9f74d45249d7298fa2","path":"nocturne/tests/block/volume.c"}
 {"blake3":"794841fc560d83ca541762586b6ecc1f23a6caefdfaed658a633fbfd183defcc","ceiling":[],"package":"@nocturne/boot-check","path":"nocturne/tests/boot/Loom.toml"}
 {"blake3":"dad03275aabe6d4f0265e60afbcc1b1ef41b83217456b5e5d9f152e2a5bbcdee","path":"nocturne/tests/boot/src/lib.ves"}
