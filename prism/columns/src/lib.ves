@@ -1,0 +1,153 @@
+// Sixteen u64s in each column of a Conduit tile. The mask is always
+// clipped to this tile, including on machines wider than sixteen lanes.
+const WIDTH: u64 = 16;
+const EQUAL: u64 = 1;
+const ABOVE: u64 = 2;
+const AT_LEAST: u64 = 3;
+const BELOW: u64 = 4;
+
+fn compare[P: IsaProfile](in hot: Slice[u64], start: u64, active: u64, op: u64, value: u64) -> u64
+    eff [Isa[P]] {
+    let needle = VVec::splat[P, u64](value);
+    let mut lane = 0u64;
+    let mut result = 0u64;
+    while lane < active {
+        let valid = P::active_mask[u64](lane, active);
+        let data = VVec::load_masked(in hot, start +% lane, valid, 0);
+        let bits = if op == EQUAL {
+            data.simd_eq(needle).and(valid).to_bitmask64()
+        } else if op == ABOVE {
+            needle.simd_lt(data).and(valid).to_bitmask64()
+        } else if op == AT_LEAST {
+            VMask::not(data.simd_lt(needle)).and(valid).to_bitmask64()
+        } else {
+            data.simd_lt(needle).and(valid).to_bitmask64()
+        };
+        result = result | (bits <<% lane);
+        lane = lane +% P::lanes[u64](valid);
+    }
+    result
+}
+
+pub fn select(in column: Slice[u64], offset: u64, n: u64, op: u64, value: u64) -> u64 {
+    if n > WIDTH
+        || offset > column.len()
+        || n > column.len() -% offset
+        || op < EQUAL
+        || op > BELOW
+    {
+        return 65536;
+    }
+    if Isa::supported[Avx512]() {
+        return compare[Avx512](in column, offset, n, op, value);
+    }
+    if Isa::supported[Avx2]() {
+        return compare[Avx2](in column, offset, n, op, value);
+    }
+    if Isa::supported[Sve2]() {
+        return compare[Sve2](in column, offset, n, op, value);
+    }
+    if Isa::supported[Rvv1]() {
+        return compare[Rvv1](in column, offset, n, op, value);
+    }
+    if Isa::supported[Baseline128]() {
+        return compare[Baseline128](in column, offset, n, op, value);
+    }
+    let mut mask = 0u64;
+    for i in 0..n {
+        let v = column.try_get(offset +% i).unwrap_or(0);
+        if (op == EQUAL && v == value)
+            || (op == ABOVE && v > value)
+            || (op == AT_LEAST && v >= value)
+            || (op == BELOW && v < value)
+        {
+            mask = mask | (1u64 <<% i);
+        }
+    }
+    mask
+}
+
+// Storage uses the exact Conduit table header followed by AoSoA tiles.
+// A projection receives a vector of bit masks, never a copy of a row.
+fn shape(in data: Slice[u64], rows: u64, column: u64, in masks: Slice[u8]) -> u64 eff [] {
+    let width = data.try_get(0).unwrap_or(0);
+    if width > 64 || column >= width || rows > 131072 {
+        return 0;
+    }
+    let tiles = (rows +% 15) >> 4;
+    if masks.len() != tiles *% 2 || data.len() != 1 +% width +% (tiles *% width *% WIDTH) {
+        return 0;
+    }
+    width
+}
+
+fn remaining(rows: u64, tile: u64) -> u64 {
+    let n = rows -% (tile *% WIDTH);
+    if n < WIDTH { n } else { WIDTH }
+}
+
+// Initialize or intersect a selection in place. A bad shape returns the
+// out-of-band value u64::MAX before a single mask is touched.
+pub fn filter(
+    in data: Slice[u64],
+    rows: u64,
+    column: u64,
+    op: u64,
+    value: u64,
+    intersect: u64,
+    inout masks: Slice[u8],
+) -> u64 {
+    let width = shape(in data, rows, column, in masks);
+    if width == 0 || op < EQUAL || op > BELOW || intersect > 1 {
+        return u64::MAX;
+    }
+    let mut count = 0u64;
+    for i in 0..(masks.len() >> 1) {
+        let offset = 1 +% width +% (i *% width +% column) *% WIDTH;
+        let selected = select(in data, offset, remaining(rows, i), op, value);
+        let allowed = if intersect == 0 {
+            65535u64
+        } else {
+            widen_u64(masks.try_read_u16_le(i *% 2).unwrap_or(0))
+        };
+        let mask = selected & allowed;
+        if !masks.try_write_u16_le(i *% 2, mask as% u16) {
+            return u64::MAX;
+        }
+        count = count +% widen_u64(count_ones_u64(mask));
+    }
+    count
+}
+
+pub fn aggregate(
+    in data: Slice[u64],
+    rows: u64,
+    column: u64,
+    in masks: Slice[u8],
+    inout result: Slice[u64],
+) -> u64 eff [] {
+    let width = shape(in data, rows, column, in masks);
+    if width == 0 || result.len() != 2 {
+        return 0;
+    }
+    let mut total = 0u64;
+    let mut count = 0u64;
+    for i in 0..(masks.len() >> 1) {
+        let mut mask = widen_u64(masks.try_read_u16_le(i *% 2).unwrap_or(0));
+        if (mask >>% remaining(rows, i)) != 0 {
+            return 0;
+        }
+        let start = 1 +% width +% (i *% width +% column) *% WIDTH;
+        while mask != 0 {
+            let lane = widen_u64(trailing_zeros_u64(mask));
+            total = total +| data.try_get(start +% lane).unwrap_or(0);
+            count = count +% 1;
+            mask = mask & (mask -% 1);
+        }
+    }
+    if result.try_set(0, count) && result.try_set(1, total) {
+        1
+    } else {
+        0
+    }
+}

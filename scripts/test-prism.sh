@@ -29,3 +29,6 @@ check_package tests/entries
 test "$("$vesper" jit tests/entries)" = 42
 native_package tests/entries
 python3 scripts/test_files.py
+check_package prism/columns
+replay_package tests/columns
+python3 scripts/test_columns.py

@@ -1,15 +1,20 @@
-"""Call small scalar and borrowed byte-slice exports from a Vesper package."""
+"""Call small scalar and borrowed slice exports from a Vesper package."""
 from contextlib import ExitStack
 import ctypes as c
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 from rv64 import VESPER, require
 
 Word = c.c_uint64
 Words = Word * 3
+# Element type, size in bytes and exclusive access. Lengths in the
+# Vesper slice header count elements. Borrow conflicts compare bytes.
+SLICES = {"bytes": ("u8", 1, False), "buffer": ("u8", 1, True),
+          "words": ("u64", 8, False), "word_buffer": ("u64", 8, True)}
 
 
 def compile_object(package, work, name, exports, triple=None, foreign=(), quiet=False):
@@ -23,7 +28,7 @@ def compile_object(package, work, name, exports, triple=None, foreign=(), quiet=
     expected = dict(exports)
     scalar_abi = abi["abi"] == "vesper.native.export-abi/1"
     require((abi["abi"] == "vesper.native.export-abi/2" or
-             scalar_abi and not foreign and all(arg not in ("bytes", "buffer")
+             scalar_abi and not foreign and all(arg not in SLICES
                                                 for args in exports.values() for arg in args))
             and abi["library"] == name,
             "unsupported library ABI")
@@ -35,11 +40,11 @@ def compile_object(package, work, name, exports, triple=None, foreign=(), quiet=
                 f["result_words"] == 1 and not f["errors"] and
                 sorted(f.get("foreign", [])) == sorted(foreign), "unexpected export")
         for p, want in zip(f["params"], args):
-            is_slice = want in ("bytes", "buffer")
-            ty = ({"kind": "slice", "elem": {"kind": "scalar", "name": "u8"}}
+            is_slice = want in SLICES
+            ty = ({"kind": "slice", "elem": {"kind": "scalar", "name": SLICES[want][0]}}
                   if is_slice else {"kind": "scalar", "name": want})
             require(p["pointer"] == is_slice and p["ty"] == ty and
-                    p.get("pass", "in" if scalar_abi else None) == ("inout" if want == "buffer" else "in"), "wrong parameter ABI")
+                    p.get("pass", "in" if scalar_abi else None) == ("inout" if is_slice and SLICES[want][2] else "in"), "wrong parameter ABI")
     require(not expected, "missing library export")
     return obj
 
@@ -84,7 +89,7 @@ class Library:
         self.functions = {}
         for key, args in exports.items():
             f = getattr(self.lib, f"vesper_{name}_{key}")
-            f.argtypes = [c.POINTER(Word) if kind in ("bytes", "buffer") else Word
+            f.argtypes = [c.POINTER(Word) if kind in SLICES else Word
                           for kind in args]
             f.restype = Word
             self.functions[key] = f
@@ -100,20 +105,25 @@ class Library:
         kinds = self.exports[key]
         require(len(params) == len(kinds), "wrong Vesper argument count")
         for value, kind in zip(params, kinds):
-            if kind in ("bytes", "buffer"):
-                if kind == "buffer":
+            if kind in SLICES:
+                _, size, exclusive = SLICES[kind]
+                if exclusive:
                     require(isinstance(value, bytearray), "mutable export requires a bytearray")
                 data = _Buffer()
-                _acquire(value, c.byref(data), 1 if kind == "buffer" else 0)
+                _acquire(value, c.byref(data), int(exclusive))
                 stack.callback(_release, c.byref(data))
-                require(kind == "buffer" or data.readonly, "expected a read-only byte view")
+                require(exclusive or data.readonly, "expected a read-only byte view")
                 n = data.len
                 if n:
                     start, end = data.buf, data.buf + n
                     for a, b, mutable in regions:
-                        require(end <= a or start >= b or not (mutable or kind == "buffer"),
+                        require(end <= a or start >= b or not (mutable or exclusive),
                                 "overlapping mutable Vesper borrows")
-                    regions.append((start, end, kind == "buffer"))
+                    regions.append((start, end, exclusive))
+                if size > 1:
+                    require(sys.byteorder == "little" and n % size == 0 and
+                            (not n or data.buf % size == 0), "unaligned native word slice")
+                    n //= size
                 header = Words(n, n, data.buf)
                 args.append(Words(c.addressof(header), 0, n))
                 keep.extend((header, data))

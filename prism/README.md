@@ -61,3 +61,18 @@ Removal requires a private layer. A glob is one typed argument. No matched
 name can become an option. Scrub clears one staging page at a time, with
 a fixed-work readback reduction. Neither a private clear nor an unlink
 can erase earlier checkpoints, other clones or physical media.
+
+## Column views
+
+[Batch](../scripts/prism_columns.py) stores the same 16-lane tiles as
+Conduit. Its column identifiers bind names and scalar types via BLAKE3
+(the Python host needs `blake3`). Projection and filtering leave the
+backing page in place. A projected view can only select a subset of its
+visible columns. Text labels are interned outside the numeric columns.
+A borrowed numeric frame expires when its DataLane lease ends.
+
+[The Vesper kernels](columns/src/lib.ves) strip-mine each hot column
+using the selected ISA profile and intersect the comparison result with
+the active mask. Each selection has two bytes per tile. Integer sums
+saturate at the u64 maximum. The host bridge checks native word alignment,
+element counts, endianness and overlapping mutable borrows.
