@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Operate an exclusive, file-backed Nocturne pod."""
+import argparse
+from dataclasses import asdict
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
+from pod import Cut, Interrupted, Pod
+from pod_ledger import Lease, Op, Window
+from pod_storage import format_pod
+from pod_transport import MAX_PAGES, PAGE
+from wallet import Right, Wallet
+
+
+def token(lease):
+    return f"{lease.fabric}.{lease.group}.{lease.owner}.{lease.epoch}"
+
+
+def parse(text):
+    items = text.split(".")
+    if len(items) != 4 or not all(s.isascii() and s.isdecimal() and len(s) <= 20 for s in items):
+        raise ValueError("expected FABRIC.GROUP.OWNER.EPOCH")
+    return Lease(*map(int, items))
+
+
+def pages():
+    return sys.stdin.buffer.read(MAX_PAGES*PAGE+1)
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument("path", type=Path)
+    cli.add_argument("--admin", action="store_true", help="grant the pod supervisor role")
+    actions = cli.add_subparsers(required=True, dest="op")
+    actions.add_parser("new").add_argument("--nodes", type=int, default=2)
+    actions.add_parser("collect")
+    create = actions.add_parser("create")
+    create.add_argument("group", type=int)
+    create.add_argument("owner", type=int)
+    for name in ("inspect", "recover", "revoke"):
+        actions.add_parser(name).add_argument("group", type=int)
+    for name in ("read", "save", "move", "replicate"):
+        cmd = actions.add_parser(name)
+        cmd.add_argument("lease", type=parse)
+        if name in ("move", "replicate"):
+            cmd.add_argument("peer", type=int)
+            cmd.add_argument("--window", choices=("type2", "hdm"), default="type2")
+            cmd.add_argument("--cut", choices=[c.value for c in Cut], default="none",
+                             help="inject a failure at this provider boundary")
+    args = cli.parse_args()
+    wallet = Wallet(Right.POD | (Right.ADMIN if args.admin else Right(0)))
+    if args.op == "new":
+        print(format_pod(args.path, wallet, nodes=args.nodes))
+        return
+    with Pod(args.path, wallet) as pod:
+        if args.op == "create":
+            print(token(pod.create(args.group, args.owner, pages())))
+        elif args.op == "inspect":
+            print(json.dumps(asdict(pod.inspect(args.group)), sort_keys=True))
+        elif args.op == "recover":
+            state = pod.recover(args.group)
+            print(token(state.lease()) if state.owner else "revoked")
+        elif args.op == "revoke":
+            pod.revoke(args.group)
+        elif args.op == "collect":
+            pod.collect()
+        elif args.op == "read":
+            sys.stdout.buffer.write(pod.load(args.lease))
+        elif args.op == "save":
+            print(token(pod.save(args.lease, pages())))
+        else:
+            op = Op.MOVE if args.op == "move" else Op.COPY
+            print(token(pod.transfer(args.lease, args.peer, action=op,
+                                     kind=Window[args.window.upper()], cut=Cut(args.cut))))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Interrupted as e:
+        print(e, file=sys.stderr)
+        sys.exit(3)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+        print(f"pod: {e}", file=sys.stderr)
+        sys.exit(1)

@@ -70,3 +70,44 @@ rollback of the queue alone. Integrity relies on the supervisor owning the
 directory and retaining the head. Restoring the entire directory to an
 earlier backup is outside the failure model. The host uses a file lock
 and synchronous I/O in place of hardware coherence and persist barriers.
+
+## Operating the pod
+
+The directory is the supervisor's private state. Use a fresh path and
+one to sixteen whole 4 KiB pages as input. The CLI grants pod access
+to that directory and grants supervisor operations only with `--admin`.
+
+~~~sh
+bin/pod my-pod --admin new --nodes 3
+lease=$(bin/pod my-pod --admin create 42 1 <pages.bin)
+lease=$(bin/pod my-pod replicate "$lease" 3 --window hdm)
+lease=$(bin/pod my-pod move "$lease" 2)
+bin/pod my-pod read "$lease" >restored.bin
+bin/pod my-pod --admin inspect 42
+~~~
+
+Each save, move or replication consumes the previous lease. Leases name
+the fabric, group, owner and epoch. The numbers are freshness checks.
+The trusted caller supplies the pod capability. An attempted transfer
+suspends both owners until the ledger records a single result. The
+supervisor can recover it after a failed command.
+
+~~~sh
+bin/pod my-pod move "$lease" 1 --cut lost-reply
+lease=$(bin/pod my-pod --admin recover 42)
+bin/pod my-pod --admin revoke 42
+bin/pod my-pod --admin collect
+~~~
+
+A simulated interruption exits with status 3. At `synced`, the target
+has verified private bytes but the shared persist record is still absent.
+Recovery then returns the origin with a new epoch. At `persisted` and
+later the move completes on the target. Replication retains the original
+owner. The final acknowledgement goes through the projected pod session.
+
+The [provider](../scripts/pod.py) accepts a software retirement only
+after the RNIC call has returned or its entire process has exited and a
+new exclusive mount has succeeded. A live provider error leaves the
+range quarantined. A physical fabric would need independently verified
+remote invalidation, drain and hart receipts. The suite exercises all
+ten interruption points, including abrupt process exits without cleanup.
