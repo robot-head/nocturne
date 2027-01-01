@@ -2,12 +2,14 @@
 
 These are the native export manifests from Vesper for Nocturne 0.1.0.
 The RV64 board uses `rv64.json`. The Arm and x86 adapters expose the
-same `board.json`. The user shell uses `bootsh.json` on all three.
+same `board.json`. The user shell uses `bootsh.json` on all three. The
+search service uses `worker.json` and imports only `receive_word` and
+`reply_word` from its endpoint adapter.
 These declarations contain the call shapes and the full set of foreign
 symbols. The board link and ELF checks separately validate each target.
 
 Run `sh scripts/test-console.sh` with Vesper and its `vesper-semver`
-companion. The test compares all six fresh interfaces before booting
+companion. The test compares all nine fresh interfaces before booting
 and asks the companion to reject an altered call signature, foreign
 authority and symbol set. Each baseline must match the candidate's
 decoded JSON exactly. A compatible addition still requires review of

@@ -1,6 +1,8 @@
 // A freestanding Vesh profile. There is no host shell, heap, filesystem
 // or network grant here. The only storage is the task's one frame loan.
 use @nocturne/vesh-syntax::scan;
+use @nocturne/prism-endpoint::TAG;
+use self::search::find;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
 
 const WINDOW: u64 = 0x420000;
@@ -69,8 +71,8 @@ fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
         4 => say(in "Nucleus:  Vesper  4 KiB frames"),
         5 => say(in "Proofs:   no live attestation"),
         6 => say(in "Shell:    vesh  serial profile"),
-        7 => say(in "CoreCLI:  Prism sysinfo / ps-cap / pulse-top"),
-        8 => say(in "Image:    Astral static capsule"),
+        7 => say(in "CoreCLI:  Prism sysinfo / ps-cap / pulse-top / vscan"),
+        8 => say(in "Image:    Astral client + search worker"),
         9 => {
             say(in "Ticks:    ");
             number(invoke(4, 0, 0, 0));
@@ -151,7 +153,7 @@ fn is_word(in raw: Slice[u8], part: Token, in name: Str) -> bool {
 
 // Copy only bytes in a token. No variable substitution, path conversion,
 // shell interpretation or control-sequence channel is available here.
-fn emit(in raw: Slice[u8], value: Token, save: bool) -> u64 eff [Ffi[InitialTask]] {
+fn decode(in raw: Slice[u8], value: Token, inout dst: Slice[u8]) -> u64 {
     let quoted = value.kind == STRING;
     let offset = if quoted { 1u64 } else { 0u64 };
     let mut at = value.lo +% offset;
@@ -170,14 +172,59 @@ fn emit(in raw: Slice[u8], value: Token, save: bool) -> u64 eff [Ffi[InitialTask
                 b = 9;
             }
         }
-        if save {
-            set_frame_byte(count, widen_u64(b));
-        } else {
-            put(widen_u64(b));
-        }
+        let _ok = dst.try_set(count, b);
         count = count +% 1;
     }
     count
+}
+
+fn emit(in raw: Slice[u8], value: Token, save: bool) -> u64 eff [Ffi[InitialTask]] {
+    let mut text: [u8; 160] = [0; 160];
+    let count = decode(in raw, value, inout text[0..160]);
+    for i in 0..count {
+        let b = widen_u64(text[i % INPUT]);
+        if save {
+            set_frame_byte(i, b);
+        } else {
+            put(b);
+        }
+    }
+    count
+}
+
+fn vscan(in s: State, in raw: Slice[u8], part: Token) eff [Ffi[InitialTask]] {
+    if !s.mapped {
+        say(in "frame unavailable\n");
+        return;
+    }
+    let mut pattern: [u8; 160] = [0; 160];
+    let n = decode(in raw, part, inout pattern[0..160]);
+    if n == 0 || n > INPUT {
+        say(in "empty pattern\n");
+        return;
+    }
+    let mut hits: [u8; 160] = [0; 160];
+    let count = find(s.length, in pattern[0..n], inout hits[0..160]);
+    if count > s.length {
+        say(in "worker unavailable\n");
+        return;
+    }
+    say(in "matches=");
+    number(count);
+    for j in 0..count {
+        put(32);
+        number(widen_u64(hits[j % INPUT]));
+    }
+    put(10);
+}
+
+fn stat(index: u64) eff [Ffi[InitialTask]] {
+    let value = invoke(5, 4, index, 0);
+    if value < TAG {
+        put(63);
+    } else {
+        number(value ^ TAG);
+    }
 }
 
 fn erase(inout s.{length}: State) eff [Ffi[InitialTask]] {
@@ -242,14 +289,21 @@ fn dispatch(inout s: State, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
     } else if n == 1 && is_word(in raw, cmd, in "exit") {
         return false;
     } else if n == 1 && is_word(in raw, cmd, in "help") {
-        say(in "prism sysinfo | ps-cap | pulse-top\n");
-        say(in "frame put TEXT | show | scrub | unmap | map\n");
-        say(in "echo TEXT | exit\n");
+        say(
+            in "prism sysinfo | ps-cap | pulse-top | vscan PATTERN\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
+        );
     } else if n == 2 && is_word(in raw, cmd, in "echo") && (op.kind == WORD || op.kind == STRING) {
         let _bytes = emit(in raw, op, false);
         put(10);
-    } else if n == 2 && is_word(in raw, cmd, in "prism") {
-        if is_word(in raw, op, in "sysinfo") {
+    } else if is_word(in raw, cmd, in "prism") {
+        if n == 3
+            && is_word(in raw, op, in "vscan")
+            && (value.kind == WORD || value.kind == STRING)
+        {
+            vscan(in s, in raw, value);
+        } else if n != 2 {
+            say(in "unknown command or arguments\n");
+        } else if is_word(in raw, op, in "sysinfo") {
             let mark = include_str("data/sysinfo.txt");
             card(in s, in mark, false);
         } else if is_word(in raw, op, in "ps-cap") {
@@ -257,10 +311,18 @@ fn dispatch(inout s: State, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
             number(s.selector);
             put(32);
             wallet(in s);
-            put(10);
+            say(in "\nvscan  [endpoint:reply]\n");
         } else if is_word(in raw, op, in "pulse-top") {
             say(in "init  ticks=");
             number(invoke(4, 0, 0, 0));
+            say(in "\nvscan  ticks=");
+            stat(0);
+            say(in "  switches=");
+            stat(1);
+            say(in "  preemptions=");
+            stat(2);
+            say(in "  replies=");
+            stat(3);
             put(10);
         } else {
             say(in "unavailable in serial profile\n");

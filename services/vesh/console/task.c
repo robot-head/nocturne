@@ -7,9 +7,7 @@ extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_bootsh_session(uint64_t);
 #define FRAME ((volatile uint8_t *)(uintptr_t)0x420000)
 
-_Noreturn void exit(int code) {
-    for (;;) (void)invoke(4, 3, (uint64_t)code, 0);
-}
+extern _Noreturn void exit(int);
 
 uint64_t frame_byte(uint64_t off) {
     if (off >= 4096) exit(21);
@@ -18,15 +16,6 @@ uint64_t frame_byte(uint64_t off) {
 void set_frame_byte(uint64_t off, uint64_t value) {
     if (off >= 4096 || value > 255) exit(22);
     FRAME[off] = (uint8_t)value;
-}
-
-void *memcpy(void *out, const void *in, size_t n) {
-    for (size_t i = 0; i < n; ++i) ((uint8_t *)out)[i] = ((const uint8_t *)in)[i];
-    return out;
-}
-void *memset(void *out, int value, size_t n) {
-    for (size_t i = 0; i < n; ++i) ((uint8_t *)out)[i] = (uint8_t)value;
-    return out;
 }
 
 // The Vesper bounds-failure path reports a static diagnostic before exit.

@@ -1,0 +1,65 @@
+// The worker receives only the live prefix of a mapped note. Validate
+// the complete response before the shell displays any of its offsets.
+use @nocturne/prism-endpoint::{ACK, DATA, FINISH, HITS, OFFSETS, OPEN, READ, TAG};
+use self::sys::initial::{frame_byte, invoke};
+
+fn call(value: u64) -> u64 eff [Ffi[InitialTask]] {
+    // A transport error has its delivery bit clear. Flipping that bit
+    // makes it distinct from every legal response.
+    invoke(5, 1, value, 0) ^ TAG
+}
+
+pub fn find(length: u64, in pattern: Slice[u8], inout hits: Slice[u8]) -> u64
+    eff [Ffi[InitialTask]] {
+    let width = pattern.len();
+    if length > 160 || width == 0 || width > 160 || hits.len() < length {
+        return u64::MAX;
+    }
+    if call(OPEN | (length <<% 8) | width) != ACK {
+        return u64::MAX;
+    }
+    let total = length +% width;
+    let mut at = 0u64;
+    while at < total {
+        let mut word = DATA;
+        for j in 0..7 {
+            if at < total {
+                let b = if at < length {
+                    frame_byte(at)
+                } else {
+                    widen_u64(pattern.try_get(at -% length).unwrap_or(0))
+                };
+                word = word | (b <<% (8 *% j));
+                at = at +% 1;
+            }
+        }
+        if call(word) != (ACK | at) {
+            return u64::MAX;
+        }
+    }
+    let count = call(FINISH) ^ HITS;
+    if count > length || (count != 0 && count +% width > length +% 1) {
+        return u64::MAX;
+    }
+    let mut next = 0u64;
+    let mut lower = 0u64;
+    while next < count {
+        let mut packed = call(READ | next) ^ OFFSETS;
+        for j in 0..7 {
+            if next < count {
+                let offset = packed & 255;
+                if offset < lower || offset +% width > length {
+                    return u64::MAX;
+                }
+                let _stored = hits.try_set(next, wrapping_u8(offset));
+                lower = offset +% 1;
+                packed = packed >>% 8;
+                next = next +% 1;
+            }
+        }
+        if packed != 0 {
+            return u64::MAX;
+        }
+    }
+    count
+}

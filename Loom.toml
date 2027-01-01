@@ -2,9 +2,9 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.e49c043d5bbeeb2ba928718fc5ec924f3e28d63a1a257e8429db5ace200e4cc8"
+version = "0.1.0+blake3.21387e0d0ed09968e1e6e06d0c5a15d604a086324e0f0a01478fc5684d5a2ab6"
 edition = "2026"
-capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "FsRead", "Isa", "Pulse", "Region"]
+capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
 
 [dependencies]
@@ -93,6 +93,7 @@ forbid_unsafe_ffi = false
 "@nocturne/prism-scan-tests" = { version = "=0.1.0", effects = ["Isa", "Pulse"] }
 "@nocturne/prism-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/prism-wire-tests" = { version = "=0.1.0", effects = ["Isa"] }
+"@nocturne/prism-worker" = { version = "=0.1.0", effects = ["Ffi[Worker]"] }
 "@nocturne/private-rejection" = { version = "=0.1.0", effects = [] }
 "@nocturne/private-view" = { version = "=0.1.0", effects = [] }
 "@nocturne/pulse-check" = { version = "=0.1.0", effects = ["Alloc", "Fail", "Pulse"] }

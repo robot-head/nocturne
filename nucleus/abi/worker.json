@@ -1,0 +1,37 @@
+{
+  "abi": "vesper.native.export-abi/2",
+  "library": "worker",
+  "types": {},
+  "functions": [
+    {
+      "name": "run",
+      "symbol": "vesper_worker_run",
+      "params": [],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "Worker"
+      ]
+    }
+  ],
+  "runtime": {
+    "seq_new": "vesper_worker_seq_new",
+    "seq_free": "vesper_worker_seq_free",
+    "live_allocations": "vesper_worker_live_allocations"
+  },
+  "foreign": [
+    {
+      "name": "Worker",
+      "handler": "direct",
+      "symbols": [
+        "receive_word",
+        "reply_word"
+      ]
+    }
+  ]
+}

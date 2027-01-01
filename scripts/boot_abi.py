@@ -27,7 +27,7 @@ def compare(baseline, candidate):
 def verify(directory, arch):
     # There is no dynamic linker in the image. Even a compatible addition
     # needs review against the board stubs and the capability manifest.
-    for name in ("rv64" if arch == "riscv64" else "board", "bootsh"):
+    for name in ("rv64" if arch == "riscv64" else "board", "bootsh", "worker"):
         old = BASE/(name+".json")
         new = directory/old.name
         report = compare(old, new)
@@ -38,4 +38,4 @@ def verify(directory, arch):
                 and report["abi_check"]["candidate_symbols"] == count
                 and json.loads(old.read_bytes()) == json.loads(new.read_bytes()),
                 f"{arch} {name} ABI drift {str(report)[:640]}")
-    print(f"{arch} board and task export and foreign declarations match 0.1.0")
+    print(f"{arch} board, client and worker export and foreign declarations match 0.1.0")

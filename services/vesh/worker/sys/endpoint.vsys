@@ -1,0 +1,7 @@
+// The service has one implicit peer. Every packet is a scalar.
+sys module endpoint capability Worker;
+
+link system "nocturne_user";
+
+fn receive_word() -> u64;
+fn reply_word(word: u64) -> u64;

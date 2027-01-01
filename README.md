@@ -94,11 +94,13 @@ Mapping equality in the nucleus always compares the actual entries.
 
 Run the [serial shell](services/vesh/console/) with Python 3, Zig 0.14.1,
 QEMU and the Vesper compiler above. The Prism card reads the running
-guest's ISA, timer, selector and frame permissions. Type `help` or `exit`.
+guest's ISA, timer, selector and frame permissions. `prism vscan` searches
+the note in a second, timer-preemptible Vesper task with a private
+address space. `prism pulse-top` shows the dispatcher counters.
 
 ```sh
 bin/nocturne run riscv64 --harts 2
-printf 'frame put "evening star"\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
+printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
 bin/nocturne build
 sh build/console/x86_64/boot.sh
 ```

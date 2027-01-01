@@ -28,7 +28,17 @@ pub fn query() -> Query {
 }
 
 fn release(inout q: Query, reply: u64) -> u64 {
-    q = query();
+    for i in 0..320 {
+        store(inout q.raw[0..320], i, 0);
+    }
+    for i in 0..160 {
+        store(inout q.offsets[0..160], i, 0);
+    }
+    q.length = 0;
+    q.width = 0;
+    q.received = 0;
+    q.count = 0;
+    q.next = 0;
     reply
 }
 

@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from boot_abi import verify as verify_abi
-from capsule import TARGETS, capsule
+from capsule import ABI, TARGETS, capsule, pair
 from native import Library, compile_object
 import paired
 import ports
@@ -19,6 +19,7 @@ import rv64
 from rv64 import ROOT, SPLASH, require
 
 USER = ROOT/"services/vesh/console"
+WORKER = ROOT/"services/vesh/worker"
 LABEL = {
     "riscv64": "RV64  Sv48  U-mode",
     "aarch64": "AArch64  EL0",
@@ -72,16 +73,30 @@ def check_marks():
 def session_test(arch, image, harts):
     check_marks()
     note = b"day | night"
+    worker = b"vscan  [endpoint:reply]\n"
+    replies = 0
+
+    def search(line, length, width, offsets):
+        nonlocal replies
+        # OPEN, DATA chunks, FINISH, then zero or more result chunks.
+        replies += 2 + (length + width + 6)//7 + (len(offsets) + 6)//7
+        body = f"matches={len(offsets)}" + "".join(f" {i}" for i in offsets) + "\n"
+        return b"prism vscan "+line+b"\n", body.encode("ascii")
+
     # Keep commands in one stream to exercise UART backpressure, quoting,
     # CRLF, cancellation, rejected input and transitions between mappings.
     rows = [
-        (b"prism ps-cap\r\n", b"init  selector=129 [console:rw | frame:rw]\n"),
+        (b"prism ps-cap\r\n", b"init  selector=129 [console:rw | frame:rw]\n"+worker),
         (b'frame put "day | night"\n', b"11 bytes written\n"),
         (b"prism sysinfo\n", None),
+        search(b"ay", len(note), 2, [1]),
+        search(b'"|"', len(note), 1, [4]),
+        search(b"dawn", len(note), 4, []),
         (b"frame unmap\n", b"[console:rw | frame:unmapped]\n"),
         (b"frame show\n", b"frame unavailable\n"),
         (b"frame put empty\n", b"frame unavailable\n"),
-        (b"prism ps-cap\n", b"init  selector=129 [console:rw | frame:unmapped]\n"),
+        (b"prism vscan day\n", b"frame unavailable\n"),
+        (b"prism ps-cap\n", b"init  selector=129 [console:rw | frame:unmapped]\n"+worker),
         (b"frame map\n", b"[console:rw | frame:rw]\n"),
         (b"frame show\n", note+b"\n"),
         (b"frame put $value\n", b"usage: frame put TEXT | show | scrub | unmap | map\n"),
@@ -93,9 +108,18 @@ def session_test(arch, image, harts):
         (b"exit\x03", b"cancelled\n"),
         (b"frame show\n", note+b"\n"),
         (b"echo moonx\x7f\n", b"moon\n"),
-        (b"prism pulse-top\n", None),
+        (b"frame put ababa\n", b"5 bytes written\n"),
+        search(b"aba", 5, 3, [0, 2]),
+        (b'frame put "a\\tb\\ta"\n', b"5 bytes written\n"),
+        search(b'"\\t"', 5, 1, [1, 3]),
+        (b'prism vscan ""\n', b"empty pattern\n"),
+        (b"prism vscan $value\n", b"unknown command or arguments\n"),
+        (b"frame put "+b"x"*150+b"\n", b"150 bytes written\n"),
+        search(b"x", 150, 1, range(150)),
         (b"frame scrub\n", b"4096 bytes cleared\n"),
         (b"frame show\n", b"\n"),
+        search(b"x", 0, 1, []),
+        (b"prism pulse-top\n", None),
         (b"frame unmap\n", b"[console:rw | frame:unmapped]\n"),
         (b"exit\n", RETIRED),
     ]
@@ -124,33 +148,40 @@ def session_test(arch, image, harts):
                     and fields[12][39:] == b"Wallet:   [console:rw | frame:rw]", "stale sysinfo")
             ticks = int(fields[9].split()[-1])
         else:
-            require(re.fullmatch(rb"init  ticks=[0-9]+\n", body) and
-                    int(body.split(b"=")[1]) >= ticks, "invalid timer reading")
-    print(f"{arch} {len(rows)} serial actions, remapping and donation retirement passed")
+            state = re.fullmatch(rb"init  ticks=(\d+)\nvscan  ticks=(\d+)  switches=(\d+)"
+                                 rb"  preemptions=(\d+)  replies=(\d+)\n", body)
+            require(state, f"invalid pulse-top output {body!r}")
+            elapsed, _, switches, preemptions, count = map(int, state.groups())
+            require(elapsed >= ticks and switches >= 2*count and preemptions <= switches
+                    and count == replies, f"invalid timer or IPC statistics {body!r}")
+    print(f"{arch} {len(rows)} serial actions, {replies} worker replies, remapping and donation retirement passed")
     return output
 
 
 def build(work, arch, harts, loader):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
-    module = compile_object(USER, work, "bootsh", {"session": ["u64"]},
-                            TARGETS[arch][1]+"-unknown-linux-gnu", ["InitialTask"])
-    init, size = capsule(work, arch, module, loader, [USER/"task.c"], name="user")
+    target = TARGETS[arch][1]+"-unknown-linux-gnu"
+    module = compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"])
+    _, size = capsule(work, arch, module, loader, [ABI/"runtime.c", USER/"task.c"], name="user")
+    search = compile_object(WORKER, work, "worker", {"run": []}, target, ["Worker"])
+    _, peer = capsule(work, arch, search, loader, [ABI/"runtime.c", WORKER/"task.c"], name="worker")
+    init = pair(work)
     image = work/"board.elf"
     if arch == "riscv64":
         rv64.compile_nucleus(work)
-        rv64.link(work, harts, init, image, text=size)
+        rv64.link(work, harts, init, image, text=size, peer=peer)
     else:
         board = ports.compile_board(work, arch)
-        image = ports.link(work, arch, image, board, False, init, size)
-    print(f"{arch} admitted {size} bytes of user code", file=sys.stderr)
+        image = ports.link(work, arch, image, board, False, init, size, peer)
+    print(f"{arch} admitted {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
 
 
 def export(work, folder, arch, image, harts, transcript):
     folder.mkdir(exist_ok=True, parents=True)
     files = []
-    for source in sorted({work/"board.elf", work/"user.elf", image}):
+    for source in sorted({work/"board.elf", work/"user.elf", work/"worker.elf", image}):
         files.append(folder/source.name)
         shutil.copyfile(source, files[-1])
     (folder/"session.txt").write_bytes(transcript)

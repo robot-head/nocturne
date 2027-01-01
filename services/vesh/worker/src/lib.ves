@@ -1,0 +1,17 @@
+use @nocturne/prism-endpoint::{TAG, accept, query};
+use sys::endpoint::{receive_word, reply_word};
+
+// No address in either capsule crosses the IPC boundary.
+pub fn run() -> u64 eff [Ffi[Worker]] {
+    let mut state = query();
+    loop {
+        let received = receive_word();
+        if received < TAG {
+            return 1;
+        }
+        let reply = accept(inout state, received ^ TAG);
+        if reply >= TAG || reply_word(reply) != 0 {
+            return 2;
+        }
+    }
+}
