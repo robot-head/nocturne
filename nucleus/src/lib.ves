@@ -15,6 +15,8 @@ use self::cdt::{
     root_key,
 };
 
+use self::mmu::{MappingId, PtePerms, Table, insert_leaf, invalidate, retire_row};
+
 pub const PAGE_BYTES: u64 = 4096;
 pub const MAX_PAGES: u64 = 64;
 const MAX_PFN: u64 = 0xfffffffffffff;
@@ -42,6 +44,7 @@ linear struct FramePool {
 }
 
 linear struct PendingTlbShootdown {
+    id: MappingId,
     frame: PhysFrame4K,
     vaddr: u64,
     asid: u16,
@@ -157,42 +160,65 @@ fn retire(sink pool: FramePool) -> Option[FramePool] {
     Option::None
 }
 
-// Caller must have removed the mapping and identified all affected harts.
-// This transition moves the existing frame into quarantine, never remints it.
-// An unaligned address is refused with the original frame intact.
-linear enum ShootdownStart {
-    Rejected(PhysFrame4K),
-    Waiting(PendingTlbShootdown),
+// The backing authority travels with this mapping obligation. Index
+// maintenance can move buckets without moving or recreating a token.
+linear struct MappedLeaf {
+    frame: PhysFrame4K,
+    id: MappingId,
+    vaddr: u64,
 }
 
-fn begin_shootdown(
-    sink frame: PhysFrame4K,
+fn map_leaf(
+    inout table: Table,
     vaddr: u64,
-    asid: u16,
-    hart_mask: u64,
-) -> ShootdownStart {
-    if (vaddr & (PAGE_BYTES -% 1)) != 0 {
-        return ShootdownStart::Rejected(frame);
+    sink frame: PhysFrame4K,
+    perms: PtePerms,
+) -> Result[MappedLeaf, PhysFrame4K] {
+    if (frame.rights & perms.rights) != perms.rights {
+        return Result::Err(frame);
     }
-    ShootdownStart::Waiting(PendingTlbShootdown { frame, vaddr, asid, waiting: hart_mask })
+    match insert_leaf(inout table, vaddr, frame.pfn, perms) {
+        Option::Some(id) => Result::Ok(MappedLeaf { frame, id, vaddr }),
+        Option::None => Result::Err(frame),
+    }
+}
+
+fn unmap_leaf(
+    inout table: Table,
+    sink leaf: MappedLeaf,
+) -> Result[PendingTlbShootdown, MappedLeaf] {
+    if !invalidate(inout table, leaf.id) {
+        return Result::Err(leaf);
+    }
+    let MappedLeaf { frame, id, vaddr } = leaf;
+    Result::Ok(PendingTlbShootdown { frame, id, vaddr, asid: table.asid, waiting: table.harts })
 }
 
 fn waiting_harts(in pending: PendingTlbShootdown) -> u64 {
     pending.waiting
 }
 
-fn shootdown_vaddr(in pending: PendingTlbShootdown) -> u64 {
-    pending.vaddr
+// Only the architecture adapter constructs a completion after sfence.vma.
+// Reused ASIDs, addresses and slot numbers are insufficient evidence.
+linear struct HartFence {
+    id: MappingId,
+    vaddr: u64,
+    asid: u16,
+    hart: u64,
 }
 
-fn shootdown_asid(in pending: PendingTlbShootdown) -> u16 {
-    pending.asid
-}
-
-// Trusted architecture adapter boundary: callers must supply an actual
-// completion for this request from the hart. A timeout is not an ack.
-fn acknowledge_hart(inout pending.{waiting}: PendingTlbShootdown, hart: u64) -> bool {
-    if hart >= MAX_PAGES {
+fn acknowledge_hart(
+    inout pending.{id, vaddr, asid, waiting}: PendingTlbShootdown,
+    sink completion: HartFence,
+) -> bool {
+    let HartFence { id, vaddr, asid, hart } = completion;
+    if hart >= 64
+        || pending.vaddr != vaddr
+        || pending.asid != asid
+        || pending.id.root_id != id.root_id
+        || pending.id.serial != id.serial
+        || pending.id.slot != id.slot
+    {
         return false;
     }
     let selected = bit(hart);
@@ -208,11 +234,11 @@ linear enum ShootdownFinish {
     Reclaimed(PhysFrame4K),
 }
 
-fn finish_shootdown(sink pending: PendingTlbShootdown) -> ShootdownFinish {
-    if pending.waiting != 0 {
+fn finish_shootdown(inout table: Table, sink pending: PendingTlbShootdown) -> ShootdownFinish {
+    if pending.waiting != 0 || table.asid != pending.asid || !retire_row(inout table, pending.id) {
         return ShootdownFinish::Waiting(pending);
     }
-    let PendingTlbShootdown { frame, vaddr: _, asid: _, waiting: _ } = pending;
+    let PendingTlbShootdown { frame, id: _, vaddr: _, asid: _, waiting: _ } = pending;
     ShootdownFinish::Reclaimed(frame)
 }
 

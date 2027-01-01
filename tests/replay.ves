@@ -37,26 +37,6 @@ fn retire_ok(sink pool: FramePool) -> bool {
     rejected_pool(retire(sink pool))
 }
 
-fn dispose_test_start(sink value: ShootdownStart) {
-    match value {
-        ShootdownStart::Rejected(frame) => dispose_test_frame(sink frame),
-        ShootdownStart::Waiting(pending) => {
-            let PendingTlbShootdown { frame, vaddr: _, asid: _, waiting: _ } = pending;
-            dispose_test_frame(sink frame);
-        },
-    }
-}
-
-fn dispose_test_finish(sink value: ShootdownFinish) {
-    match value {
-        ShootdownFinish::Reclaimed(frame) => dispose_test_frame(sink frame),
-        ShootdownFinish::Waiting(pending) => {
-            let PendingTlbShootdown { frame, vaddr: _, asid: _, waiting: _ } = pending;
-            dispose_test_frame(sink frame);
-        },
-    }
-}
-
 fn test_invalid_boot_extent_and_rights() -> bool {
     rejected_pool(provision_boot_pool(0, 0, 1, READ))
         && rejected_pool(provision_boot_pool(0, 65, 1, READ))
@@ -221,88 +201,6 @@ fn test_already_free_defense() -> bool {
             }
         },
         Option::None => false,
-    }
-}
-
-fn test_shootdown_quarantine_and_acknowledgements() -> bool {
-    match provision_boot_pool(20, 1, 1, READ) {
-        Option::Some(initial) => {
-            let mut pool = initial;
-            match allocate(inout pool, READ) {
-                Option::Some(frame) => check_bad_address(sink pool, sink frame),
-                Option::None => {
-                    dispose_test_pool(sink pool);
-                    false
-                },
-            }
-        },
-        Option::None => false,
-    }
-}
-
-fn check_bad_address(sink pool: FramePool, sink frame: PhysFrame4K) -> bool {
-    match begin_shootdown(sink frame, 1, 3, 5) {
-        ShootdownStart::Rejected(refused) => check_start(sink pool, sink refused),
-        ShootdownStart::Waiting(pending) => {
-            dispose_test_start(ShootdownStart::Waiting(pending));
-            dispose_test_pool(sink pool);
-            false
-        },
-    }
-}
-
-fn check_start(sink pool: FramePool, sink frame: PhysFrame4K) -> bool {
-    match begin_shootdown(sink frame, PAGE_BYTES, 3, 5) {
-        ShootdownStart::Waiting(value) => check_ack(sink pool, sink value),
-        ShootdownStart::Rejected(refused) => {
-            dispose_test_frame(sink refused);
-            dispose_test_pool(sink pool);
-            false
-        },
-    }
-}
-
-fn check_ack(sink pool: FramePool, sink value: PendingTlbShootdown) -> bool {
-    let mut pending = value;
-    let topology = waiting_harts(in pending) == 5
-        && shootdown_vaddr(in pending) == PAGE_BYTES
-        && shootdown_asid(in pending) == 3
-        && available_pages(in pool) == 0;
-    let ack = !acknowledge_hart(inout pending, 64)
-        && !acknowledge_hart(inout pending, 1)
-        && acknowledge_hart(inout pending, 0)
-        && !acknowledge_hart(inout pending, 0)
-        && waiting_harts(in pending) == 4;
-    match finish_shootdown(sink pending) {
-        ShootdownFinish::Waiting(value) => check_completion(sink pool, sink value, topology && ack),
-        ShootdownFinish::Reclaimed(frame) => {
-            dispose_test_frame(sink frame);
-            dispose_test_pool(sink pool);
-            false
-        },
-    }
-}
-
-fn check_completion(
-    sink initial: FramePool,
-    sink value: PendingTlbShootdown,
-    prefix: bool,
-) -> bool {
-    let mut pool = initial;
-    let mut waiting = value;
-    let complete = acknowledge_hart(inout waiting, 2) && waiting_harts(in waiting) == 0;
-    match finish_shootdown(sink waiting) {
-        ShootdownFinish::Reclaimed(frame) => {
-            let same_frame = frame_pfn(in frame) == 20 && frame_rights(in frame) == READ;
-            let returned = release_ok(inout pool, sink frame);
-            let retired = retire_ok(sink pool);
-            prefix && complete && same_frame && returned && retired
-        },
-        ShootdownFinish::Waiting(value) => {
-            dispose_test_finish(ShootdownFinish::Waiting(value));
-            dispose_test_pool(sink pool);
-            false
-        },
     }
 }
 

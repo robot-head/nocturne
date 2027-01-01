@@ -1,0 +1,127 @@
+use self::mmu::{RADIX, activate, can_retire, new_table, translate};
+
+fn dispose_test_mapping(sink leaf: MappedLeaf) {
+    let MappedLeaf { frame, id: _, vaddr: _ } = leaf;
+    dispose_test_frame(sink frame);
+}
+
+fn dispose_test_pending(sink pending: PendingTlbShootdown) {
+    let PendingTlbShootdown { frame, id: _, vaddr: _, asid: _, waiting: _ } = pending;
+    dispose_test_frame(sink frame);
+}
+
+fn test_shootdown_quarantine_and_acknowledgements() -> bool {
+    let mut table = match new_table(9, 3, RADIX) {
+        Option::Some(t) => t,
+        Option::None => {
+            return false;
+        },
+    };
+    if !activate(inout table, 0) || !activate(inout table, 2) {
+        return false;
+    }
+    match provision_boot_pool(20, 1, 1, READ) {
+        Option::Some(initial) => {
+            let mut pool = initial;
+            let ok = match allocate(inout pool, READ) {
+                Option::Some(frame) => exercise_mapping(inout table, inout pool, sink frame),
+                Option::None => false,
+            };
+            retire_ok(sink pool) && ok && can_retire(in table)
+        },
+        Option::None => false,
+    }
+}
+
+fn exercise_mapping(
+    inout table: Table,
+    inout pool.{available, base, pages, region_id}: FramePool,
+    sink frame: PhysFrame4K,
+) -> bool {
+    let perms = PtePerms { rights: READ, user: true };
+    let refused = match map_leaf(inout table, 1, sink frame, perms) {
+        Result::Err(f) => f,
+        Result::Ok(bad) => {
+            dispose_test_mapping(sink bad);
+            return false;
+        },
+    };
+    let excessive = PtePerms { rights: READ | WRITE, user: true };
+    let original = match map_leaf(inout table, PAGE_BYTES, sink refused, excessive) {
+        Result::Err(f) => f,
+        Result::Ok(bad) => {
+            dispose_test_mapping(sink bad);
+            return false;
+        },
+    };
+    let mapped = match map_leaf(inout table, PAGE_BYTES, sink original, perms) {
+        Result::Ok(leaf) => leaf,
+        Result::Err(f) => {
+            dispose_test_frame(sink f);
+            return false;
+        },
+    };
+    let visible = translate(in table, PAGE_BYTES +% 3, READ, true) == Option::Some(81923)
+        && translate(in table, PAGE_BYTES, WRITE, true).is_none();
+    match unmap_leaf(inout table, sink mapped) {
+        Result::Ok(waiting) => {
+            let held = translate(in table, PAGE_BYTES, READ, true).is_none()
+                && insert_leaf(inout table, PAGE_BYTES, 21, perms).is_none()
+                && !activate(inout table, 1)
+                && !can_retire(in table)
+                && pool.available == 0;
+            match check_fences(inout table, sink waiting) {
+                Option::Some(value) => {
+                    let same = frame_pfn(in value) == 20 && frame_rights(in value) == READ;
+                    release_ok(inout pool, sink value) && visible && held && same
+                },
+                Option::None => false,
+            }
+        },
+        Result::Err(leaf) => {
+            dispose_test_mapping(sink leaf);
+            false
+        },
+    }
+}
+
+fn fence(id: MappingId, hart: u64) -> HartFence {
+    HartFence { id, vaddr: PAGE_BYTES, asid: 3, hart }
+}
+
+fn check_fences(inout table: Table, sink waiting: PendingTlbShootdown) -> Option[PhysFrame4K] {
+    let mut pending = waiting;
+    let id = pending.id;
+    let stale = MappingId { serial: id.serial -% 1, slot: id.slot, root_id: id.root_id };
+    let ok = waiting_harts(in pending) == 5
+        && !acknowledge_hart(inout pending, sink fence(stale, 0))
+        && !acknowledge_hart(inout pending, sink fence(id, 64))
+        && !acknowledge_hart(inout pending, sink fence(id, 1))
+        && acknowledge_hart(inout pending, sink fence(id, 0))
+        && !acknowledge_hart(inout pending, sink fence(id, 0))
+        && waiting_harts(in pending) == 4;
+    if !ok {
+        dispose_test_pending(sink pending);
+        return Option::None;
+    }
+    match finish_shootdown(inout table, sink pending) {
+        ShootdownFinish::Waiting(held) => {
+            let mut last = held;
+            if !acknowledge_hart(inout last, sink fence(id, 2)) || waiting_harts(in last) != 0 {
+                dispose_test_pending(sink last);
+                return Option::None;
+            }
+            match finish_shootdown(inout table, sink last) {
+                ShootdownFinish::Reclaimed(frame) => Option::Some(frame),
+                ShootdownFinish::Waiting(held_again) => {
+                    dispose_test_pending(sink held_again);
+                    Option::None
+                },
+            }
+        },
+        ShootdownFinish::Reclaimed(early) => {
+            dispose_test_frame(sink early);
+            Option::None
+        },
+    }
+}

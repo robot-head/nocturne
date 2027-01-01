@@ -1,0 +1,400 @@
+// §§3.1–3.2. A 16-leaf translation block. The indices below contain row
+// numbers, never frame tokens. A retired row remains reserved until its
+// request-specific invalidation barrier has completed.
+pub const RADIX: u8 = 1;
+pub const CUCKOO: u8 = 2;
+pub const FLAT: u8 = 3;
+pub const LEAVES: u64 = 16;
+pub const MISS: u64 = 16;
+const ALL: u64 = 0xffff;
+const OFFSET_MASK: u64 = 4095;
+const VPN_MASK: u64 = 0xfffffffff;
+const PPN_MASK: u64 = 0xfffffffffff;
+const SIGN_EXTENDED: u64 = 0x1ffff;
+const USER_PTE: u64 = 16;
+const VALID_PTE: u64 = 1;
+const WRITE_PTE: u64 = 4;
+const ACCESSED: u64 = 64;
+const DIRTY: u64 = 128;
+
+pub copy struct PtePerms {
+    pub rights: u8,
+    pub user: bool,
+}
+
+// root_id is a boot-unique incarnation, independent of the reusable ASID.
+pub copy struct MappingId {
+    pub root_id: u64,
+    pub serial: u64,
+    pub slot: u64,
+}
+
+copy struct Leaf {
+    vpn: u64,
+    pte: u64,
+    serial: u64,
+}
+
+pub struct Table {
+    pub root_id: u64,
+    pub asid: u16,
+    pub harts: u64,
+    model_id: u8,
+    serial: u64,
+    live: u64,
+    retiring: u64,
+    rows: [Leaf; 16],
+    radix: [u64; 36],
+    buckets: [u64; 32],
+    stash: u64,
+}
+
+fn bit(i: u64) -> u64 {
+    wrapping_shl_u64(1, wrapping_u32(i))
+}
+
+pub fn canonical(vaddr: u64) -> bool {
+    let extension = vaddr >>% 47;
+    extension == 0 || extension == SIGN_EXTENDED
+}
+
+pub fn page_aligned(vaddr: u64) -> bool {
+    canonical(vaddr) && (vaddr & OFFSET_MASK) == 0
+}
+
+pub fn sv48_index(vaddr: u64, level: u64) -> Option[u64] {
+    if level > 3 || !canonical(vaddr) {
+        return Option::None;
+    }
+    let shift = 12 +% (level *% 9);
+    Option::Some(wrapping_shr_u64(vaddr, wrapping_u32(shift)) & 511)
+}
+
+// Reject reserved W without R encodings and writable executable mappings.
+pub fn leaf_pte(pfn: u64, perms: PtePerms) -> Option[u64] {
+    let r = perms.rights;
+    if pfn > PPN_MASK || (r != 1 && r != 3 && r != 4 && r != 5) {
+        return Option::None;
+    }
+    let user = if perms.user { USER_PTE } else { 0 };
+    Option::Some((pfn <<% 10) | ((r :> u64) <<% 1) | user | VALID_PTE)
+}
+
+pub fn new_table(root_id: u64, asid: u16, model_id: u8) -> Option[Table] {
+    if root_id == 0 || model_id < RADIX || model_id > FLAT {
+        return Option::None;
+    }
+    let zero = Leaf { vpn: 0, pte: 0, serial: 0 };
+    Option::Some(Table {
+        root_id,
+        asid,
+        harts: 0,
+        model_id,
+        serial: 0,
+        live: 0,
+        retiring: 0,
+        rows: [zero; 16],
+        radix: [0; 36],
+        buckets: [MISS; 32],
+        stash: 0,
+    })
+}
+
+// Sticky membership includes a hart that switched away with cached entries.
+// No new hart joins while there are outstanding invalidations.
+pub fn activate(inout t.{harts, retiring}: Table, hart: u64) -> bool {
+    if hart >= 64 || t.retiring != 0 {
+        return false;
+    }
+    t.harts = t.harts | bit(hart);
+    true
+}
+
+pub fn can_retire(in t: Table) -> bool {
+    t.live == 0 && t.retiring == 0
+}
+
+pub fn resident_bytes(in t: Table) -> u64 {
+    (count_ones_u64(t.live) :> u64) <<% 12
+}
+
+// Two disjoint banks, with a bounded overflow bitmap for cycles. A failed
+// displacement never loses the evicted mapping.
+fn bank_a(vpn: u64) -> u64 {
+    (vpn ^ (vpn >>% 16) ^ (vpn >>% 32)) & 15
+}
+
+fn bank_b(vpn: u64) -> u64 {
+    16 | (((vpn *% 0x9e3779b97f4a7c15) >>% 60) & 15)
+}
+
+fn index_cuckoo(inout t.{buckets, rows, stash}: Table, slot: u64) {
+    let mut pending = slot;
+    let mut at = bank_a(t.rows[slot & 15].vpn);
+    for _kick in 0..LEAVES {
+        let evicted = t.buckets[at & 31];
+        t.buckets[at & 31] = pending;
+        if evicted == MISS {
+            return;
+        }
+        pending = evicted;
+        let vpn = t.rows[pending & 15].vpn;
+        at = if at < 16 { bank_b(vpn) } else { bank_a(vpn) };
+    }
+    t.stash = t.stash | bit(pending);
+}
+
+fn index_flat(inout t.{rows, buckets}: Table, slot: u64, count: u64) {
+    let vpn = t.rows[slot & 15].vpn;
+    let mut i = count;
+    while i > 0 {
+        let prev = t.buckets[(i -% 1) & 15];
+        if t.rows[prev & 15].vpn < vpn {
+            break;
+        }
+        t.buckets[i & 15] = prev;
+        i = i -% 1;
+    }
+    t.buckets[i & 15] = slot;
+}
+
+// A bit-sliced radix block stores one bitmap per bit of the four Sv48
+// indices. Updating a row sets its bit in each matching plane.
+fn index_radix(inout t.{rows, radix}: Table, slot: u64) {
+    let vpn = t.rows[slot & 15].vpn;
+    for plane in 0..36 {
+        if (vpn & bit(plane)) != 0 {
+            t.radix[plane] = t.radix[plane] | bit(slot);
+        }
+    }
+}
+
+fn index_row(inout t.{rows, buckets, stash, radix, model_id, live}: Table, slot: u64) {
+    if t.model_id == CUCKOO {
+        index_cuckoo(inout t, slot);
+    } else if t.model_id == FLAT {
+        index_flat(inout t, slot, count_ones_u64(t.live) :> u64);
+    } else {
+        index_radix(inout t, slot);
+    }
+    t.live = t.live | bit(slot);
+}
+
+fn drop_index(inout t.{buckets, stash, radix, model_id, live}: Table, slot: u64) {
+    let keep = ~bit(slot);
+    t.live = t.live & keep;
+    if t.model_id == RADIX {
+        for i in 0..36 {
+            t.radix[i] = t.radix[i] & keep;
+        }
+    } else if t.model_id == CUCKOO {
+        t.stash = t.stash & keep;
+        for i in 0..32 {
+            if t.buckets[i] == slot {
+                t.buckets[i] = MISS;
+            }
+        }
+    } else {
+        let mut dst: u64 = 0;
+        for i in 0..16 {
+            let source = t.buckets[i];
+            if source != slot && source != MISS {
+                t.buckets[dst & 15] = source;
+                dst = dst +% 1;
+            }
+        }
+        t.buckets[dst & 15] = MISS;
+    }
+}
+
+fn walk_radix(in t: Table, vpn: u64) -> u64 {
+    let mut candidates = t.live;
+    for i in 0..36 {
+        let ones = t.radix[i];
+        candidates = candidates & (if (vpn & bit(i)) != 0 { ones } else { ~ones });
+    }
+    if candidates == 0 {
+        MISS
+    } else {
+        trailing_zeros_u64(candidates) :> u64
+    }
+}
+
+fn walk_cuckoo(in t: Table, vpn: u64) -> u64 {
+    let a = t.buckets[bank_a(vpn) & 31];
+    let b = t.buckets[bank_b(vpn) & 31];
+    if a != MISS && t.rows[a & 15].vpn == vpn {
+        return a;
+    }
+    if b != MISS && t.rows[b & 15].vpn == vpn {
+        return b;
+    }
+    let mut rest = t.stash;
+    while rest != 0 {
+        let slot = trailing_zeros_u64(rest) :> u64;
+        if t.rows[slot & 15].vpn == vpn {
+            return slot;
+        }
+        rest = rest & (rest -% 1);
+    }
+    MISS
+}
+
+fn walk_flat(in t: Table, vpn: u64) -> u64 {
+    let mut lo: u64 = 0;
+    let mut hi = count_ones_u64(t.live) :> u64;
+    while lo < hi {
+        let mid = (lo +% hi) >>% 1;
+        let slot = t.buckets[mid & 15];
+        let seen = t.rows[slot & 15].vpn;
+        if seen == vpn {
+            return slot;
+        }
+        if seen < vpn {
+            lo = mid +% 1;
+        } else {
+            hi = mid;
+        }
+    }
+    MISS
+}
+
+fn walk_vpn(in t: Table, vpn: u64) -> u64 {
+    if t.model_id == CUCKOO {
+        walk_cuckoo(in t, vpn)
+    } else if t.model_id == FLAT {
+        walk_flat(in t, vpn)
+    } else {
+        walk_radix(in t, vpn)
+    }
+}
+
+fn vpn_of(vaddr: u64) -> u64 {
+    (vaddr >>% 12) & VPN_MASK
+}
+
+pub fn read_pte(in t: Table, vaddr: u64) -> Option[u64] {
+    if !canonical(vaddr) {
+        return Option::None;
+    }
+    let slot = walk_vpn(in t, vpn_of(vaddr));
+    if slot == MISS {
+        return Option::None;
+    }
+    Option::Some(t.rows[slot & 15].pte)
+}
+
+pub fn translate(in t: Table, vaddr: u64, access: u8, user: bool) -> Option[u64] {
+    match read_pte(in t, vaddr) {
+        Option::Some(pte) => {
+            let allowed = (pte >>% 1) & 7;
+            let requested = access :> u64;
+            if requested == 0
+                || (allowed & requested) != requested
+                || (user && (pte & USER_PTE) == 0)
+            {
+                return Option::None;
+            }
+            Option::Some(((pte >>% 10) <<% 12) | (vaddr & OFFSET_MASK))
+        },
+        Option::None => Option::None,
+    }
+}
+
+pub fn insert_leaf(inout t: Table, vaddr: u64, pfn: u64, perms: PtePerms) -> Option[MappingId] {
+    if !page_aligned(vaddr) || t.serial == u64::MAX || (perms.user && (vaddr >>% 47) != 0) {
+        return Option::None;
+    }
+    let vacant = ALL & ~(t.live | t.retiring);
+    let vpn = vpn_of(vaddr);
+    if vacant == 0 || walk_vpn(in t, vpn) != MISS {
+        return Option::None;
+    }
+    for i in 0..16 {
+        if (t.retiring & bit(i)) != 0 && t.rows[i].vpn == vpn {
+            return Option::None;
+        }
+    }
+    let pte = match leaf_pte(pfn, perms) {
+        Option::Some(value) => value,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let slot = trailing_zeros_u64(vacant) :> u64;
+    t.serial = t.serial +% 1;
+    t.rows[slot & 15] = Leaf { vpn, pte, serial: t.serial };
+    index_row(inout t, slot);
+    Option::Some(MappingId { root_id: t.root_id, serial: t.serial, slot })
+}
+
+fn matches_row(in t: Table, id: MappingId, mask: u64) -> bool {
+    id.root_id == t.root_id
+        && id.slot < LEAVES
+        && (mask & bit(id.slot)) != 0
+        && t.rows[id.slot & 15].serial == id.serial
+}
+
+pub fn mark_access(inout t: Table, id: MappingId, dirty: bool) -> bool {
+    if !matches_row(in t, id, t.live) {
+        return false;
+    }
+    let mut row = t.rows[id.slot & 15];
+    if dirty && (row.pte & WRITE_PTE) == 0 {
+        return false;
+    }
+    row.pte = row.pte | ACCESSED | (if dirty { DIRTY } else { 0 });
+    t.rows[id.slot & 15] = row;
+    true
+}
+
+pub fn invalidate(inout t: Table, id: MappingId) -> bool {
+    if !matches_row(in t, id, t.live) {
+        return false;
+    }
+    drop_index(inout t, id.slot);
+    t.retiring = t.retiring | bit(id.slot);
+    true
+}
+
+pub fn retire_row(inout t: Table, id: MappingId) -> bool {
+    if !matches_row(in t, id, t.retiring) {
+        return false;
+    }
+    t.retiring = t.retiring & ~bit(id.slot);
+    t.rows[id.slot & 15] = Leaf { vpn: 0, pte: 0, serial: 0 };
+    true
+}
+
+// Extensional equality checks every architectural mapping. No hash
+// collision or change of slot order can establish a false equivalence.
+pub fn same_arch_mapping(in a: Table, in b: Table) -> bool {
+    if a.asid != b.asid || resident_bytes(in a) != resident_bytes(in b) {
+        return false;
+    }
+    for i in 0..16 {
+        if (a.live & bit(i)) != 0 {
+            let l = a.rows[i];
+            let k = walk_vpn(in b, l.vpn);
+            if k == MISS || b.rows[k & 15].pte != l.pte {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+// Order-independent cache hint only. Bind each VPN to its PTE before
+// combining rows. Always confirm a hit with same_arch_mapping.
+pub fn mapping_fingerprint(in t: Table) -> u64 {
+    let mut sum = t.asid :> u64;
+    for i in 0..16 {
+        if (t.live & bit(i)) != 0 {
+            let row = t.rows[i];
+            let pair = (row.vpn *% 0x9e3779b97f4a7c15) ^ row.pte;
+            let mixed = (pair ^ (pair >>% 30)) *% 0xbf58476d1ce4e5b9;
+            sum = sum +% ((mixed ^ (mixed >>% 27)) *% 0x94d049bb133111eb);
+        }
+    }
+    sum
+}

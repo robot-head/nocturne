@@ -13,13 +13,14 @@ The manuscript spans modal ownership and hardware state, scoped regions and lexi
 
 ## Nucleus
 
-`nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, and 3.1. Its `capability_ceiling = []` omits ambient allocation and external host effects.
+`nucleus/` is a dependency-free Vesper package implementing the bounded software custody layer described in manuscript §§1.3, 2.1–2.3, and 3.1–3.2. Its `capability_ceiling = []` omits ambient allocation and external host effects.
 
 - Provision a validated physical extent of 1–64 4 KiB frames, with a nonzero region identity and recognized read/write/execute rights.
 - Select the lowest free frame using a bit scan, move its linear token out of the pool, attenuate rights without escalation, return tokens only to their original pool, and refuse pool retirement with outstanding frames.
 - Delegate disjoint masks from a donated, 64-slot capability derivation tree. Bind each operation to its region, owner and nonwrapping generation. Revoke whole subtrees only when all their frames are back. The optional per-task selector index rotates donated cells under `@fip`.
 - Decode closed syscall words, scale Q32 timer ticks with saturation, and keep nested interrupt guards pinned and linear.
-- Quarantine an existing frame in a linear pending-shootdown obligation, track each affected hart exactly once, and recover the same frame only after the pending mask is empty.
+- Index 16-leaf translation blocks by a bit-sliced Sv48 radix, a two-bank cuckoo table with overflow stash, or a sorted flat map. Compare architectural mappings exactly, independently of physical slot order.
+- Move a frame into a mapping, quarantine both slot and address at unmap, and recover the original frame only after matching the root incarnation, mapping serial, slot, address, ASID and each affected hart exactly once.
 
 Run the reproducible positive and negative controls from the repository root using a current Vesper compiler and Python 3 (for strict lint-report validation):
 

@@ -1,0 +1,157 @@
+use @nocturne/nucleus::{EXECUTE, PAGE_BYTES, READ, WRITE};
+use @nocturne/nucleus::mmu::{
+    CUCKOO,
+    FLAT,
+    MappingId,
+    PtePerms,
+    RADIX,
+    Table,
+    activate,
+    can_retire,
+    canonical,
+    insert_leaf,
+    invalidate,
+    leaf_pte,
+    mapping_fingerprint,
+    mark_access,
+    new_table,
+    read_pte,
+    resident_bytes,
+    retire_row,
+    same_arch_mapping,
+    sv48_index,
+    translate,
+};
+
+// All sixteen VPNs hash to the same two buckets. The stash must preserve
+// every displaced entry, even when deleting the occupant of a primary bank.
+fn address(i: u64) -> u64 {
+    let vpns: [u64; 16] = [
+        0, 2288, 2432, 2576, 2720, 2864, 3008, 3152, 3296, 3440, 3584, 3728, 3872, 4016, 4160, 4304,
+    ];
+    vpns[i & 15] <<% 12
+}
+
+fn boundaries() -> bool {
+    let read = PtePerms { rights: READ, user: true };
+    canonical(0x7fffffffffff)
+        && canonical(0xffff800000000000)
+        && !canonical(0x800000000000)
+        && !canonical(0xffff7fffffffffff)
+        && sv48_index(0xffff800000000000, 3) == Option::Some(256)
+        && sv48_index(0xfffffffffff00000, 4).is_none()
+        && leaf_pte(1, read) == Option::Some(1043)
+        && leaf_pte(0x100000000000, read).is_none()
+        && leaf_pte(1, PtePerms { rights: WRITE, user: true }).is_none()
+        && leaf_pte(1, PtePerms { rights: READ | WRITE | EXECUTE, user: true }).is_none()
+}
+
+fn populate(inout t: Table, reverse: bool) -> bool {
+    let perms = PtePerms { rights: READ | WRITE, user: true };
+    if !activate(inout t, 63)
+        || activate(inout t, 64)
+        || insert_leaf(inout t, 3, 1, perms).is_some()
+        || insert_leaf(inout t, 0xffff800000000000, 1, perms).is_some()
+    {
+        return false;
+    }
+    for i in 0u64..16u64 {
+        let j = if reverse { 15 -% i } else { i };
+        if insert_leaf(inout t, address(j), j +% 1, perms).is_none() {
+            return false;
+        }
+        if insert_leaf(inout t, address(j), j +% 2, perms).is_some() {
+            return false;
+        }
+    }
+    if insert_leaf(inout t, PAGE_BYTES, 70, perms).is_some() || resident_bytes(in t) != 65536 {
+        return false;
+    }
+    for i in 0u64..16u64 {
+        let va = address(i) | 4095;
+        let pa = ((i +% 1) <<% 12) | 4095;
+        if translate(in t, va, WRITE, true) != Option::Some(pa)
+            || translate(in t, va, EXECUTE, false).is_some()
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn drain(inout t: Table, reverse: bool) -> bool {
+    for i in 0u64..16u64 {
+        let slot = (i *% 7) & 15;
+        let j = if reverse { 15 -% slot } else { slot };
+        let id = MappingId { root_id: t.root_id, serial: slot +% 1, slot };
+        let stale = MappingId { root_id: t.root_id, serial: slot, slot };
+        if invalidate(inout t, stale)
+            || !mark_access(inout t, id, true)
+            || !invalidate(inout t, id)
+            || read_pte(in t, address(j)).is_some()
+            || can_retire(in t)
+            || retire_row(inout t, stale)
+            || !retire_row(inout t, id)
+            || retire_row(inout t, id)
+        {
+            return false;
+        }
+        for k in (i +% 1)..16u64 {
+            let remaining = (k *% 7) & 15;
+            let page = if reverse { 15 -% remaining } else { remaining };
+            if translate(in t, address(page), READ, true) != Option::Some((page +% 1) <<% 12) {
+                return false;
+            }
+        }
+    }
+    can_retire(in t)
+}
+
+pub fn main() -> u64 {
+    let mut radix = match new_table(1, 9, RADIX) {
+        Option::Some(t) => t,
+        Option::None => {
+            return 1;
+        },
+    };
+    let mut hashed = match new_table(2, 9, CUCKOO) {
+        Option::Some(t) => t,
+        Option::None => {
+            return 2;
+        },
+    };
+    let mut flat = match new_table(3, 9, FLAT) {
+        Option::Some(t) => t,
+        Option::None => {
+            return 3;
+        },
+    };
+    if !boundaries() {
+        return 4;
+    }
+    if !populate(inout radix, false) {
+        return 5;
+    }
+    if !populate(inout hashed, true) {
+        return 6;
+    }
+    if !populate(inout flat, true) {
+        return 7;
+    }
+    if !same_arch_mapping(in radix, in hashed)
+        || !same_arch_mapping(in flat, in radix)
+        || mapping_fingerprint(in radix) != mapping_fingerprint(in flat)
+    {
+        return 8;
+    }
+    if !drain(inout radix, false) || same_arch_mapping(in radix, in hashed) {
+        return 9;
+    }
+    if !drain(inout hashed, true) {
+        return 10;
+    }
+    if !drain(inout flat, true) {
+        return 11;
+    }
+    42
+}

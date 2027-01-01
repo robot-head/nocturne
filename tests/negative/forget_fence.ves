@@ -1,0 +1,3 @@
+pub fn forget_fence(sink fence: HartFence) -> u64 {
+    fence.hart
+}
