@@ -84,6 +84,31 @@ does not repair or checkpoint the image. Supply `--volume ID` before
 and retention decisions against the independent host mount through log
 wraparound, reflinks, a full device, torn writes and page corruption.
 
+### Publishing a recovered root
+
+The same Vesper package builds a bounded sequence of writes for a
+single-page transaction or a two-slot checkpoint. Pass the recovered
+mount, current root, candidate root and either one padded data page or
+an empty slice to `commit_plan`. The planner checks the parent CRC,
+the generation link and every file reference. An inherited page must
+have the same checksum, file offset and live length. The one new
+reference must use the next free block and match its complete payload.
+
+Walk `action` in increasing step order through `STEPS`. Skip absent
+actions. Zero obsolete records first. At ring wrap, write the current
+root to the alternate checkpoint before overwriting the oldest journal
+entry. Write any staged data before its journal record. Each step needs
+a durability barrier. On failure discard the cached mount and recover
+from the device. After the last barrier the returned mount and proposed
+root replace the old pair.
+
+The in-memory allocator conservatively retains pages until the next
+`checkpoint_plan` or remount. A full checkpoint writes the active root
+to both checkpoint slots, alternate first. Only then may pages unique
+to superseded roots be released. The [transaction tests](../../tests/recovery/)
+cover a deleted page still held by a log, a damaged payload, two
+successive wraps, the cleanup mask and checkpoint order.
+
 ## Disposable image and recovery
 
 With a matching Vesper toolchain, Python 3.11+ and a host C linker, try

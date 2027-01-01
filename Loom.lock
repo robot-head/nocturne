@@ -1260,7 +1260,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.6cfe8bcb46bdf47f670f4c03348ce4b57e82b8b80a7af1b76a31a638ad565ade",
+          "version": "0.1.0+blake3.2c6f614b89133d42c7f588c5efd01463d258a29c1d72333cafe758d452b06f9a",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [

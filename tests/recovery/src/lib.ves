@@ -1,5 +1,23 @@
-use @nocturne/oxbow-recovery::{DONE, FAILED, begin, feed, finish, journal, payload, request};
-use @nocturne/volume::{checksum, initialize, put, remove, validate};
+use @nocturne/oxbow-recovery::{
+    DATA,
+    DONE,
+    FAILED,
+    Mount,
+    Publication,
+    RECORD,
+    RETIRE,
+    SNAPSHOT,
+    action,
+    begin,
+    checkpoint_plan,
+    commit_plan,
+    feed,
+    finish,
+    journal,
+    payload,
+    request,
+};
+use @nocturne/volume::{checksum, initialize, lookup, put, remove, validate};
 
 fn reject() -> bool {
     let mut empty = begin(10, 0);
@@ -22,8 +40,120 @@ fn reject() -> bool {
         && journal(10) == 2
 }
 
-fn reference(inout pair: Slice[u8], crc: u64) -> bool {
-    pair.try_write_u32_le(0, 10) && pair.try_write_u32_le(4, crc as% u32)
+fn reference(inout pair: Slice[u8], addr: u64, crc: u64) -> bool {
+    pair.try_write_u32_le(0, addr as% u32) && pair.try_write_u32_le(4, crc as% u32)
+}
+
+fn writes(in plan: Publication, step: u64, kind: u64, lba: u64) -> bool {
+    let Option::Some(w) = action(in plan, step) else {
+        return kind == 0;
+    };
+    w.kind == kind && w.lba == lba
+}
+
+fn advance(m: Mount, in initial: Slice[u8]) -> bool {
+    let mut active = m;
+    let mut prev = [0u8; 4096];
+    for i in 0..4096 {
+        prev[i & 4095] = initial.try_get(i).unwrap_or(0);
+    }
+    let label = [97u8];
+    let empty = [0u8];
+    for step in 0u64..20 {
+        let mut next = prev;
+        let inode = if (step & 1) == 0 {
+            put(inout next[0..4096], 1, in label[0..1], 15, 0, in empty[0..0])
+        } else {
+            let found = lookup(in prev[0..4096], 1, in label[0..1]);
+            remove(inout next[0..4096], found)
+        };
+        if inode == 0 {
+            return false;
+        }
+        let Option::Some(plan) = commit_plan(
+            in active,
+            in prev[0..4096],
+            in next[0..4096],
+            in empty[0..0],
+        ) else {
+            return false;
+        };
+        let wrap = active.generation -% active.checkpoint == 8;
+        if !writes(in plan, 10, if wrap { SNAPSHOT } else { 0 }, 1 -% active.primary)
+            || !writes(in plan, 11, 0, 0)
+            || !writes(in plan, 12, 0, 0)
+            || !writes(in plan, 13, RECORD, journal(active.generation +% 1))
+            || plan.mounted.generation != active.generation +% 1
+            || plan.mounted.free != active.free
+            || (wrap && plan.mounted.checkpoint != active.generation)
+            || (!wrap && plan.mounted.checkpoint != active.checkpoint)
+        {
+            return false;
+        }
+        active = plan.mounted;
+        prev = next;
+    }
+    true
+}
+
+fn publication(in m: Mount, in root: Slice[u8], corrupt: bool) -> bool {
+    let mut base = [0u8; 4096];
+    for i in 0..4096 {
+        base[i & 4095] = root.try_get(i).unwrap_or(0);
+    }
+    let mut page = [0u8; 4096];
+    page[0] = 86;
+    let mut refs = [0u8; 8];
+    let label = [120u8];
+    let mut other = base;
+    if !reference(inout refs[0..8], 10, checksum(in page[0..4096]))
+        || put(inout other[0..4096], 1, in label[0..1], 3, 1, in refs[0..8]) == 0
+        || commit_plan(in m, in root, in other[0..4096], in page[0..0]).is_some()
+        || checkpoint_plan(in m, in other[0..4096]).is_some()
+        || (!corrupt && commit_plan(in m, in root, in other[0..4096], in page[0..4096]).is_some())
+    {
+        return false;
+    }
+    let Option::Some(cp) = checkpoint_plan(in m, in root) else {
+        return false;
+    };
+    if cp.mounted.free != 10
+        || cp.mounted.checkpoint != m.generation
+        || !writes(in cp, 10, SNAPSHOT, 1)
+        || !writes(in cp, 11, SNAPSHOT, 0)
+        || !writes(in cp, 12, 0, 0)
+        || !writes(in cp, 13, 0, 0)
+    {
+        return false;
+    }
+    let mut next = base;
+    if !reference(inout refs[0..8], m.free, checksum(in page[0..4096]))
+        || put(inout next[0..4096], 1, in label[0..1], 3, 1, in refs[0..8]) == 0
+    {
+        return false;
+    }
+    page[0] = 85;
+    if commit_plan(in m, in root, in next[0..4096], in page[0..4096]).is_some() {
+        return false;
+    }
+    page[0] = 86;
+    let Option::Some(plan) = commit_plan(in m, in root, in next[0..4096], in page[0..4096]) else {
+        return false;
+    };
+    let cleanup = if corrupt { RETIRE } else { 0u64 };
+    if !writes(in plan, 2, cleanup, 2)
+        || !writes(in plan, 3, cleanup, 3)
+        || !writes(in plan, 10, 0, 0)
+        || !writes(in plan, 11, 0, 0)
+        || !writes(in plan, 12, DATA, m.free)
+        || !writes(in plan, 13, RECORD, journal(m.generation +% 1))
+        || !writes(in plan, 14, 0, 0)
+        || plan.mounted.free != m.free +% 1
+        || plan.mounted.retire != 0
+    {
+        return false;
+    }
+    advance(plan.mounted, in next[0..4096])
 }
 
 fn recover(corrupt: bool) -> bool {
@@ -38,7 +168,7 @@ fn recover(corrupt: bool) -> bool {
     if initialize(inout root[0..4096], 73, 64) == 0
         || !feed(inout pass, 0, in root[0..4096])
         || !feed(inout pass, 1, in root[0..4096])
-        || !reference(inout pair[0..8], crc)
+        || !reference(inout pair[0..8], 10, crc)
     {
         return false;
     }
@@ -72,6 +202,7 @@ fn recover(corrupt: bool) -> bool {
         return false;
     };
     if request(in pass) != DONE
+        || !publication(in m, in outbuf[0..4096], corrupt)
         || m.volume != 73
         || m.blocks != 64
         || m.checkpoint != 1

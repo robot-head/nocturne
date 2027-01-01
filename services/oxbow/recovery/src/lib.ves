@@ -15,6 +15,8 @@ pub copy struct Mount {
     pub primary: u64,
     pub retire: u64,
     pub free: u64,
+    held: [u64; 64],
+    crc: u64,
 }
 
 pub struct Recovery {
@@ -99,14 +101,19 @@ fn offset(pair: u64) -> u64 {
     192 +% (pair / 8) *% 128 +% (pair & 7) *% 8
 }
 
-fn pin(inout state.{held, blocks, trial}: Recovery) {
+fn protect(inout held: Slice[u64], blocks: u64, in root: Slice[u8]) {
     for i in 0..248 {
-        let lba = small(in state.trial[0..4096], offset(i));
-        if lba >= 10 && lba < state.blocks {
+        let lba = small(in root, offset(i));
+        if lba >= 10 && lba < blocks {
             let at = (lba >>% 6) & 63;
-            state.held[at] = state.held[at] | (1u64 <<% (lba & 63));
+            let bits = held.try_get(at).unwrap_or(0);
+            let _ok = held.try_set(at, bits | (1u64 <<% (lba & 63)));
         }
     }
+}
+
+fn pin(inout state.{held, blocks, trial}: Recovery) {
+    protect(inout state.held[0..64], state.blocks, in state.trial[0..4096]);
 }
 
 fn same(in state: Recovery) -> bool {
@@ -266,10 +273,10 @@ pub fn feed(inout state: Recovery, lba: u64, in page: Slice[u8]) -> bool {
     state.request != FAILED
 }
 
-fn first_free(in state: Recovery) -> u64 {
-    for i in 10.. state.blocks {
+fn available(blocks: u64, in held: Slice[u64]) -> u64 {
+    for i in 10..blocks {
         let mask = 1u64 <<% (i & 63);
-        if (state.held[(i >>% 6) & 63] & mask) == 0 {
+        if (held.try_get((i >>% 6) & 63).unwrap_or(u64::MAX) & mask) == 0 {
             return i;
         }
     }
@@ -291,6 +298,170 @@ pub fn finish(in state: Recovery, inout root: Slice[u8]) -> Option[Mount] {
         checkpoint: state.checkpoint,
         primary: state.primary,
         retire: state.retire,
-        free: first_free(in state),
+        free: available(state.blocks, in state.held[0..64]),
+        held: state.held,
+        crc: small(in state.current[0..4096], 124),
+    })
+}
+
+// Publication is ordered. The caller issues each nonempty step with a
+// durability barrier and installs the new mount only after all complete.
+// A failed barrier invalidates the cached mount even when the write
+// itself was reported successful.
+pub const STEPS: u64 = 14;
+pub const RETIRE: u64 = 1;
+pub const SNAPSHOT: u64 = 2;
+pub const DATA: u64 = 3;
+pub const RECORD: u64 = 4;
+
+pub copy struct PageWrite {
+    pub kind: u64,
+    pub lba: u64,
+}
+
+pub copy struct Publication {
+    pub mounted: Mount,
+    obsolete: u64,
+    alternate: u64,
+    duplicate: u64,
+    data: u64,
+    record: u64,
+}
+
+pub fn action(in plan: Publication, step: u64) -> Option[PageWrite] {
+    if step < 10 && (plan.obsolete & (1u64 <<% step)) != 0 {
+        Option::Some(PageWrite { kind: RETIRE, lba: step })
+    } else if step == 10 && plan.alternate < 2 {
+        Option::Some(PageWrite { kind: SNAPSHOT, lba: plan.alternate })
+    } else if step == 11 && plan.duplicate < 2 {
+        Option::Some(PageWrite { kind: SNAPSHOT, lba: plan.duplicate })
+    } else if step == 12 && plan.data < DONE {
+        Option::Some(PageWrite { kind: DATA, lba: plan.data })
+    } else if step == 13 && plan.record < DONE {
+        Option::Some(PageWrite { kind: RECORD, lba: plan.record })
+    } else {
+        Option::None
+    }
+}
+
+fn matches(in m: Mount, in root: Slice[u8]) -> bool {
+    m.generation != 0
+        && m.checkpoint != 0
+        && m.checkpoint <= m.generation
+        && m.generation -% m.checkpoint <= 8
+        && m.primary < 2
+        && m.retire < 1024
+        && (m.retire & (1u64 <<% m.primary)) == 0
+        && small(in root, 124) == m.crc
+        && validate(in root, m.volume, m.blocks) == m.generation
+}
+
+// Both checkpoint slots must be durable at this generation before the
+// allocator may forget pages referenced only by the older log chain.
+pub fn checkpoint_plan(in m: Mount, in root: Slice[u8]) -> Option[Publication] {
+    if !matches(in m, in root) {
+        return Option::None;
+    }
+    let mut held = [0u64; 64];
+    protect(inout held[0..64], m.blocks, in root);
+    let mounted = Mount {
+        volume: m.volume,
+        blocks: m.blocks,
+        generation: m.generation,
+        checkpoint: m.generation,
+        primary: 0,
+        retire: 0,
+        free: available(m.blocks, in held[0..64]),
+        held,
+        crc: m.crc,
+    };
+    Option::Some(Publication {
+        mounted,
+        obsolete: m.retire,
+        alternate: 1 -% m.primary,
+        duplicate: m.primary,
+        data: DONE,
+        record: DONE,
+    })
+}
+
+fn used(in root: Slice[u8], pair: u64) -> u64 {
+    let size = small(in root, 144 +% (pair / 8) *% 128);
+    let left = size -% (pair & 7) *% 4096;
+    if left < 4096 { left } else { 4096 }
+}
+
+// A reference on the new root must either be the fresh staged page or
+// an exact immutable reference in the current root (including the live
+// length). Sharing at a different logical offset is forbidden.
+fn inherited(in root: Slice[u8], pair: u64, reference: u64, count: u64) -> bool {
+    for n in 0u64..31 {
+        let i = n *% 8 +% (pair & 7);
+        if word(in root, offset(i)) == reference && used(in root, i) == count {
+            return true;
+        }
+    }
+    false
+}
+
+// One transaction can add at most one page of payload. Metadata-only
+// changes pass an empty staged slice. Verify the complete proposed root
+// and its data dependency before the first write to the device.
+pub fn commit_plan(
+    in m: Mount,
+    in root: Slice[u8],
+    in next: Slice[u8],
+    in staged: Slice[u8],
+) -> Option[Publication] {
+    if !matches(in m, in root)
+        || m.generation == u64::MAX
+        || follows(in root, in next) != m.generation +% 1
+        || (!staged.is_empty() && staged.len() != 4096)
+    {
+        return Option::None;
+    }
+    let mut held = m.held;
+    let mut data = DONE;
+    for i in 0..248 {
+        let at = offset(i);
+        let lba = small(in next, at);
+        if lba != 0 {
+            let count = used(in next, i);
+            if lba == m.free {
+                let index = (lba >>% 6) & 63;
+                let bit = 1u64 <<% (lba & 63);
+                if (held[index] & bit) != 0 || !payload(in staged, count, small(in next, at +% 4)) {
+                    return Option::None;
+                }
+                data = lba;
+                held[index] = held[index] | bit;
+            } else if !inherited(in root, i, word(in next, at), count) {
+                return Option::None;
+            }
+        }
+    }
+    if (data == DONE) != (staged.is_empty()) {
+        return Option::None;
+    }
+    let wrap = m.generation -% m.checkpoint == 8;
+    let alternate = if wrap { 1u64 -% m.primary } else { DONE };
+    let mounted = Mount {
+        volume: m.volume,
+        blocks: m.blocks,
+        generation: m.generation +% 1,
+        checkpoint: if wrap { m.generation } else { m.checkpoint },
+        primary: if wrap { alternate } else { m.primary },
+        retire: 0,
+        free: available(m.blocks, in held[0..64]),
+        held,
+        crc: small(in next, 124),
+    };
+    Option::Some(Publication {
+        mounted,
+        obsolete: m.retire,
+        alternate,
+        duplicate: DONE,
+        data,
+        record: journal(m.generation +% 1),
     })
 }
