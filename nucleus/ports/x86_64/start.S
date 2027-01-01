@@ -204,6 +204,21 @@ serial_init:
     outb %al, %dx
     ret
 
+// COM1 line status, bit 0. Never wait in supervisor mode for input.
+.globl poll_byte
+poll_byte:
+    movw $0x3fd, %dx
+    inb %dx, %al
+    testb $1, %al
+    jz .Lno_input
+    movw $0x3f8, %dx
+    inb %dx, %al
+    movzbl %al, %eax
+    ret
+.Lno_input:
+    movq $-1, %rax
+    ret
+
 .globl put_byte
 put_byte:
     movw $0x3fd, %dx

@@ -7,6 +7,12 @@ init:
     movq 0x100000, %rax
     jmp bad
 #else
+    // The boot test supplies no UART input.
+    movl $4, %edi
+    movl $2, %eax
+    int $0x80
+    cmpq $-1, %rax
+    jne bad
     movl $0x420000, %r12d
     cmpq %rsp, %r12
     jne bad

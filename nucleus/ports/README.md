@@ -6,6 +6,12 @@ The single-core boards share one [Vesper adapter](src/lib.ves), the
 target selects the calling convention. The final link is freestanding,
 with no interpreter, dynamic library or host process inside the image.
 
+Console service 4 accepts sub-operation 1 for output and 2 for
+nonblocking input. The supervisor samples PL011 or COM1 once, returning
+a zero-extended byte or all 64 bits set if the FIFO is empty. The
+positive init images verify the empty result before exercising the
+rest of the ABI.
+
 ## AArch64
 
 Use Zig 0.14.1, Python 3 and QEMU with the Arm virt machine. Both the

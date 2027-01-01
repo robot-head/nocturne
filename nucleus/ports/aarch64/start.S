@@ -149,6 +149,19 @@ invalidate:
     isb
     ret
 
+// PL011 UARTFR.RXFE. One sample per trap. Preserve byte 0xff.
+.globl poll_byte
+poll_byte:
+    mov x1, #0x09000000
+    ldr w2, [x1, #24]
+    tbnz w2, #4, .Lno_input
+    ldr w0, [x1]
+    and w0, w0, #255
+    ret
+.Lno_input:
+    mov x0, #-1
+    ret
+
 .globl put_byte
 put_byte:
     mov x1, #0x09000000

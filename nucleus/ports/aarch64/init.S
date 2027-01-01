@@ -8,6 +8,12 @@ init:
     ldr w0, [x1]
     b bad
 #else
+    // The boot test supplies no UART input.
+    mov x17, #4
+    mov x10, #2
+    svc #0
+    cmn x10, #1
+    b.ne bad
     mov x19, #0x420000
     cmp sp, x19
     b.ne bad

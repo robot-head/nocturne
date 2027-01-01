@@ -25,6 +25,7 @@ use sys::board::{
     install,
     invalidate,
     overlay_supported,
+    poll_byte,
     put_byte,
     read_overlay,
     run_user,
@@ -211,7 +212,7 @@ fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [
                 put_byte(ctx.words[11] & 255);
                 ctx.words[10] = 0;
             } else {
-                ctx.words[10] = 11;
+                ctx.words[10] = poll_byte();
             }
             action = AGAIN;
         } else if action == BLOCK_READ || action == BLOCK_WRITE {

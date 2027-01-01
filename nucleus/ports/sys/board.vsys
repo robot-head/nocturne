@@ -7,6 +7,7 @@ link system "nocturne_board";
 fn architecture() -> u64;
 fn run_user(@len_elems(len) inout ctx: *mut [u64], len: usize) -> u64;
 fn put_byte(value: u64);
+fn poll_byte() -> u64;
 fn install(index: u64, slot: u64, bits: u64);
 fn invalidate(operand: u64);
 fn stop_bad_mapping();
