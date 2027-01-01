@@ -50,6 +50,54 @@ pub fn profile(isa: u64, harts: u64, access: u64, features: u64) -> u64 {
     base | screen | network | dma
 }
 
+// The service note contains a bounded value and typed comparisons.
+// No paths, source files, link options or extra capabilities are encoded.
+wire struct Service {
+    const tag: u64le = 0x313030565253564e,
+    mode: u8,
+    flags: u8,
+    width: u8,
+    total: u8,
+    literal: u16le,
+    predicates: u16le,
+}
+
+// Return the published field mask, or zero for an invalid note. The
+// host separately checks the UTF-8 literal before constructing Str.
+pub fn service(in note: Slice[u8]) -> u64 {
+    let h = match note.view_wire_checked[Service]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let n = widen_u64(h.literal);
+    let count = widen_u64(h.predicates);
+    let width = if h.mode == 2 { 6u8 } else { 3u8 };
+    if h.mode > 2
+        || h.flags == 0
+        || h.flags > 3
+        || h.width != width
+        || (h.flags == 1 && h.total != 255)
+        || (h.flags != 1 && h.total >= width)
+        || (h.mode == 1) != (n != 0)
+        || n > 4096
+        || count > 2048
+        || note.len() != 16 +% n +% count *% 10
+    {
+        return 0;
+    }
+    for i in 0..count {
+        let at = 16 +% n +% i *% 10;
+        let col = note.try_get(at).unwrap_or(255);
+        let op = note.try_get(at +% 1).unwrap_or(0);
+        if col >= width || op == 0 || op > 4 {
+            return 0;
+        }
+    }
+    widen_u64(h.flags)
+}
+
 wire struct Header {
     const ident: u64le = 0x00010102464c457f,
     const abi: u64le = 0,

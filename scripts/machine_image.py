@@ -10,6 +10,7 @@ from rv64 import require
 @lru_cache(maxsize=1)
 def verifier():
     return local_library.load("astral/machine", "machine", {
+        "service": ("bytes",),
         "text": ("u64", "bytes", "bytes", "bytes", "bytes"),
         "authority": ("u64", "u64", "u64"),
         "profile": ("u64", "u64", "u64", "u64"),

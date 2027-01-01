@@ -1,4 +1,4 @@
-use @nocturne/machine::{authority, profile, text};
+use @nocturne/machine::{authority, profile, service, text};
 
 fn grants() -> bool {
     let rv = authority(1, 1, 0);
@@ -44,7 +44,42 @@ fn grants() -> bool {
         && (authority(3, 1, 2) ^ arm) == (write ^ rv)
 }
 
+fn program() -> bool {
+    let mut note: [u8; 26] = [
+        78, 86, 83, 82, 86, 48, 48, 49, 2, 3, 6, 2, 0, 0, 1, 0, 2, 3, 50, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    if service(in note[0..26]) != 3 || service(in note[0..25]) != 0 || service(in note[0..0]) != 0 {
+        return false;
+    }
+    note[16] = 6;
+    if service(in note[0..26]) != 0 {
+        return false;
+    }
+    note[16] = 2;
+    note[17] = 5;
+    if service(in note[0..26]) != 0 {
+        return false;
+    }
+    note[14] = 0;
+    note[8] = 0;
+    note[9] = 1;
+    note[10] = 3;
+    note[11] = 255;
+    if service(in note[0..16]) != 1 {
+        return false;
+    }
+    note[8] = 1;
+    if service(in note[0..16]) != 0 {
+        return false;
+    }
+    note[12] = 10;
+    service(in note[0..26]) == 1
+}
+
 pub fn main() -> u64 {
+    if !program() {
+        return 3;
+    }
     let empty = [0u8; 288];
     if !grants() {
         return 1;

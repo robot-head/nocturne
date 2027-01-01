@@ -51,3 +51,23 @@ Regenerate old packages after changing the compiler, model, ABI or code.
 Run `sh scripts/test-console.sh` to check the [linked
 images](../../scripts/test_machine_image.py), including altered headers,
 task substitutions, padding and negative volume configurations.
+
+## Numeric worker descriptions
+
+[The encoder](../../scripts/service_note.py) records a checked Vesh
+reduction as a little-endian `NVSRV001` value. The first eight bytes
+are the version tag. Bytes 8–11 hold the scan kind (lines, literal or
+telemetry), result mask (count and/or sum), input width (3 or 6) and sum
+column (255 for count only). Two u16 fields give the number of literal
+bytes and number of predicates. They are followed by exactly the UTF-8
+literal and the ordered tests. Each test contains a column byte, an
+operator byte and a u64 threshold. Codes 1–4 select equality,
+greater-than, greater-or-equal and less-than respectively.
+
+The [Vesper wire check](src/lib.ves) requires an exact extent, valid
+column numbers, nonempty output and a nonempty needle in literal mode.
+Bounds are 4096 literal bytes and 2048 comparisons. The host also checks
+UTF-8 and re-encodes the complete descriptor. Projection is resolved to
+source column numbers. Equivalent bindings with different variable names
+produce the same descriptor. There is no provision for shell source,
+compiler switches, runtime filenames, imports or additional grants.
