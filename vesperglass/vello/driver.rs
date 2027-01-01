@@ -7,7 +7,7 @@ use skrifa::{
 use std::io::{self, Read, Write};
 use std::num::NonZeroUsize;
 use vello::kurbo::{Affine, BezPath, RoundedRect, Stroke};
-use vello::peniko::{Blob, Color, Fill, FontData};
+use vello::peniko::{Blob, Color, Fill, FontData, ImageAlphaType, ImageData, ImageFormat};
 use vello::{AaConfig, AaSupport, Glyph, RenderParams, Renderer, RendererOptions, Scene};
 use wgpu::{BufferUsages, TextureFormat, TextureUsages};
 
@@ -52,14 +52,45 @@ fn text(scene: &mut Scene, font: &FontData, label: &str, rgb: Color, p: &[f64; 8
     Ok(())
 }
 
+const LABELS: usize = 256 * 1024;
+const IMAGES: usize = 4 * 1024 * 1024 + 16;
+
+// Cross-check the NDF1 record after transport. Only pixel data is copied to
+// the GPU. No resource identifiers or pitches come from the media guest.
+fn image(packet: &[u8]) -> Result<ImageData> {
+    if packet.len() < 20
+        || packet.len() > IMAGES
+        || &packet[..4] != b"NDF1"
+        || word(packet, 12) != 1
+    {
+        return Err("invalid NDF1 header".into());
+    }
+    let width = word(packet, 4);
+    let height = word(packet, 8);
+    if !(1..=2048).contains(&width)
+        || !(1..=2048).contains(&height)
+        || 16 + 4 * (width * height) as usize != packet.len()
+    {
+        return Err("invalid NDF1 raster".into());
+    }
+    Ok(ImageData {
+        width,
+        height,
+        format: ImageFormat::Rgba8,
+        alpha_type: ImageAlphaType::Alpha,
+        data: Blob::from(packet[16..].to_vec()),
+    })
+}
+
 fn decode(commands: &[u8], strings: &[u8], fonts: &[FontData]) -> Result<Scene> {
-    if commands.len() % 40 != 0 || commands.len() / 40 > 16384 || strings.len() > 262144 {
+    if commands.len() % 40 != 0 || commands.len() / 40 > 16384 || strings.len() > LABELS + IMAGES {
         return Err("invalid payload sizes".into());
     }
     let mut scene = Scene::new();
     let mut path = BezPath::new();
     let mut depth = 0;
-    let mut start = 0;
+    let mut start = 0usize;
+    let mut images = 0usize;
     for row in commands.chunks_exact(40) {
         let op = word(row, 0);
         let paint = rgba(word(row, 4));
@@ -102,9 +133,31 @@ fn decode(commands: &[u8], strings: &[u8], fonts: &[FontData]) -> Result<Scene> 
             11..=13 if idle && p[3].abs() <= 64.0 => {
                 let font = fonts.get((op - 11) as usize).ok_or("unbound font")?;
                 let end = start + word(row, 24) as usize;
+                if end - images > LABELS {
+                    return Err("label budget exceeded".into());
+                }
                 let s = strings.get(start..end).ok_or("truncated label")?;
                 text(&mut scene, font, std::str::from_utf8(s)?, paint, &p)?;
                 start = end;
+            }
+            14 if idle
+                && p[2] > 0.0
+                && p[3] > 0.0
+                && word(row, 4) == 0
+                && row[28..].iter().all(|&v| v == 0) =>
+            {
+                let size = word(row, 24) as usize;
+                if size > IMAGES - images {
+                    return Err("image budget exceeded".into());
+                }
+                let end = start + size;
+                let frame = image(strings.get(start..end).ok_or("truncated NDF1 frame")?)?;
+                let sx = p[2] / f64::from(frame.width);
+                let sy = p[3] / f64::from(frame.height);
+                let transform = Affine::translate(point(0)) * Affine::scale_non_uniform(sx, sy);
+                scene.draw_image(&frame, transform);
+                start = end;
+                images += size;
             }
             _ => return Err("invalid drawing record".into()),
         }
@@ -240,7 +293,7 @@ fn main() -> Result<()> {
             || !(1..=4096).contains(&width)
             || !(1..=4096).contains(&height)
             || count > 16384
-            || bytes > 262144
+            || bytes as usize > LABELS + IMAGES
         {
             return Err("invalid frame header".into());
         }
@@ -310,6 +363,34 @@ mod tests {
         assert!(decode(&encode(&[begin, clip, end, stroke]), &[], &[]).is_err());
         stroke[2] = 513 * 256;
         assert!(decode(&encode(&[begin, line, stroke]), &[], &[]).is_err());
+    }
+
+    #[test]
+    fn image_bounds() {
+        let mut packet = encode(&[[
+            u32::from_le_bytes(*b"NDF1"),
+            1,
+            1,
+            1,
+            0xffcc3300,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ]]);
+        packet.truncate(20);
+        let mut row = [14, 0, 0, 0, 1024, 1024, 20, 0, 0, 0];
+        assert!(decode(&encode(&[row]), &packet, &[]).is_ok());
+        for n in 0..16 {
+            packet[n] ^= 1;
+            assert!(decode(&encode(&[row]), &packet, &[]).is_err());
+            packet[n] ^= 1;
+        }
+        for n in [0, 19, 21, u32::MAX] {
+            row[6] = n;
+            assert!(decode(&encode(&[row]), &packet, &[]).is_err());
+        }
     }
 
     #[test]

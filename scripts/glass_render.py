@@ -11,6 +11,7 @@ import time
 import zlib
 
 from glass_tiles import MAX, visible
+from lumen_media import MAX_FRAME, dimensions
 from rv64 import ROOT
 
 HEADER = struct.Struct("<4s5I")
@@ -88,6 +89,7 @@ class Scene:
         self.background = color(background)
         self._rows, self._boxes = [], []
         self._text = bytearray()
+        self._images = 0
         self._depth = self._peak = 0
 
     def _append(self, records, box=None, paint=0):
@@ -125,11 +127,22 @@ class Scene:
         check(font in (0, 1, 2) and 1 <= size <= 256 and abs(tracking) <= 64)
         check(isinstance(value, str) and not any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value))
         data = value.encode("utf-8")
-        check(len(data)+len(self._text) <= 262144)
+        check(len(data)+len(self._text)-self._images <= 262144)
         row = COMMAND.pack(11+font, color(paint), q8(x), q8(baseline), q8(size), q8(tracking),
                            len(data), 0, 0, 0)
         self._append([row])
         self._text.extend(data)
+
+    def image(self, x, y, packet, *, width=None, height=None):
+        w, h = dimensions(packet)
+        width = w if width is None else width
+        height = h if height is None else height
+        check(q8(width) > 0 and q8(height) > 0 and self._images+len(packet) <= MAX_FRAME)
+        row = COMMAND.pack(14, 0, q8(x), q8(y), q8(width), q8(height), len(packet), 0, 0, 0)
+        # Like labels, image records must stay in the payload consumption order.
+        self._append([row])
+        self._images += len(packet)
+        self._text.extend(packet)
 
     @contextmanager
     def clip(self, x, y, width, height, radius=0):
@@ -146,14 +159,17 @@ class Scene:
     def extend(self, part, *, max_commands=MAX, max_text=262144):
         """Place a balanced memoized layer on the same pixel grid.
 
-        Label text is consumed in stream order. Only visibility ranges
+        Label and image bytes are consumed in stream order. Visibility ranges
         need rebasing. No mutable state or surface handle is shared.
         """
         check(part is not self and part._depth == 0 and self._depth+part._peak <= 16)
         check((self.width, self.height) == (part.width, part.height))
-        check(len(part._rows) <= max_commands and len(part._text) <= max_text)
+        check(len(part._rows) <= max_commands and len(part._text)-part._images <= max_text)
         offset = len(self._rows)
-        check(offset+len(part._rows) <= MAX and len(self._text)+len(part._text) <= 262144)
+        images = self._images + part._images
+        check(images <= MAX_FRAME and offset+len(part._rows) <= MAX)
+        check(len(self._text)+len(part._text)-images <= 262144)
+        self._images = images
         self._peak = max(self._peak, self._depth+part._peak)
         self._boxes.extend((x, y, r, b, first+offset, last+offset, paint)
                            for x, y, r, b, first, last, paint in part._boxes)

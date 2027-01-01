@@ -83,6 +83,33 @@ class Compute(unittest.TestCase):
         offset = (y*width+x)*4
         return data[offset:offset+4].hex()
 
+    def test_media(self):
+        packet = struct.pack("<4sIIHH", b"NDF1", 3, 2, 1, 0)+bytes.fromhex("19ca4fff")*6
+        page, scene = Scene(60, 42), Scene(60, 42)
+        for i in range(16):
+            bad = bytearray(packet)
+            bad[i] ^= 1
+            with self.assertRaises(ValueError):
+                page.image(0, 0, bytes(bad))
+        for bad in (packet[:-1], packet+b"x", bytearray(packet), b""):
+            with self.assertRaises(ValueError):
+                page.image(0, 0, bad)
+        with self.assertRaises(ValueError):
+            page.image(0, 0, packet, width=0)
+        page.label(0, 8, "A", "ffffff", size=8)
+        with page.clip(10, 8, 33, 18):
+            page.image(4, 4, packet, width=47, height=29)
+        scene.extend(page, max_text=1)
+        scene.label(1, 40, "B", "ffffff", size=8)
+        batch = scene.finish()
+        self.assertTrue(batch.packet.endswith(b"A"+packet+b"B"))
+        with Renderer() as renderer:
+            rgba = bytearray(60*42*4)
+            renderer.draw(batch, rgba)
+            self.assertEqual(self.pixel(rgba, 60, 33, 16), "19ca4fff")
+            for x, y in [(8, 16), (20, 28), (46, 17)]:
+                self.assertEqual(self.pixel(rgba, 60, x, y), "101620ff")
+
     def test_scanout(self):
         with Renderer() as render, Plane(77, 53) as plane:
             for k in range(4):

@@ -89,3 +89,17 @@ sh scripts/test-glass.sh
 sh scripts/test-folio.sh
 sh scripts/test-documents.sh
 ~~~
+
+### Decoded images
+
+`Scene.image` accepts an immutable NDF1 frame. The [Vesper reader](../lumen/media/src/lib.ves)
+checks the big-endian magic, little-endian width and height, RGBA8 format
+1 and zero flags. Rows are tightly packed with straight alpha. Each side
+is at most 2048 pixels and a frame has at most 1,048,576 pixels.
+
+NVG1 operation 14 carries a destination rectangle in Q8, a byte count
+and a complete NDF1 record in the ordered label and image stream. The
+Vello process validates the record again before drawing. Images share
+a 4 MiB plus 16 byte limit per scene, separate from the 256 KiB text
+budget. A clipped image still consumes its bytes, so the following
+label or image starts at the same offset on both sides.
