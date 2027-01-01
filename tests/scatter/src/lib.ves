@@ -1,0 +1,97 @@
+use @nocturne/pulse::{Inspection, PageRun, Progress, RunList, ScrubClock, inspector, scrub_runs};
+
+fn attempt(
+    inout job: Inspection,
+    inout data: Slice[u8],
+    request: RunList,
+    budget: u64,
+) -> Option[Progress] {
+    handle ScrubClock state now = u64::MAX in {
+        scrub_runs(inout job, inout data, request, budget)
+    } with {
+        return (answer, _) => answer,
+        sample_ticks(value, resume) => resume(value, value +% 1),
+    }
+}
+
+fn clean(in data: Slice[u8], mask: u64) -> bool {
+    let mut index = 0u64;
+    while index < data.len() {
+        let page = (index -% 1) >>% 12;
+        let cleared = index != 0
+            && page < 8
+            && (mask & wrapping_shl_u64(1, wrapping_u32(page))) != 0;
+        let expected = if cleared { 0u8 } else { 213u8 };
+        if data.try_get(index).unwrap_or(1) != expected {
+            return false;
+        }
+        index = index +% 1;
+    }
+    true
+}
+
+fn accepted(result: Option[Progress], full: u64, pages: u64, timed: bool) -> bool {
+    match result {
+        Option::None => false,
+        Option::Some(p) => p.runs == full && p.bytes == pages *% 4096 && p.timed_out == timed,
+    }
+}
+
+pub fn main() -> u64 {
+    let counter = Atomic::new(16u64);
+    let mut job = inspector(sink counter);
+    let mut bytes: [u8; 32770] = [213; 32770];
+    let start = PageRun { first: 7, count: 1 };
+    let mut list = RunList { runs: [start; 16], count: 2 };
+    // Duplicate, left overlap, range past end, empty, oversized, and wrapping end.
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 1;
+    }
+    list.runs[1] = PageRun { first: 3, count: 5 };
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 2;
+    }
+    list.runs[1] = PageRun { first: 8, count: 1 };
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 3;
+    }
+    list.runs[1] = PageRun { first: 1, count: 0 };
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 4;
+    }
+    list.runs[1] = PageRun { first: 1, count: u64::MAX };
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 5;
+    }
+    list.runs[1] = PageRun { first: u64::MAX, count: 2 };
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 6;
+    }
+    list.count = 0;
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 7;
+    }
+    list.count = 17;
+    if attempt(inout job, inout bytes[1..32769], list, 100).is_some() {
+        return 8;
+    }
+    list.count = 2;
+    list.runs[1] = PageRun { first: 2, count: 5 };
+    let zero = attempt(inout job, inout bytes[1..32769], list, 0);
+    if !accepted(zero, 0, 0, true) || !clean(in bytes[0..32770], 0) {
+        return 9;
+    }
+    let first = attempt(inout job, inout bytes[1..32769], list, 2);
+    if !accepted(first, 1, 1, true) || !clean(in bytes[0..32770], 128) {
+        return 10;
+    }
+    let partial = attempt(inout job, inout bytes[1..32769], list, 4);
+    if !accepted(partial, 1, 5, true) || !clean(in bytes[0..32770], 188) {
+        return 11;
+    }
+    let full = attempt(inout job, inout bytes[1..32769], list, 6);
+    if !accepted(full, 2, 6, false) || !clean(in bytes[0..32770], 252) {
+        return 12;
+    }
+    42
+}

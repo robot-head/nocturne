@@ -65,6 +65,16 @@ accepts an arbitrary whole-page range and checks a monotone clock at
 four-page intervals. It returns the count of completely cleared bytes
 and a separate timeout indicator. The owner must withhold the rest.
 
+`scrub_runs` takes a list of up to 16 disjoint page ranges in any order.
+The caller supplies an inspector backed by a reusable atomic. Only the
+test owner needs `Alloc`. A `parallel_for` worker checks each extent and
+compares it against all earlier ones. These workers see only page numbers
+and the total capacity. Once all votes are in, the service uses the same
+scoped `out` worker pairs to clear each range in request order. The current
+Vesper native backend can schedule the inspection loop sequentially.
+Rejection leaves the window intact. On timeout, use the completed run
+count and total cleared bytes to identify the initialized prefix.
+
 This is cooperative cancellation. Clock durations use the caller's ticks.
 The test crosses clock wrap, checks the boundary of a partially completed
 operation and compares both exterior sentinel bytes after every run.

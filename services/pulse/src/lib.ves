@@ -39,11 +39,16 @@ pub fn scrub_before(inout data: Slice[u8], duration: u64) -> Option[Cleared] eff
     if length == 0 || (length & 4095) != 0 {
         return Option::None;
     }
-    let mut done = 0u64;
     if duration == 0 {
         return Option::Some(Cleared { bytes: 0, timed_out: true });
     }
     let start = ScrubClock::sample_ticks();
+    Option::Some(batches(inout data, start, duration))
+}
+
+fn batches(inout data: Slice[u8], start: u64, duration: u64) -> Cleared eff [ScrubClock] {
+    let length = data.len();
+    let mut done = 0u64;
     let mut elapsed = ScrubClock::sample_ticks() -% start;
     while done < length && elapsed < duration {
         let limit = done +| (4 *% PAGE);
@@ -53,5 +58,95 @@ pub fn scrub_before(inout data: Slice[u8], duration: u64) -> Option[Cleared] eff
         done = end;
         elapsed = ScrubClock::sample_ticks() -% start;
     }
-    Option::Some(Cleared { bytes: done, timed_out: elapsed >= duration })
+    Cleared { bytes: done, timed_out: elapsed >= duration }
+}
+
+// Runs use page units relative to the borrowed window. There is no raw
+// address or free-standing write capability in a worker's environment.
+pub copy struct PageRun {
+    pub first: u64,
+    pub count: u64,
+}
+
+pub copy struct RunList {
+    pub runs: [PageRun; 16],
+    pub count: u64,
+}
+
+pub struct Inspection {
+    list: RunList,
+    capacity: u64,
+    passed: Atomic[u64],
+}
+
+// Atomic construction needs Alloc. The owner provisions a counter once,
+// before entering this allocation-free service.
+pub fn inspector(sink counter: Atomic[u64]) -> Inspection {
+    let empty = PageRun { first: 0, count: 0 };
+    Inspection { list: RunList { runs: [empty; 16], count: 0 }, capacity: 0, passed: counter }
+}
+
+// Every unordered pair belongs to exactly one worker. Ignore an earlier
+// invalid endpoint here. Its own worker cannot contribute a passing vote.
+fn inspect(in job: Inspection, index: u64) {
+    let current = job.list.runs[index & 15];
+    if current.count == 0
+        || current.first >= job.capacity
+        || current.count > job.capacity -% current.first
+    {
+        return;
+    }
+    let end = current.first +% current.count;
+    let mut i = 0u64;
+    while i < index {
+        let earlier = job.list.runs[i & 15];
+        if earlier.first < end && current.first < earlier.first +| earlier.count {
+            return;
+        }
+        i = i +% 1;
+    }
+    job.passed.fetch_add(1, MemoryOrder::Relaxed);
+}
+
+pub copy struct Progress {
+    pub runs: u64,
+    pub bytes: u64,
+    pub timed_out: bool,
+}
+
+// Validate every run, then initialize in caller order. Charge a single
+// deadline across all runs. Each split rejoins before checking cancellation.
+pub fn scrub_runs(
+    inout job: Inspection,
+    inout data: Slice[u8],
+    request: RunList,
+    duration: u64,
+) -> Option[Progress] eff [ScrubClock] {
+    if request.count == 0 || request.count > 16 {
+        return Option::None;
+    }
+    let start = ScrubClock::sample_ticks();
+    job.list = request;
+    job.capacity = data.len() >>% 12;
+    job.passed.store(0, MemoryOrder::SeqCst);
+    parallel_for(in job, request.count, inspect);
+    if job.passed.load(MemoryOrder::SeqCst) != request.count {
+        return Option::None;
+    }
+    let mut bytes = 0u64;
+    let mut runs = 0u64;
+    while runs < request.count {
+        let run = request.runs[runs & 15];
+        let base = run.first *% PAGE;
+        let limit = base +% run.count *% PAGE;
+        let cleared = batches(inout data[base..limit], start, duration);
+        bytes = bytes +% cleared.bytes;
+        if cleared.bytes == limit -% base {
+            runs = runs +% 1;
+        }
+        if cleared.timed_out {
+            return Option::Some(Progress { runs, bytes, timed_out: true });
+        }
+    }
+    Option::Some(Progress { runs, bytes, timed_out: false })
 }
