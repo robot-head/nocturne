@@ -1,0 +1,146 @@
+use @nocturne/frames::reclaim::{outstanding, pop, queue};
+use @nocturne/grafts::policy::{EXTERNAL, Graft, RANKED};
+use @nocturne/kv::{
+    Decode,
+    append,
+    attend,
+    begin,
+    cache_file,
+    clean,
+    close,
+    pressure,
+    provision,
+    remaining,
+    reserved,
+    shed,
+    tokens,
+};
+
+fn evict(inout d: Decode) -> bool {
+    let mut q = queue();
+    for i in 0..2 {
+        let o = match pressure(in d) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        let g = Graft {
+            domain: o.domain,
+            epoch: o.epoch,
+            mode: if i == 0 { EXTERNAL } else { RANKED },
+            proposed: 8,
+            fuel: 2,
+        };
+        let r = match shed(inout d, inout q, g) {
+            Option::Some(v) => v,
+            Option::None => {
+                return false;
+            },
+        };
+        // The active eight-frame page is absent from both offers.
+        let expected = if i == 0 { 116u64 } else { 108u64 };
+        if r.pfn != expected || r.victim.fallback || r.prefetch {
+            return false;
+        }
+        match pop(inout q, 1) {
+            Option::Some(e) => {
+                if e.base != expected || e.owner != 7 {
+                    return false;
+                }
+            },
+            Option::None => {
+                return false;
+            },
+        }
+    }
+    outstanding(in q) == 0
+}
+
+fn decode(inout d: Decode, shrink: bool) -> bool {
+    let mut key = [0.0f32; 512];
+    let mut value = [2.0f32; 512];
+    let mut query = [0.0f32; 64];
+    let mut result = [-1.0f32; 64];
+    if attend(in d, 0, in query[0..64], inout result[0..64])
+        || to_bits_f32(result[0]) != to_bits_f32(-1.0)
+        || append(inout d, in key[0..511], in value[0..512])
+    {
+        return false;
+    }
+    key[0] = from_bits_f32(0x7fc00001);
+    if append(inout d, in key[0..512], in value[0..512]) || reserved(in d) != 0 {
+        return false;
+    }
+    key[0] = 0.0;
+    for i in 0..16 {
+        value[0] = if i == 0 { 3.0 } else { 1.0 };
+        value[64] = 6.0;
+        if !append(inout d, in key[0..512], in value[0..512]) {
+            return false;
+        }
+    }
+    if reserved(in d) != 8 || tokens(in d) != 16 {
+        return false;
+    }
+    if shrink && !evict(inout d) {
+        return false;
+    }
+    if attend(in d, 16, in query[0..64], inout result[0..64])
+        || !attend(in d, 1, in query[0..64], inout result[0..64])
+        || to_bits_f32(result[0]) != to_bits_f32(1.125)
+        || to_bits_f32(result[63]) != to_bits_f32(2.0)
+        || !attend(in d, 2, in query[0..64], inout result[0..64])
+        || to_bits_f32(result[0]) != to_bits_f32(6.0)
+    {
+        return false;
+    }
+    key[0] = 1024.0;
+    query[0] = 1024.0;
+    value[0] = 8.0;
+    if shrink {
+        return !append(inout d, in key[0..512], in value[0..512])
+            && reserved(in d) == 8
+            && tokens(in d) == 16
+            && attend(in d, 0, in query[0..64], inout result[0..64])
+            && to_bits_f32(result[0]) == to_bits_f32(1.125);
+    }
+    append(inout d, in key[0..512], in value[0..512])
+        && reserved(in d) == 16
+        && tokens(in d) == 17
+        && attend(in d, 0, in query[0..64], inout result[0..64])
+        && to_bits_f32(result[0]) == to_bits_f32(8.0)
+}
+
+fn run(shrink: bool) -> bool {
+    let mut pool = match provision(7, 100, 2) {
+        Option::Some(p) => p,
+        Option::None => {
+            return false;
+        },
+    };
+    if !clean(in pool) || cache_file(inout pool, 3, 100) != Option::Some(116) {
+        return false;
+    }
+    let mut d = begin(sink pool);
+    let valid = decode(inout d, shrink);
+    let returned = close(sink d);
+    let expected = if shrink { 15u64 } else { 17u64 };
+    if !valid || !clean(in returned) || remaining(in returned) != expected {
+        return false;
+    }
+    let fresh = begin(sink returned);
+    let empty = tokens(in fresh) == 0 && reserved(in fresh) == 0;
+    let last = close(sink fresh);
+    empty && clean(in last)
+}
+
+pub fn main() -> u64 {
+    if !run(true) {
+        return 1;
+    }
+    if !run(false) {
+        return 2;
+    }
+    42
+}

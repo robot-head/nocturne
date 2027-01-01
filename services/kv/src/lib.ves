@@ -1,0 +1,277 @@
+// Shared page-accounting for the 8 x 64 BF16 layout in contracts/decode.ves.
+// A KV page covers sixteen time steps. Each step takes 2048 bytes, so a
+// page borrows eight independently selected 4 KiB frames.
+use @nocturne/frames::{
+    FrameTable,
+    Reclaimed,
+    offer,
+    pin,
+    reclaim_for_fault,
+    resident,
+    table,
+    track,
+};
+use @nocturne/frames::reclaim::Queue;
+use @nocturne/grafts::policy::{Graft, Offer};
+use @nocturne/tuner::math::det_exp;
+
+const PAGE_FRAMES: u64 = 8;
+const WORDS: u64 = 2048;
+const TOKEN_WORDS: u64 = 1024;
+const STEP: u64 = 512;
+
+pub struct Pool {
+    frames: FrameTable,
+    bank: ChunkSeq[u16],
+    owner: u64,
+    base: u64,
+    capacity: u64,
+    free: u64,
+}
+
+pub linear struct Decode {
+    pool: Pool,
+    map: [u64; 64],
+    held: u64,
+    tokens: u64,
+}
+
+pub fn provision(tenant: u64, base: u64, pages: u64) -> Option[Pool] {
+    if pages == 0 || pages > 8 {
+        return Option::None;
+    }
+    let mut frames = match table(tenant, base) {
+        Option::Some(t) => t,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let capacity = pages *% PAGE_FRAMES;
+    let mut free = 0u64;
+    for i in 0..capacity {
+        if track(inout frames, tenant, u64::MAX, 0).is_none() {
+            return Option::None;
+        }
+        free = free | (1u64 <<% i);
+    }
+    let mut bank: ChunkSeq[u16] = ChunkSeq::new[u16]();
+    bank.resize(capacity *% WORDS, 0);
+    Option::Some(Pool { frames, bank, owner: tenant, base, capacity, free })
+}
+
+pub fn cache_file(
+    inout pool.{
+        frames.avx2,
+        frames.avx512,
+        frames.base,
+        frames.lanes,
+        frames.resident,
+        frames.revision,
+        frames.rows,
+        owner
+    }: Pool,
+    inode: u64,
+    epoch: u64,
+) -> Option[u64] {
+    if inode == u64::MAX {
+        return Option::None;
+    }
+    track(inout pool.frames, pool.owner, inode, epoch)
+}
+
+pub fn begin(sink pool: Pool) -> Decode {
+    Decode { pool, map: [0u64; 64], held: 0, tokens: 0 }
+}
+
+pub fn tokens(in seq: Decode) -> u64 {
+    seq.tokens
+}
+
+pub fn reserved(in seq: Decode) -> u64 {
+    seq.held
+}
+
+pub fn pressure(in seq: Decode) -> Option[Offer] {
+    offer(in seq.pool.frames, seq.pool.owner)
+}
+
+pub fn shed(
+    inout seq.{pool.frames, pool.free, pool.base, pool.capacity, pool.owner}: Decode,
+    inout q.{incoming, pages}: Queue,
+    g: Graft,
+) -> Option[Reclaimed] {
+    let result = reclaim_for_fault(inout seq.pool.frames, inout q, seq.pool.owner, g, false);
+    match result {
+        Option::Some(r) => {
+            let n = r.pfn -% seq.pool.base;
+            if n < seq.pool.capacity {
+                seq.pool.free = seq.pool.free & (u64::MAX ^ (1u64 <<% n));
+            }
+            Option::Some(r)
+        },
+        Option::None => Option::None,
+    }
+}
+
+fn borrow_page(inout seq.{pool.frames, pool.free, pool.base, map, held}: Decode) -> bool {
+    if seq.held > 56 {
+        return false;
+    }
+    let mut remaining = seq.pool.free;
+    let mut count = 0u64;
+    for i in 0u64..64u64 {
+        let bit = 1u64 <<% i;
+        if (remaining & bit) != 0 {
+            let index = seq.held +% count;
+            if index >= 64 {
+                return false;
+            }
+            seq.map[index] = i;
+            count = count +% 1;
+            remaining = remaining ^ bit;
+            if count == PAGE_FRAMES {
+                break;
+            }
+        }
+    }
+    if count != PAGE_FRAMES {
+        return false;
+    }
+    // The private free mask contains only unpinned, resident rows.
+    // Pin the full reservation before publishing a single token.
+    for i in 0..PAGE_FRAMES {
+        let index = seq.held +% i;
+        if index >= 64 || !pin(inout seq.pool.frames, seq.pool.base +% seq.map[index], true) {
+            for j in 0..i {
+                let k = (seq.held +% j) & 63;
+                if k < 64 {
+                    let _undo = pin(inout seq.pool.frames, seq.pool.base +% seq.map[k], false);
+                }
+            }
+            return false;
+        }
+    }
+    seq.held = seq.held +% PAGE_FRAMES;
+    seq.pool.free = remaining;
+    true
+}
+
+fn bounded(in data: Slice[f32]) -> bool {
+    for i in 0..data.len() {
+        // Reject nonfinite values and keep all head products in range.
+        if (to_bits_f32(data.try_get(i).unwrap_or(0.0)) & 0x7fffffff) > 0x44800000 {
+            return false;
+        }
+    }
+    true
+}
+
+fn pack(value: f32) -> u16 {
+    let x = to_bits_f32(value);
+    let tie = (x >> 16) & 1;
+    wrapping_u16((x +% 0x7fff +% tie) >> 16)
+}
+
+fn unpack(value: u16) -> f64 {
+    widen_f64(from_bits_f32(widen_u32(value) << 16))
+}
+
+fn address(in seq: Decode, token: u64) -> u64 {
+    let i = token >> 1;
+    if i >= seq.held || i >= 64 {
+        return u64::MAX;
+    }
+    (seq.map[i] *% WORDS) +% ((token & 1) *% TOKEN_WORDS)
+}
+
+pub fn append(inout seq: Decode, in key: Slice[f32], in value: Slice[f32]) -> bool {
+    if key.len() != STEP || value.len() != STEP || !bounded(in key) || !bounded(in value) {
+        return false;
+    }
+    if (seq.tokens & 15) == 0 && !borrow_page(inout seq) {
+        return false;
+    }
+    let start = address(in seq, seq.tokens);
+    if start >= seq.pool.bank.len() || seq.pool.bank.len() -% start < TOKEN_WORDS {
+        return false;
+    }
+    for i in 0..STEP {
+        let k = key.try_get(i).unwrap_or(0.0);
+        let v = value.try_get(i).unwrap_or(0.0);
+        let _key = seq.pool.bank.try_set(start +% i, pack(k));
+        let _value = seq.pool.bank.try_set(start +% STEP +% i, pack(v));
+    }
+    seq.tokens = seq.tokens +% 1;
+    true
+}
+
+pub fn close(sink seq: Decode) -> Pool {
+    let Decode { pool, map, held, tokens: _ } = seq;
+    let mut p = pool;
+    for i in 0..64 {
+        if i < held {
+            let slot = map[i];
+            let offset = slot *% WORDS;
+            for j in 0..WORDS {
+                let _clear = p.bank.try_set(offset +% j, 0);
+            }
+            if pin(inout p.frames, p.base +% slot, false) {
+                p.free = p.free | (1u64 <<% slot);
+            }
+        }
+    }
+    p
+}
+
+pub fn clean(in pool: Pool) -> bool {
+    for i in 0..pool.bank.len() {
+        if pool.bank.try_get(i).unwrap_or(1) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn remaining(in pool: Pool) -> u64 {
+    resident(in pool.frames)
+}
+
+// Query and stored key are already rotated. The paired query heads 2k
+// and 2k+1 share KV head k. Stable online softmax rescales the running
+// value sum on each new maximum, using a fixed 64-element scratch row.
+pub fn attend(in seq: Decode, head: u64, in query: Slice[f32], inout output: Slice[f32]) -> bool {
+    if seq.tokens == 0
+        || head >= 16
+        || query.len() != 64
+        || output.len() != 64
+        || !bounded(in query)
+    {
+        return false;
+    }
+    let offset = (head >> 1) *% 64;
+    let mut peak = 0.0f64;
+    let mut total = 0.0f64;
+    let mut sum = [0.0f64; 64];
+    for i in 0..seq.tokens {
+        let base = address(in seq, i) +% offset;
+        let mut dot = 0.0f64;
+        for j in 0u64..64u64 {
+            let k = unpack(seq.pool.bank.try_get(base +% j).unwrap_or(0));
+            dot = dot + k * widen_f64(query.try_get(j).unwrap_or(0.0));
+        }
+        let value = dot * 0.125;
+        let next = if i == 0 || value > peak { value } else { peak };
+        let scale = if i == 0 { 0.0 } else { det_exp(peak - next) };
+        let w = det_exp(value - next);
+        for j in 0u64..64u64 {
+            let v = unpack(seq.pool.bank.try_get(base +% STEP +% j).unwrap_or(0));
+            sum[j] = sum[j] * scale + v * w;
+        }
+        total = total * scale + w;
+        peak = next;
+    }
+    for i in 0u64..64u64 {
+        let _store = output.try_set(i, nearest_f32(sum[i] / total));
+    }
+    true
+}

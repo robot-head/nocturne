@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/kv-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc"]
+[dependencies]
+"@nocturne/kv" = { version = "^0.1", path = "../../services/kv" }
+"@nocturne/grafts" = { version = "^0.1", path = "../../grafts" }
+"@nocturne/frames" = { version = "^0.1", path = "../../services/frames" }

@@ -83,3 +83,30 @@ A sequential request permits a speculative next-page read. A random
 request permits demand paging alone. This result never supplies the
 second page or grants authority to access a different file. The pager
 still has to reserve that page and validate file bounds.
+
+## Paged attention
+
+[The tensor interface](../contracts/decode.ves) fixes the shape of the
+grouped-query decode step, including rotation and BF16 conversion. Its
+companion four-unit head makes a two-way policy proposal. This contract
+is checked with Vesper's source tensor checker. The host CPU uses a
+[concrete page pool](kv/src/lib.ves) for attention over already rotated
+keys and queries. Each pool serves one active sequence and is exclusive
+to a tenant. Different pools can proceed independently.
+
+At most eight 16-token pages fit per pool. Each page pins eight 4 KiB
+frames for eight 64-lane heads with two BF16 vectors per head and step.
+Inputs must be finite with magnitude at most 1024. The CPU rounds to
+nearest with ties to even and accumulates stable online softmax in f64.
+Query heads 2k and 2k+1 share cached head k. Closing the sequence on
+completion or cancellation clears every held frame before unpinning.
+
+File rows and unpinned KV frames compete in the same frame table.
+A pressure decision sends a victim to the ordinary reclaim queue.
+The pool loses that capacity permanently. Provision a fresh pool for
+more memory. The host stores page contents in a preallocated word bank.
+Its frame numbers refer to pager metadata, without physical DMA access.
+
+Run `sh scripts/test-kv.sh`. The replay includes cross-page allocation,
+data reuse, invalid input, failed page expansion after pressure, correct
+attention under a large change of logit and four compiler rejection tests.

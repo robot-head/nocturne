@@ -1,0 +1,6 @@
+use @nocturne/kv::{Pool, begin, tokens};
+
+fn abandon(sink pool: Pool) -> u64 {
+    let interval = begin(sink pool);
+    tokens(in interval)
+}

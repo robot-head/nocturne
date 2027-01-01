@@ -1,0 +1,43 @@
+// The shaped interface for an inference tenant. Keep query head geometry
+// separate from the stored BF16 key/value heads. An exception must leave
+// the caller able to release its sequence.
+fn append_observation(
+    inout seq: ActiveKvSeq[8, 64],
+    key: Tensor[F32, [8, 64]],
+    value: Tensor[F32, [8, 64]],
+    query: Tensor[F32, [16, 64]],
+) -> Result[Tensor[F32, [16, 64]], KvOomError] eff [Tensor, KvCachePool[8, 64]] {
+    let pos = KvCachePool::tokens(seq);
+    let rotated = Tensor::rope(key, pos);
+    match KvCachePool::append_kv_step(inout seq, Tensor::to_bf16(rotated), Tensor::to_bf16(value)) {
+        Ok(_) => Ok(KvCachePool::attend(seq, Tensor::rope(query, pos))),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn serve(
+    id: u64,
+    key: Tensor[F32, [8, 64]],
+    value: Tensor[F32, [8, 64]],
+    query: Tensor[F32, [16, 64]],
+) -> Result[Tensor[F32, [16, 64]], KvOomError] eff [Tensor, KvCachePool[8, 64]] {
+    match KvCachePool::begin_sequence(id) {
+        Ok(seq) => {
+            let result = append_observation(inout seq, key, value, query);
+            KvCachePool::release_sequence(sink seq);
+            result
+        },
+        Err(error) => Err(error),
+    }
+}
+
+// Flat 16-element context features, four hidden activations, two
+// deployment actions. An argmax here is still only a proposal.
+pub fn choose(
+    features: Tensor[F32, [16]],
+    weights: Tensor[F32, [4, 16]],
+    projection: Tensor[F32, [2, 4]],
+) -> u64 eff [Tensor] {
+    let hidden = Tensor::silu(Tensor::matvec(weights, features));
+    Tensor::argmax(Tensor::matvec(projection, hidden))
+}

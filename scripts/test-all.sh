@@ -9,6 +9,7 @@ sh scripts/test-nucleus.sh
 sh scripts/test-engines.sh
 sh scripts/test-grafts.sh
 sh scripts/test-tuner.sh
+sh scripts/test-kv.sh
 sh scripts/test-services.sh
 sh scripts/test-pulse.sh
 sh scripts/test-drivers.sh
