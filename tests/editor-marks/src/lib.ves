@@ -1,0 +1,86 @@
+use @nocturne/marks::{
+    ConsistencyMark,
+    HoleStaticContext,
+    Proposal,
+    RopeTree,
+    check_candidate,
+    code,
+    restamp_rope_mark_fip,
+};
+
+fn marks() -> bool {
+    let ctx = HoleStaticContext {
+        expected_type_hash: 7,
+        live_linear_obligations: 3,
+        remaining_fuel_budget: 8,
+        remaining_stack_budget: 64,
+        active_model_brand: 9,
+        mark: ConsistencyMark::LinearityUnspent,
+    };
+    let mut p = Proposal {
+        actual_type_hash: 7,
+        linear_consumed: 3,
+        fuel: 8,
+        stack: 64,
+        model_brand: 9,
+        modes_ok: true,
+    };
+    if code(check_candidate(in ctx, p)) != 0 {
+        return false;
+    }
+    p.stack = 65;
+    if code(check_candidate(in ctx, p)) != 3 {
+        return false;
+    }
+    p.stack = 64;
+    p.fuel = 9;
+    if code(check_candidate(in ctx, p)) != 3 {
+        return false;
+    }
+    p.fuel = 8;
+    p.linear_consumed = 5;
+    if code(check_candidate(in ctx, p)) != 2 {
+        return false;
+    }
+    p.linear_consumed = 3;
+    p.modes_ok = false;
+    if code(check_candidate(in ctx, p)) != 4 {
+        return false;
+    }
+    p.model_brand = 0;
+    if code(check_candidate(in ctx, p)) != 5 {
+        return false;
+    }
+    p.actual_type_hash = 8;
+    code(check_candidate(in ctx, p)) == 1
+}
+
+pub fn main() -> u64 {
+    if !marks() {
+        return 1;
+    }
+    let a = Box::new(RopeTree::EmptyLeaf);
+    let b = Box::new(RopeTree::EmptyLeaf);
+    let c = Box::new(RopeTree::Internal(120, 7, ConsistencyMark::GradeExceeded, a, b));
+    let Box(tree) = restamp_rope_mark_fip(sink c, ConsistencyMark::Consistent);
+    match tree {
+        RopeTree::EmptyLeaf => 2,
+        RopeTree::Internal(n, l, mark, left, right) => {
+            let Box(x) = restamp_rope_mark_fip(sink left, ConsistencyMark::ModeMismatch);
+            let Box(y) = right;
+            let empty_a = match x {
+                RopeTree::EmptyLeaf => true,
+                _ => false
+            };
+            let empty_b = match y {
+                RopeTree::EmptyLeaf => true,
+                _ => false
+            };
+            if empty_a && empty_b && n == 120 && l == 7 && code(mark) == 0 {
+                42
+            } else {
+                3
+            }
+        },
+    }
+}

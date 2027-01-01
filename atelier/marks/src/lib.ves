@@ -1,0 +1,78 @@
+// A mask bit names a particular live binding, never a spelling. The caller
+// constructs masks from scope-resolved identities, rejecting duplicate uses.
+pub copy enum ConsistencyMark: repr u8 {
+    Consistent = 0,
+    TypeMismatch = 1,
+    LinearityUnspent = 2,
+    GradeExceeded = 3,
+    ModeMismatch = 4,
+    ModelMismatch = 5,
+}
+
+pub copy struct HoleStaticContext {
+    pub expected_type_hash: u64,
+    pub live_linear_obligations: u64,
+    pub remaining_fuel_budget: u64,
+    pub remaining_stack_budget: u64,
+    pub active_model_brand: u64,
+    pub mark: ConsistencyMark,
+}
+
+pub copy struct Proposal {
+    pub actual_type_hash: u64,
+    pub linear_consumed: u64,
+    pub fuel: u64,
+    pub stack: u64,
+    pub model_brand: u64,
+    pub modes_ok: bool,
+}
+
+pub fn code(mark: ConsistencyMark) -> u64 eff [] {
+    match mark {
+        ConsistencyMark::Consistent => 0,
+        ConsistencyMark::TypeMismatch => 1,
+        ConsistencyMark::LinearityUnspent => 2,
+        ConsistencyMark::GradeExceeded => 3,
+        ConsistencyMark::ModeMismatch => 4,
+        ConsistencyMark::ModelMismatch => 5,
+    }
+}
+
+pub fn check_candidate(in ctx: HoleStaticContext, p: Proposal) -> ConsistencyMark eff [] {
+    if ctx.expected_type_hash == 0 || p.actual_type_hash != ctx.expected_type_hash {
+        return ConsistencyMark::TypeMismatch;
+    }
+    if p.model_brand != ctx.active_model_brand {
+        return ConsistencyMark::ModelMismatch;
+    }
+    if !p.modes_ok {
+        return ConsistencyMark::ModeMismatch;
+    }
+    if p.linear_consumed != ctx.live_linear_obligations {
+        return ConsistencyMark::LinearityUnspent;
+    }
+    if p.fuel > ctx.remaining_fuel_budget || p.stack > ctx.remaining_stack_budget {
+        return ConsistencyMark::GradeExceeded;
+    }
+    ConsistencyMark::Consistent
+}
+
+pub enum RopeTree {
+    EmptyLeaf,
+    Internal(u64, u64, ConsistencyMark, Box[RopeTree], Box[RopeTree]),
+}
+
+@fip
+pub fn restamp_rope_mark_fip(sink node: Box[RopeTree], next: ConsistencyMark) -> Box[RopeTree]
+    eff [] {
+    let (old, place) = unbox(sink node);
+    match old {
+        RopeTree::EmptyLeaf =>
+            reuse_hole(sink place, |sink h| fill_leaf(sink h, RopeTree::EmptyLeaf)),
+        RopeTree::Internal(bytes, lines, _, left, right) => {
+            reuse_hole(sink place, |sink h| {
+                fill_leaf(sink h, RopeTree::Internal(bytes, lines, next, left, right))
+            })
+        },
+    }
+}

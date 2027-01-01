@@ -1,0 +1,53 @@
+// One limb of each export digest. Apply the relation to every limb and
+// retain the canonical export bytes for exact equality in the editor.
+copy struct ModuleAnalysisRepr {
+    public_sig_blake3: u64,
+    exported_effect_grades_hash: u64,
+    private_body_edit_seq: u64,
+}
+
+fn same_exported_interface(in a: ModuleAnalysisRepr, in b: ModuleAnalysisRepr) -> bool {
+    a.public_sig_blake3 == b.public_sig_blake3
+        && a.exported_effect_grades_hash == b.exported_effect_grades_hash
+}
+
+pub copy quotient ExportedModuleSig = repr ModuleAnalysisRepr modulo same_exported_interface {
+    @respects pub fn revision(signature: u64, grades: u64, edit: u64) -> ExportedModuleSig {
+        ExportedModuleSig {
+            repr: ModuleAnalysisRepr {
+                public_sig_blake3: signature,
+                exported_effect_grades_hash: grades,
+                private_body_edit_seq: edit,
+            },
+        }
+    }
+
+    @respects pub fn caller_cache_key(in self) -> u64 {
+        self.repr.public_sig_blake3 ^ self.repr.exported_effect_grades_hash
+    }
+
+    @respects pub fn signature(in self) -> u64 {
+        self.repr.public_sig_blake3
+    }
+
+    @respects pub fn effects(in self) -> u64 {
+        self.repr.exported_effect_grades_hash
+    }
+}
+
+pub fn main() -> u64 {
+    let a = ExportedModuleSig::revision(8, 2, 1);
+    let b = ExportedModuleSig::revision(8, 2, 2);
+    let c = ExportedModuleSig::revision(8, 3, 2);
+    let d = ExportedModuleSig::revision(9, 3, 9);
+    if a.caller_cache_key() == b.caller_cache_key()
+        && a.effects() == b.effects()
+        && a.effects() != c.effects()
+        && a.caller_cache_key() == d.caller_cache_key()
+        && a.signature() != d.signature()
+    {
+        42
+    } else {
+        1
+    }
+}

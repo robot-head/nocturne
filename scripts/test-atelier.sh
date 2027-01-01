@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+vesper=${VESPER:-vesper}
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+. scripts/vesper.sh
+sh scripts/vesper-source.sh
+contract=contracts/atelier.ves
+"$vesper" check "$contract" --json
+test "$("$vesper" run "$contract")" = 42
+sed 's/self.repr.public_sig_blake3$/self.repr.private_body_edit_seq/' "$contract" > "$scratch/leak.ves"
+if "$vesper" check "$scratch/leak.ves" > "$scratch/error" 2>&1; then
+    echo "accepted an observer of private body edits" >&2
+    exit 1
+fi
+grep -q E1598 "$scratch/error"
+check_hole_package atelier/marks
+check_hole_package tests/editor-marks
+execute_package tests/editor-marks
