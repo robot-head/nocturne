@@ -15,6 +15,7 @@ reject tests/foreign-origin E1596
 check_package lumen/gate
 python3 scripts/test_lumen_origin.py
 python3 scripts/test_lumen_network.py
+python3 scripts/test_guest_network.py
 check_package lumen/dom
 replay_package tests/dom
 reject tests/dom-escape E0792

@@ -459,6 +459,58 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/broker-wire",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/drivers": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/broker-wire-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/broker-wire": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/broker"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/cadence",
           "version": "0.1.0",
           "edition": "2026",
@@ -1330,7 +1382,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.25e97adca1b79d05ceafd70d9ad32e80cfb80c9f18d7cb2c5e64b323a9036136",
+          "version": "0.1.0+blake3.cc27ad53e7b0b259323443f9bff1ef09face6e63a07fcc9cbd2983f931462878",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1419,6 +1471,12 @@
             "effects": [
               "Ffi[InitialTask]"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/broker-wire-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },

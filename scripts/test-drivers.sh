@@ -12,6 +12,9 @@ check_package drivers/transport
 replay_package tests/block-bus
 check_package drivers
 replay_package tests/drivers
+check_package drivers/broker
+replay_package tests/broker-wire
+python3 scripts/test_broker_wire.py
 check_package astral/loader
 check_package drivers/phy
 python3 scripts/phy.py test

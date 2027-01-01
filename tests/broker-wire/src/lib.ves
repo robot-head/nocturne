@@ -1,0 +1,38 @@
+use @nocturne/broker-wire::{decode, encode};
+
+pub fn main() -> u64 {
+    let mut frame = [165u8; 80];
+    let body = [65u8, 66, 67];
+    let query = 2u64 | (3u64 <<% 16);
+    if encode(inout frame[0..66], in body[0..3], 1, query) != 0
+        || encode(inout frame[0..80], in body[0..3], 0, query) != 0
+        || encode(inout frame[0..80], in body[0..0], 1, query) != 0
+        || frame[0] != 165
+    {
+        return 1;
+    }
+    if encode(inout frame[0..80], in body[0..3], 1, query) != 67
+        || frame[67] != 165
+        || decode(in frame[0..67], 1, 0) != query
+        || decode(in frame[0..68], 1, 0) != 0
+        || decode(in frame[0..67], 2, 0) != 0
+        || decode(in frame[0..67], 1, 1) != 0
+    {
+        return 2;
+    }
+    frame[66] = 0;
+    if decode(in frame[0..67], 1, 0) != 0 {
+        return 3;
+    }
+    let last = 259u64 | (3u64 <<% 16) | (1024u64 <<% 32) | (1027u64 <<% 48);
+    if encode(inout frame[0..80], in body[0..3], 10, last) != 67
+        || decode(in frame[0..67], 10, 1) != last
+    {
+        return 4;
+    }
+    let mid = last -% (1u64 <<% 32);
+    if encode(inout frame[0..80], in body[0..3], 11, mid) != 0 {
+        return 5;
+    }
+    42
+}

@@ -1,0 +1,221 @@
+// One isolated point-to-point Ethernet segment per guest. Every frame
+// fits in one MTU. A request names a broker operation, never a peer,
+// interface or port. Origin policy is enforced separately by the broker.
+use @nocturne/drivers::net::decode_udp;
+
+const HEADER: u64 = 64;
+const MAX: u64 = 1024;
+const PAGE: u64 = 4096;
+const CLIENT: u32 = 0xc0000201;
+const SERVER: u32 = 0xc0000202;
+const PREFIX: u32 = 0x5254004e;
+const LOCAL: u16 = 0x4301;
+const OTHER: u16 = 0x4302;
+const CALL: u16 = 62001;
+const REPLY: u16 = 62002;
+
+wire struct Message {
+    dst: u32be,
+    dst_low: u16be,
+    src: u32be,
+    src_low: u16be,
+    tag: u16be,
+    ip: u8,
+    service: u8,
+    ip_bytes: u16be,
+    id: u16be,
+    flags: u16be,
+    ttl: u8,
+    protocol: u8,
+    ip_sum: u16be,
+    sender: u32be,
+    recipient: u32be,
+    from_port: u16be,
+    to_port: u16be,
+    udp_bytes: u16be,
+    udp_sum: u16be,
+    magic: u32be,
+    transaction: u32be,
+    kind: u8,
+    status: u8,
+    length: u16be,
+    offset: u16be,
+    total: u16be,
+    reserved: u32be,
+    padding: u16be,
+}
+
+// One scalar transports the command and the three bounded ranges across
+// the native interface. Only a canonical first or continuation fragment
+// is admissible. No empty continuation can keep the receiver alive.
+fn shape(info: u64, size: u64) -> bool {
+    let kind = info & 255;
+    let status = (info >>% 8) & 255;
+    let length = (info >>% 16) & 65535;
+    let offset = (info >>% 32) & 65535;
+    let total = info >>% 48;
+    if size != length || length > MAX || total > PAGE || kind < 1 || kind > 3 || status > 4 {
+        return false;
+    }
+    if status >= 2 {
+        return length == 0 && total == 0 && offset == 0;
+    }
+    if kind == 3 {
+        if offset == 0 || offset >= total || offset % MAX != 0 {
+            return false;
+        }
+    } else if offset != 0 {
+        return false;
+    }
+    if status == 0 {
+        if kind == 3 {
+            return length == 0;
+        }
+        return total == 0
+            && (
+                if kind == 1 {
+                    length == 0
+                } else {
+                    length > 0 && length <= 256
+                }
+            );
+    }
+    if kind == 1 && (total == 0 || total > 256) {
+        return false;
+    }
+    let rest = total -% offset;
+    length == (if rest < MAX { rest } else { MAX })
+}
+
+fn checksum(in packet: Slice[u8], first: u64, end: u64, seed: u64) -> u16 {
+    let mut sum = seed;
+    let mut i = first;
+    while i < end {
+        let hi = packet.try_get(i).unwrap_or(0);
+        let lo = if i +% 1 < end {
+            packet.try_get(i +% 1).unwrap_or(0)
+        } else {
+            0u8
+        };
+        sum = sum +% ((hi :> u64) <<% 8) +% (lo :> u64);
+        i = i +% 2;
+    }
+    let folded = (sum & 65535) +% (sum >>% 16);
+    (65535 -% ((folded & 65535) +% (folded >>% 16))) as% u16
+}
+
+fn write_header(inout dest: Slice[u8], serial: u64, info: u64) -> Result[bool, WireLayoutError] {
+    let (inout h, in _rest) = dest.split_wire_mut[Message]()?;
+    let reply = (info & 0xff00) != 0;
+    let size = (info >>% 16) & 65535;
+    h.dst = PREFIX;
+    h.dst_low = if reply { LOCAL } else { OTHER };
+    h.src = PREFIX;
+    h.src_low = if reply { OTHER } else { LOCAL };
+    h.tag = 0x0800;
+    h.ip = 0x45;
+    h.service = 0;
+    h.ip_bytes = (size +% 50) as% u16;
+    h.id = serial as% u16;
+    h.flags = 0x4000;
+    h.ttl = 64;
+    h.protocol = 17;
+    h.ip_sum = 0;
+    h.sender = if reply { SERVER } else { CLIENT };
+    h.recipient = if reply { CLIENT } else { SERVER };
+    h.from_port = if reply { REPLY } else { CALL };
+    h.to_port = if reply { CALL } else { REPLY };
+    h.udp_bytes = (size +% 30) as% u16;
+    h.udp_sum = 0;
+    h.magic = 0x4e425231;
+    h.transaction = serial as% u32;
+    h.kind = info as% u8;
+    h.status = (info >>% 8) as% u8;
+    h.length = size as% u16;
+    h.offset = (info >>% 32) as% u16;
+    h.total = (info >>% 48) as% u16;
+    h.reserved = 0;
+    h.padding = 0;
+    Result::Ok(true)
+}
+
+pub fn encode(inout packet: Slice[u8], in body: Slice[u8], serial: u64, info: u64) -> u64 {
+    if serial == 0
+        || serial > 0xffffffff
+        || !shape(info, body.len())
+        || packet.len() < HEADER +% body.len()
+    {
+        return 0;
+    }
+    match write_header(inout packet, serial, info) {
+        Result::Ok(_) => (),
+        Result::Err(_) => {
+            return 0;
+        },
+    }
+    for i in 0..body.len() {
+        let _ = packet.try_set(HEADER +% i, body.try_get(i).unwrap_or(0));
+    }
+    let n = HEADER +% body.len();
+    let ip = checksum(in packet, 14, 34, 0);
+    let udp = checksum(in packet, 26, n, 47 +% body.len());
+    let sum = if udp == 0 { 65535u16 } else { udp };
+    let _ = packet.try_set(24, (ip >>% 8) as% u8);
+    let _ = packet.try_set(25, ip as% u8);
+    let _ = packet.try_set(40, (sum >>% 8) as% u8);
+    let _ = packet.try_set(41, sum as% u8);
+    n
+}
+
+pub fn decode(in packet: Slice[u8], serial: u64, response: u64) -> u64 {
+    if serial == 0
+        || serial > 0xffffffff
+        || response > 1
+        || packet.len() < HEADER
+        || packet.len() > HEADER +% MAX
+    {
+        return 0;
+    }
+    let Option::Some(d) = decode_udp(in packet) else {
+        return 0;
+    };
+    let reply = response == 1;
+    let h = match packet.view_wire_checked[Message]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    if d.length +% d.offset != packet.len()
+        || h.src != PREFIX
+        || h.dst != PREFIX
+        || h.src_low != (if reply { OTHER } else { LOCAL })
+        || h.dst_low != (if reply { LOCAL } else { OTHER })
+        || d.source != (if reply { SERVER } else { CLIENT })
+        || d.destination != (if reply { CLIENT } else { SERVER })
+        || d.source_port != (if reply { REPLY } else { CALL })
+        || d.destination_port != (if reply { CALL } else { REPLY })
+        || h.service != 0
+        || h.id != (serial as% u16)
+        || h.flags != 0x4000
+        || h.ttl != 64
+        || h.udp_sum == 0
+        || h.magic != 0x4e425231
+        || h.transaction != (serial as% u32)
+        || (h.status != 0) != reply
+        || h.reserved != 0
+        || h.padding != 0
+    {
+        return 0;
+    }
+    let info = (h.kind :> u64)
+        | ((h.status :> u64) <<% 8)
+        | ((h.length :> u64) <<% 16)
+        | ((h.offset :> u64) <<% 32)
+        | ((h.total :> u64) <<% 48);
+    if shape(info, packet.len() -% HEADER) {
+        info
+    } else {
+        0
+    }
+}

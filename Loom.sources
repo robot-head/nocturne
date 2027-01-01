@@ -54,6 +54,8 @@
 {"blake3":"0b9875b8bb866244905968dee7d104d4d975f8c95730d35c3973f48411af2f22","path":"nocturne/contracts/vspace.ves"}
 {"blake3":"7c65cd7ee86e24d6ac9fed274359200e4d32dbdf85d80c4d5d6878e8ac3cf438","path":"nocturne/contracts/workspace.ves"}
 {"blake3":"0cf983dd27a715134df5218827ecc74223b37091b1807f13dfb9cb0c2f01d8c7","ceiling":[],"package":"@nocturne/drivers","path":"nocturne/drivers/Loom.toml"}
+{"blake3":"f36f70f3baf7484854dc548830d804a2a67a2a248381c677415a99ae8329c379","ceiling":[],"package":"@nocturne/broker-wire","path":"nocturne/drivers/broker/Loom.toml"}
+{"blake3":"e6f26d4200a2a42387ba8f42a4c1349981c1a8de2e4b4a170996367769208db4","path":"nocturne/drivers/broker/src/lib.ves"}
 {"blake3":"121021270f2b7b24ddffc4527215943e92437cce8553f6bac92eb99056b345e1","ceiling":["Ffi[VendorPhy]"],"package":"@nocturne/vendor-phy","path":"nocturne/drivers/phy/Loom.toml"}
 {"blake3":"1ae01b914cae0801e42e627eb34fa6561005d6581df0f834652fb9c8e86d4204","path":"nocturne/drivers/phy/src/lib.ves"}
 {"blake3":"1afe8c380bdacb0e1d8b16314757fe249e27d37355abb7b640a8ba92c144781f","path":"nocturne/drivers/phy/sys/vendor_phy.vsys"}
@@ -320,6 +322,8 @@
 {"blake3":"2eab28ba78a905828801b7c6a7b35a790c81249c68ff2d9f74d45249d7298fa2","path":"nocturne/tests/block/volume.c"}
 {"blake3":"794841fc560d83ca541762586b6ecc1f23a6caefdfaed658a633fbfd183defcc","ceiling":[],"package":"@nocturne/boot-check","path":"nocturne/tests/boot/Loom.toml"}
 {"blake3":"dad03275aabe6d4f0265e60afbcc1b1ef41b83217456b5e5d9f152e2a5bbcdee","path":"nocturne/tests/boot/src/lib.ves"}
+{"blake3":"37298a278e01c0f9f55b3cdfb0f1f5ab82536c212e3a8faa2af21360a7171538","ceiling":[],"package":"@nocturne/broker-wire-check","path":"nocturne/tests/broker-wire/Loom.toml"}
+{"blake3":"0139aecd7bea3c35d5e14ad6175aa828f86c8884bc1a3dd50a2743032a8bc7ca","path":"nocturne/tests/broker-wire/src/lib.ves"}
 {"blake3":"8d3aedf52315c484ce752eaf2f0f75ea8b7a02e96d8ddba641c2d6fd7dc1634c","ceiling":[],"package":"@nocturne/cadence-check","path":"nocturne/tests/cadence/Loom.toml"}
 {"blake3":"86931df95269d280fdf36d1c62a52b730924759be2fc770c818bc75965f2ebe6","path":"nocturne/tests/cadence/src/lib.ves"}
 {"blake3":"0835c422c8d2c9816d7bd4d0db2e71a7a83cb541021186e8edc2f169c30ce53a","ceiling":[],"package":"@nocturne/calculus-tests","path":"nocturne/tests/calculus/Loom.toml"}
