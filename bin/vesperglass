@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Start the hosted Nocturne desktop or capture one virtual scanout."""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from glass_desktop import Desktop, Presenter
+from glass_render import png
+from identity import add_grants
+
+
+def geometry(value):
+    try:
+        width, height = map(int, value.lower().split("x"))
+        if 640 <= width <= 4096 and 440 <= height <= 4096:
+            return width, height
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("expected WIDTHxHEIGHT from 640x440 to 4096x4096")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    add_grants(cli)
+    cli.add_argument("--size", type=geometry, default=(1560, 910), help="desktop size in pixels")
+    cli.add_argument("--file", help="open a UTF-8 file in the granted Oxbow directory")
+    cli.add_argument("--capture", type=Path, metavar="PNG", help="write a new PNG and exit without opening a window")
+    args = cli.parse_args()
+    if args.capture:
+        with Desktop(args, *args.size) as desk, Presenter() as display:
+            def capture(frame):
+                data = png(*args.size, frame)
+                with args.capture.open("xb") as stream:
+                    stream.write(data)
+
+            display.present(desk, capture)
+            print(args.capture)
+    else:
+        from glass_sdl import Host
+        with Host(*args.size) as host, Desktop(args, *host.size) as desk:
+            host.run(desk)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as err:
+        sys.exit(f"vesperglass: {err}")

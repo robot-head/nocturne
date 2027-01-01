@@ -142,6 +142,21 @@ class Scene:
             self._depth -= 1
             self._append([command(10, 0)])
 
+    def extend(self, part):
+        """Place a balanced memoized layer on the same pixel grid.
+
+        Label text is consumed in stream order. Only visibility ranges
+        need rebasing. No mutable state or surface handle is shared.
+        """
+        check(part is not self and self._depth == part._depth == 0)
+        check((self.width, self.height) == (part.width, part.height))
+        offset = len(self._rows)
+        check(offset+len(part._rows) <= MAX and len(self._text)+len(part._text) <= 262144)
+        self._boxes.extend((x, y, r, b, first+offset, last+offset, paint)
+                           for x, y, r, b, first, last, paint in part._boxes)
+        self._rows.extend(part._rows)
+        self._text.extend(part._text)
+
     def finish(self):
         check(self._depth == 0)
         keep = visible(self._boxes, self.width, self.height)

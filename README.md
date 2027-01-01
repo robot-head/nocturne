@@ -120,6 +120,17 @@ the [live cards](brand/), [sealed data pages](services/conduit/),
 [Chorus control lane](services/control/), [directory grants](services/wallet/)
 and [Oxbow volume commands](services/oxbow/).
 
+## VesperGlass and Folio
+
+[Run the desktop](vesperglass/) with a live Conduit session and a Folio
+buffer. The hosted display uses Vello on Vulkan, SDL2, and explicit Oxbow
+directory grants. Use the capture path for a headless smoke test.
+
+~~~sh
+sh scripts/build-vello.sh
+bin/vesperglass --capture desktop.png
+~~~
+
 ## Rebuild the manuscript
 
 Install [Typst 0.15.1](https://github.com/typst/typst/releases/tag/v0.15.1) and run from the repository root:

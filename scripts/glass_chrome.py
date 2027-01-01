@@ -149,6 +149,10 @@ def window(scene, r, app, *, focus, xray, mouse, clock):
                 scene.rect(b.x, b.y, b.w, b.h, "87414e" if name == "close" else "314559", 6)
             icon(scene, name, b.x+6, b.y+5, 17, MOON if over else MUTED, 1.45)
         if xray:
+            # Opaque compositor pixels back the trusted identity. Client
+            # ink cannot leak through either the type or its background.
+            scene.rect(content.x, content.y, content.w, 119, "0c1925")
+            scene.rect(content.x, content.y+118, content.w, 1, "2a3b4a")
             x, y = r.x+22, r.y+HEADER+36
             icon(scene, "xray", x, y-19, 23, accent)
             label(scene, x+34, y, app.domain, accent, 17, 1)
