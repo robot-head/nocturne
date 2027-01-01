@@ -1,0 +1,456 @@
+// Oxbow v1. Each durable root is one 4 KiB block. Slots 0 and 1
+// hold checkpoints. The next eight hold foreground commit records.
+// All integers are little endian. LBA zero is never a data address.
+const MAGIC: u64 = 0x3154494c50534f4e;
+const BLOCK: u64 = 4096;
+const DATA: u64 = 10;
+const HEADER: u64 = 128;
+const ROW: u64 = 128;
+const SLOTS: u64 = 31;
+const CRC: u64 = 124;
+const ROOT: u64 = 1;
+const DIR: u8 = 8;
+const WRITE: u8 = 2;
+
+// Reflected CRC-32C (Castagnoli). This detects torn writes and media
+// errors. Authenticity is the caller's separate admission policy.
+fn digest(in data: Slice[u8], metadata: bool) -> u32 {
+    let mut state = u32::MAX;
+    for i in 0..data.len() {
+        let byte = if metadata && i >= CRC && i < HEADER {
+            0u8
+        } else {
+            data.try_get(i).unwrap_or(0)
+        };
+        let mut next = state ^ widen_u32(byte);
+        for _ in 0..8 {
+            let mask = 0u32 -% (next & 1);
+            next = (next >> 1) ^ (mask & 0x82f63b78);
+        }
+        state = next;
+    }
+    ~state
+}
+
+pub fn checksum(in data: Slice[u8]) -> u64 {
+    widen_u64(digest(in data, false))
+}
+
+fn word(in data: Slice[u8], at: u64) -> u64 {
+    data.try_read_u64_le(at).unwrap_or(0)
+}
+
+fn small(in data: Slice[u8], at: u64) -> u64 {
+    widen_u64(data.try_read_u32_le(at).unwrap_or(0))
+}
+
+fn byte(in data: Slice[u8], at: u64) -> u8 {
+    data.try_get(at).unwrap_or(0)
+}
+
+fn zeroed(in data: Slice[u8], at: u64, end: u64) -> bool {
+    for i in at..end {
+        if byte(in data, i) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn entry(i: u64) -> u64 {
+    HEADER +% (i *% ROW)
+}
+
+fn at_inode(in data: Slice[u8], inode: u64) -> u64 {
+    if inode > ROOT {
+        for i in 0..SLOTS {
+            let at = entry(i);
+            if word(in data, at) == inode {
+                return at;
+            }
+        }
+    }
+    0
+}
+
+fn directory(in data: Slice[u8], inode: u64) -> bool {
+    if inode == ROOT {
+        return true;
+    }
+    let at = at_inode(in data, inode);
+    at != 0 && (byte(in data, at +% 20) & DIR) != 0
+}
+
+fn writable(in data: Slice[u8], inode: u64) -> bool {
+    if inode == ROOT {
+        return true;
+    }
+    let at = at_inode(in data, inode);
+    at != 0 && (byte(in data, at +% 20) & (DIR | WRITE)) == (DIR | WRITE)
+}
+
+fn rooted(in data: Slice[u8], parent: u64) -> bool {
+    let mut cursor = parent;
+    for _ in 0..SLOTS {
+        if cursor == ROOT {
+            return true;
+        }
+        let at = at_inode(in data, cursor);
+        if at == 0 || (byte(in data, at +% 20) & DIR) == 0 {
+            return false;
+        }
+        cursor = word(in data, at +% 8);
+    }
+    false
+}
+
+fn valid_name(in name: Slice[u8]) -> bool {
+    let n = name.len();
+    if n == 0
+        || n > 40
+        || (byte(in name, 0) == 46 && (n == 1 || (n == 2 && byte(in name, 1) == 46)))
+    {
+        return false;
+    }
+    for i in 0..n {
+        let c = byte(in name, i);
+        if c == 0 || c == 47 {
+            return false;
+        }
+    }
+    true
+}
+
+fn same_name(in data: Slice[u8], at: u64, in name: Slice[u8]) -> bool {
+    if widen_u64(byte(in data, at +% 21)) != name.len() {
+        return false;
+    }
+    for i in 0..name.len() {
+        if byte(in data, at +% 24 +% i) != byte(in name, i) {
+            return false;
+        }
+    }
+    true
+}
+
+fn find(in data: Slice[u8], parent: u64, in name: Slice[u8]) -> u64 {
+    for i in 0..SLOTS {
+        let at = entry(i);
+        if word(in data, at +% 8) == parent && same_name(in data, at, in name) {
+            return at;
+        }
+    }
+    0
+}
+
+fn pages(size: u64) -> u64 {
+    (size +% 4095) >> 12
+}
+
+fn valid_row(in data: Slice[u8], at: u64) -> bool {
+    let inode = word(in data, at);
+    let parent = word(in data, at +% 8);
+    let mode = byte(in data, at +% 20);
+    let size = small(in data, at +% 16);
+    let len = widen_u64(byte(in data, at +% 21));
+    if inode <= ROOT
+        || inode >= word(in data, 40)
+        || !rooted(in data, parent)
+        || (mode & 0xf0) != 0
+        || (mode & 7) == 0
+        || ((mode & DIR) != 0 && size != 0)
+        || size > 32768
+        || len == 0
+        || len > 40
+        || !zeroed(in data, at +% 22, at +% 24)
+        || !zeroed(in data, at +% 24 +% len, at +% 64)
+        || !zeroed(in data, at +% 64 +% (pages(size) *% 8), at +% ROW)
+    {
+        return false;
+    }
+    let name = data[(at +% 24)..(at +% 24 +% len)];
+    valid_name(in name) && at_inode(in data, inode) == at && find(in data, parent, in name) == at
+}
+
+fn valid(in data: Slice[u8]) -> bool {
+    if data.len() != BLOCK
+        || word(in data, 0) != MAGIC
+        || word(in data, 8) == 0
+        || word(in data, 40) < 2
+        || !zeroed(in data, 56, CRC)
+        || small(in data, CRC) != widen_u64(digest(in data, true))
+    {
+        return false;
+    }
+    let epoch = word(in data, 16);
+    let limit = small(in data, 36);
+    if epoch == 0
+        || word(in data, 24) != epoch -% 1
+        || (epoch == 1 && small(in data, 32) != 0)
+        || limit <= DATA
+        || limit > 4096
+    {
+        return false;
+    }
+    let mut occupied = [0u64; 64];
+    let mut count = 0u64;
+    for i in 0..SLOTS {
+        let at = entry(i);
+        if word(in data, at) == 0 {
+            if !zeroed(in data, at, at +% ROW) {
+                return false;
+            }
+        } else {
+            if !valid_row(in data, at) {
+                return false;
+            }
+            let n = pages(small(in data, at +% 16));
+            for k in 0..n {
+                let lba = small(in data, at +% 64 +% (k *% 8));
+                let chunk = lba >> 6;
+                let bit = 1u64 <<% (lba & 63);
+                if lba < DATA || lba >= limit || chunk >= 64 {
+                    return false;
+                }
+                if (occupied[chunk] & bit) != 0 {
+                    return false;
+                }
+                occupied[chunk] = occupied[chunk] | bit;
+            }
+            count = count +% 1;
+        }
+    }
+    word(in data, 48) == count
+}
+
+pub fn validate(in data: Slice[u8], volume: u64, blocks: u64) -> u64 {
+    if !valid(in data) || word(in data, 8) != volume || small(in data, 36) != blocks {
+        return 0;
+    }
+    word(in data, 16)
+}
+
+fn seal(inout data: Slice[u8]) -> bool {
+    let sum = digest(in data, true);
+    data.try_write_u32_le(CRC, sum) && valid(in data)
+}
+
+pub fn initialize(inout data: Slice[u8], volume: u64, blocks: u64) -> u64 {
+    if data.len() != BLOCK || volume == 0 || blocks <= DATA || blocks > 4096 {
+        return 0;
+    }
+    data.fill(0);
+    let ok = data.try_write_u64_le(0, MAGIC)
+        && data.try_write_u64_le(8, volume)
+        && data.try_write_u64_le(16, 1)
+        && data.try_write_u32_le(36, blocks as% u32)
+        && data.try_write_u64_le(40, 2)
+        && seal(inout data);
+    if ok { 1 } else { 0 }
+}
+
+pub fn lookup(in data: Slice[u8], parent: u64, in name: Slice[u8]) -> u64 {
+    if !valid_name(in name) || !valid(in data) || !directory(in data, parent) {
+        return 0;
+    }
+    let at = find(in data, parent, in name);
+    if at == 0 { 0 } else { word(in data, at) }
+}
+
+fn duplicate(inout target: Slice[u8], at: u64, in src: Slice[u8]) -> bool {
+    if at > target.len() || src.len() > target.len() -% at {
+        return false;
+    }
+    for i in 0..src.len() {
+        let _set = target.try_set(at +% i, byte(in src, i));
+    }
+    true
+}
+
+fn wipe(inout target: Slice[u8], at: u64, n: u64) {
+    for i in 0..n {
+        let _set = target.try_set(at +% i, 0);
+    }
+}
+
+// A new reference to an old LBA must describe the previous contents at
+// that same logical offset. The host also keeps older generations live
+// until their last checkpoint or log reference has been retired.
+fn fresh(in previous: Slice[u8], at: u64, in refs: Slice[u8]) -> bool {
+    for k in 0..(refs.len() / 8) {
+        let lba = small(in refs, k *% 8);
+        for j in 0..8 {
+            let before = at +% 64 +% (j *% 8);
+            if small(in previous, before) == lba
+                && (k != j || word(in previous, before) != word(in refs, k *% 8))
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn publish(inout data: Slice[u8], inout draft: Slice[u8]) -> bool {
+    let epoch = word(in data, 16);
+    if epoch == u64::MAX {
+        return false;
+    }
+    draft.try_write_u64_le(16, epoch +% 1)
+        && draft.try_write_u64_le(24, epoch)
+        && draft.try_write_u32_le(32, small(in data, CRC) as% u32)
+        && seal(inout draft)
+        && duplicate(inout data, 0, in draft)
+}
+
+pub fn follows(in parent: Slice[u8], in next: Slice[u8]) -> u64 {
+    if !valid(in parent)
+        || !valid(in next)
+        || word(in parent, 8) != word(in next, 8)
+        || small(in parent, 36) != small(in next, 36)
+        || word(in parent, 16) != word(in next, 24)
+        || small(in parent, CRC) != small(in next, 32)
+        || word(in next, 40) < word(in parent, 40)
+    {
+        return 0;
+    }
+    word(in next, 16)
+}
+
+fn empty_slot(in data: Slice[u8]) -> u64 {
+    for i in 0..SLOTS {
+        let at = entry(i);
+        if word(in data, at) == 0 {
+            return at;
+        }
+    }
+    0
+}
+
+fn label(inout dst: Slice[u8], at: u64, parent: u64, in name: Slice[u8]) -> bool {
+    wipe(inout dst, at +% 24, 40);
+    dst.try_write_u64_le(at +% 8, parent)
+        && dst.try_set(at +% 21, name.len() as% u8)
+        && duplicate(inout dst, at +% 24, in name)
+}
+
+fn install(
+    inout dst: Slice[u8],
+    at: u64,
+    inode: u64,
+    new_file: bool,
+    mode: u64,
+    size: u64,
+    in refs: Slice[u8],
+) -> bool {
+    if new_file {
+        let count = word(in dst, 48);
+        if inode == u64::MAX
+            || !dst.try_write_u64_le(40, inode +% 1)
+            || !dst.try_write_u64_le(48, count +% 1)
+        {
+            return false;
+        }
+    }
+    wipe(inout dst, at +% 64, 64);
+    dst.try_write_u64_le(at, inode)
+        && dst.try_write_u32_le(at +% 16, size as% u32)
+        && dst.try_set(at +% 20, mode as% u8)
+        && duplicate(inout dst, at +% 64, in refs)
+}
+
+// Return a stable inode, or zero with the caller's root unchanged.
+pub fn put(
+    inout data: Slice[u8],
+    parent: u64,
+    in name: Slice[u8],
+    mode: u64,
+    size: u64,
+    in refs: Slice[u8],
+) -> u64 {
+    if size > 32768
+        || refs.len() != pages(size) *% 8
+        || mode > 15
+        || (mode & 7) == 0
+        || !valid_name(in name)
+        || !valid(in data)
+        || !writable(in data, parent)
+    {
+        return 0;
+    }
+    let old = find(in data, parent, in name);
+    let at = if old == 0 { empty_slot(in data) } else { old };
+    if at == 0 {
+        return 0;
+    }
+    let inode = if old == 0 {
+        word(in data, 40)
+    } else {
+        let prior = byte(in data, old +% 20);
+        if (prior & (DIR | WRITE)) != WRITE
+            || mode != widen_u64(prior)
+            || !fresh(in data, at, in refs)
+        {
+            return 0;
+        }
+        word(in data, old)
+    };
+    let mut buf = [0u8; 4096];
+    if duplicate(inout buf[0..4096], 0, in data)
+        && label(inout buf[0..4096], at, parent, in name)
+        && install(inout buf[0..4096], at, inode, old == 0, mode, size, in refs)
+        && publish(inout data, inout buf[0..4096])
+    {
+        inode
+    } else {
+        0
+    }
+}
+
+pub fn rename(inout data: Slice[u8], inode: u64, parent: u64, in name: Slice[u8]) -> u64 {
+    if !valid_name(in name)
+        || !valid(in data)
+        || !writable(in data, parent)
+        || find(in data, parent, in name) != 0
+    {
+        return 0;
+    }
+    let at = at_inode(in data, inode);
+    if at == 0 || !writable(in data, word(in data, at +% 8)) {
+        return 0;
+    }
+    let mut buf = [0u8; 4096];
+    if duplicate(inout buf[0..4096], 0, in data)
+        && label(inout buf[0..4096], at, parent, in name)
+        && publish(inout data, inout buf[0..4096])
+    {
+        inode
+    } else {
+        0
+    }
+}
+
+fn erase(inout draft: Slice[u8], at: u64) -> bool {
+    let count = word(in draft, 48);
+    wipe(inout draft, at, ROW);
+    draft.try_write_u64_le(48, count -% 1)
+}
+
+pub fn remove(inout data: Slice[u8], inode: u64) -> u64 {
+    if !valid(in data) {
+        return 0;
+    }
+    let at = at_inode(in data, inode);
+    if at == 0 || !writable(in data, word(in data, at +% 8)) {
+        return 0;
+    }
+    let mut buf = [0u8; 4096];
+    if duplicate(inout buf[0..4096], 0, in data)
+        && erase(inout buf[0..4096], at)
+        && publish(inout data, inout buf[0..4096])
+    {
+        inode
+    } else {
+        0
+    }
+}
