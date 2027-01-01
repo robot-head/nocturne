@@ -36,3 +36,4 @@ sh scripts/test-glass.sh
 sh scripts/test-documents.sh
 sh scripts/test-certified.sh
 sh scripts/test-folio.sh
+sh scripts/test-lumen.sh

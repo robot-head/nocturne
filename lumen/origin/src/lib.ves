@@ -1,0 +1,130 @@
+// Host names are exact broker-interned canonical strings. Slots are
+// never reused. Ports are explicit, even when a URL omitted its port.
+pub copy struct Origin {
+    pub scheme: u64,
+    pub host: u64,
+    pub port: u64,
+    pub epoch: u64,
+}
+
+pub const GET: u64 = 1;
+pub const POST: u64 = 2;
+pub const SOCKET: u64 = 3;
+pub const NAVIGATE: u64 = 4;
+pub const FRAME: u64 = 5;
+
+pub const TAINTED: u64 = 1;
+pub const DYNAMIC: u64 = 2;
+pub const CREDENTIAL: u64 = 4;
+pub const NON_SIMPLE: u64 = 8;
+
+pub const ALLOW: u64 = 1;
+pub const CORS: u64 = 2;
+pub const PREFLIGHT: u64 = 4;
+pub const INTENT: u64 = 8;
+pub const OPAQUE: u64 = 16;
+
+pub copy struct Request {
+    pub source: Origin,
+    pub target: Origin,
+    pub operation: u64,
+    pub flags: u64,
+    pub id: u64,
+}
+
+pub linear struct OriginNetGrant {
+    bound: Origin,
+    destination: Origin,
+    request: u64,
+}
+
+pub linear struct ContextualActionGrant {
+    source: Origin,
+    destination: Origin,
+    request: u64,
+}
+
+pub fn valid(o: Origin) -> bool {
+    (o.scheme == 1 || o.scheme == 2) && o.host != 0 && o.port > 0 && o.port <= 65535 && o.epoch != 0
+}
+
+pub fn same(a: Origin, b: Origin) -> bool {
+    a.host == b.host && a.port == b.port && a.epoch == b.epoch && a.scheme == b.scheme
+}
+
+// Only the broker links this package. Both mints take authenticated
+// records from the broker, wholly separate from the renderer request.
+pub fn issue(bound: Origin, destination: Origin, request: u64) -> OriginNetGrant {
+    OriginNetGrant { bound, destination, request }
+}
+
+pub fn approve(source: Origin, destination: Origin, request: u64) -> ContextualActionGrant {
+    ContextualActionGrant { source, destination, request }
+}
+
+fn redeem(q: Request, sink witness: ContextualActionGrant) -> bool {
+    let ContextualActionGrant { source, destination, request } = witness;
+    request != 0 && request == q.id && same(source, q.source) && same(destination, q.target)
+}
+
+pub fn authorize(
+    q: Request,
+    sink grant: OriginNetGrant,
+    sink action: ContextualActionGrant,
+) -> u64 {
+    let OriginNetGrant { bound, destination, request } = grant;
+    let authorized = redeem(q, sink action);
+    if !valid(q.source)
+        || !valid(q.target)
+        || q.id == 0
+        || request != q.id
+        || !same(bound, q.source)
+        || !same(destination, q.target)
+        || q.source.epoch != q.target.epoch
+        || q.operation < GET
+        || q.operation > FRAME
+        || q.flags > 15
+    {
+        return 0;
+    }
+    let sensitive = (q.flags & CREDENTIAL) != 0;
+    if q.target.scheme == 1 && (q.source.scheme == 2 || sensitive) {
+        return 0;
+    }
+    let cross = !same(q.source, q.target);
+    let active = q.operation == POST || q.operation == SOCKET || (q.flags & DYNAMIC) != 0;
+    let risky = sensitive || (cross && ((q.flags & TAINTED) != 0 || active));
+    if risky && !authorized {
+        return 0;
+    }
+    let mut result = ALLOW;
+    if risky {
+        result = result | INTENT;
+    }
+    if cross {
+        if q.operation == NAVIGATE || q.operation == FRAME {
+            result = result | OPAQUE;
+        } else if q.operation != SOCKET {
+            result = result | CORS;
+            if sensitive || (q.flags & NON_SIMPLE) != 0 {
+                result = result | PREFLIGHT;
+            }
+        }
+    }
+    result
+}
+
+// Access-Control-Allow-Origin is exactly one matching origin (1) or a
+// wildcard (2). A credentialed response must explicitly opt in.
+pub fn expose(plan: u64, credential: bool, origin: u64, allowed: bool) -> bool {
+    if (plan & ALLOW) == 0 || (plan & OPAQUE) != 0 || plan > 31 {
+        return false;
+    }
+    if (plan & CORS) == 0 {
+        return true;
+    }
+    if credential {
+        return allowed && origin == 1;
+    }
+    origin == 1 || origin == 2
+}

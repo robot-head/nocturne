@@ -1,0 +1,10 @@
+use @nocturne/lumen-origin::Origin;
+
+pinned + uncontended struct Renderer {
+    source: Origin,
+}
+
+fn capture(source: Origin) -> Capsule[Renderer] {
+    let foreign = Renderer { source };
+    Capsule::seal(sink foreign)
+}

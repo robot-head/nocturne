@@ -1,0 +1,7 @@
+use @nocturne/lumen-origin::{Request, approve, authorize, issue};
+
+fn duplicate(q: Request) -> u64 {
+    let grant = issue(q.source, q.target, q.id);
+    let first = authorize(q, sink grant, approve(q.source, q.target, q.id));
+    first +% authorize(q, sink grant, approve(q.source, q.target, q.id))
+}

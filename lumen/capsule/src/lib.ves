@@ -1,0 +1,35 @@
+use @nocturne/lumen-origin::{Origin, same, valid};
+
+// A navigation receives its own arena and a fresh surface incarnation.
+// There are no directory, socket, DOM pointer or parent surface handles.
+pub pinned + uncontended struct OriginState {
+    bound: Origin,
+    surface: u64,
+    arena: u64,
+}
+
+pub fn start(bound: Origin, surface: u64, arena: u64) -> Capsule[OriginState] {
+    transfer(bound.scheme, bound.host, bound.port, bound.epoch, surface, arena)
+}
+
+fn transfer(
+    sink scheme: u64,
+    sink host: u64,
+    sink port: u64,
+    sink epoch: u64,
+    sink surface: u64,
+    sink arena: u64,
+) -> Capsule[OriginState] {
+    let bound = Origin { scheme, host, port, epoch };
+    let state = OriginState { bound, surface, arena };
+    Capsule::seal(sink state)
+}
+
+pub fn restore(sink saved: Capsule[OriginState], expected: Origin, surface: u64) -> u64 {
+    let state = Capsule::open(sink saved);
+    if valid(expected) && same(state.bound, expected) && surface != 0 && surface == state.surface {
+        state.arena
+    } else {
+        0
+    }
+}

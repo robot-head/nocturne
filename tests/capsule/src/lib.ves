@@ -1,0 +1,12 @@
+use @nocturne/lumen-capsule::{restore, start};
+use @nocturne/lumen-origin::Origin;
+
+pub fn main() -> u64 {
+    let site = Origin { scheme: 2, host: 5, port: 443, epoch: 1 };
+    let mut peer = site;
+    peer.epoch = 2;
+    if restore(start(site, 4, 42), peer, 4) != 0 || restore(start(site, 4, 42), site, 5) != 0 {
+        return 1;
+    }
+    restore(start(site, 4, 42), site, 4)
+}

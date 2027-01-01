@@ -1,0 +1,69 @@
+use @nocturne/lumen-origin::{
+    ALLOW,
+    CORS,
+    CREDENTIAL,
+    FRAME,
+    GET,
+    INTENT,
+    OPAQUE,
+    Origin,
+    POST,
+    PREFLIGHT,
+    Request,
+    SOCKET,
+    TAINTED,
+    approve,
+    authorize,
+    expose,
+    issue,
+};
+
+fn execute(q: Request, bound: Origin, call: u64, action_id: u64) -> u64 {
+    let grant = issue(bound, q.target, call);
+    let intent = approve(q.source, q.target, action_id);
+    authorize(q, sink grant, sink intent)
+}
+
+pub fn main() -> u64 {
+    let source = Origin { scheme: 2, host: 41, port: 443, epoch: 3 };
+    let mut q = Request { source, target: source, operation: GET, flags: TAINTED, id: 7 };
+    if execute(q, source, 7, 0) != ALLOW || execute(q, source, 6, 7) != 0 {
+        return 1;
+    }
+    q.target.port = 8443;
+    if execute(q, source, 7, 0) != 0 || execute(q, q.target, 7, 7) != 0 {
+        return 2;
+    }
+    if execute(q, source, 7, 7) != (ALLOW | CORS | INTENT) {
+        return 3;
+    }
+    q.operation = POST;
+    q.flags = CREDENTIAL;
+    let post = execute(q, source, 7, 7);
+    if post != (ALLOW | CORS | INTENT | PREFLIGHT)
+        || expose(post, true, 2, true)
+        || !expose(post, true, 1, true)
+    {
+        return 4;
+    }
+    q.flags = 0;
+    q.operation = SOCKET;
+    if execute(q, source, 7, 0) != 0 || execute(q, source, 7, 7) != (ALLOW | INTENT) {
+        return 5;
+    }
+    q.operation = FRAME;
+    let frame = execute(q, source, 7, 0);
+    if frame != (ALLOW | OPAQUE) || expose(frame, false, 1, true) {
+        return 6;
+    }
+    q.target.scheme = 1;
+    if execute(q, source, 7, 7) != 0 {
+        return 7;
+    }
+    q.target.scheme = 2;
+    q.target.epoch = 4;
+    if execute(q, source, 7, 7) != 0 {
+        return 8;
+    }
+    42
+}

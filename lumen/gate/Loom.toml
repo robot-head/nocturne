@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/lumen-gate"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/lumen-origin" = { version = "^0.1", path = "../origin" }
+"@nocturne/lumen-capsule" = { version = "^0.1", path = "../capsule" }

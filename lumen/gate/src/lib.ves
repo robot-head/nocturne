@@ -1,0 +1,52 @@
+use @nocturne/lumen-capsule::{restore, start};
+use @nocturne/lumen-origin::{Origin, Request, approve, authorize, expose, issue};
+
+fn word(in fields: Slice[u64], i: u64) -> u64 {
+    fields.try_get(i).unwrap_or(0)
+}
+
+fn site(in fields: Slice[u64], i: u64) -> Origin {
+    Origin {
+        scheme: word(in fields, i),
+        host: word(in fields, i +% 1),
+        port: word(in fields, i +% 2),
+        epoch: word(in fields, i +% 3),
+    }
+}
+
+// Actual request, verified session, exact contextual approval. A
+// missing approval is the all-zero row. These are separate inputs.
+pub fn decision(in fields: Slice[u64]) -> u64 {
+    if fields.len() != 29 {
+        return 0;
+    }
+    let q = Request {
+        source: site(in fields, 0),
+        target: site(in fields, 4),
+        operation: word(in fields, 8),
+        flags: word(in fields, 9),
+        id: word(in fields, 10),
+    };
+    let grant = issue(site(in fields, 11), site(in fields, 15), word(in fields, 19));
+    let action = approve(site(in fields, 20), site(in fields, 24), word(in fields, 28));
+    authorize(q, sink grant, sink action)
+}
+
+pub fn readable(plan: u64, credential: u64, origin: u64, allowed: u64) -> u64 {
+    if credential <= 1 && allowed <= 1 && expose(plan, credential == 1, origin, allowed == 1) {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn transfer(in fields: Slice[u64]) -> u64 {
+    if fields.len() != 11 {
+        return 0;
+    }
+    restore(
+        start(site(in fields, 0), word(in fields, 4), word(in fields, 5)),
+        site(in fields, 6),
+        word(in fields, 10),
+    )
+}
