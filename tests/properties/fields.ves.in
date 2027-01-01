@@ -1,0 +1,22 @@
+@derive(Arbitrary)
+struct CqeFields {
+    completion: u32,
+    head: u16,
+    queue: u16,
+    command: u16,
+    status: u16,
+}
+
+test {
+    @test(cases = 64, seed = 73)
+    fn write_completion(in h: CqeFields) -> bool {
+        let mut bytes: [u8; 16] = [0; 16];
+        packet(inout bytes[0..16], h.completion, h.head, h.queue, h.command, h.status);
+        bytes[0..16].try_read_u32_le(0) == Option::Some(h.completion)
+            && bytes[0..16].try_read_u32_le(4) == Option::Some(0)
+            && bytes[0..16].try_read_u16_le(8) == Option::Some(h.head)
+            && bytes[0..16].try_read_u16_le(10) == Option::Some(h.queue)
+            && bytes[0..16].try_read_u16_le(12) == Option::Some(h.command)
+            && bytes[0..16].try_read_u16_le(14) == Option::Some(h.status)
+    }
+}

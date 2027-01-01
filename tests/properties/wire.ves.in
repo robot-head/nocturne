@@ -1,0 +1,35 @@
+fn decoded(in bytes: Slice[u8], value: u32, head: u16, sq: u16, cid: u16, flags: u16) -> bool {
+    match bytes.view_wire_checked[NvmeCqeWire]() {
+        Result::Ok(v) =>
+            v.result == value
+                && v.sq_head == head
+                && v.sq_id == sq
+                && v.cid == cid
+                && v.status_phase == flags,
+        Result::Err(_) => false,
+    }
+}
+
+fn exercise_wire(value: u32, head: u16, sq: u16, cid: u16, flags: u16) -> bool {
+    let mut data: [u8; 16] = [0; 16];
+    packet(inout data[0..16], value, head, sq, cid, flags);
+    if !decoded(in data[0..16], value, head, sq, cid, flags)
+        || decoded(in data[0..15], value, head, sq, cid, flags)
+    {
+        return false;
+    }
+    data[4] = 1;
+    !decoded(in data[0..16], value, head, sq, cid, flags)
+}
+
+test {
+    @test(zero_alloc)
+    fn test_boundary() -> bool {
+        exercise_wire(0x76543210, 0x1234, 0xabcd, 0, 0xffff)
+    }
+
+    @test(cases = 64, seed = 73)
+    fn wire_roundtrip(value: u32, head: u16, sq: u16, cid: u16, flags: u16) -> bool {
+        exercise_wire(value, head, sq, cid, flags)
+    }
+}

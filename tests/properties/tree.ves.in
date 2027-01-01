@@ -1,0 +1,53 @@
+fn exercise_tree(region: u64, available: u64, select: u64, rights: u8) -> bool {
+    let pages = available | 1;
+    let mask = (pages & select) | 1;
+    let allowed = (rights & 7) | 1;
+    let mut tree = cdt_root(region | 1, 1, pages, allowed);
+    let parent = root_key(in tree);
+    let request = RetypeRequest { owner: 2, pages: mask, rights: allowed, kind: UNTYPED };
+    let Option::Some(branch) = derive_cap(inout tree, 1, parent, request) else {
+        return false;
+    };
+    let single = RetypeRequest { owner: 3, pages: 1, rights: 1, kind: PAGE };
+    let Option::Some(leaf) = derive_cap(inout tree, 2, branch, single) else {
+        return false;
+    };
+    if derive_cap(inout tree, 1, parent, single).is_some()
+        || revoke_cap(inout tree, 1, parent, branch, pages ^ 1)
+        || live_nodes(in tree) != 3
+        || lookup_cap(in tree, 3, leaf).is_none()
+        || lookup_cap(in tree, 2, leaf).is_some()
+        || !revoke_cap(inout tree, 1, parent, branch, pages)
+        || live_nodes(in tree) != 1
+        || lookup_cap(in tree, 3, leaf).is_some()
+    {
+        return false;
+    }
+    let Option::Some(again) = derive_cap(inout tree, 1, parent, request) else {
+        return false;
+    };
+    again.slot == branch.slot
+        && again.epoch > branch.epoch
+        && lookup_cap(in tree, 2, branch).is_none()
+        && lookup_cap(in tree, 2, again).is_some()
+}
+
+@derive(Arbitrary)
+struct Donation {
+    region: u64,
+    available: u64,
+    select: u64,
+    rights: u8,
+}
+
+test {
+    @test(zero_alloc)
+    fn test_boundary() -> bool {
+        exercise_tree(0, u64::MAX, u64::MAX, 7)
+    }
+
+    @test(cases = 64, seed = 42)
+    fn donation(in d: Donation) -> bool {
+        exercise_tree(d.region, d.available, d.select, d.rights)
+    }
+}

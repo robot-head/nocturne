@@ -1,0 +1,13 @@
+fn little(inout bytes: Slice[u8], at: u64, word: u16) {
+    let _low = bytes.try_set(at, wrapping_u8(word));
+    let _high = bytes.try_set(at +% 1, wrapping_u8(word >>% 8));
+}
+
+fn packet(inout bytes: Slice[u8], value: u32, head: u16, sq: u16, cid: u16, flags: u16) {
+    little(inout bytes, 0, wrapping_u16(value));
+    little(inout bytes, 2, wrapping_u16(value >>% 16));
+    little(inout bytes, 8, head);
+    little(inout bytes, 10, sq);
+    little(inout bytes, 12, cid);
+    little(inout bytes, 14, flags);
+}

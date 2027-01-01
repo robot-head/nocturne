@@ -8,6 +8,7 @@ export VESPER=${VESPER:-vesper}
 python3 scripts/test_library_cache.py
 sh scripts/test-forge.sh
 sh scripts/test-nucleus.sh
+python3 scripts/properties.py
 sh scripts/test-engines.sh
 sh scripts/test-grafts.sh
 sh scripts/test-tuner.sh
