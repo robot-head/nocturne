@@ -63,11 +63,46 @@ def parse():
             cmd.add_argument("--address", type=lambda s: int(s, 0), default=0)
             cmd.add_argument("--handle", type=int, default=0)
             cmd.add_argument("--length", type=int, default=64)
+    edit = actions.add_parser("extension", allow_abbrev=False,
+                              help="propose a signed Wasm edit against a read-only Oxbow selection")
+    edit.add_argument("source", help="file relative to the granted Oxbow directory")
+    edit.add_argument("--image", required=True)
+    edit.add_argument("--cwd", required=True)
+    edit.add_argument("--store", required=True)
+    edit.add_argument("--root", required=True, help="exact signed BLAKE3 package root")
+    edit.add_argument("--start", required=True, type=int, metavar="BYTE")
+    edit.add_argument("--end", required=True, type=int, metavar="BYTE")
     return cli.parse_args()
+
+
+def extension(args):
+    from astral_manifest import root_bytes
+    from astral_store import Store
+    from atelier_extension import Region, propose
+    from oxbow import Volume
+    from sumtree import SumTree
+    from wallet import Wallet, relative
+
+    path = relative(args.source).decode()
+    with Volume(args.image, background=False) as fs:
+        source = Wallet.attach(fs, args.cwd).read(path)
+    region = Region(SumTree.from_chunks((source,)), args.start, args.end)
+    with Store(args.store) as store:
+        change, = propose(store, root_bytes(args.root), (region,))
+    print(f"extension {change.package} binding {change.binding}", file=sys.stderr)
+    if change.replacement is None or change.replacement.encode() == source[args.start:args.end]:
+        print("No proposed change", file=sys.stderr)
+        return 3
+    one = dict(start=args.start, end=args.end, text=change.replacement)
+    file = dict(path=path, before=blake3(source).hexdigest(), edits=[one])
+    print(message(dict(format=1, files=[file])))
+    return 0
 
 
 def main():
     args = parse()
+    if args.op == "extension":
+        return extension(args)
     source = read(args.source, MAX_SOURCE)
     text = source.decode("utf-8")
     revision = blake3(source).hexdigest()

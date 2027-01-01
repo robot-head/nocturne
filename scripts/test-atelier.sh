@@ -43,3 +43,4 @@ check_package atelier/checker
 python3 -m unittest discover -s scripts -p 'test_atelier_c*.py'
 python3 scripts/test_atelier_lense.py
 python3 scripts/test_glass_atelier.py
+python3 scripts/test_atelier_extension.py

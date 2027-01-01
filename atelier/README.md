@@ -203,3 +203,33 @@ selected function's modal bindings.
 Pass `--chronicle task.ncr "$root"` with the matching source file for
 the Time pane. A document edit detaches the recording. The slider uses
 the same reversible cursor as the CLI.
+
+### Signed extensions
+
+An extension sees a copy of one explicit UTF-8 selection of at most
+64 bytes. It receives no path, other text, network, storage or clipboard.
+The export edit_v1 takes nine i64 values. The first is the byte count.
+The others contain little-endian words with zero padding. The high byte
+of its i64 result is the replacement length (0–7). The remaining bytes
+are UTF-8 in little-endian order followed by zeros. All ones declines.
+The signed launch slots must all be zero. Atelier binds the selection
+during translation and repeats the proof gate on that specialization.
+The host and the bounded integer translator remain in the trust boundary.
+
+With a provisioned Astral store and publisher, sign and stage the example.
+
+~~~sh
+python3 -c 'import sys,wasmtime; sys.stdout.buffer.write(wasmtime.wat2wasm(sys.stdin.read()))' \
+  < examples/atelier/rename.wat |
+  bin/astral wasm --vault demo/keys --key builder --name @local/rename \
+    --export edit_v1 --arg 0 --arg 0 --arg 0 --arg 0 --arg 0 \
+    --arg 0 --arg 0 --arg 0 --arg 0 > demo/rename.vpkg
+bin/prism --store demo/store astral import < demo/rename.vpkg
+bin/atelier extension main.ves --image project.ox --cwd work \
+  --store demo/store --root "$root" --start 5 --end 8 > change.json
+~~~
+
+Use the imported root and the byte range of the token "old". The last
+command emits a review plan and writes no workspace file. An unchanged
+selection produces no plan and exits with status 3. The binding goes to
+standard error. No system profile is switched.
