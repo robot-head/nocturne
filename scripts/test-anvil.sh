@@ -16,7 +16,8 @@ import sys
 from xml.etree import ElementTree
 
 report = ElementTree.parse(sys.argv[1]).getroot()
-expected = sorted("tests/"+f.name for f in Path("nucleus/tests").glob("*.ves"))
+expected = sorted("tests/"+f.name for f in Path("nucleus/tests").iterdir()
+                  if f.suffix == ".ves" or (f/"Loom.toml").is_file())
 if (not expected or report.tag != "testsuite" or int(report.get("tests")) != len(expected)
         or any(report.get(k) != "0" for k in ("skipped", "failures", "errors"))
         or sorted(c.get("name") for c in report.iter("testcase")) != expected):

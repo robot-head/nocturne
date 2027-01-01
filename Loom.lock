@@ -1155,7 +1155,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.09405f1227281108734c13a2363e9f3fe544069b66248d29fade9fdd5822f48a",
+          "version": "0.1.0+blake3.fc24621daeadbf925d33672fcf1745f2e5cc77ba449d3650a4b957c535dae630",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1640,6 +1640,12 @@
             "features": []
           },
           "@nocturne/mmu-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/nucleus-public-api": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -4088,6 +4094,32 @@
         },
         "features": {},
         "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/nucleus-public-api",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../.."
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null

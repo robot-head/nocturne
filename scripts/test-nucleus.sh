@@ -10,6 +10,7 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 
 check_package nucleus
+check_package nucleus/tests/public-api
 check_package tests/extent
 test "$("$vesper" run tests/extent)" = 42
 replay_package tests/donation
