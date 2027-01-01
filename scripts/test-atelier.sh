@@ -23,3 +23,7 @@ check_package atelier/ranker
 check_package tests/ranker
 python3 scripts/native_replay.py tests/ranker
 python3 scripts/test_atelier_rank.py
+check_package atelier/frontend
+check_package tests/editor-frontend
+native_package tests/editor-frontend
+python3 scripts/test_atelier_front.py

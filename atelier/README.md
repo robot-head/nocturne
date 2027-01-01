@@ -29,3 +29,13 @@ The executable bootstrap builder declines programs with `DetFloat` effects.
 The [native replay](../scripts/native_replay.py) uses Vesper's library
 emitter with post-emission verification and checks the full 64-bit return
 value of the test entry point.
+
+## Vesper frontend
+
+[Frontend](frontend/) links the pinned Vesper recovery parser and semantic
+highlighter into the editor. The [table reader](../scripts/atelier_front.py)
+checks declaration ranges, node parents, receiver paths, diagnostics,
+UTF-8 boundaries and the full token partition. Each call has a 1 MiB
+source limit and a 4 MiB result limit. Refusals become marked document
+roots. All coordinates are UTF-8 bytes. Folio translates them to Unicode
+scalar or UTF-16 positions using its rope summaries.

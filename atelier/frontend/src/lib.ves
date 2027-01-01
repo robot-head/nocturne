@@ -1,0 +1,47 @@
+// Local query boundary. No path, server connection or document URI enters
+// the editor. Work on a bounded source interval with byte coordinates.
+use @vesper/front::parse_editor_tables;
+use @vesper/highlight::{Refused, tier0};
+
+fn publish(in rows: Slice[u64], inout dst: Slice[u64]) -> u64 {
+    if rows.is_empty() || rows.len() > dst.len() || rows.len() > 524288 {
+        return 0;
+    }
+    for i in 0..rows.len() {
+        let _ok = dst.try_set(i, rows.try_get(i).unwrap_or(0));
+    }
+    rows.len()
+}
+
+pub fn analyze(in bytes: Slice[u8], inout dst: Slice[u64]) -> u64 {
+    if bytes.len() > 1048576 {
+        return 0;
+    }
+    let Option::Some(text) = String::from_utf8(in bytes) else {
+        return 0;
+    };
+    let rows = parse_editor_tables(in text.as_str(), 0, 0);
+    publish(in rows.as_slice(), inout dst)
+}
+
+fn highlight(in src: Str) -> Option[ChunkSeq[u64]] {
+    handle Fail[Refused] in {
+        Option::Some(tier0(in src))
+    } with {
+        return value => value,
+        raise(_err, _k) => Option::None,
+    }
+}
+
+pub fn decorate(in bytes: Slice[u8], inout dst: Slice[u64]) -> u64 {
+    if bytes.len() > 1048576 {
+        return 0;
+    }
+    let Option::Some(text) = String::from_utf8(in bytes) else {
+        return 0;
+    };
+    let Option::Some(rows) = highlight(in text.as_str()) else {
+        return 0;
+    };
+    publish(in rows.as_slice(), inout dst)
+}

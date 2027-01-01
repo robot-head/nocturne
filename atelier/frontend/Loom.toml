@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/atelier-frontend"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = ["Alloc", "Fail"]
+
+[dependencies]
+"@vesper/front" = { version = "^0.1", path = "../../build/vesper/packages/vesper-front" }
+"@vesper/highlight" = { version = "^0.1", path = "../../build/vesper/packages/vesper-highlight" }

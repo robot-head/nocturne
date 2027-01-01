@@ -1,0 +1,28 @@
+use @nocturne/atelier-frontend::{analyze, decorate};
+
+pub fn main() -> u64 {
+    let code = "pub fn f(n: u64) -> u64 { n }";
+    let edit = "pub fn f(n: u64) -> u64 { n + }";
+    let mut rows = [0u64; 1024];
+    let len = analyze(in code.as_bytes(), inout rows[0..1024]);
+    if len < 6 || rows[0] != 0 || rows[1] != 1 || rows[3] < 10 || rows[5] != 0 {
+        return 1;
+    }
+    if analyze(in edit.as_bytes(), inout rows[0..1024]) < 6 || rows[0] != 0 || rows[5] == 0 {
+        return 2;
+    }
+    let count = decorate(in code.as_bytes(), inout rows[0..1024]);
+    if count == 0
+        || count > 1024
+        || (rows[(count -% 1) & 1023] & 4294967295) != code.as_bytes().len()
+    {
+        return 3;
+    }
+    let bad = [255u8; 1];
+    if analyze(in bad[0..1], inout rows[0..1024]) != 0
+        || analyze(in code.as_bytes(), inout rows[0..1]) != 0
+    {
+        return 4;
+    }
+    42
+}
