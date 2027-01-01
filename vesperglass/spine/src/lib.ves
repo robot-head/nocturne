@@ -1,0 +1,50 @@
+// O(visible rows) demand. Constructing a range does not walk the prefix,
+// and a suspended tail owns neither a renderer nor a borrowed document.
+affine enum VirtualList {
+    End,
+    Row(u64, Box[VirtualList]),
+    lazy Range(index: u64, limit: u64) => if index < limit {
+        VirtualList::Row(index, Box::new(VirtualList::Range(index +% 1, limit)))
+    } else {
+        VirtualList::End
+    },
+    lazy Join(left: !Box[VirtualList], right: Box[VirtualList]) => match left {
+        Box(VirtualList::End) => {
+            let Box(rest) = right;
+            rest
+        },
+        Box(VirtualList::Row(index, tail)) =>
+            VirtualList::Row(index, Box::new(VirtualList::Join(sink tail, sink right))),
+    },
+}
+
+fn pull(sink stream: VirtualList) -> (u64, VirtualList) {
+    match stream {
+        VirtualList::End => (u64::MAX, VirtualList::End),
+        VirtualList::Row(index, Box(tail)) => (index, tail),
+    }
+}
+
+// Join two adjacent spans around a folded half-open interval. An empty
+// fold is ordinary scrolling. The output counts from one so a rejected
+// transaction is distinguishable from an empty viewport.
+pub fn window(total: u64, top: u64, first: u64, last: u64, inout visible: Slice[u64]) -> u64 {
+    if top > total || first > last || last > total || visible.len() > 4096 {
+        return 0;
+    }
+    let after = if top < last { last } else { top };
+    let left = Box::new(VirtualList::Range(top, first));
+    let right = Box::new(VirtualList::Range(after, total));
+    let mut rows = VirtualList::Join(sink left, sink right);
+    let mut count = 0u64;
+    while count < visible.len() {
+        let (row, more) = pull(sink rows);
+        rows = more;
+        if row == u64::MAX {
+            return count +% 1;
+        }
+        let _ = visible.try_set(count, row);
+        count = count +% 1;
+    }
+    count +% 1
+}

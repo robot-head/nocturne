@@ -34,3 +34,6 @@ replay_package tests/layout
 python3 scripts/test_glass_layout.py
 check_package vesperglass/input
 python3 scripts/test_glass_input.py
+check_package vesperglass/spine
+replay_package tests/spine
+python3 scripts/test_glass_spine.py

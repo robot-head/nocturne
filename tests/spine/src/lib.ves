@@ -1,0 +1,27 @@
+use @nocturne/spine::window;
+
+pub fn main() -> u64 {
+    let mut rows = [0u64; 16];
+    if window(100, 5, 8, 80, inout rows[0..16]) != 17
+        || rows[0] != 5
+        || rows[2] != 7
+        || rows[3] != 80
+        || rows[15] != 92
+    {
+        return 1;
+    }
+    if window(100, 50, 20, 98, inout rows[0..16]) != 3 || rows[0] != 98 || rows[1] != 99 {
+        return 2;
+    }
+    if window(u64::MAX, u64::MAX -% 1, 0, 0, inout rows[0..16]) != 2 || rows[0] != u64::MAX -% 1 {
+        return 3;
+    }
+    if window(0, 0, 0, 0, inout rows[0..16]) != 1
+        || window(300, 301, 3, 3, inout rows[0..16]) != 0
+        || window(10, 0, 4, 3, inout rows[0..16]) != 0
+        || window(10, 0, 3, 11, inout rows[0..16]) != 0
+    {
+        return 4;
+    }
+    42
+}
