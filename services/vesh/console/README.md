@@ -101,3 +101,38 @@ during I/O, then restores the note and zeroes all unused bytes. An
 unmapped loan prevents access to storage. Names are case sensitive.
 Absolute and relative paths start at the root. Empty components,
 `.` and `..` are rejected.
+
+## Editing an Oxbow volume on RV64
+
+`bin/nocturne run riscv64 --volume IMAGE --write-volume` grants the
+initial task read and write access to the entire image. The wallet shows
+`oxbow:rw`. The launcher still holds the exclusive file lock. An image
+must already have at least one recoverable Oxbow checkpoint.
+
+```text
+oxbow mkdir notes
+frame put "evening star"
+oxbow save notes/message
+prism cp-ref notes/message backup
+oxbow put notes/message "after midnight"
+prism xmv backup original
+oxbow get original
+prism unlink notes/message
+oxbow remove notes
+oxbow checkpoint
+```
+
+`save` writes the note. `put` writes a word or quoted text without
+changing the note. Both support an empty file. These writes fit one
+page and obey the 160-byte serial input limit. `prism cp-ref`, `xmv`
+and `unlink` also accept the spellings `oxbow reflink`, `rename` and
+`remove`. A move or clone requires a vacant target. Directory traversal
+checks search permission. The Vesper volume library checks parent and
+file permissions, directory ancestry and the proposed root.
+
+After a successful change, the console prints the committed generation.
+The [publication planner](../../oxbow/#publishing-a-recovered-root)
+orders writes and waits for each VirtIO flush. `oxbow checkpoint` saves
+the current root in both slots and releases pages retained only by older
+versions. A failed write can be durable. The task refuses further disk
+operations until the next boot and keeps the note available.

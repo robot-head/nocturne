@@ -45,7 +45,7 @@ def command(arch, image, harts):
             "-no-reboot", "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", *args]
 
 
-def boot(arch, image, harts, commands=None, *, volume=None):
+def boot(arch, image, harts, commands=None, *, volume=None, writable=False):
     # Use a pipe for a scripted run. An interactive run hands the TTY to
     # QEMU directly, with signal processing disabled on the serial input.
     if commands is None and not sys.stdin.isatty():
@@ -56,12 +56,13 @@ def boot(arch, image, harts, commands=None, *, volume=None):
             commands += b"\n"
     if volume is not None:
         require(arch == "riscv64", "the volume controller requires RV64")
-    disk = attach(volume) if volume is not None else nullcontext(([], ()))
+    require(not writable or volume is not None, "a writable grant requires a volume")
+    disk = attach(volume, writable=writable) if volume is not None else nullcontext(([], ()))
     with disk as (devices, fds):
         args = [*command(arch, image, harts), *devices]
         if commands is not None:
             result = subprocess.run(args, input=commands+b"exit\n", pass_fds=fds,
-                                    stdout=subprocess.PIPE, timeout=90)
+                                    stdout=subprocess.PIPE, timeout=600 if volume is not None else 90)
         else:
             result = subprocess.run(args, pass_fds=fds)
     require(result.returncode == (33 if arch == "x86_64" else 0),
@@ -217,13 +218,17 @@ def export(work, folder, arch, image, harts, transcript):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("mode", choices=("build", "run", "test"))
     parser.add_argument("arch", choices=TARGETS, nargs="?")
     parser.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run on RV64")
+    parser.add_argument("--write-volume", action="store_true",
+                        help="grant the RV64 shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.write_volume and args.volume is None:
+        parser.error("--write-volume requires --volume")
     if args.volume is not None and (args.mode != "run" or args.arch not in (None, "riscv64")):
         parser.error("--volume requires run on riscv64")
     if args.harts > 1 and args.arch != "riscv64":
@@ -236,10 +241,13 @@ def main():
         loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]})
         for arch in targets:
             work = base/arch
-            disk = "volume-ro" if args.volume is not None else False
+            disk = ("volume-rw" if args.write_volume else "volume-ro") if args.volume is not None else False
             image = build(work, arch, args.harts, loader, disk=disk)
             if args.mode == "run":
-                result = boot(arch, image, args.harts, volume=args.volume)
+                try:
+                    result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume)
+                except (OSError, ValueError) as exc:
+                    parser.error(str(exc))
                 if result:
                     sys.stdout.buffer.write(result)
                 continue
@@ -249,6 +257,8 @@ def main():
                 if arch == "riscv64":
                     volume_boot.test(work, loader, command, RETIRED)
                     volume_boot.read_session(work, loader, args.harts, boot)
+                    volume_boot.write_session(work, loader, args.harts, boot)
+                    volume_boot.failure_session(work, loader, args.harts, command, RETIRED)
             transcript = session_test(arch, image, args.harts)
             if args.mode == "build" or args.output:
                 export(work, (args.output or ROOT/"build/console")/arch, arch,

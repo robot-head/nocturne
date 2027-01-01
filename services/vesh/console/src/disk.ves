@@ -1,7 +1,25 @@
 // The grant names an entire bounded volume. All I/O uses the one mapped
 // loan. Nothing survives the command in that page except the user's note.
-use @nocturne/oxbow-recovery::{DONE, MAX_REQUESTS, Mount, begin, feed, finish, payload, request};
-use @nocturne/volume::lookup;
+use @nocturne/oxbow-recovery::{
+    DATA,
+    DONE,
+    MAX_REQUESTS,
+    Mount,
+    Publication,
+    RECORD,
+    RETIRE,
+    SNAPSHOT,
+    STEPS,
+    action,
+    begin,
+    checkpoint_plan,
+    commit_plan,
+    feed,
+    finish,
+    payload,
+    request,
+};
+use @nocturne/volume::{checksum, lookup, put as install, reflink, remove, rename};
 use self::serial::{number, put, say};
 use self::sys::initial::{frame_byte, invoke, set_frame_byte};
 
@@ -9,6 +27,13 @@ pub const INFO: u64 = 1;
 pub const LIST: u64 = 2;
 pub const GET: u64 = 3;
 pub const LOAD: u64 = 4;
+pub const SAVE: u64 = 5;
+pub const PUT: u64 = 6;
+pub const MKDIR: u64 = 7;
+pub const REMOVE: u64 = 8;
+pub const RENAME: u64 = 9;
+pub const REFLINK: u64 = 10;
+pub const CHECKPOINT: u64 = 11;
 
 // The launcher holds the inode lock through guest shutdown. A successful
 // scan can be reused while this task owns the volume. Data reads always
@@ -16,12 +41,13 @@ pub const LOAD: u64 = 4;
 pub struct Disk {
     grant: u64,
     info: u64,
+    failed: bool,
     mounted: Option[Mount],
     root: [u8; 4096],
 }
 
 pub fn open_disk(grant: u64, info: u64) -> Disk {
-    Disk { grant, info, mounted: Option::None, root: [0; 4096] }
+    Disk { grant, info, failed: false, mounted: Option::None, root: [0; 4096] }
 }
 
 copy struct Location {
@@ -218,12 +244,175 @@ fn file(grant: u64, load: bool, in root: Slice[u8], at: u64, inout note: Slice[u
     Option::None
 }
 
+// The controller acknowledges a whole page only after the device FLUSH.
+// An empty slice denotes a retired slot and writes an all-zero page.
+fn board_write(grant: u64, lba: u64, in data: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
+    if !data.is_empty() && data.len() != 4096 {
+        return false;
+    }
+    for i in 0..4096 {
+        set_frame_byte(i, byte(in data, i));
+    }
+    invoke(3, grant, 3, lba) == 0
+}
+
+fn persist(
+    inout disk.{failed, mounted, root, grant}: Disk,
+    in plan: Publication,
+    in next: Slice[u8],
+    in staged: Slice[u8],
+) -> bool eff [Ffi[InitialTask]] {
+    disk.mounted = Option::None;
+    for step in 0..STEPS {
+        if let Option::Some(w) = action(in plan, step) {
+            let ok = if w.kind == RETIRE {
+                board_write(disk.grant, w.lba, in next[0..0])
+            } else if w.kind == SNAPSHOT {
+                board_write(disk.grant, w.lba, in disk.root[0..4096])
+            } else if w.kind == DATA {
+                board_write(disk.grant, w.lba, in staged)
+            } else {
+                w.kind == RECORD && board_write(disk.grant, w.lba, in next)
+            };
+            if !ok {
+                disk.failed = true;
+                return false;
+            }
+        }
+    }
+    if !next.is_empty() {
+        for i in 0..4096 {
+            disk.root[i & 4095] = next.try_get(i).unwrap_or(0);
+        }
+    }
+    disk.mounted = Option::Some(plan.mounted);
+    true
+}
+
+// Update only a draft root. The volume operations check permission to
+// modify each parent, file mode, clone source and directory ancestry.
+fn edit(
+    inout draft: Slice[u8],
+    op: u64,
+    loc: Location,
+    in path: Slice[u8],
+    in other: Slice[u8],
+    length: u64,
+    in refs: Slice[u8],
+) -> bool {
+    if loc.parent == 0 {
+        return false;
+    }
+    if op == REMOVE {
+        return loc.inode != 0 && remove(inout draft, loc.inode) != 0;
+    }
+    if op == RENAME || op == REFLINK {
+        let Option::Some(dst) = resolve(in draft, in other) else {
+            return false;
+        };
+        if loc.inode == 0 || dst.parent == 0 || dst.inode != 0 {
+            return false;
+        }
+        let name = other[dst.start..other.len()];
+        if op == RENAME {
+            return rename(inout draft, loc.inode, dst.parent, in name) != 0;
+        }
+        return reflink(inout draft, loc.inode, dst.parent, in name, 0) != 0;
+    }
+    let name = path[loc.start..path.len()];
+    if op == MKDIR {
+        return loc.inode == 0 && install(inout draft, loc.parent, in name, 15, 0, in refs) != 0;
+    }
+    let flags = if loc.inode == 0 {
+        3u64
+    } else {
+        mode(in draft, loc.row)
+    };
+    (op == SAVE || op == PUT)
+        && install(inout draft, loc.parent, in name, flags, length, in refs) != 0
+}
+
+fn report(
+    inout disk.{failed, grant, mounted, root}: Disk,
+    plan: Option[Publication],
+    in next: Slice[u8],
+    in data: Slice[u8],
+) eff [Ffi[InitialTask]] {
+    let Option::Some(p) = plan else {
+        say(in "invalid volume transition\n");
+        return;
+    };
+    if !persist(inout disk, in p, in next, in data) {
+        say(in "write status uncertain, reboot to recover\n");
+        return;
+    }
+    if next.is_empty() {
+        say(in "checkpoint generation=");
+    } else {
+        say(in "committed generation=");
+    }
+    number(p.mounted.generation);
+    put(10);
+}
+
+fn reference(inout refs: Slice[u8], address: u64, crc: u64) -> bool {
+    refs.try_write_u32_le(0, address as% u32) && refs.try_write_u32_le(4, crc as% u32)
+}
+
+fn update(
+    inout disk.{failed, grant, mounted, root}: Disk,
+    in m: Mount,
+    op: u64,
+    loc: Location,
+    in path: Slice[u8],
+    in other: Slice[u8],
+    in bytes: Slice[u8],
+) eff [Ffi[InitialTask]] {
+    let mut draft = [0u8; 4096];
+    for i in 0..4096 {
+        draft[i & 4095] = disk.root[i & 4095];
+    }
+    let mut page = [0u8; 4096];
+    let mut refs = [0u8; 8];
+    let mut size = 0u64;
+    if !bytes.is_empty() {
+        if m.free == 0 {
+            say(in "no free block, try oxbow checkpoint\n");
+            return;
+        }
+        for i in 0..bytes.len() {
+            page[i & 4095] = bytes.try_get(i).unwrap_or(0);
+        }
+        if !reference(inout refs[0..8], m.free, checksum(in page[0..4096])) {
+            return;
+        }
+        size = 4096;
+    }
+    let refs_len = if size == 0 { 0u64 } else { 8u64 };
+    if !edit(inout draft[0..4096], op, loc, in path, in other, bytes.len(), in refs[0..refs_len]) {
+        say(in "change denied\n");
+        return;
+    }
+    let plan = commit_plan(in m, in disk.root[0..4096], in draft[0..4096], in page[0..size]);
+    report(inout disk, plan, in draft[0..4096], in page[0..size]);
+}
+
 fn run(
-    inout disk.{mounted, root, grant, info}: Disk,
+    inout disk.{failed, grant, mounted, root, info}: Disk,
     op: u64,
     in path: Slice[u8],
+    in other: Slice[u8],
     inout note: Slice[u8],
+    length: u64,
 ) -> Option[u64] eff [Ffi[InitialTask]] {
+    if op >= SAVE && (disk.info & 0x8000) == 0 {
+        say(in "volume read only\n");
+        return Option::None;
+    }
+    if disk.failed {
+        say(in "reboot to recover volume\n");
+        return Option::None;
+    }
     if disk.mounted.is_none() {
         disk.mounted = recover(disk.grant, disk.info & 8191, inout disk.root[0..4096]);
     }
@@ -231,6 +420,11 @@ fn run(
         say(in "volume recovery failed\n");
         return Option::None;
     };
+    if op == CHECKPOINT {
+        let plan = checkpoint_plan(in m, in disk.root[0..4096]);
+        report(inout disk, plan, in path[0..0], in path[0..0]);
+        return Option::None;
+    }
     if op == INFO {
         say(in "Oxbow  volume=");
         number(m.volume);
@@ -249,7 +443,13 @@ fn run(
         say(in "invalid path\n");
         return Option::None;
     };
-    if loc.inode == 0 {
+    if op == SAVE {
+        update(inout disk, in m, op, loc, in path, in other, in note[0..length]);
+    } else if op == PUT {
+        update(inout disk, in m, op, loc, in path, in other, in other);
+    } else if op > PUT {
+        update(inout disk, in m, op, loc, in path, in other, in path[0..0]);
+    } else if loc.inode == 0 {
         say(in "not found\n");
     } else if op == LIST {
         list(in disk.root[0..4096], loc);
@@ -259,13 +459,18 @@ fn run(
     Option::None
 }
 
-pub fn execute(inout disk: Disk, op: u64, in path: Slice[u8], length: u64) -> u64
-    eff [Ffi[InitialTask]] {
+pub fn execute(
+    inout disk: Disk,
+    op: u64,
+    in path: Slice[u8],
+    in other: Slice[u8],
+    length: u64,
+) -> u64 eff [Ffi[InitialTask]] {
     let mut note = [0u8; 160];
     for i in 0..length {
         note[i % 160] = frame_byte(i) as% u8;
     }
-    let next = run(inout disk, op, in path, inout note[0..160]).unwrap_or(length);
+    let next = run(inout disk, op, in path, in other, inout note[0..160], length).unwrap_or(length);
     for i in 0..4096 {
         let b = if i < next {
             widen_u64(note[i % 160])

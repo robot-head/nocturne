@@ -122,6 +122,13 @@ The [host adapter](../../scripts/guest_disk.py) takes the same exclusive
 lock as Oxbow, verifies a regular image and passes a descriptor to QEMU.
 Renaming the file cannot substitute another image after validation.
 
+The [Vesh tests](../../scripts/volume_boot.py) also boot a read-only
+and a writable session. They mount guest-created data on the host,
+reboot through journal wrap and exercise a one-data-page device. QEMU
+`blkdebug` injects I/O failures at data, journal, checkpoint and
+retirement sectors. The test compares the write trace to the expected
+ordered LBAs and verifies the recovered contents after each error.
+
 ## PCIe NVMe test
 
 The same test command boots two additional two-hart images with an NVMe

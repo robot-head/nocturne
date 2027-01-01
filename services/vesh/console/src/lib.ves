@@ -3,7 +3,22 @@
 use self::serial::{number, print_bytes, put, say};
 use @nocturne/prism-endpoint::TAG;
 use @nocturne/vesh-syntax::scan;
-use self::disk::{Disk, GET, INFO, LIST, LOAD, execute, open_disk};
+use self::disk::{
+    CHECKPOINT,
+    Disk,
+    GET,
+    INFO,
+    LIST,
+    LOAD,
+    MKDIR,
+    PUT,
+    REFLINK,
+    REMOVE,
+    RENAME,
+    SAVE,
+    execute,
+    open_disk,
+};
 use self::search::find;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
 
@@ -265,6 +280,7 @@ fn storage(
     n: u64,
     op: Token,
     path: Token,
+    other: Token,
     prism: bool,
 ) eff [Ffi[InitialTask]] {
     let command = if prism && is_word(in raw, op, in "lsd") && (n == 2 || n == 3) {
@@ -277,10 +293,36 @@ fn storage(
         GET
     } else if !prism && is_word(in raw, op, in "load") && n == 3 {
         LOAD
+    } else if !prism && is_word(in raw, op, in "put") && n == 4 {
+        PUT
+    } else if !prism && is_word(in raw, op, in "save") && n == 3 {
+        SAVE
+    } else if !prism && is_word(in raw, op, in "mkdir") && n == 3 {
+        MKDIR
+    } else if !prism && is_word(in raw, op, in "checkpoint") && n == 2 {
+        CHECKPOINT
+    } else if n == 3
+        && ((!prism && is_word(in raw, op, in "remove"))
+            || (prism && is_word(in raw, op, in "unlink")))
+    {
+        REMOVE
+    } else if n == 4
+        && ((!prism && is_word(in raw, op, in "rename"))
+            || (prism && is_word(in raw, op, in "xmv")))
+    {
+        RENAME
+    } else if n == 4
+        && ((!prism && is_word(in raw, op, in "reflink"))
+            || (prism && is_word(in raw, op, in "cp-ref")))
+    {
+        REFLINK
     } else {
         0u64
     };
-    if command == 0 || (n == 3 && path.kind != WORD && path.kind != STRING) {
+    if command == 0
+        || (n >= 3 && path.kind != WORD && path.kind != STRING)
+        || (n == 4 && other.kind != WORD && other.kind != STRING)
+    {
         say(in "unknown command or arguments\n");
     } else if s.volume == 0 {
         say(in "volume unavailable\n");
@@ -288,12 +330,18 @@ fn storage(
         say(in "frame unavailable\n");
     } else {
         let mut bytes = [0u8; 160];
-        let size = if n == 3 {
+        let mut arg = [0u8; 160];
+        let size = if n >= 3 {
             decode(in raw, path, inout bytes[0..160])
         } else {
             0u64
         };
-        s.length = execute(inout disk, command, in bytes[0..size], s.length);
+        let count = if n == 4 {
+            decode(in raw, other, inout arg[0..160])
+        } else {
+            0u64
+        };
+        s.length = execute(inout disk, command, in bytes[0..size], in arg[0..count], s.length);
     }
 }
 
@@ -306,22 +354,27 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ff
     let cmd = token(in records[0..96], 0);
     let op = token(in records[0..96], 1);
     let value = token(in records[0..96], 2);
+    let other = token(in records[0..96], 3);
     if n > 8 {
         say(in "syntax error\n");
     } else if n == 1 && is_word(in raw, cmd, in "exit") {
         return false;
     } else if n == 1 && is_word(in raw, cmd, in "help") {
         say(
-            in "prism sysinfo | ps-cap | pulse-top | vscan PATTERN | lsd [DIR]\noxbow info | list [DIR] | get PATH | load PATH\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
+            in "prism sysinfo | ps-cap | pulse-top | vscan PATTERN | lsd [DIR]\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
     } else if n == 2 && is_word(in raw, cmd, in "echo") && (op.kind == WORD || op.kind == STRING) {
         let _bytes = emit(in raw, op, false);
         put(10);
     } else if is_word(in raw, cmd, in "oxbow") {
-        storage(inout s, inout disk, in raw, n, op, value, false);
+        storage(inout s, inout disk, in raw, n, op, value, other, false);
     } else if is_word(in raw, cmd, in "prism") {
-        if is_word(in raw, op, in "lsd") {
-            storage(inout s, inout disk, in raw, n, op, value, true);
+        if is_word(in raw, op, in "lsd")
+            || is_word(in raw, op, in "cp-ref")
+            || is_word(in raw, op, in "unlink")
+            || is_word(in raw, op, in "xmv")
+        {
+            storage(inout s, inout disk, in raw, n, op, value, other, true);
         } else if n == 3
             && is_word(in raw, op, in "vscan")
             && (value.kind == WORD || value.kind == STRING)

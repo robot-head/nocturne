@@ -273,8 +273,8 @@
 {"blake3":"0cf39a19055134ee1e4ab53ff20e6fd4ce9cfe140baade36d66d769e97ba3916","ceiling":["Ffi[InitialTask]"],"package":"@nocturne/boot-console","path":"nocturne/services/vesh/console/Loom.toml"}
 {"blake3":"043bb4e6b14f6a993d4717d1472e095eca682ed1bf06497e303ef6aa412f2bc7","path":"nocturne/services/vesh/console/data/login.txt"}
 {"blake3":"56fffa3f40b8acf267f9cf3d716a6ada15bdf066585fe8422f9b523aa71bf39f","path":"nocturne/services/vesh/console/data/sysinfo.txt"}
-{"blake3":"bdcef4c95a852ea5063a3e655b8a9c84e6ac73b72b085461f6d5544985807c6e","path":"nocturne/services/vesh/console/src/disk.ves"}
-{"blake3":"735a95ea1cbcf261a79c9dfd9a60ec299108e82cfc31d5d22e171030ba274fd1","path":"nocturne/services/vesh/console/src/lib.ves"}
+{"blake3":"5d231e5d8b6b94a377e1d890809a8db1695bb2e9fe9bc9d969d80b721e01c378","path":"nocturne/services/vesh/console/src/disk.ves"}
+{"blake3":"7d50a1faabb4d264cc0773c21b5be6fa7d11efabc73ebe028cca9ebfb638b465","path":"nocturne/services/vesh/console/src/lib.ves"}
 {"blake3":"97e8a7fb11e01956f665d96620dcc3ac1912a573bf8e9c0a7cfaee9596694705","path":"nocturne/services/vesh/console/src/search.ves"}
 {"blake3":"2d625ea6be18e4e0b5a7a2dbf40f9bdc18cee40939d07f47698dac9d6345bd5d","path":"nocturne/services/vesh/console/src/serial.ves"}
 {"blake3":"09606d15ac2d9a8574f88cd586928efdbf60ef6d207ac9e6408a42ec81a030bc","path":"nocturne/services/vesh/console/sys/initial.vsys"}

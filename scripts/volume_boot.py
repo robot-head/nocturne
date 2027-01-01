@@ -1,7 +1,7 @@
 """Exercise a disposable volume through an unprivileged RV64 task."""
+import re
 import shutil
 import subprocess
-
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -75,6 +75,10 @@ def read_session(work, loader, harts, boot):
         original = disk.read_bytes()
         rows = [
             (b"oxbow info", b"Oxbow  volume=71  blocks=64  generation=9  checkpoint=1  retire=0\n"),
+            (b"oxbow put tail discarded", b"volume read only\n"),
+            (b"oxbow save copy", b"volume read only\n"),
+            (b"prism unlink copy", b"volume read only\n"),
+            (b"oxbow checkpoint", b"volume read only\n"),
             (b"prism lsd", b"  dir   0 notes\n  file  12 copy\n"),
             (b"oxbow list /notes", b"  file  12 readme\n  file  6 faint star\n"),
             (b'oxbow get "notes/faint star"', b"hello\n\n"),
@@ -110,3 +114,154 @@ def read_session(work, loader, harts, boot):
         require(b"volume recovery failed\n" in result and b"frame show\nsaved\n" in result,
                 "invalid checkpoints accepted or note lost")
         print("riscv64 Oxbow read, replay, file permissions, checked load and Prism IPC passed")
+
+
+def write_session(work, loader, harts, boot):
+    from oxbow import Volume, format_volume
+    image = link_session(work, loader, harts, "volume-rw")
+    with TemporaryDirectory(dir=work) as tmp:
+        disk = Path(tmp)/"changes.raw"
+        format_volume(disk, blocks=48, volume=72)
+        rows = [
+            (b'frame put "evening star"', b"12 bytes written"),
+            (b"oxbow mkdir notes", 2),
+            (b'oxbow save "notes/my note"', 3),
+            (b'prism cp-ref "notes/my note" copy', 4),
+            (b'oxbow put "notes/my note" twilight', 5),
+            (b"oxbow get copy", b"evening star"),
+            (b'oxbow get "notes/my note"', b"twilight"),
+            (b"prism xmv copy old", 6),
+            (b'prism unlink "notes/my note"', 7),
+            (b"oxbow remove notes", 8),
+            (b"oxbow mkdir dir", 9),
+            (b"oxbow reflink old dir/twin", 10),
+            (b"oxbow rename dir/twin dir/star", 11),
+            (b'oxbow put dir/empty ""', 12),
+            (b'oxbow put dir/b "a\\nb"', 13),
+            (b"oxbow remove dir", b"change denied"),
+            (b"oxbow put / nope", b"change denied"),
+            (b"prism cp-ref old old", b"change denied"),
+            (b"prism xmv dir dir/sub", b"change denied"),
+            (b"oxbow save old extra", b"unknown command or arguments"),
+            (b"oxbow put dir/e $value", b"unknown command or arguments"),
+            (b"frame unmap", b"[console:rw | frame:unmapped | oxbow:rw]"),
+            (b"oxbow remove old", b"frame unavailable"),
+            (b"frame map", b"[console:rw | frame:rw | oxbow:rw]"),
+            (b"frame show", b"evening star"),
+            (b"prism vscan e", b"matches=2 0 2"),
+            (b"oxbow info", b"Oxbow  volume=72  blocks=48  generation=13  checkpoint=9  retire=0"),
+        ]
+        result = boot("riscv64", image, harts, b"\n".join(line for line, _ in rows),
+                      volume=disk, writable=True)
+        for line, response in rows:
+            if isinstance(response, int):
+                response = f"committed generation={response}".encode()
+            require(b"vesh> "+line+b"\n"+response+b"\n" in result,
+                    f"unexpected result for {line!r}, output {result[-1380:]!r}")
+        with Volume(disk, background=False) as fs:
+            require(fs.generation == 13 and fs.checkpoint_generation == 9
+                    and [e.name for e in fs.list()] == [b"dir", b"old"]
+                    and fs.read("dir/empty") == b"" and fs.read("dir/b") == b"a\nb"
+                    and fs.read("old") == fs.read("dir/star") == b"evening star"
+                    and fs.stat("dir/star").pages == fs.stat("old").pages,
+                    "independent mount did not recover the guest journal")
+        result = boot("riscv64", image, harts,
+                      b"oxbow load dir/star\nprism vscan e\noxbow checkpoint\noxbow info",
+                      volume=disk, writable=True)
+        require(b"12 bytes loaded\n" in result and b"matches=2 0 2\n" in result
+                and b"generation=13  checkpoint=13" in result, "guest reboot lost data")
+        raw = disk.read_bytes()
+        require(raw[:4096] == raw[4096:8192], "guest checkpoint slots disagree")
+
+        # With one data block the removed page is pinned by a log record.
+        # A full checkpoint makes it available for the next generation.
+        disk = Path(tmp)/"tight.raw"
+        format_volume(disk, blocks=11, volume=73)
+        with Volume(disk, background=False) as fs:
+            fs.write("temp", b"old")
+            fs.remove("temp")
+        result = boot("riscv64", image, harts,
+                      b"oxbow put blocked data\noxbow checkpoint\noxbow put saved after",
+                      volume=disk, writable=True)
+        require(b"no free block," in result and b"checkpoint generation=3\n" in result
+                and b"committed generation=4\n" in result, "retention or reclamation failed")
+        with Volume(disk, background=False) as fs:
+            require(fs.read("saved") == b"after" and fs.generation == 4
+                    and len(fs.list()) == 1, "unexpected file after reuse")
+        print("riscv64 Oxbow commit, journal wrap, immutable clones, reboot and reuse passed")
+
+
+def failure_session(work, loader, harts, command, retired):
+    """Exercise ordering at the actual sector boundary with QEMU blkdebug."""
+    from oxbow import BLOCK, Volume, format_volume
+
+    image = link_session(work, loader, harts, "volume-rw")
+
+    def run(disk, fail, expected):
+        trace = disk.with_suffix(".trace")
+        with attach(disk, writable=True) as (args, fds):
+            if fail is not None:
+                # Fail only the selected LBA. All prior requests really reach
+                # the backing store. Leave later requests observable.
+                raw = args.index("-blockdev", args.index("-blockdev")+1)
+                args[raw+1] = args[raw+1].replace("file=source", "file=controlled")
+                args[raw:raw] = ["-blockdev", "driver=blkdebug,image=source,node-name=controlled,"
+                                 "inject-error.0.event=write_aio,inject-error.0.once=on,"
+                                 f"inject-error.0.sector={fail*8},inject-error.0.errno=5"]
+            result = subprocess.run([*command("riscv64", image, harts), *args, "-trace",
+                                     f"enable=virtio_blk_handle_write,file={trace}"],
+                                    pass_fds=fds, timeout=180, stdout=subprocess.PIPE,
+                                    input=b"frame put example\noxbow save record\noxbow info\n"
+                                          b"frame show\nexit\n")
+        out = result.stdout
+        require(result.returncode == 0 and out.startswith(SPLASH.read_bytes()) and out.endswith(retired)
+                and b"frame show\nexample\n" in out, f"unexpected shutdown {out[-200:]!r}")
+        if fail is not None:
+            require(b"write status uncertain, reboot to recover\n" in out
+                    and b"reboot to recover volume\n" in out and b"committed" not in out,
+                    f"guest acknowledged failed write to {fail}")
+        writes = [(int(sector), int(count)) for sector, count in
+                  re.findall(r"\bsector (\d+) nsectors (\d+)", trace.read_text())]
+        require(writes == [(lba*8, 8) for lba in expected], f"unexpected writes {writes!r}")
+
+    with TemporaryDirectory(dir=work) as tmp:
+        disk = Path(tmp)/"cuts.raw"
+        format_volume(disk, blocks=32, volume=39)
+        before = disk.read_bytes()
+        for fail, writes in ((10, [10]), (2, [10, 2])):
+            disk.write_bytes(before)
+            run(disk, fail, writes)
+            with Volume(disk, background=False) as fs:
+                require(fs.generation == 1 and not fs.list(), "incomplete transaction exposed")
+            expected = bytearray(before)
+            if fail == 2:
+                expected[10*BLOCK:10*BLOCK+7] = b"example"
+            require(disk.read_bytes() == expected, "write escaped the staged data page")
+        disk.write_bytes(before)
+        with Volume(disk, background=False) as fs:
+            for i in range(8):
+                fs.mkdir(f"d{i}")
+        wrapped = disk.read_bytes()
+        run(disk, 1, [1])
+        require(disk.read_bytes() == wrapped, "journal wrapped before alternate checkpoint")
+        with Volume(disk, background=False) as fs:
+            require(fs.generation == 9 and len(fs.list()) == 8, "checkpoint failure lost commits")
+
+        # All three newer roots depend on a damaged payload. Replacing
+        # it with matching bytes must never resurrect those abandoned roots.
+        disk.write_bytes(before)
+        with Volume(disk, background=False) as fs:
+            fs.write("abandoned", b"example")
+            fs.mkdir("later")
+            fs.mkdir("last")
+        raw = bytearray(disk.read_bytes())
+        raw[10*BLOCK] ^= 1
+        disk.write_bytes(raw)
+        run(disk, 3, [2, 3])
+        raw[2*BLOCK:3*BLOCK] = bytes(BLOCK)
+        require(disk.read_bytes() == raw, "data reused after failed retirement")
+        run(disk, None, [3, 4, 10, 2])
+        with Volume(disk, background=False) as fs:
+            require(fs.generation == 2 and len(fs.list()) == 1 and fs.read("record") == b"example",
+                    "damaged chain reappeared after reuse")
+        print("riscv64 failed data, commit, checkpoint and retirement writes preserved prior roots")

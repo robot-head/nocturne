@@ -104,9 +104,16 @@ bin/oxbow build/evening.raw new --blocks 64
 printf 'evening star' | bin/oxbow build/evening.raw put greeting
 printf 'oxbow load greeting\nprism vscan e\n' | bin/nocturne run riscv64 --volume build/evening.raw
 printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
+printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run riscv64 --volume build/evening.raw --write-volume
+bin/oxbow build/evening.raw get copy
 bin/nocturne build
 sh build/console/x86_64/boot.sh
 ```
+
+Only RV64 supports an Oxbow volume. The guest gets read-only access by
+default. Adding `--write-volume` grants write access to the whole image.
+The [guest commands](services/vesh/console/) include journaled writes,
+reflinks, moves and checkpoints.
 
 `build` boots and tests each image before exporting it. Each directory
 under `build/console` is portable to another host with the corresponding
