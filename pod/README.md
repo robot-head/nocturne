@@ -112,6 +112,40 @@ range quarantined. A physical fabric would need independently verified
 remote invalidation, drain and hart receipts. The suite exercises all
 ten interruption points, including abrupt process exits without cleanup.
 
+## Resuming a Vesh reduction
+
+A [Vesh pipe](pipe/) carries the compiled numeric reduction, scanner,
+aggregates and unconsumed input in one pod image. The provider accepts
+the same closed count and sum pipelines as the guest service. A worker
+can resume from the image on another node without the source script.
+
+```sh
+bin/pod my-pod --admin new --nodes 3
+lease=$(bin/pod my-pod --admin pipe-open 55 1 --service examples/vesh/slow.vesh)
+lease=$(printf '1,2,80,4,5,6\r\n2,3,50,4,5,6' |
+    bin/pod my-pod pipe-stage "$lease" --offset 0 --rows 0 --final)
+lease=$(bin/pod my-pod move "$lease" 2 --window hdm)
+lease=$(bin/pod my-pod pipe-step "$lease")
+bin/pod my-pod pipe-status "$lease"
+```
+
+The example returns two selected rows with a sum of 130. Each
+`pipe-stage` takes up to eight 4 KiB pages from stdin. Use
+`pipe-open --capacity N` for smaller windows. When the status is
+`staged`, run `pipe-step` once per page and retain each new lease.
+At `ready`, send more bytes at the reported `offset` and `rows`.
+The row count includes rows rejected by filters. Supply `--final`
+on the last window, which may be empty. Only `closed` exposes a
+result. A malformed page leaves the staged data intact.
+
+After interruption, run `bin/pod my-pod --admin recover 55` and check
+`pipe-status` with the returned lease. An uncommitted step can be
+retried. A committed step already includes the new scanner state and
+the shortened tail, even if the caller lost the reply. The supervisor
+is trusted to supply the right input at each offset and to protect its
+raw page grants. The service digest identifies the numeric plan. It
+does not authenticate the sender or prevent deliberate raw rewrites.
+
 ## Moving a running task
 
 The [word task interpreter](cpu/) can suspend between RV64 instructions.

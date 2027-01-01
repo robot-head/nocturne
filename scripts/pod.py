@@ -71,6 +71,10 @@ class Pod:
         self._live = set()
         self._queue = Queue(directory, wallet)
 
+    @property
+    def fabric(self):
+        return self._queue.fabric
+
     def __enter__(self):
         return self
 

@@ -2,6 +2,9 @@
 
 Run `sh scripts/test-vesh.sh` to check job custody and cancellation.
 
+Use [pod checkpoints](../../pod/#resuming-a-vesh-reduction) to move a
+count or sum pipeline between software nodes with its pending input.
+
 [The Vesper job controller](src/lib.ves) is the only owner of the job's
 DMA queue. An issuer belongs to one session domain. It increments the
 generation without wrapping. The adapter supplies disjoint, page-aligned

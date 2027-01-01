@@ -33,6 +33,26 @@ bin/pod "$pod" --admin revoke 42
 test "$(bin/pod "$pod" --admin recover 42)" = revoked
 bin/pod "$pod" --admin collect
 echo "pod loss and recovery passed"
+if bin/pod "$pod" pipe-open 55 1 --service examples/vesh/slow.vesh 2>/dev/null; then exit 1; fi
+lease=$(bin/pod "$pod" --admin pipe-open 55 1 --service examples/vesh/slow.vesh --capacity 1)
+if bin/pod "$pod" pipe-stage "$lease" --offset 0 --rows 0 < "$temp/pages" 2>/dev/null; then exit 1; fi
+lease=$(printf '1,2,80,4,5,6\r\n2,3,50,4,5,6' |
+    bin/pod "$pod" pipe-stage "$lease" --offset 0 --rows 0 --final)
+lease=$(bin/pod "$pod" move "$lease" 2 --window hdm)
+status=0
+bin/pod "$pod" pipe-step "$lease" --cut before-persist 2>"$temp/error" || status=$?
+test "$status" = 3
+test "$(bin/pod "$pod" --admin recover 55)" = "$lease"
+bin/pod "$pod" pipe-status "$lease" |
+    python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["result"] is None and s["pages"] == 0'
+status=0
+bin/pod "$pod" pipe-step "$lease" --cut lost-reply 2>"$temp/error" || status=$?
+test "$status" = 3
+if bin/pod "$pod" pipe-step "$lease" 2>/dev/null; then exit 1; fi
+done_pipe=$(bin/pod "$pod" --admin recover 55)
+bin/pod "$pod" pipe-status "$done_pipe" |
+    python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["result"] == {"count":2,"sum":130} and s["pages"] == 1'
+echo "pod pipe reduction and recovery passed"
 job=$(bin/pod "$pod" --admin start 73 1 <pod/examples/sum.ves)
 active=$(bin/pod "$pod" step "$job" --budget 24 | python3 -c 'import json, sys; print(json.load(sys.stdin)["lease"])')
 moved=$(bin/pod "$pod" move "$active" 2)

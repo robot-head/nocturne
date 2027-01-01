@@ -41,10 +41,22 @@ def main():
     actions.add_parser("reconcile", help="run bounded durable queue repairs").add_argument(
         "--ticks", type=int, required=True)
     actions.add_parser("audit", help="offline replay, path names a trace").add_argument("root")
-    for name in ("create", "start"):
+    for name in ("create", "start", "pipe-open"):
         create = actions.add_parser(name)
         create.add_argument("group", type=int)
         create.add_argument("owner", type=int)
+        if name == "pipe-open":
+            create.add_argument("--service", type=Path, required=True)
+            create.add_argument("--capacity", type=int, default=8, help="input pages per window (1–8)")
+    for name in ("pipe-stage", "pipe-step", "pipe-status"):
+        pipe = actions.add_parser(name)
+        pipe.add_argument("lease", type=parse)
+        if name == "pipe-stage":
+            pipe.add_argument("--offset", type=int, required=True)
+            pipe.add_argument("--rows", type=int, required=True)
+            pipe.add_argument("--final", action="store_true")
+        if name == "pipe-step":
+            pipe.add_argument("--cut", choices=("none", "before-persist", "lost-reply"), default="none")
     for name in ("step", "record"):
         step = actions.add_parser(name)
         step.add_argument("lease", type=parse)
@@ -79,6 +91,22 @@ def main():
     with Pod(args.path, wallet) as pod:
         if args.op == "create":
             print(token(pod.create(args.group, args.owner, pages())))
+        elif args.op.startswith("pipe-"):
+            import pod_pipe
+            if args.op == "pipe-open":
+                pod._admin()
+                with args.service.open("rb") as f:
+                    source = f.read(65537)
+                print(token(pod_pipe.create(pod, args.group, args.owner, source, capacity=args.capacity)))
+            elif args.op == "pipe-stage":
+                current = pod_pipe.load(pod, args.lease)
+                data = sys.stdin.buffer.read(current.capacity*PAGE+1)
+                staged = current.stage(args.offset, args.rows, data, args.final)
+                print(token(pod.save(args.lease, staged.encode())))
+            elif args.op == "pipe-step":
+                print(token(pod_pipe.advance(pod, args.lease, cut=Cut(args.cut))))
+            else:
+                print(json.dumps(pod_pipe.load(pod, args.lease).progress(), sort_keys=True))
         elif args.op == "start":
             from pod_cpu import Task
             source = sys.stdin.buffer.read((1 << 18)+1)
