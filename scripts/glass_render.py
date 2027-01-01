@@ -88,7 +88,7 @@ class Scene:
         self.background = color(background)
         self._rows, self._boxes = [], []
         self._text = bytearray()
-        self._depth = 0
+        self._depth = self._peak = 0
 
     def _append(self, records, box=None, paint=0):
         start = len(self._rows)
@@ -136,6 +136,7 @@ class Scene:
         check(self._depth < 16 and q8(width) > 0 and q8(height) > 0 and radius >= 0)
         self._append([command(9, 0, x, y, width, height, radius)])
         self._depth += 1
+        self._peak = max(self._peak, self._depth)
         try:
             yield
         finally:
@@ -148,10 +149,11 @@ class Scene:
         Label text is consumed in stream order. Only visibility ranges
         need rebasing. No mutable state or surface handle is shared.
         """
-        check(part is not self and self._depth == part._depth == 0)
+        check(part is not self and part._depth == 0 and self._depth+part._peak <= 16)
         check((self.width, self.height) == (part.width, part.height))
         offset = len(self._rows)
         check(offset+len(part._rows) <= MAX and len(self._text)+len(part._text) <= 262144)
+        self._peak = max(self._peak, self._depth+part._peak)
         self._boxes.extend((x, y, r, b, first+offset, last+offset, paint)
                            for x, y, r, b, first, last, paint in part._boxes)
         self._rows.extend(part._rows)

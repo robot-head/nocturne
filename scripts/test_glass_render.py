@@ -26,6 +26,23 @@ class Frames(unittest.TestCase):
         self.assertEqual(ops, [1, 9, 11, 13, 10])
         self.assertEqual(batch.packet[-5:].decode(), "αβ!")
 
+    def test_embedded_layers(self):
+        from contextlib import ExitStack
+        frame, page = Scene(32, 16), Scene(32, 16)
+        with page.clip(1, 1, 30, 14):
+            page.label(1, 11, "test", "ffffff")
+            with self.assertRaises(ValueError):
+                frame.extend(page)
+        with ExitStack() as stack:
+            for _ in range(15):
+                stack.enter_context(frame.clip(0, 0, 32, 16))
+            frame.extend(page)
+            with frame.clip(0, 0, 32, 16), self.assertRaises(ValueError):
+                frame.extend(page)
+        self.assertTrue(frame.finish().packet.endswith(b"test"))
+        with page.clip(0, 0, 32, 16), self.assertRaises(ValueError):
+            page.extend(frame)
+
     def test_bounds(self):
         scene = Scene(3, 3)
         for invalid in (
