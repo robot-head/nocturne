@@ -1,0 +1,70 @@
+// QEMU's fw_cfg directory and a single, fixed XRGB8888 surface.
+// The directory can choose the selector, never the framebuffer address.
+wire struct Entry {
+    const length: u32be = 28,
+    selector: u16be,
+    const reserved: u16be = 0,
+    const filename: u64be = 0x6574632f72616d66,
+    const tail: u16be = 0x6200,
+}
+
+pub fn selector(in row: Slice[u8]) -> u64 {
+    if row.len() != 64 {
+        return 0;
+    }
+    let file = match row.view_wire_checked[Entry]() {
+        Result::Ok(entry) => entry,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    if file.selector < 0x20 || file.selector >= 0x4000 {
+        return 0;
+    }
+    for i in 18..64 {
+        if row.try_get(i).unwrap_or(1) != 0 {
+            return 0;
+        }
+    }
+    file.selector :> u64
+}
+
+fn put(inout dst: Slice[u8], offset: u64, n: u64) -> bool {
+    dst.try_set(offset, wrapping_u8(n >>% 24))
+        && dst.try_set(offset +% 1, wrapping_u8(n >>% 16))
+        && dst.try_set(offset +% 2, wrapping_u8(n >>% 8))
+        && dst.try_set(offset +% 3, wrapping_u8(n))
+}
+
+// In all three roots the client's directory at index 2 owns VA 8 MiB.
+// Index 10 belongs to the worker and receives no mapping. Return a leaf
+// only for the reserved, aligned two-mebibyte extent and empty slots.
+pub fn prepare(inout config: Slice[u8], isa: u64, frame: u64, client: u64, worker: u64) -> u64 {
+    if config.len() != 28 || client != 0 || worker != 0 {
+        return 0;
+    }
+    let leaf = if isa == 1 && frame == 0x81000000 {
+        // Sv48 superpage, V/R/W/U/A/D. No execute or global flag.
+        (frame >>% 2) | 0xd7
+    } else if isa == 2 && frame == 0x41000000 {
+        // EL0 RW, non-global, inner-shareable block, UXN and PXN.
+        frame | 0x60000000000f41
+    } else if isa == 3 && frame == 0x1000000 {
+        // User, writable, PS, NX. PKRU key zero.
+        frame | 0x8000000000000087
+    } else {
+        return 0;
+    };
+    if put(inout config, 0, 0)
+        && put(inout config, 4, frame)
+        && put(inout config, 8, 0x34325258)
+        && put(inout config, 12, 0)
+        && put(inout config, 16, 1024)
+        && put(inout config, 20, 512)
+        && put(inout config, 24, 4096)
+    {
+        leaf
+    } else {
+        0
+    }
+}

@@ -25,9 +25,15 @@ def compare(baseline, candidate):
 
 
 def verify(directory, arch, *, quiet=False):
+    check_manifests(directory, arch, ("rv64" if arch == "riscv64" else "board", "bootsh", "worker"))
+    if not quiet:
+        print(f"{arch} board, client and worker export and foreign declarations match 0.1.0")
+
+
+def check_manifests(directory, arch, names):
     # There is no dynamic linker in the image. Even a compatible addition
     # needs review against the board stubs and the capability manifest.
-    for name in ("rv64" if arch == "riscv64" else "board", "bootsh", "worker"):
+    for name in names:
         old = BASE/(name+".json")
         new = directory/old.name
         report = compare(old, new)
@@ -38,5 +44,3 @@ def verify(directory, arch, *, quiet=False):
                 and report["abi_check"]["candidate_symbols"] == count
                 and json.loads(old.read_bytes()) == json.loads(new.read_bytes()),
                 f"{arch} {name} ABI drift {str(report)[:640]}")
-    if not quiet:
-        print(f"{arch} board, client and worker export and foreign declarations match 0.1.0")

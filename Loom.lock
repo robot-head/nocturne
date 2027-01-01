@@ -1285,8 +1285,52 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/display",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/display-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/display": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/display"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.92e70e95e2c8fa6bb2b0f92f9d05328e46aef65505f0563323f96438890e29c0",
+          "version": "0.1.0+blake3.25580b39d676e86cbd17062df2992bb131ddc8db06a0375b17fbefe64be78195",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1485,6 +1529,12 @@
             "features": []
           },
           "@nocturne/dispatcher-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/display-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,

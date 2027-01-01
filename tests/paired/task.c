@@ -42,6 +42,13 @@ _Noreturn void task(void) {
     uint64_t cap = invoke(1, 0, 3, 0);
     CHECK(cap == 129 && !invoke(2, cap, (uintptr_t)WINDOW, 3));
     *WINDOW = COOKIE;
+#ifdef DISPLAY_PROBE
+    volatile uint32_t *screen = (volatile uint32_t *)(uintptr_t)0x800000;
+    for (unsigned i = 0; i < 1024*512; ++i) {
+        CHECK(!screen[i]);
+        screen[i] = 0x120000 | (((i >> 10) & 255) << 8) | (i & 255);
+    }
+#endif
     CHECK(invoke(5, 2, 0, 0) == 13 && invoke(5, 3, 1, 0) == 13);
     CHECK(invoke(5, 1, DELIVERED, 0) == 13);
     // Both tasks must be runnable during a timer interrupt. Never
@@ -57,6 +64,12 @@ _Noreturn void task(void) {
     CHECK(invoke(5, 4, 3, 0) == (DELIVERED | 4));
     CHECK(invoke(5, 4, 1, 0) >= (DELIVERED | 8));
     CHECK(invoke(5, 4, 0, 0) > DELIVERED);
+#ifdef DISPLAY_PROBE
+    print("paired  display ready\n");
+    uint64_t key;
+    do { key = invoke(4, 2, 0, 0); } while (key == UINT64_MAX);
+    CHECK(key == 'q');
+#endif
     print("paired  4 replies, private pages, window faults, preemption\n");
 #ifdef TIMEOUT
     CHECK(invoke(5, 1, 4, 0) == 110);

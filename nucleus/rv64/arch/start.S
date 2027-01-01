@@ -57,6 +57,13 @@ _start:
     li t0, (0x40000000 >> 2) | (8192 / 8 - 1)
     csrw pmpaddr7, t0
     li t0, 0x1b1b1b1b1f080800
+#elif defined(NOCTURNE_DISPLAY)
+    // The display surface and the firmware configuration aperture.
+    li t0, (0x81000000 >> 2) | (0x200000 / 8 - 1)
+    csrw pmpaddr6, t0
+    li t0, (0x10100000 >> 2) | (4096 / 8 - 1)
+    csrw pmpaddr7, t0
+    li t0, 0x1b1b1b1b1f080800
 #else
     li t0, 0x1b1b1f080800
 #endif
@@ -138,6 +145,12 @@ supervisor:
     lla a4, stack_top
     call vesper_rv_prepare
     beqz a0, fatal
+#ifdef NOCTURNE_DISPLAY
+    mv s0, a0
+    call enable_output
+    beqz a0, fatal
+    mv a0, s0
+#endif
     fence rw, rw
     csrw satp, a0
     sfence.vma

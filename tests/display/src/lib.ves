@@ -1,0 +1,101 @@
+use @nocturne/display::{prepare, selector};
+
+fn directory() -> bool {
+    let mut entry = [0u8; 64];
+    entry[3] = 28;
+    entry[5] = 45;
+    entry[8] = 101;
+    entry[9] = 116;
+    entry[10] = 99;
+    entry[11] = 47;
+    entry[12] = 114;
+    entry[13] = 97;
+    entry[14] = 109;
+    entry[15] = 102;
+    entry[16] = 98;
+    if selector(in entry[0..64]) != 45 || selector(in entry[0..63]) != 0 {
+        return false;
+    }
+    for i in 0..64 {
+        let old = entry[i];
+        let flip = old ^ 0x80;
+        entry[i] = flip;
+        if i != 5 && selector(in entry[0..64]) != 0 {
+            return false;
+        }
+        entry[i] = old;
+    }
+    entry[5] = 31;
+    if selector(in entry[0..64]) != 0 {
+        return false;
+    }
+    entry[4] = 64;
+    selector(in entry[0..64]) == 0
+}
+
+fn mapping(isa: u64, frame: u64, leaf: u64) -> bool {
+    let mut video = [0xffu8; 28];
+    if prepare(inout video[0..28], isa, frame, 0, 1) != 0
+        || prepare(inout video[0..28], isa, frame, 1, 0) != 0
+        || prepare(inout video[0..28], isa, frame +% 4096, 0, 0) != 0
+        || prepare(inout video[0..28], 0, frame, 0, 0) != 0
+        || prepare(inout video[0..27], isa, frame, 0, 0) != 0
+        || video[0] != 255
+        || video[27] != 255
+        || prepare(inout video[0..28], isa, frame, 0, 0) != leaf
+    {
+        return false;
+    }
+    let bytes: [u8; 28] = [
+        0,
+        0,
+        0,
+        0,
+        wrapping_u8(frame >>% 24),
+        0,
+        0,
+        0,
+        52,
+        50,
+        82,
+        88,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        16,
+        0,
+    ];
+    for i in 0..28 {
+        if video[i] != bytes[i] {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn main() -> u64 {
+    if !directory() {
+        return 1;
+    }
+    if !mapping(1, 0x81000000, 0x204000d7) {
+        return 2;
+    }
+    if !mapping(2, 0x41000000, 0x60000041000f41) {
+        return 3;
+    }
+    if !mapping(3, 0x1000000, 0x8000000001000087) {
+        return 4;
+    }
+    42
+}

@@ -56,6 +56,10 @@ _start:
     ldr x5, =stack_top
     bl vesper_hal_prepare
     cbnz x0, stop_bad_mapping
+#ifdef NOCTURNE_DISPLAY
+    bl enable_output
+    cbz x0, stop_bad_mapping
+#endif
 
     ldr x0, =tables
     mov x1, #(1 << 48)

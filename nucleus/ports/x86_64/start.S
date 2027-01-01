@@ -38,6 +38,10 @@ enter32:
     movl $0x71003, 0x70000
     movl $0x72003, 0x71000
     movl $0x83, 0x72000
+#ifdef NOCTURNE_DISPLAY
+    // Temporary supervisor-only identity mapping for clearing scanout.
+    movl $0x1000083, 0x72040
+#endif
     movl %cr4, %eax
     orl $0x630, %eax
     movl %eax, %cr4
@@ -117,6 +121,11 @@ long_mode:
     call vesper_hal_prepare
     testq %rax, %rax
     jnz stop_bad_mapping
+#ifdef NOCTURNE_DISPLAY
+    call enable_output
+    testl %eax, %eax
+    jz stop_bad_mapping
+#endif
     movl $tables, %eax
     movq %rax, %cr3
     leaq greeting(%rip), %rsi

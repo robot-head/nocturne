@@ -1,6 +1,7 @@
 """Board tests for timer dispatch, isolated address spaces and fault delivery."""
 import shutil
 import struct
+import subprocess
 
 from capsule import TARGETS, capsule, pair
 import ports
@@ -8,12 +9,14 @@ import rv64
 from rv64 import ROOT, SPLASH, require
 
 
-def test(work, arch, harts, loader, boot):
+def test(work, arch, harts, loader, boot, command):
     fixture = ROOT/"tests/paired"
-    for timeout in (False, True):
-        path = work/("timeout" if timeout else "fault")
+    for case in ("fault", "timeout", "display"):
+        timeout = case == "timeout"
+        display = case == "display"
+        path = work/case
         path.mkdir(exist_ok=True)
-        flags = ["-DTIMEOUT"] if timeout else []
+        flags = ["-DTIMEOUT"] if timeout else ["-DDISPLAY_PROBE"] if display else []
         _, text = capsule(path, arch, None, loader, [fixture/"task.c", fixture/"extent.S"], name="user",
                           defines=[*flags, "-DCLIENT"])
         _, peer = capsule(path, arch, None, loader, [fixture/"task.c", fixture/"window.S", fixture/"extent.S"],
@@ -31,11 +34,24 @@ def test(work, arch, harts, loader, boot):
         image = path/"probe.elf"
         if arch == "riscv64":
             shutil.copyfile(work/"rv64.o", path/"rv64.o")
-            rv64.link(path, harts, init, image, text=text, peer=peer)
+            rv64.link(path, harts, init, image, text=text, peer=peer, display=display)
         else:
-            image = ports.link(path, arch, image, work/"board.o", False, init, text, peer)
-        trace = boot(arch, image, harts, b"")
+            image = ports.link(path, arch, image, work/"board.o", False, init, text, peer, display=display)
+        if display:
+            import display_session
+            import ramfb
+            bare = command(arch, image, harts)
+            denied = subprocess.run(bare, input=b"q", stdout=subprocess.PIPE, timeout=30)
+            require(denied.stdout == b"!", f"{arch} entered a task without the requested display")
+            args = ramfb.attach(bare)
+            trace, (frame,) = display_session.capture(arch, args, [(b"", b"paired  display ready\n")], b"q")
+            gradient = b"".join(b"".join(bytes((18, y, x)) for x in range(256))*4 for y in range(256))
+            require(frame == gradient*2, f"{arch} incorrect display pixels")
+            print(arch, "display 1024x512, private scanout and worker faults passed")
+        else:
+            trace = boot(arch, image, harts, b"")
         expected = b"timer cut off worker" if timeout else b"unhandled fault closed endpoint"
+        require(trace.startswith(SPLASH.read_bytes()), "paired boot did not emit splash")
         body = trace[len(SPLASH.read_bytes()):]
         require(b"paired  4 replies, private pages, window faults, preemption\npaired  " +
                 expected + b"\nNucleus  donation retired\n" in body and b"!" not in body,

@@ -77,9 +77,14 @@ def audit(image, capsule=False, peer=False):
                     "user image outside its slot")
 
 
-def link(work, harts, init, image, disk=False, text=0, peer=0):
+def link(work, harts, init, image, disk=False, text=0, peer=0, *, display=False):
     objects = [work / "rv64.o"]
     options = [f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}"]
+    if display:
+        from ramfb import driver
+        require(0 < peer and disk in (False, "volume-ro", "volume-rw"), "invalid display grant")
+        options.append("-DNOCTURNE_DISPLAY")
+        objects.extend(driver(work, "riscv64"))
     if peer:
         require(0 < text <= MAX_TEXT and 0 < peer <= MAX_TEXT, "invalid capsule pair")
         options.append(f"-DWORKER_TEXT={peer}")

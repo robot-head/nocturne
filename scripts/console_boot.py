@@ -293,7 +293,7 @@ def main():
                 continue
             if args.mode == "test":
                 verify_abi(work, arch)
-                paired.test(work, arch, args.harts, loader, boot)
+                paired.test(work, arch, args.harts, loader, boot, command)
                 volume_boot.test(work, loader, command, RETIRED, arch=arch)
                 volume_boot.read_session(work, loader, args.harts, boot, arch=arch)
                 volume_boot.write_session(work, loader, args.harts, boot, arch=arch)

@@ -85,15 +85,21 @@ def audit(image, arch, capsule=False, peer=False):
     return image
 
 
-def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False):
+def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False):
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
     objects = []
+    if display:
+        from ramfb import driver
+        require(0 < peer and not negative, "invalid display grant")
+        objects.extend(driver(work, arch))
     for name in ("start", "disk", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
         source = PORTS / arch / (name + ".S")
+        if display:
+            args.append("-DNOCTURNE_DISPLAY")
         if name == "disk" and disk:
             args.append("-DVOLUME_RW" if disk == "volume-rw" else "-DVOLUME_RO")
         if peer:
