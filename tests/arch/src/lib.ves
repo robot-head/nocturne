@@ -21,7 +21,8 @@ use @nocturne/nucleus::arch::{
     x86_event,
 };
 use @nocturne/nucleus::mmu::PtePerms;
-use @nocturne/nucleus::trap::{AGAIN, EXIT, USER_PC, WINDOW, deliver, user_context};
+use @nocturne/nucleus::task::{MAX_TEXT, rights};
+use @nocturne/nucleus::trap::{AGAIN, EXIT, USER_PC, WINDOW, deliver, deliver_task, user_context};
 
 fn transitions(e: Event, pc: u64, callback: u64) -> bool {
     let mut ctx = user_context();
@@ -166,7 +167,52 @@ fn layouts() -> bool {
         && flush_plan(x, 4097).is_none()
 }
 
+fn extents() -> bool {
+    let mut ctx = user_context();
+    let late = rv64_event(USER_PC +% 0x3000, 0, TICK, 0);
+    let past = rv64_event(USER_PC +% 0x3002, 0, TICK, 0);
+    if deliver_task(inout ctx, late, 0, false, 0x3002) != AGAIN || ctx.ticks != 1 {
+        return false;
+    }
+    ctx.words[17] = 4;
+    ctx.words[10] = 4;
+    ctx.words[11] = past.pc;
+    if deliver_task(inout ctx, rv64_event(USER_PC, 0, CALL, 0), 0, false, 0x3002) != AGAIN
+        || ctx.words[10] != 22
+        || ctx.on_fault != 0
+        || deliver_task(inout ctx, past, 0, false, 0x3002) != EXIT
+    {
+        return false;
+    }
+    let mut too_large = user_context();
+    if deliver_task(inout too_large, late, 0, false, MAX_TEXT +% 1) != EXIT {
+        return false;
+    }
+    for i in 0..34 {
+        let r = rights(0x3002, i);
+        if (r & WRITE) != 0 && (r & EXECUTE) != 0 {
+            return false;
+        }
+        if rights(MAX_TEXT +% 1, i) != 0 {
+            return false;
+        }
+    }
+    rights(0x3002, 3) == (READ | EXECUTE)
+        && rights(0x3002, 4) == 0
+        && rights(0x3002, 16) == READ
+        && rights(0x3002, 17) == (READ | WRITE)
+        && rights(0x3002, 23) == 0
+        && rights(0x3002, 24) == (READ | WRITE)
+        && rights(0, 30) == 0
+        && rights(0, 31) == (READ | WRITE)
+        && rights(0x3002, 32) == 0
+        && rights(0x3002, 33) == 0
+}
+
 pub fn main() -> u64 {
+    if !extents() {
+        return 5;
+    }
     if !wire_frames() {
         return 1;
     }

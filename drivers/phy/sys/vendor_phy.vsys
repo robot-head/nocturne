@@ -1,0 +1,13 @@
+// The freestanding capsule links this provider, never the privileged image.
+sys module vendor_phy capability VendorPhy;
+
+link system "vendor_eth_phy";
+
+linear extern resource PhyHandle: i32 (invalid = -1);
+linear extern mapping PhyWindow (invalid = -1);
+
+fn vendor_phy_open(port: u32) -> Option[PhyHandle];
+fn vendor_phy_map(in phy: PhyHandle, bytes: usize) -> Option[PhyWindow[bytes = bytes]];
+fn vendor_phy_poll_link(in phy: PhyHandle) -> i32;
+fn vendor_phy_unmap(@map_base @map_len_bytes(n) sink window: PhyWindow, n: usize) -> i32;
+fn vendor_phy_close(sink phy: PhyHandle) -> i32;

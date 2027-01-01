@@ -1,7 +1,8 @@
 use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::arch::RV64;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
-use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, dispatch, user_context};
+use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, rights};
+use @nocturne/nucleus::trap::{AGAIN, CONSOLE, UserContext, dispatch_task, user_context};
 use self::block::transfer;
 use sys::virt::{board_flush, board_pte, console, disk_capability, enter_user, pmp_exchange};
 
@@ -28,7 +29,7 @@ fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [
     let mut action = AGAIN;
     while action == AGAIN {
         run_pmp(inout ctx, mapped);
-        action = dispatch(inout ctx, selector, mapped);
+        action = dispatch_task(inout ctx, selector, mapped, capsule_text());
         if action == CONSOLE {
             ctx.words[10] = console(ctx.words[10], ctx.words[11] & 255);
             action = AGAIN;
@@ -62,8 +63,8 @@ pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
 
 use @nocturne/nucleus::{EXECUTE, READ, WRITE};
 use @nocturne/nucleus::mmu::{PtePerms, leaf_pte, page_aligned};
-use @nocturne/nucleus::trap::{ASID, STACK_TOP, USER_PC, WINDOW};
-use sys::virt::install_pte;
+use @nocturne/nucleus::trap::{ASID, USER_PC, WINDOW};
+use sys::virt::{capsule_text, install_pte};
 
 const RAM: u64 = 0x80000000;
 const USER_FRAME: u64 = 0x80200000;
@@ -127,10 +128,19 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
     if disk_capability() != 0 {
         leaf(6, 0x10001000, 0x10001000, READ | WRITE, false);
     }
-    leaf(7, USER_PC, USER_FRAME, READ | EXECUTE, true);
-    leaf(7, STACK_TOP -% SIZE, USER_FRAME +% SIZE, READ | WRITE, true);
+    let text = capsule_text();
+    if text > MAX_TEXT || WINDOW != USER_PC +% DATA_WINDOW *% SIZE {
+        return 0;
+    }
+    for i in 0..32 {
+        let flags = rights(text, i);
+        let off = i *% SIZE;
+        if flags != 0 {
+            leaf(7, USER_PC +% off, USER_FRAME +% off, flags, true);
+        }
+    }
     // Deliberately present read-only page. The adjacent TOR slot must
     // deny this physical access independently of Sv48 permissions.
-    leaf(7, WINDOW +% SIZE, USER_FRAME +% 3 *% SIZE, READ, true);
+    leaf(7, WINDOW +% SIZE, USER_FRAME +% NEIGHBOR *% SIZE, READ, true);
     (9 <<% 60) | ((ASID :> u64) <<% 44) | (tables >>% 12)
 }

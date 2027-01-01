@@ -36,8 +36,8 @@ SECTIONS {
     ASSERT(stack_top <= 0x80200000, "kernel exceeds its 2 MiB slot")
     . = 0x80200000;
     .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
-    ASSERT(SIZEOF(.init_task) > 0 && SIZEOF(.init_task) <= 4096, "init must fit one page")
-    user_stack = 0x80201000;
-    window_frame = 0x80202000;
+    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x12000), "invalid task layout")
+    user_stack = 0x80218000;
+    window_frame = 0x80220000;
     /DISCARD/ : { *(.eh_frame* .comment .note* .riscv.attributes) }
 }

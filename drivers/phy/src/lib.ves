@@ -1,0 +1,74 @@
+// §6.3. Both the borrowed mapping and the handle belong to the task.
+// Never use an unchecked integer from the foreign device as a discriminant.
+use sys::vendor_phy::{
+    PhyHandle,
+    PhyWindow,
+    vendor_phy_open,
+    vendor_phy_poll_link,
+    vendor_phy_map,
+    vendor_phy_unmap,
+    vendor_phy_close,
+};
+
+wire struct Link {
+    const magic: u32le = 0x31594850,
+    const version: u8 = 1,
+    connected: u8,
+    duplex: u8,
+    const reserved: u8 = 0,
+    mbps: u32le,
+    faults: u32le,
+}
+
+fn speed(in bytes: Slice[u8]) -> u64 {
+    match bytes.view_wire_checked[Link]() {
+        Result::Err(_) => 0,
+        Result::Ok(link) => {
+            if link.connected != 1
+                || link.duplex > 1
+                || link.faults != 0
+                || (link.mbps != 10 && link.mbps != 100 && link.mbps != 1000 && link.mbps != 10000)
+                || (link.mbps >= 1000 && link.duplex == 0)
+            {
+                return 0;
+            }
+            link.mbps :> u64
+        },
+    }
+}
+
+fn consume(sink region: PhyWindow) -> u64 eff [Ffi[VendorPhy], Fail[RuntimeError]] {
+    let bytes = region.view();
+    let value = speed(in bytes.data);
+    let result = vendor_phy_unmap(sink bytes.unview());
+    if result == 0 { value } else { 0 }
+}
+
+fn sample(in h: PhyHandle) -> u64 eff [Ffi[VendorPhy]] {
+    match vendor_phy_map(in h, 16) {
+        Option::None => 0,
+        Option::Some(window) => {
+            if vendor_phy_poll_link(in h) != 0 {
+                let _failed = vendor_phy_unmap(sink window);
+                return 0;
+            }
+            handle Fail[RuntimeError] in {
+                consume(sink window)
+            } with {
+                return value => value,
+                raise(_, _) => 0,
+            }
+        },
+    }
+}
+
+pub fn poll(port: u32) -> u64 eff [Ffi[VendorPhy]] {
+    match vendor_phy_open(port) {
+        Option::None => 0,
+        Option::Some(h) => {
+            let value = sample(in h);
+            let result = vendor_phy_close(sink h);
+            if result == 0 { value } else { 0 }
+        },
+    }
+}

@@ -94,7 +94,7 @@ fn post(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
 }
 
 pub fn transfer(iova: u64, write: bool) -> u64 eff [Ffi[Virt]] {
-    if disk_capability() == 0 || iova != 0x80202000 {
+    if disk_capability() == 0 || iova != 0x80220000 {
         return DENIED;
     }
     if disk_read(0) != 0x74726976 || disk_read(8) != 2 {

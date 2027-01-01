@@ -1,0 +1,32 @@
+// ABI used by the image builder. The board maps just these three regions
+// in an isolated task. Page counts are derived from the checked payload.
+use @nocturne/astral::plan;
+
+pub fn capsule(isa: u64, in raw: Slice[u8]) -> u64 {
+    if isa > 255 {
+        return 0;
+    }
+    match plan(isa as% u8, in raw, false) {
+        Option::None => 0,
+        Option::Some(image) => {
+            let text = image.loads[0];
+            let ro = image.loads[1];
+            let data = image.loads[2];
+            if image.entry != 0x400000
+                || image.count != 3
+                || text.base != image.entry
+                || text.offset != 4096
+                || text.files > 65536
+                || ro.base != 0x410000
+                || ro.memory > 4096
+                || ro.flags != 4
+                || data.base != 0x411000
+                || data.memory > 4096
+                || data.flags != 6
+            {
+                return 0;
+            }
+            text.files
+        },
+    }
+}

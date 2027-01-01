@@ -16,3 +16,37 @@ access to device memory. Wire routines receive already-bounded byte slices.
 
 The replay uses independent command bytes and packet fixtures. Its
 successful execution does not certify a hardware interrupt stack bound.
+
+## Foreign PHY capsule
+
+`python3 scripts/phy.py test` links a [Vesper envelope](phy/src/lib.ves)
+to a [C test provider](phy/vendor.c) for each board. The provider models a
+status register block. It does not drive a physical Ethernet controller.
+Use `python3 scripts/phy.py build x86_64` to save one build, substituting
+`aarch64` or `riscv64` for the other boards. Output lives under
+`build/phy/<arch>/`. Boot `board.bin` on x86 and `board.elf` elsewhere
+with the corresponding board's QEMU command. The RV64 build uses one hart.
+The image builder needs a 64-bit Linux host, Python 3 and a C linker in
+addition to the [board tools](../nucleus/ports/README.md).
+
+1. [Astral](../astral/loader/src/lib.ves) checks the static ELF and returns
+   its exact executable extent. The builder copies that same buffer into
+   zeroed pages. One immutable segment starts at 0x400000, with constants
+   at 0x410000, private data at 0x411000 and a separate stack above the
+   guard gap. The task has no other executable mapping.
+2. The caller retypes and maps one donation. The Vesper package has just
+   `Ffi[VendorPhy]` and imports [linear handles and mappings](phy/sys/vendor_phy.vsys).
+   The task lends the C provider the first 16 bytes of the page. The view
+   covers this status block without copying it. The native mapping registry
+   and view header occupy fixed private storage. No provider code or allocator
+   is linked into the privileged image.
+3. The task validates a 1 Gbps link and checks reserved bits, invalid link
+   state, a fault, failed polling, failed mapping, inconsistent duplex and
+   failed open. It must then reopen successfully and unmap the donation.
+4. A separate image reads the other domain during a poll. Test traces must
+   identify an access fault at 0x421000 from the capsule's admitted code.
+
+The entire capsule, including the Vesper wrapper, runs at user privilege.
+The kernel discards the task on an unhandled fault. An imported C library
+can affect its own task's private state, so the nucleus grants it no
+authority on the strength of the task's own validation report.

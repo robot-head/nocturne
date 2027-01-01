@@ -3,6 +3,7 @@
 // On RV64 the last four slots are sepc, sstatus, scause and stval.
 use self::arch::{ARM64, CALL, Event, LOAD_FAULT, RV64, STORE_FAULT, TICK, X64, rv64_event};
 use self::{SyscallOp, decode_syscall};
+use self::task::MAX_TEXT;
 
 pub const USER_PC: u64 = 0x400000;
 pub const STACK_TOP: u64 = 0x420000;
@@ -46,8 +47,8 @@ fn stop(inout ctx.{exit_code}: UserContext, code: u64) -> u64 {
     EXIT
 }
 
-fn valid_pc(isa: u8, pc: u64) -> bool {
-    if pc < USER_PC || pc >= USER_PC +% 0x1000 {
+fn valid_pc(isa: u8, pc: u64, text: u64) -> bool {
+    if text > MAX_TEXT || pc < USER_PC || pc >= USER_PC +% text {
         return false;
     }
     if isa == RV64 {
@@ -60,8 +61,13 @@ fn valid_pc(isa: u8, pc: u64) -> bool {
 }
 
 // Upcalls are single-use. A failing callback does not reenter itself.
-fn fault(inout ctx.{words, on_fault, exit_code}: UserContext, cause: u64, isa: u8) -> u64 {
-    if !valid_pc(isa, ctx.on_fault) {
+fn fault(
+    inout ctx.{words, on_fault, exit_code}: UserContext,
+    cause: u64,
+    isa: u8,
+    text: u64,
+) -> u64 {
+    if !valid_pc(isa, ctx.on_fault, text) {
         return stop(inout ctx, BAD_ADDRESS);
     }
     ctx.words[10] = cause;
@@ -75,13 +81,31 @@ fn fault(inout ctx.{words, on_fault, exit_code}: UserContext, cause: u64, isa: u
 // The initial image receives a single console and one single-page donation.
 // A flat handle indexes that task's CSpace, never another task's tree.
 pub fn dispatch(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 {
+    dispatch_task(inout ctx, selector, mapped, 0)
+}
+
+pub fn dispatch_task(inout ctx: UserContext, selector: u64, mapped: bool, bytes: u64) -> u64 {
     let event = rv64_event(ctx.words[32], ctx.words[33], ctx.words[34], ctx.words[35]);
-    deliver(inout ctx, event, selector, mapped)
+    deliver_task(inout ctx, event, selector, mapped, bytes)
 }
 
 pub fn deliver(inout ctx: UserContext, event: Event, selector: u64, mapped: bool) -> u64 {
+    deliver_task(inout ctx, event, selector, mapped, 0)
+}
+
+// The board supplies the admitted extent separately from mutable registers.
+// Zero selects the original one-page built-in image. Padding after an
+// admitted capsule's code cannot be an upcall or a return address.
+pub fn deliver_task(
+    inout ctx: UserContext,
+    event: Event,
+    selector: u64,
+    mapped: bool,
+    bytes: u64,
+) -> u64 {
     let cause = event.cause;
-    if !event.user || !valid_pc(event.isa, event.pc) {
+    let text = if bytes == 0 { 4096u64 } else { bytes };
+    if !event.user || !valid_pc(event.isa, event.pc, text) {
         return stop(inout ctx, BAD_ADDRESS);
     }
     ctx.words[32] = event.pc;
@@ -91,14 +115,14 @@ pub fn deliver(inout ctx: UserContext, event: Event, selector: u64, mapped: bool
     }
     if cause == LOAD_FAULT || cause == STORE_FAULT {
         ctx.words[35] = event.fault;
-        return fault(inout ctx, cause, event.isa);
+        return fault(inout ctx, cause, event.isa, text);
     }
     if cause != CALL {
         return stop(inout ctx, INVALID);
     }
     // ECALL saves its own PC. SVC and INT save the return address.
     if event.isa == RV64 {
-        if !valid_pc(event.isa, event.pc +% 4) {
+        if !valid_pc(event.isa, event.pc +% 4, text) {
             return stop(inout ctx, BAD_ADDRESS);
         }
         ctx.words[32] = event.pc +% 4;
@@ -145,7 +169,7 @@ pub fn deliver(inout ctx: UserContext, event: Event, selector: u64, mapped: bool
             if arg == 3 {
                 return stop(inout ctx, value & 255);
             }
-            if arg == CB && valid_pc(event.isa, value) {
+            if arg == CB && valid_pc(event.isa, value, text) {
                 ctx.on_fault = value;
                 return reply(inout ctx, 0);
             }

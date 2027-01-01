@@ -32,8 +32,8 @@ SECTIONS {
     ASSERT(stack_top <= ((KERNEL & ~0x1fffff) + 0x200000), "kernel overflows L3 table")
     . = USER_IMAGE;
     .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
-    ASSERT(SIZEOF(.init_task) > 0 && SIZEOF(.init_task) <= 4096, "init must fit one page")
-    user_stack = USER_IMAGE + 4096;
-    window_frame = USER_IMAGE + 8192;
+    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x12000), "invalid task layout")
+    user_stack = USER_IMAGE + 0x18000;
+    window_frame = USER_IMAGE + 0x20000;
     /DISCARD/ : { *(.eh_frame* .comment .note* .llvm_addrsig .ARM.attributes) }
 }

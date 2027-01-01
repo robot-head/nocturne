@@ -56,11 +56,7 @@ pub fn rv64_event(pc: u64, status: u64, reason: u64, address: u64) -> Event {
         LOAD_FAULT
     } else if reason == 7 {
         STORE_FAULT
-    } else if reason == CALL
-        || reason == TICK
-        || reason == LOAD_FAULT
-        || reason == STORE_FAULT
-    {
+    } else if reason == CALL || reason == TICK || reason == LOAD_FAULT || reason == STORE_FAULT {
         reason
     } else {
         UNHANDLED

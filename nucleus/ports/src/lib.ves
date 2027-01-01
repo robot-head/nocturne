@@ -1,3 +1,4 @@
+use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, rights};
 // The Arm and x86 boards share this entire paging and first-task path.
 // The only architecture-dependent operations below are typed encoders,
 // exception delivery and the narrow board interface.
@@ -12,15 +13,15 @@ use @nocturne/nucleus::trap::{
     BLOCK_READ,
     BLOCK_WRITE,
     CONSOLE,
-    STACK_TOP,
     USER_PC,
     UserContext,
     WINDOW,
-    deliver,
+    deliver_task,
     user_context,
 };
 use sys::board::{
     architecture,
+    capsule_text,
     install,
     invalidate,
     overlay_supported,
@@ -130,23 +131,22 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         }
         va = va +% PAGE_BYTES;
     }
-    if !map_page(arm, LEAF_TABLE, USER_PC, image, READ | EXECUTE, true)
-        || !map_page(
-            arm,
-            LEAF_TABLE,
-            STACK_TOP -% PAGE_BYTES,
-            image +% PAGE_BYTES,
-            READ | WRITE,
-            true,
-        )
-    {
+    let text = capsule_text();
+    if text > MAX_TEXT {
         return 3;
+    }
+    for i in 0..32 {
+        let flags = rights(text, i);
+        let off = i *% PAGE_BYTES;
+        if flags != 0 && !map_page(arm, LEAF_TABLE, USER_PC +% off, image +% off, flags, true) {
+            return 3;
+        }
     }
     if overlay_supported() == 1 {
         // The neighbouring domain owns a present data page under key 2.
         // Without overlay hardware it stays absent from this address space.
         let perms = PtePerms { rights: READ | WRITE, user: true };
-        let bits = native_leaf(arm, (image >>% 12) +% 3, perms, 2).unwrap_or(0);
+        let bits = native_leaf(arm, (image >>% 12) +% NEIGHBOR, perms, 2).unwrap_or(0);
         if bits == 0 {
             return 4;
         }
@@ -205,7 +205,7 @@ fn resume_task(inout ctx: UserContext, selector: u64, mapped: bool) -> u64 eff [
     while action == AGAIN {
         let detail = run_domain(inout ctx, arm);
         let event = incoming(in ctx, detail, arm);
-        action = deliver(inout ctx, event, selector, mapped);
+        action = deliver_task(inout ctx, event, selector, mapped, capsule_text());
         if action == CONSOLE {
             if ctx.words[10] == 1 {
                 put_byte(ctx.words[11] & 255);
@@ -234,7 +234,7 @@ fn window(logical: u64) eff [Ffi[Board]] {
         let perms = PtePerms { rights: READ | WRITE, user: true };
         let key = if overlay_supported() == 1 { 1u8 } else { 0u8 };
         value = native_leaf(arm, pfn, perms, key).unwrap_or(0);
-        if value == 0 || (logical & 1023) != 23 || pfn != (expected >>% 12) +% 2 {
+        if value == 0 || (logical & 1023) != 23 || pfn != (expected >>% 12) +% DATA_WINDOW {
             stop_bad_mapping();
             return;
         }

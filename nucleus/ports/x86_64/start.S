@@ -23,7 +23,7 @@ enter32:
     subl %edi, %ecx
     rep stosb
     movl $user_stack, %edi
-    movl $3072, %ecx
+    movl $10240, %ecx
     rep stosl
     // Temporary supervisor-only 2 MiB identity mapping. The Vesper
     // adapter replaces this root before any unprivileged instruction.
@@ -396,3 +396,13 @@ gdt_end:
 tss: .space 104
 .balign 16
 idt: .space 4096
+
+
+#ifndef CAPSULE_TEXT
+#define CAPSULE_TEXT 0
+#endif
+.text
+.globl capsule_text
+capsule_text:
+    movl $CAPSULE_TEXT, %eax
+    ret

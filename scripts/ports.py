@@ -39,7 +39,7 @@ def compile_board(work, arch):
     return obj
 
 
-def audit(image, arch):
+def audit(image, arch, capsule=False):
     machine, base, user = LAYOUTS[arch]
     data = image.read_bytes()
     magic, kind, isa, version, pc, phoff, _, _, _, size, count = struct.unpack_from(
@@ -61,7 +61,8 @@ def audit(image, arch):
         if i == 0:
             require(pa == base, "entry must start in text")
         if i == 3:
-            require(pa == user and mem_size <= PAGE, "init must occupy its own page")
+            require(pa == user and (mem_size == 0x12000 if capsule else mem_size <= PAGE),
+                    "invalid user load range")
         segments.append((pa, data[offset:offset + file_size]))
         previous = pa + mem_size
     if arch == "x86_64":
@@ -83,23 +84,29 @@ def audit(image, arch):
     return image
 
 
-def link(work, arch, image, board, negative):
+def link(work, arch, image, board, negative, init=None, text=0):
     _, base, user = LAYOUTS[arch]
     objects = []
     for name in ("start", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
+        source = PORTS / arch / (name + ".S")
+        if init is not None:
+            require(0 < text <= 65536 and not negative, "invalid capsule parameters")
+            args.append(f"-DCAPSULE_TEXT={text}")
+            if name == "init":
+                source = init
         subprocess.run([*zig(), "cc", "-target", f"{arch}-linux-gnu",
                         "-ffreestanding", "-nostdlib", "-g0",
                         f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}", *args, "-c",
-                        PORTS / arch / (name + ".S"), "-o", obj], check=True)
+                        source, "-o", obj], check=True)
         objects.append(obj)
     target = "aarch64elf" if arch == "aarch64" else "elf_x86_64"
     subprocess.run([*zig(), "ld.lld", "-m", target, "-static", "--gc-sections",
                     "--no-relax", "-z", "max-page-size=4096", f"--defsym=KERNEL={base}",
                     f"--defsym=USER_IMAGE={user}", "-T", PORTS / "kernel.ld",
                     *objects, board, "-o", image], check=True)
-    return audit(image, arch)
+    return audit(image, arch, bool(text))
 
 
 def boot_arm(image, cpu, negative):

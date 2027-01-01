@@ -269,3 +269,13 @@ greeting:
     .asciz "Nocturne  RV64 Sv48  harts="
 line_end: .asciz "\n"
 success: .asciz "Nucleus  donation retired\n"
+
+
+#ifndef CAPSULE_TEXT
+#define CAPSULE_TEXT 0
+#endif
+.text
+.globl capsule_text
+capsule_text:
+    li a0, CAPSULE_TEXT
+    ret

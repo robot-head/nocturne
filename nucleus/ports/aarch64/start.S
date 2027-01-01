@@ -31,7 +31,7 @@ _start:
     ldr x1, =stack_top
     bl zero
     ldr x0, =user_stack
-    add x1, x0, #12288
+    add x1, x0, #40960
     bl zero
     bl overlay_supported
     cbz x0, 2f
@@ -332,3 +332,13 @@ greeting:
     .asciz "Nocturne  AArch64 EL1  GICv3\n"
 active: .asciz "Isolation  POR_EL0\n"
 passed: .asciz "Nucleus  donation retired\n"
+
+
+#ifndef CAPSULE_TEXT
+#define CAPSULE_TEXT 0
+#endif
+.text
+.globl capsule_text
+capsule_text:
+    ldr x0, =CAPSULE_TEXT
+    ret

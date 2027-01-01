@@ -8,3 +8,6 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package drivers
 replay_package tests/drivers
+check_package astral/loader
+check_package drivers/phy
+python3 scripts/phy.py test

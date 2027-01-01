@@ -1,0 +1,24 @@
+// Common fixed board layout. All frames use the virtual offset from init.
+// Zero denotes the one-page built-in acceptance task. A capsule additionally
+// has up to 16 code pages, constants, private state and 8 stack pages.
+use self::{READ, WRITE, EXECUTE, PAGE_BYTES};
+
+pub const DATA_WINDOW: u64 = 32;
+pub const NEIGHBOR: u64 = 33;
+pub const MAX_TEXT: u64 = 65536;
+
+pub fn rights(text: u64, index: u64) -> u8 {
+    if index >= DATA_WINDOW || text > MAX_TEXT {
+        return 0;
+    }
+    if index == 0 || index *% PAGE_BYTES < text {
+        return READ | EXECUTE;
+    }
+    if text != 0 && index == 16 {
+        return READ;
+    }
+    if index == 31 || (text != 0 && (index == 17 || index >= 24)) {
+        return READ | WRITE;
+    }
+    0
+}

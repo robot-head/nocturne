@@ -51,7 +51,7 @@ def compile_nucleus(work):
                 "an exported function no longer matches the assembly call site")
 
 
-def audit(image):
+def audit(image, capsule=False):
     raw = image.read_bytes()
     ident, kind, isa, version, pc, phoff, _, flags, _, size, count = struct.unpack_from(
         "<16sHHIQQQIHHH", raw)
@@ -71,16 +71,19 @@ def audit(image):
         if index < 3:
             require(last <= USER, "kernel overlaps user image")
         else:
-            require(pa == USER and memsz <= PAGE, "user image outside its frame")
+            require(pa == USER and (memsz == 0x12000 if capsule else memsz <= PAGE),
+                    "user image outside its slot")
 
 
-def link(work, harts, init, image, disk=False):
+def link(work, harts, init, image, disk=False, text=0):
     objects = [work / "rv64.o"]
     options = [f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}"]
+    if text:
+        options.append(f"-DCAPSULE_TEXT={text}")
     if disk:
         options.append("-DDISK_TEST")
     for path in [ARCH / "start.S", ARCH / "trap.S", ARCH / "disk.S", init]:
-        target = work / f"{path.stem}-{harts}-{disk}.o"
+        target = work / f"{path.stem}-{harts}-{disk}-{text}.o"
         if not target.exists():
             subprocess.run([*zig(), "cc", "-target", "riscv64-linux-gnu", "-ffreestanding",
                             "-nostdlib", "-g0", *options, f"-DHARTS={harts}", "-c", path, "-o", target],
@@ -88,7 +91,7 @@ def link(work, harts, init, image, disk=False):
         objects.append(target)
     subprocess.run([*zig(), "ld.lld", "-m", "elf64lriscv", "-static", "--gc-sections",
                     "--no-relax", "-T", ARCH / "virt.ld", *objects, "-o", image], check=True)
-    audit(image)
+    audit(image, bool(text))
 
 
 def boot(image, harts, negative=False, disk=None):

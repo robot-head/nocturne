@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/vendor-phy"
+edition = "2026"
+version = "0.1.0"
+capability_ceiling = ["Ffi[VendorPhy]"]
+
+[vsys.vendor_phy]
+path = "sys/vendor_phy.vsys"
