@@ -1,6 +1,6 @@
-// A freestanding Vesh profile. No host shell, heap or network.
+// A freestanding Vesh profile. No host shell, heap or sockets.
 // An optional volume grant lends the same frame used for the note.
-use self::serial::{number, print_bytes, put, say};
+use self::serial::{number, print_bytes, put, say, visible_byte};
 use @nocturne/prism-endpoint::TAG;
 use @nocturne/vesh-syntax::scan;
 use self::disk::{
@@ -19,6 +19,7 @@ use self::disk::{
     execute,
     open_disk,
 };
+use self::network::{fetch, origin};
 use self::search::find;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
 
@@ -30,6 +31,7 @@ const STRING: u64 = 3;
 struct State {
     isa: u64,
     display: bool,
+    broker: bool,
     selector: u64,
     volume: u64,
     mapped: bool,
@@ -51,6 +53,9 @@ fn wallet(in s: State) eff [Ffi[InitialTask]] {
         if (s.volume & 0x8000) != 0 {
             put(119);
         }
+    }
+    if s.broker {
+        say(in " | net:broker");
     }
     put(93);
 }
@@ -258,7 +263,7 @@ fn frame(inout s: State, in raw: Slice[u8], op: Token, n: u64, value: Token)
         say(in "frame unavailable\n");
     } else if n == 2 && is_word(in raw, op, in "show") {
         for i in 0..s.length {
-            put(frame_byte(i));
+            visible_byte(frame_byte(i), false);
         }
         put(10);
     } else if n == 2 && is_word(in raw, op, in "scrub") {
@@ -367,13 +372,32 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ff
         say(
             in "prism sysinfo | ps-cap | pulse-top | vscan PATTERN | lsd [DIR]\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
+        if s.broker {
+            say(in "prism net-cap | fetch URL\n");
+        }
     } else if n == 2 && is_word(in raw, cmd, in "echo") && (op.kind == WORD || op.kind == STRING) {
         let _bytes = emit(in raw, op, false);
         put(10);
     } else if is_word(in raw, cmd, in "oxbow") {
         storage(inout s, inout disk, in raw, n, op, value, other, false);
     } else if is_word(in raw, cmd, in "prism") {
-        if is_word(in raw, op, in "lsd")
+        if (n == 2 && is_word(in raw, op, in "net-cap"))
+            || (n == 3
+                && is_word(in raw, op, in "fetch")
+                && (value.kind == WORD || value.kind == STRING))
+        {
+            if !s.broker {
+                say(in "network unavailable\n");
+            } else if !s.mapped {
+                say(in "frame unavailable\n");
+            } else if n == 2 {
+                origin(s.selector);
+            } else {
+                let mut bytes = [0u8; 160];
+                let size = decode(in raw, value, inout bytes[0..160]);
+                s.length = fetch(s.selector, s.length, in bytes[0..size]);
+            }
+        } else if is_word(in raw, op, in "lsd")
             || is_word(in raw, op, in "cp-ref")
             || is_word(in raw, op, in "unlink")
             || is_word(in raw, op, in "xmv")
@@ -480,6 +504,7 @@ pub fn session(isa: u64) -> u64 eff [Ffi[InitialTask]] {
     let mut s = State {
         isa: isa & 255,
         display: (isa & 256) != 0,
+        broker: invoke(3, grant, 5, 0) == 0x4e42,
         selector: grant,
         volume,
         mapped: true,

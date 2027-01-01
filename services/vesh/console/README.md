@@ -46,8 +46,8 @@ The [Vesper entry](src/lib.ves) runs in U-mode, EL0 or CPL3. The
 provide trap entry, bounded byte access to the task's frame and compiler
 support functions. The loader checks the three segments of each ELF
 before the build embeds them. The default shell has a 4096-byte frame retyped on login.
-Its wallet changes after a successful mapping syscall. The shell has no
-network or process launch authority. A volume grant is optional on each board.
+Its wallet changes after a successful mapping syscall. A volume and a broker grant are optional on each board. The shell
+has no process launch authority.
 
 Try these commands after the splash.
 
@@ -89,7 +89,7 @@ Input is printable 7-bit ASCII. An invalid byte or more than 160 bytes
 invalidates the whole line. On a pipe, `bin/nocturne run` accepts up to
 64 KiB, sends a final exit and checks the returned boot and retirement
 markers. For a standalone launcher, include `exit` explicitly. The
-automated session checks 38 responses and 73 worker replies, including
+automated session checks the exact response and worker reply counts, including
 rejected input,
 the [brand](../../../brand/) strokes, timer monotonicity and the state of
 the mapping. A live proof count requires an attestation service, so the
@@ -156,7 +156,7 @@ The guest reads both checkpoints and all eight log slots using the
 in private memory until exit. Each file read checks the page checksum
 and zero padding again. `get` escapes control bytes except tabs and
 line feeds. `load` replaces the note only for a readable text file of
-at most 160 bytes. The shell copies the note out of the mapped loan
+at most 4096 bytes. The shell copies the note out of the mapped loan
 during I/O, then restores the note and zeroes all unused bytes. An
 unmapped loan prevents access to storage. Names are case sensitive.
 Absolute and relative paths start at the root. Empty components,
@@ -184,7 +184,8 @@ oxbow checkpoint
 
 `save` writes the note. `put` writes a word or quoted text without
 changing the note. Both support an empty file. These writes fit one
-page and obey the 160-byte serial input limit. `prism cp-ref`, `xmv`
+page. The 160-byte input limit applies to the command line. A saved
+frame can include all 4096 bytes, including NULs. `prism cp-ref`, `xmv`
 and `unlink` also accept the spellings `oxbow reflink`, `rename` and
 `remove`. A move or clone requires a vacant target. Directory traversal
 checks search permission. The Vesper volume library checks parent and
@@ -196,3 +197,39 @@ orders writes and waits for each VirtIO flush. `oxbow checkpoint` saves
 the current root in both slots and releases pages retained only by older
 versions. A failed write can be durable. The task refuses further disk
 operations until the next boot and keeps the note available.
+
+## One origin per guest
+
+The default QEMU command has no NIC. Grant a single HTTPS origin for
+one run. The example expects the named server to return a body that
+fits the frame. Quote URLs so punctuation remains part of the argument.
+
+```sh
+bin/nocturne run riscv64 --net-origin https://example.org
+```
+
+```text
+prism net-cap
+prism fetch "https://example.org/"
+frame show
+prism vscan Example
+```
+
+For a local service use `--local-origin http://127.0.0.1:8000`. Only
+literal loopback addresses are accepted for this option. The two flags
+are mutually exclusive. Both are refused for exported images and signed
+profiles. A network grant does not confer volume or display access.
+
+The [broker](../../../scripts/guest_network.py) owns the upstream
+connection and enforces the origin. The guest has a private Ethernet
+peer with no route to a host interface, general DNS or raw socket API.
+A GET returns at most 4096 bytes in up to four validated replies. The
+shell commits the new frame only after complete delivery. An empty body
+clears the frame. A denial or excess length preserves its old contents.
+`frame show` escapes control bytes, non-ASCII bytes and backslashes.
+With an explicitly writable volume, `oxbow save FILE` writes the bytes
+without escaping. A remap is required before any of these operations.
+
+`bin/nocturne test` runs the network checks on a temporary local
+HTTP server. It checks permission failures, one request per body,
+binary transfer, persistence, a live display and guest shutdown.

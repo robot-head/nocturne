@@ -2,8 +2,10 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
+from pathlib import Path
 import socket
 import struct
+import subprocess
 from threading import Thread
 import unittest
 
@@ -45,6 +47,25 @@ def fixture():
         finally:
             server.shutdown()
             work.join()
+
+
+class Launch(unittest.TestCase):
+    def test_invalid_grants(self):
+        tool = Path(__file__).resolve().parents[1]/"bin/nocturne"
+        local = ["--local-origin", "http://127.0.0.1:8080"]
+        secure = ["--net-origin", "https://nocturne.invalid"]
+        for args in (["run", *secure, *local], ["run", *local, *local],
+                     ["run", *secure, *secure], ["test", *local], ["build", *secure],
+                     ["run", "--store", "missing", *secure],
+                     ["run", "--net-origin", local[1]], ["run", "--local-origin", secure[1]],
+                     ["run", "--net-origin", "http://nocturne.invalid"],
+                     ["run", "--net-origin", "https://nocturne.invalid/path"]):
+            with self.subTest(args=args):
+                result = subprocess.run([tool, *args], stdin=subprocess.DEVNULL, timeout=20,
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr[-200:])
+                self.assertIn(b"usage:", result.stderr)
+                self.assertFalse(result.stdout)
 
 
 class Client(unittest.TestCase):

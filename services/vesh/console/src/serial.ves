@@ -25,3 +25,17 @@ pub fn number(n: u64) eff [Ffi[InitialTask]] {
     }
     print_bytes(in digits[left..20]);
 }
+
+fn hex(x: u64) -> u64 {
+    if x < 10 { 48 +% x } else { 87 +% x }
+}
+
+pub fn visible_byte(b: u64, multiline: bool) eff [Ffi[InitialTask]] {
+    if (b >= 32 && b < 127 && b != 92) || (multiline && (b == 10 || b == 9)) {
+        put(b);
+    } else {
+        say(in "\\x");
+        put(hex(b >>% 4));
+        put(hex(b & 15));
+    }
+}

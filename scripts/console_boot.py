@@ -1,6 +1,6 @@
 """Boot an unprivileged Vesh session on Nocturne with an optional display."""
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -49,7 +49,7 @@ def command(arch, image, harts):
 
 
 def boot(arch, image, harts, commands=None, *, volume=None, writable=False,
-         display=False, capture=None, show=False):
+         display=False, capture=None, show=False, broker=None):
     # Use a pipe for a scripted run. An interactive run hands the TTY to
     # QEMU directly, with signal processing disabled on the serial input.
     if commands is None and not sys.stdin.isatty():
@@ -60,16 +60,24 @@ def boot(arch, image, harts, commands=None, *, volume=None, writable=False,
             commands += b"\n"
     require(not writable or volume is not None, "a writable grant requires a volume")
     disk = attach(volume, writable=writable, arch=arch) if volume is not None else nullcontext(([], ()))
-    with disk as (devices, fds):
+    with ExitStack() as resources:
+        devices, fds = resources.enter_context(disk)
         args = command(arch, image, harts)
         if display or capture:
             args = terminal_boot.arguments(args, show=show and not capture)
         args.extend(devices)
+        if broker is not None:
+            from guest_network import connect
+            extra, inherited = resources.enter_context(connect(broker, arch, mmio_configured=volume is not None))
+            index = args.index("-nic")
+            require(args[index+1] == "none", "unexpected network configuration")
+            args[index:index+2] = extra
+            fds = (*fds, *inherited)
         if capture:
             return terminal_boot.scripted(arch, args, fds, commands, capture, PROMPT, RETIRED)
         if commands is not None:
             result = subprocess.run(args, input=commands+b"exit\n", pass_fds=fds,
-                                    stdout=subprocess.PIPE, timeout=600 if volume is not None or display else 90)
+                                    stdout=subprocess.PIPE, timeout=600 if volume is not None or display or broker else 90)
         else:
             result = subprocess.run(args, pass_fds=fds)
     require(result.returncode == (33 if arch == "x86_64" else 0),
@@ -106,6 +114,8 @@ def session_test(arch, image, harts):
         (b"prism ps-cap\r\n", b"init  selector=129 [console:rw | frame:rw]\n"+worker),
         (b'frame put "day | night"\n', b"11 bytes written\n"),
         (b"prism sysinfo\n", None),
+        (b"prism net-cap\n", b"network unavailable\n"),
+        (b'prism fetch "https://nocturne.invalid/"\n', b"network unavailable\n"),
         search(b"ay", len(note), 2, [1]),
         search(b'"|"', len(note), 1, [4]),
         search(b"dawn", len(note), 4, []),
@@ -177,7 +187,7 @@ def session_test(arch, image, harts):
     return output
 
 
-def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False):
+def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
@@ -187,10 +197,10 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False):
         rv64.compile_nucleus(work, quiet=quiet)
     else:
         ports.compile_board(work, arch, quiet=quiet)
-    return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display)
+    return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network)
 
 
-def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False):
+def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False):
     module = work/"bootsh.o"
     if display:
         _, size = terminal_boot.user(work, arch, loader, module, USER/"task.c", quiet=quiet)
@@ -200,10 +210,10 @@ def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=Fa
     init = pair(work)
     image = work/"board.elf"
     if arch == "riscv64":
-        rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer, display=display)
+        rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer, display=display, network=network)
     else:
         image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
-                           disk=disk, display=display)
+                           disk=disk, display=display, network=network)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
@@ -280,10 +290,25 @@ def main():
     view.add_argument("--display", action="store_true",
                       help="grant the shell a display and use a QEMU window with serial keyboard input")
     view.add_argument("--capture", type=Path, help="save the final guest prompt to a new PNG, then exit")
+    net = parser.add_mutually_exclusive_group()
+    net.add_argument("--net-origin", action="append", help="grant one public HTTPS origin to the private guest broker")
+    net.add_argument("--local-origin", action="append", help="grant one literal loopback HTTP(S) origin")
     parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run")
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    broker = None
+    if args.net_origin is not None or args.local_origin is not None:
+        if args.mode != "run" or args.store:
+            parser.error("network grants require run without a signed profile")
+        origins = args.net_origin or args.local_origin
+        if len(origins) != 1:
+            parser.error("a guest can receive exactly one origin")
+        from guest_network import grant
+        try:
+            broker = grant(origins[0], local=args.local_origin is not None)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
     if args.capture and (args.mode != "run" or args.capture.suffix.lower() != ".png"):
         parser.error("--capture requires run and a new .png path")
     if args.store and args.mode != "run":
@@ -320,11 +345,12 @@ def main():
             disk = ("volume-rw" if args.write_volume else "volume-ro") if args.volume is not None else False
             display = args.display or args.capture is not None
             image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
-                          display=display and args.mode != "test")
+                          display=display and args.mode != "test",
+                          network=broker is not None)
             if args.mode == "run":
                 try:
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,
-                                  display=display, show=args.display, capture=args.capture)
+                                  display=display, show=args.display, capture=args.capture, broker=broker)
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     parser.error(str(exc))
                 if result:
@@ -332,7 +358,9 @@ def main():
                 continue
             if args.mode == "test":
                 verify_abi(work, arch)
+                from test_network_boot import test as test_broker
                 paired.test(work, arch, args.harts, loader, boot, command)
+                test_broker(work, arch, args.harts, loader, boot, link_tasks)
                 volume_boot.test(work, loader, command, RETIRED, arch=arch)
                 volume_boot.read_session(work, loader, args.harts, boot, arch=arch)
                 volume_boot.write_session(work, loader, args.harts, boot, arch=arch)

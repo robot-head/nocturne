@@ -1,3 +1,4 @@
+use self::serial::visible_byte;
 // The grant names an entire bounded volume. All I/O uses the one mapped
 // loan. Nothing survives the command in that page except the user's note.
 use @nocturne/oxbow-recovery::{
@@ -152,21 +153,11 @@ fn resolve(in root: Slice[u8], in path: Slice[u8]) -> Option[Location] {
     Option::None
 }
 
-fn hex(x: u64) -> u64 {
-    if x < 10 { 48 +% x } else { 87 +% x }
-}
-
 // Never reproduce terminal controls or turn a file name into a prompt.
 fn visible(in data: Slice[u8], multiline: bool) eff [Ffi[InitialTask]] {
     for i in 0..data.len() {
         let b = byte(in data, i);
-        if (b >= 32 && b < 127 && b != 92) || (multiline && (b == 10 || b == 9)) {
-            put(b);
-        } else {
-            say(in "\\x");
-            put(hex(b >>% 4));
-            put(hex(b & 15));
-        }
+        visible_byte(b, multiline);
     }
 }
 
@@ -466,14 +457,21 @@ pub fn execute(
     in other: Slice[u8],
     length: u64,
 ) -> u64 eff [Ffi[InitialTask]] {
-    let mut note = [0u8; 160];
-    for i in 0..length {
-        note[i % 160] = frame_byte(i) as% u8;
+    // A disk request loans the entire mapped frame to the block
+    // controller. Preserve the live prefix even when a fetch filled it.
+    if length > 4096 {
+        say(in "invalid frame length\n");
+        return 0;
     }
-    let next = run(inout disk, op, in path, in other, inout note[0..160], length).unwrap_or(length);
+    let mut note = [0u8; 4096];
+    for i in 0..length {
+        note[i & 4095] = frame_byte(i) as% u8;
+    }
+    let next = run(inout disk, op, in path, in other, inout note[0..4096], length)
+        .unwrap_or(length);
     for i in 0..4096 {
         let b = if i < next {
-            widen_u64(note[i % 160])
+            widen_u64(note[i & 4095])
         } else {
             0u64
         };
