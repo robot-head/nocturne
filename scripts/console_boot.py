@@ -56,10 +56,8 @@ def boot(arch, image, harts, commands=None, *, volume=None, writable=False):
         require(len(commands) <= 65536, "serial input exceeds 64 KiB")
         if not commands.endswith((b"\r", b"\n")):
             commands += b"\n"
-    if volume is not None:
-        require(arch == "riscv64", "the volume controller requires RV64")
     require(not writable or volume is not None, "a writable grant requires a volume")
-    disk = attach(volume, writable=writable) if volume is not None else nullcontext(([], ()))
+    disk = attach(volume, writable=writable, arch=arch) if volume is not None else nullcontext(([], ()))
     with disk as (devices, fds):
         args = [*command(arch, image, harts), *devices]
         if commands is not None:
@@ -174,7 +172,6 @@ def session_test(arch, image, harts):
 
 def build(work, arch, harts, loader, *, disk=False, quiet=False):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
-    require(not disk or arch == "riscv64", "volume requires RV64")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
     module = compile_object(USER, work, "bootsh", {"session": ["u64"]}, target, ["InitialTask"], quiet=quiet)
@@ -188,7 +185,7 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False):
         rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer)
     else:
         board = ports.compile_board(work, arch, quiet=quiet)
-        image = ports.link(work, arch, image, board, False, init, size, peer)
+        image = ports.link(work, arch, image, board, False, init, size, peer, disk=disk)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
@@ -252,9 +249,9 @@ def main():
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
-    parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run on RV64")
+    parser.add_argument("--volume", type=Path, help="attach a read-only Oxbow image to run")
     parser.add_argument("--write-volume", action="store_true",
-                        help="grant the RV64 shell write access to the specified --volume")
+                        help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
     if args.store and args.mode != "run":
         parser.error("--store requires run")
@@ -262,8 +259,8 @@ def main():
         parser.error("--archive requires build or test and a .zip path")
     if args.write_volume and args.volume is None:
         parser.error("--write-volume requires --volume")
-    if args.volume is not None and (args.mode != "run" or args.arch not in (None, "riscv64")):
-        parser.error("--volume requires run on riscv64")
+    if args.volume is not None and args.mode != "run":
+        parser.error("--volume requires run")
     if args.harts > 1 and args.arch != "riscv64":
         parser.error("select riscv64 for multiple harts")
     if args.mode == "run" and args.output:
@@ -298,15 +295,16 @@ def main():
             if args.mode == "test":
                 verify_abi(work, arch)
                 paired.test(work, arch, args.harts, loader, boot)
-                if arch == "riscv64":
-                    volume_boot.test(work, loader, command, RETIRED)
-                    volume_boot.read_session(work, loader, args.harts, boot)
-                    volume_boot.write_session(work, loader, args.harts, boot)
-                    volume_boot.failure_session(work, loader, args.harts, command, RETIRED)
+                volume_boot.test(work, loader, command, RETIRED, arch=arch)
+                volume_boot.read_session(work, loader, args.harts, boot, arch=arch)
+                volume_boot.write_session(work, loader, args.harts, boot, arch=arch)
+                volume_boot.failure_session(work, loader, args.harts, command, RETIRED, arch=arch)
             transcript = session_test(arch, image, args.harts)
             if args.mode == "build" or args.output or args.archive:
                 folder = (args.output or ROOT/"build/console")/arch
                 images[arch] = export(work, folder, arch, image, args.harts, transcript, loader)
+        if args.mode == "test" and args.arch is None:
+            volume_boot.interchange(base, boot)
         if args.archive:
             print(f"{pack(args.archive, images)}  {args.archive}")
 

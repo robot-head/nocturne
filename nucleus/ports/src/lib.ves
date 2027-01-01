@@ -4,26 +4,17 @@ use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, SLOT
 // The only architecture-dependent operations below are typed encoders,
 // exception delivery and the narrow board interface.
 use @nocturne/engines::hal::{AArch64Armv9Hal, Port, X86_64FredHal};
+use @nocturne/block-transport::pci::BAR;
 use @nocturne/nucleus::{EXECUTE, Machine, PAGE_BYTES, READ, WRITE, run_initial_task};
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
 use @nocturne/nucleus::mmu::PtePerms;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
-use @nocturne/nucleus::trap::{
-    AGAIN,
-    ASID,
-    BLOCK_READ,
-    BLOCK_WRITE,
-    CONSOLE,
-    PAGE_READ,
-    PAGE_WRITE,
-    USER_PC,
-    UserContext,
-    VOLUME,
-    WINDOW,
-};
+use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, USER_PC, UserContext, VOLUME, WINDOW};
+use self::block::{bind_pci, transfer, volume_info};
 use sys::board::{
     architecture,
     capsule_text,
+    disk_capability,
     install,
     invalidate,
     overlay_supported,
@@ -122,6 +113,24 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
     } else {
         child(false, tables, 2, 0, 4);
     }
+    let drive = disk_capability();
+    if drive == 3 || drive == 4 {
+        if arm {
+            // virtio-mmio-bus.0, adjacent to the privileged UART in VA.
+            install(5, 1, 0x6000000a000407);
+        } else {
+            if !bind_pci() {
+                return 5;
+            }
+            // Default PAT, PCD and PWT select UC. Supervisor RW and NX.
+            child(false, tables, 2, SERIAL >>% 21, 5);
+            for i in 0u64..4 {
+                install(5, i +% 1, (BAR +% (i <<% 12)) | 0x800000000000001b);
+            }
+        }
+    } else if drive != 0 {
+        return 5;
+    }
     let mut va = start;
     while va < end {
         let rights = if va < text_end {
@@ -161,6 +170,9 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
             child(true, tables, 10, 64, 7);
         } else {
             child(false, tables, 10, 0, 4);
+            if drive != 0 {
+                child(false, tables, 10, SERIAL >>% 21, 5);
+            }
         }
         for i in 0..SLOT_PAGES {
             let flags = rights(peer, i);
@@ -256,13 +268,8 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
                 tasks.client.words[10] = poll_byte();
             }
             action = AGAIN;
-        } else if action == BLOCK_READ
-            || action == BLOCK_WRITE
-            || action == PAGE_READ
-            || action == PAGE_WRITE
-            || action == VOLUME
-        {
-            tasks.client.words[10] = 13;
+        } else if action == VOLUME {
+            tasks.client.words[10] = volume_info();
             action = AGAIN;
         }
     }
@@ -303,7 +310,10 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
             let action = resume_task(inout ctx, selector, mapped);
             k(action, sink ctx)
         },
-        block(_desc, regs, k) => k(13, sink regs),
+        block(d, regs, k) => {
+            let index = regs.client.words[12];
+            k(transfer(d, index), sink regs)
+        },
         set_leaf(pte, regs, k) => {
             window(pte);
             k((), sink regs)

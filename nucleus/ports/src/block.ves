@@ -1,0 +1,111 @@
+// The same grant and reset rules apply on the Arm MMIO bus and PC PCI
+// common configuration pages. The initial task owns one donated frame.
+use @nocturne/block-transport::Command;
+use @nocturne/block-transport::device::{Action, advance, begin};
+use @nocturne/block-transport::pci::{Access, BAR, NOTIFY, NOTIFY_INDEX, supported, translate};
+use @nocturne/nucleus::arch::ARM64;
+use @nocturne/nucleus::dma::{Descriptor, FROM_DEVICE, TO_DEVICE};
+use @nocturne/nucleus::task::DATA_WINDOW;
+use self::sys::board::{
+    architecture,
+    disk_capability,
+    disk_read,
+    disk_reset,
+    disk_write,
+    pci_bind,
+    pci_config,
+    queue_address,
+    queue_load,
+    queue_store,
+    stop_bad_mapping,
+    timebase,
+};
+
+pub fn bind_pci() -> bool eff [Ffi[Board]] {
+    let mut config = [0u64; 64];
+    for i in 0u64..64 {
+        config[i] = pci_config(i <<% 2);
+    }
+    supported(in config[0..64]) && pci_bind(BAR) == 1
+}
+
+fn read(arm: bool, offset: u64) -> u64 eff [Ffi[Board]] {
+    if arm {
+        return disk_read(offset, 4);
+    }
+    match translate(offset, false) {
+        Access::Register(at, width) => disk_read(at, width),
+        Access::Fixed(value) => value,
+        _ => {
+            stop_bad_mapping();
+            0
+        },
+    }
+}
+
+fn write(arm: bool, offset: u64, value: u64) eff [Ffi[Board]] {
+    if arm {
+        disk_write(offset, 4, value);
+        return;
+    }
+    match translate(offset, true) {
+        Access::Register(at, width) => disk_write(at, width, value),
+        Access::Fixed(_) => {},
+        Access::Doorbell => {
+            let index = disk_read(NOTIFY_INDEX, 2);
+            if index >= 1024 || value != 0 {
+                stop_bad_mapping();
+                return;
+            }
+            disk_write(NOTIFY +% (index <<% 2), 2, 0);
+        },
+        Access::Invalid => stop_bad_mapping(),
+    }
+}
+
+fn run(request: Option[Command], index: u64) -> u64 eff [Ffi[Board]] {
+    let arm = architecture() == (ARM64 :> u64);
+    let image = if arm { 0x40200000u64 } else { 0x300000u64 };
+    let frame = image +% (DATA_WINDOW <<% 12);
+    let mut bus = begin(disk_capability(), frame, queue_address(), request, index);
+    let mut reply = 0u64;
+    loop {
+        reply = match advance(inout bus, reply) {
+            Action::Read(offset) => read(arm, offset),
+            Action::Write(offset, value) => {
+                write(arm, offset, value);
+                0
+            },
+            Action::Load(offset) => queue_load(offset),
+            Action::Store(offset, value) => {
+                queue_store(offset, value);
+                0
+            },
+            Action::Time => timebase(),
+            Action::Reset => {
+                disk_reset();
+                0
+            },
+            Action::Complete(status) => {
+                return status;
+            },
+        };
+    }
+}
+
+pub fn volume_info() -> u64 eff [Ffi[Board]] {
+    run(Option::None, 0)
+}
+
+pub fn transfer(d: Descriptor, index: u64) -> u64 eff [Ffi[Board]] {
+    if d.direction != TO_DEVICE && d.direction != FROM_DEVICE {
+        return 13;
+    }
+    let op = Command {
+        cid: d.id.cid,
+        iova: d.iova,
+        bytes: d.bytes,
+        write: d.direction == TO_DEVICE,
+    };
+    run(Option::Some(op), index)
+}

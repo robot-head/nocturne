@@ -19,3 +19,15 @@ fn capsule_text() -> u64;
 // A second, disjoint address space is present only in a paired image.
 fn worker_text() -> u64;
 fn select_space(slot: u64);
+
+// Optional VirtIO block transport. PCI config is restricted to 00:05.0.
+fn disk_capability() -> u64;
+fn disk_read(offset: u64, width: u64) -> u64;
+fn disk_write(offset: u64, width: u64, value: u64);
+fn disk_reset();
+fn queue_address() -> u64;
+fn queue_load(offset: u64) -> u64;
+fn queue_store(offset: u64, value: u64);
+fn timebase() -> u64;
+fn pci_config(offset: u64) -> u64;
+fn pci_bind(address: u64) -> u64;

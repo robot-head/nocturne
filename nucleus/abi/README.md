@@ -22,3 +22,10 @@ The current development snapshot includes the board imports
 image. The latter accepts exactly the client and service slots in a
 paired image. All three assembly adapters must be linked with the new
 manifests. Mixing the old stubs with the new kernel is incompatible.
+
+The Arm and x86 board manifest also includes the block grant, ordered
+register and queue access, timebase, reset, PCI configuration read and
+BAR binding imports. The only imported authority remains `Board`.
+The Arm adapter stops on an unexpected PCI operation. The x86 adapter
+restricts configuration to the designated function and BAR. The release
+test rejects an older symbol list even when its scalar exports agree.

@@ -104,7 +104,8 @@ bin/oxbow build/evening.raw new --blocks 64
 printf 'evening star' | bin/oxbow build/evening.raw put greeting
 printf 'oxbow load greeting\nprism vscan e\n' | bin/nocturne run riscv64 --volume build/evening.raw
 printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
-printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run riscv64 --volume build/evening.raw --write-volume
+printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run aarch64 --volume build/evening.raw --write-volume
+printf 'oxbow get copy\n' | bin/nocturne run x86_64 --volume build/evening.raw
 bin/oxbow build/evening.raw get copy
 bin/nocturne build --archive build/nocturne-qemu.zip
 sh build/console/x86_64/boot.sh
@@ -115,8 +116,8 @@ For a signed deployment, [package and boot a machine through
 Astral](astral/#booting-a-signed-machine). Its system profile pins the
 board, user programs, hart count and volume access.
 
-Only RV64 supports a guest Oxbow volume. The guest gets read-only access by
-default. Adding `--write-volume` grants write access to the whole image.
+All three serial boards can mount the same Oxbow image one at a time.
+The guest gets read-only access by default. Adding `--write-volume` grants write access to the whole image.
 The [guest commands](services/vesh/console/) include journaled writes,
 reflinks, moves and checkpoints.
 

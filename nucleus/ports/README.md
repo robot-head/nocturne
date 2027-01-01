@@ -27,8 +27,7 @@ qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -m 128M \
 The entry point at 0x40080000 establishes EL1h and erases BSS and the
 donated pages before entering Vesper. TTBR0 holds four 4 KiB levels and
 ASID 1. Kernel text and data have separate permissions. The privileged
-stack has a guard page. Device mappings are confined to PL011 and GICv3
-pages. The nonsecure physical timer uses PPI 30. Synchronous entry saves
+stack has a guard page. Diskless images map only PL011 and GICv3 device pages. The nonsecure physical timer uses PPI 30. Synchronous entry saves
 ELR, SPSR, ESR and FAR. Only NZCV and the unprivileged register bank
 return to EL0. The boot handler enables FP/SIMD only at EL1.
 
@@ -85,3 +84,41 @@ The boot images use fixed, linked acceptance tasks. Unprivileged writes to
 permission registers require additional executable admission and control
 flow protections for running foreign code. A post-trap check alone cannot
 prevent a task from changing and restoring its mask within one time slice.
+
+
+## Optional serial storage
+
+Use `bin/nocturne run aarch64 --volume FILE` or
+`bin/nocturne run x86_64 --volume FILE` with an existing Oxbow image.
+Adding `--write-volume` grants whole-image updates. The Linux launcher
+locks the descriptor and attaches that exact inode to QEMU. The
+diskless board has neither device mapping nor grant. Only the serial
+client holds the selector for the donated page. Neither board can
+submit a DMA request for a user-supplied address.
+
+The Arm virt machine places the modern block device at 0x0a000000.
+EL1 maps it at 0x09001000 as Device-nGnRE, with both execute-never bits.
+The port uses acquire/release operations on the coherent queue page and
+system barriers at device transitions. On the PC, the
+[PCI validator](../../drivers/transport/src/pci.ves) checks 00:05.0.
+The adapter disables decode and bus mastering, checks BAR 4 and maps
+its four pages at 0x09001000 with supervisor RW, NX and the uncacheable
+PAT selection. It enables bus mastering at DRIVER_OK and verifies that
+it is disabled again after reset.
+
+Both boards use the [Vesper controller](../../drivers/transport/src/device.ves).
+A page loan remains inaccessible until completion and reset. Failure of
+a reset halts the board. The trust assumptions include QEMU's coherent
+identity DMA and correct reset semantics. Physical IOMMU confinement
+requires a separate hardware implementation.
+
+`bin/nocturne test` checks exact request counts for five grant/device
+combinations on each board. It exercises journal wrap, rollback at a
+gap, page reuse, cross-task search, reboot and sector failures during
+data, record, checkpoint and retirement writes.
+
+The full test passes one volume from RV64 to Arm to x86 and then back
+to RV64. The guests create a note, clone it, overwrite the source,
+rename the clone and checkpoint. No host mount intervenes. A final
+read-only guest and independent host mount must agree on both contents
+and the committed generation.

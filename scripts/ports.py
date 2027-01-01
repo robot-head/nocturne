@@ -85,13 +85,17 @@ def audit(image, arch, capsule=False, peer=False):
     return image
 
 
-def link(work, arch, image, board, negative, init=None, text=0, peer=0):
+def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False):
+    require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
+            "invalid block grant")
     _, base, user = LAYOUTS[arch]
     objects = []
-    for name in ("start", "init"):
+    for name in ("start", "disk", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
         source = PORTS / arch / (name + ".S")
+        if name == "disk" and disk:
+            args.append("-DVOLUME_RW" if disk == "volume-rw" else "-DVOLUME_RO")
         if peer:
             require(init is not None and 0 < peer <= MAX_TEXT, "invalid capsule pair")
             args.append(f"-DWORKER_TEXT={peer}")

@@ -26,7 +26,7 @@ provide trap entry, bounded byte access to the task's frame and compiler
 support functions. The loader checks the three segments of each ELF
 before the build embeds them. The default shell has a 4096-byte frame retyped on login.
 Its wallet changes after a successful mapping syscall. The shell has no
-network or process launch authority. A volume grant is optional on RV64.
+network or process launch authority. A volume grant is optional on each board.
 
 Try these commands after the splash.
 
@@ -103,14 +103,17 @@ next to the script. It checks the board digest before opening the image.
 The distribution must come from a trusted source. A replacement script
 could supply its own expected digests.
 
-## Reading an Oxbow volume on RV64
+## Reading an Oxbow volume
 
 `bin/nocturne run riscv64 --volume IMAGE` opens an existing regular
 [Oxbow image](../../oxbow/) read-only and holds an exclusive advisory
 lock for the session. QEMU receives the open file descriptor. The
 initial task's wallet includes `oxbow:r`. The Prism worker has no volume
 grant. Run `bin/oxbow IMAGE verify` before or after boot for an
-independent host mount check.
+independent host mount check. The same options apply to `aarch64` and
+`x86_64`. All three targets use the same on-disk format and recovery code.
+RV64 and Arm use modern VirtIO MMIO. The [PC port](../../../nucleus/ports/)
+binds one modern VirtIO PCI function.
 
 ```text
 oxbow info
@@ -132,7 +135,7 @@ unmapped loan prevents access to storage. Names are case sensitive.
 Absolute and relative paths start at the root. Empty components,
 `.` and `..` are rejected.
 
-## Editing an Oxbow volume on RV64
+## Editing an Oxbow volume
 
 `bin/nocturne run riscv64 --volume IMAGE --write-volume` grants the
 initial task read and write access to the entire image. The wallet shows

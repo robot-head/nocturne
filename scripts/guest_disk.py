@@ -1,4 +1,4 @@
-"""Explicit, descriptor-backed whole-volume grants to RV64 QEMU."""
+"""Explicit, descriptor-backed whole-volume grants to QEMU."""
 from contextlib import contextmanager
 import fcntl
 import os
@@ -6,8 +6,15 @@ import stat
 
 
 @contextmanager
-def attach(path, *, writable=False):
+def attach(path, *, writable=False, arch="riscv64"):
     """Keep the exact inode locked through guest shutdown, including reset."""
+    if arch not in ("riscv64", "aarch64", "x86_64"):
+        raise ValueError("unknown block transport")
+    if arch == "x86_64":
+        transport = ["-device", "virtio-blk-pci,drive=oxbow,disable-legacy=on,addr=05.0,write-cache=off"]
+    else:
+        transport = ["-global", "virtio-mmio.force-legacy=false", "-device",
+                     "virtio-blk-device,drive=oxbow,write-cache=off,bus=virtio-mmio-bus.0"]
     fd = os.open(path, os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_RDWR if writable else os.O_RDONLY))
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -20,8 +27,7 @@ def attach(path, *, writable=False):
                 "-blockdev", f"driver=file,node-name=source,filename=/dev/fdset/1,"
                              f"auto-read-only=off,read-only={mode}",
                 "-blockdev", f"driver=raw,file=source,node-name=oxbow,read-only={mode}",
-                "-global", "virtio-mmio.force-legacy=false", "-device",
-                "virtio-blk-device,drive=oxbow,write-cache=off,bus=virtio-mmio-bus.0"], (fd,))
+                *transport], (fd,))
     finally:
         os.close(fd)
 

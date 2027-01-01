@@ -1286,7 +1286,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.9aeda39aa9d850079af8d82af31c919a68db93d6709057a2bac423676ae3b185",
+          "version": "0.1.0+blake3.fb8579ad46052e506387dc0730f79a77f667ea0ca673b7f58bd528cf7e97c691",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -4798,6 +4798,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/block-transport": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/transport"
+          },
           "@nocturne/dispatcher": {
             "version": "^0.1",
             "effects": [],

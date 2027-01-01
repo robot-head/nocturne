@@ -39,8 +39,8 @@ class Disk(unittest.TestCase):
                      ["build", "--archive", "not-a-zip"],
                      ["run", "riscv64", "--write-volume"],
                      ["run", "--volume", self.path, "--write-v"],
-                     ["run", "aarch64", "--volume", self.path, "--write-volume"],
-                     ["run", "x86_64", "--volume", self.path],
+                     ["build", "aarch64", "--volume", self.path, "--write-volume"],
+                     ["test", "x86_64", "--volume", self.path],
                      ["build", "riscv64", "--volume", self.path],
                      ["test", "--volume", self.path]):
             with self.subTest(args=args):
@@ -49,6 +49,16 @@ class Disk(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr[-200:])
                 self.assertIn(b"usage:", result.stderr)
         self.assertEqual(self.path.read_bytes(), b"a"*(11*4096))
+
+    def test_transport(self):
+        for arch in ("riscv64", "aarch64", "x86_64"):
+            with attach(self.path, arch=arch) as (args, fds):
+                self.assertEqual(len(fds), 1)
+                self.assertIn("read-only=on", " ".join(args))
+                self.assertEqual("addr=05.0" in args[-1], arch == "x86_64")
+                self.assertEqual("virtio-mmio-bus.0" in args[-1], arch != "x86_64")
+        with self.assertRaises(ValueError), attach(self.path, arch="unknown"):
+            self.fail()
 
     def test_extent(self):
         for count in (0, 10*4096, 11*4096+1, 4097*4096):

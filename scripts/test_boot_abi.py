@@ -34,6 +34,18 @@ class Release(unittest.TestCase):
         self.header["foreign"][0]["symbols"].append("timer_extra")
         self.rejected("abi::foreign")
 
+    def test_legacy_board(self):
+        # Both ports now need the same ordered MMIO and queue operations.
+        self.before = BASE/"board.json"
+        self.header = json.loads(self.before.read_bytes())
+        names = self.header["foreign"][0]["symbols"]
+        for symbol in ("disk_reset", "pci_config", "queue_address", "timebase"):
+            with self.subTest(symbol=symbol):
+                index = names.index(symbol)
+                names.remove(symbol)
+                self.rejected("abi::foreign")
+                names.insert(index, symbol)
+
     def test_source_label(self):
         # Changing an argument name can leave the native calling convention
         # unchanged. The release snapshot requires an explicit update.
