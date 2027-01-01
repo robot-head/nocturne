@@ -13,3 +13,8 @@ python3 scripts/test_stream.py
 python3 scripts/test_runtime.py
 python3 scripts/test_terminal.py
 python3 scripts/test_history.py
+check_package services/preview
+replay_package tests/preview
+cp -R services/preview "$scratch/tight"
+sed -i 's/Fuel @<= 2048/Fuel @<= 4/g' "$scratch/tight/src/lib.ves"
+reject "$scratch/tight" E1594

@@ -1,0 +1,78 @@
+// §7.4. The prompt receives only in-memory masks and one column of the
+// last visible page. No filesystem, network or trace effects are available.
+// Candidate words encode four admissible stream shapes, an authority
+// requirement above bit 3. The caller pads its local page to 64 lanes.
+fn compatible(in options: Slice[u64], probes: u32, shape: u64, wallet: u64) -> u64
+    eff [Fail[RuntimeError], Fuel @<= 24 * probes + 1, Stack @<= probes + 1, EscrowMem @<= 0] {
+    if probes == 0 {
+        0
+    } else {
+        let i = probes -% 1;
+        let prev = compatible(in options, probes -% 1, shape, wallet);
+        let entry = options[i :> u64];
+        if (entry & shape) != 0 && ((entry >> 4) & ~wallet) == 0 {
+            prev | (1u64 <<% (i :> u64))
+        } else {
+            prev
+        }
+    }
+}
+
+fn candidates(in options: Slice[u64], shape: u64, wallet: u64) -> u64
+    eff [Fail[RuntimeError], Fuel @<= 2048, Stack @<= 128, EscrowMem @<= 0] {
+    compatible(in options, 64, shape, wallet)
+}
+
+pub fn suggest(in options: Slice[u64], shape: u64, wallet: u64) -> u64 eff [] {
+    if options.len() != 64 || shape == 0 || shape > 8 || (shape & (shape -% 1)) != 0 {
+        return 0;
+    }
+    handle Fail[RuntimeError] in {
+        candidates(in options, shape, wallet)
+    } with {
+        return result => result,
+        raise(_, _) => 0,
+    }
+}
+
+fn matches(in data: Slice[u64], n: u32, op: u64, value: u64) -> u64
+    eff [Fail[RuntimeError], Fuel @<= 30 * n + 1, Stack @<= n + 1, EscrowMem @<= 0] {
+    if n == 0 {
+        0
+    } else {
+        let i = n -% 1;
+        let prev = matches(in data, n -% 1, op, value);
+        let x = data[i :> u64];
+        let yes = if op == 1 {
+            x == value
+        } else if op == 2 {
+            x > value
+        } else if op == 3 {
+            x >= value
+        } else {
+            x < value
+        };
+        if yes {
+            prev | (1u64 <<% (i :> u64))
+        } else {
+            prev
+        }
+    }
+}
+
+fn compare(in data: Slice[u64], op: u64, value: u64) -> u64
+    eff [Fail[RuntimeError], Fuel @<= 2048, Stack @<= 128, EscrowMem @<= 0] {
+    matches(in data, 64, op, value)
+}
+
+pub fn preview(in data: Slice[u64], op: u64, value: u64) -> u64 eff [] {
+    if data.len() != 64 || op == 0 || op > 4 {
+        return 0;
+    }
+    handle Fail[RuntimeError] in {
+        compare(in data, op, value)
+    } with {
+        return result => result,
+        raise(_, _) => 0,
+    }
+}
