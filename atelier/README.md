@@ -71,3 +71,29 @@ declared call costs seen so far. Stack reserves a frame for the caller.
 Symbolic grades remain visible and unknown budgets stay unknown. These
 are navigation hints. Only the compiler can decide ownership across
 arbitrary branches, check exact costs and accept the completed module.
+
+## Sundance goals
+
+[Goals](goals/) uses the toolchain's QF_UFBV solver. A query carries one
+unsigned width, at most 128 terms and 512 input bits. The [expression
+reader](../scripts/atelier_sundance.py) handles checked and wrapping
+arithmetic, comparisons, short-circuit logic and named unary model functions.
+The latter are uninterpreted and constrained by equal-argument congruence.
+Checked arithmetic also contributes a definedness condition.
+
+An exhausted gate or proof budget produces an unknown result. Unsupported
+syntax, a rejected term or an incomplete model cannot earn a proof. A second
+satisfiability check distinguishes unreachable assumptions from proof.
+Before display, a separate integer interpreter re-evaluates the assumptions,
+all model applications and the reported failing goal. These are local
+editor queries. Installing a package still requires its own certificates.
+
+[Lense](../scripts/atelier_obligations.py) builds the verification conditions
+for a straight-line sequence of immutable locals or a single unsigned
+induction variable. Inline requires and ensures clauses and the repository's
+matching predicate functions are supported. A loop yields distinct entry,
+guard, update and preservation checks. The inductive step ranges over a
+fresh arbitrary state. The exit check assumes the invariant and a false
+guard. Each result applies to its own reachable path. A later proof of a
+postcondition says nothing about earlier checked arithmetic failures or
+termination. Unsupported translations produce one refusal.

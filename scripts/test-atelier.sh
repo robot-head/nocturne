@@ -29,3 +29,8 @@ native_package tests/editor-frontend
 python3 scripts/test_atelier_front.py
 python3 scripts/test_atelier_revisions.py
 python3 scripts/test_atelier_scope.py
+check_package atelier/goals
+check_package tests/goals
+native_package tests/goals
+python3 scripts/test_atelier_sundance.py
+python3 scripts/test_atelier_obligations.py

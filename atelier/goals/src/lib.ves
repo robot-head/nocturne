@@ -1,0 +1,219 @@
+// A checked term DAG for Lense. One width per query. Caller text and paths
+// never enter Sundance, only small unsigned words and earlier term indexes.
+use @vesper/sundance::cdcl::{SAT, UNSAT};
+use @vesper/sundance::refine::{TermList, list_get, list_push, term_list};
+use @vesper/sundance::terms::{
+    Context,
+    KIND_BOOL,
+    KIND_UNSIGNED,
+    MAX_QUERY_GATES,
+    Op,
+    PROOF_BUDGET,
+    PROVED,
+    REFUTED,
+    Term,
+    assume,
+    assume_literal,
+    binary,
+    boolean,
+    constant,
+    context,
+    fresh,
+    from_literal,
+    holds,
+    lit_and,
+    lit_implies,
+    prove_within,
+    truth,
+};
+use @vesper/sundance::word_proof::{concrete_word_model, opposite, satisfiable};
+
+const VALID: u64 = 1;
+const COUNTEREXAMPLE: u64 = 2;
+const UNKNOWN: u64 = 3;
+const UNREACHABLE: u64 = 4;
+
+fn operator(op: u64) -> Option[Op] {
+    match op {
+        2 => Option::Some(Op::TermAnd),
+        3 => Option::Some(Op::TermOr),
+        4 => Option::Some(Op::TermEq),
+        5 => Option::Some(Op::TermNe),
+        6 => Option::Some(Op::TermLt),
+        7 => Option::Some(Op::TermLe),
+        8 => Option::Some(Op::TermGt),
+        9 => Option::Some(Op::TermGe),
+        10 => Option::Some(Op::TermAdd),
+        11 => Option::Some(Op::TermSub),
+        12 => Option::Some(Op::TermMul),
+        13 => Option::Some(Op::TermDiv),
+        14 => Option::Some(Op::TermRem),
+        15 => Option::Some(Op::TermBitAnd),
+        16 => Option::Some(Op::TermBitOr),
+        17 => Option::Some(Op::TermBitXor),
+        18 => Option::Some(Op::TermWrapAdd),
+        19 => Option::Some(Op::TermWrapSub),
+        20 => Option::Some(Op::TermWrapMul),
+        _ => Option::None,
+    }
+}
+
+// Ackermann reduction for a finite set of unary applications. Give each
+// result a fresh word. Equal inputs of the same function force equal outputs.
+// The result carries its argument's definedness, even if never compared.
+fn application(
+    inout c: Context,
+    in rows: TermList,
+    in data: Slice[u64],
+    i: u64,
+    arg: u64,
+    name: u64,
+    width: u64,
+) -> Option[Term] {
+    let a = list_get(in rows, arg)?;
+    if a.kind != KIND_UNSIGNED || name >= 16 {
+        return Option::None;
+    }
+    let mut value = fresh(inout c, KIND_UNSIGNED, width)?;
+    value.defined = a.defined;
+    for j in 0..i {
+        if data.try_get(j *% 3) == Option::Some(25)
+            && data.try_get(j *% 3 +% 2) == Option::Some(name)
+        {
+            let other = list_get(in rows, data.try_get(j *% 3 +% 1)?)?;
+            let previous = list_get(in rows, j)?;
+            let args = binary(inout c, Op::TermEq, in a, in other)?;
+            let results = binary(inout c, Op::TermEq, in value, in previous)?;
+            let source = args.bits.try_get(0)?;
+            let target = results.bits.try_get(0)?;
+            let equal = lit_implies(inout c, source, target)?;
+            if !assume_literal(inout c, equal) {
+                return Option::None;
+            }
+        }
+    }
+    Option::Some(sink value)
+}
+
+fn build(
+    inout c: Context,
+    in rows: TermList,
+    in data: Slice[u64],
+    i: u64,
+    width: u64,
+) -> Option[Term] {
+    let op = data.try_get(i *% 3)?;
+    let a = data.try_get(i *% 3 +% 1)?;
+    let b = data.try_get(i *% 3 +% 2)?;
+    if op == 0 && a == 0 && b == 0 {
+        return fresh(inout c, KIND_UNSIGNED, width);
+    }
+    if op == 1 && b == 0 && (width == 64 || (a >>% width) == 0) {
+        return constant(in c, KIND_UNSIGNED, width, a);
+    }
+    if op == 23 && b == 0 && a <= 1 {
+        return Option::Some(boolean(in c, a == 1));
+    }
+    if op == 25 {
+        return application(inout c, in rows, in data, i, a, b, width);
+    }
+    let lhs = list_get(in rows, a)?;
+    if op == 21 && b == 0 {
+        if !assume(inout c, in lhs) {
+            return Option::None;
+        }
+        return Option::Some(boolean(in c, true));
+    }
+    if op == 22 && b == 0 {
+        return Option::Some(from_literal(in c, lhs.defined, truth(in c)));
+    }
+    if op == 24 && b == 0 && lhs.kind == KIND_BOOL {
+        return Option::Some(from_literal(in c, opposite(lhs.bits.try_get(0)?), lhs.defined));
+    }
+    let rhs = list_get(in rows, b)?;
+    // The small-word division builder assumes a nonzero divisor.
+    // A wire equal to the constant zero is always undefined,
+    // including in dead branches. Short-circuit operators decide whether
+    // this failure reaches the goal.
+    if (op == 13 || op == 14) && lhs.kind == KIND_UNSIGNED && rhs.kind == KIND_UNSIGNED {
+        let mut zero = true;
+        for i in 0..width {
+            if rhs.bits.try_get(i)? != c.falsity {
+                zero = false;
+            }
+        }
+        if zero {
+            let mut undefined = constant(in c, KIND_UNSIGNED, width, 0)?;
+            undefined.defined = c.falsity;
+            return Option::Some(sink undefined);
+        }
+    }
+    let selected = operator(op)?;
+    binary(inout c, selected, in lhs, in rhs)
+}
+
+fn query(in data: Slice[u64], width: u64, inout answer: Slice[u64]) -> Option[u64] {
+    let count = data.len() / 3;
+    if count == 0 || count > 128 || data.len() != count *% 3 || width == 0 || width > 64 {
+        return Option::None;
+    }
+    let mut n = 0u64;
+    for i in 0..count {
+        let tag = data.try_get(3 *% i)?;
+        if tag == 0 || tag == 25 {
+            n = n +% 1;
+        }
+    }
+    if n > 32 || n *% width > 512 || answer.len() != n +% 1 {
+        return Option::None;
+    }
+    let mut c = context(if n == 0 { 1 } else { n *% width })?;
+    let mut rows = term_list();
+    for i in 0..count {
+        let t = build(inout c, in rows, in data, i, width)?;
+        if c.g.left.len() > MAX_QUERY_GATES {
+            return Option::Some(UNKNOWN);
+        }
+        list_push(inout rows, in t);
+    }
+    let goal = list_get(in rows, count -% 1)?;
+    if goal.kind != KIND_BOOL || data.try_get(data.len() -% 3)? == 21 {
+        return Option::None;
+    }
+    let status = prove_within(inout c, in goal, MAX_QUERY_GATES, PROOF_BUDGET);
+    let _size = answer.try_set(0, c.g.left.len());
+    if status == PROVED {
+        // Never turn contradictory assumptions into a green check.
+        return Option::Some(match satisfiable(in c.g, c.assumed, PROOF_BUDGET) {
+            SAT => VALID,
+            UNSAT => UNREACHABLE,
+            _ => UNKNOWN,
+        });
+    }
+    if status != REFUTED {
+        return Option::Some(UNKNOWN);
+    }
+    let claim = holds(inout c, in goal)?;
+    let assumption = c.assumed;
+    let counter = lit_and(inout c, assumption, opposite(claim))?;
+    if c.g.left.len() > MAX_QUERY_GATES {
+        return Option::Some(UNKNOWN);
+    }
+    // The cone may renumber internal gates. Replay from its input prefix
+    // on the original circuit, including the word-level side conditions.
+    let Option::Some(model) = concrete_word_model(in c.g, counter, PROOF_BUDGET, 0) else {
+        return Option::Some(UNKNOWN);
+    };
+    for i in 0..n {
+        let mut value = 0u64;
+        for j in 0..width {
+            value = value | (model.try_get(i *% width +% j)? <<% j);
+        }
+        let _stored = answer.try_set(i +% 1, value);
+    }
+    Option::Some(COUNTEREXAMPLE)
+}
+
+pub fn solve(in data: Slice[u64], width: u64, inout answer: Slice[u64]) -> u64 {
+    query(in data, width, inout answer).unwrap_or(0)
+}

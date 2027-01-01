@@ -55,7 +55,8 @@ class Item:
                     return None
                 # Preserve generic bodies. Specializations can depend on them.
                 name = prefix.index("fn")+1
-                if prefix[name+1:name+2] == ("(",):
+                if (prefix[name+1:name+2] == ("(",)
+                        and not self.name.startswith(("requires_", "ensures_", "invariant_"))):
                     values = prefix
         # Attribute expansion, impls, opaque declarations, type layouts and
         # macros are conservative dependencies. Avoid guessing their exports.

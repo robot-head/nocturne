@@ -120,7 +120,8 @@ def signature(item):
     result = "()"
     if values[at:at+1] == ("->",):
         at += 1
-        end = next((i for i in range(at, len(values)) if values[i] in ("where", "eff")), len(values))
+        end = next((i for i in range(at, len(values)) if values[i] in (
+            "where", "eff", "requires", "ensures", "try_ensures", "decreases")), len(values))
         result = "".join(values[at:end])
         at = end
     grades, effects = [], []

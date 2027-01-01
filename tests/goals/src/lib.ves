@@ -1,0 +1,36 @@
+use @nocturne/editor-goals::solve;
+
+pub fn main() -> u64 {
+    let mut report = [0u64; 4];
+    // x + 1 is not defined at 255 for a checked u8.
+    let add: [u64; 12] = [0, 0, 0, 1, 1, 0, 10, 0, 1, 22, 2, 0];
+    if solve(in add[0..12], 8, inout report[0..2]) != 2 || report[1] != 255 {
+        return 1;
+    }
+    // x <= 254 entails definedness.
+    let bounded: [u64; 21] = [0, 0, 0, 1, 254, 0, 7, 0, 1, 21, 2, 0, 1, 1, 0, 10, 0, 4, 22, 5, 0];
+    if solve(in bounded[0..21], 8, inout report[0..2]) != 1 {
+        return 2;
+    }
+    // x != x is contradictory even if the goal is a tautology.
+    let dead: [u64; 12] = [0, 0, 0, 5, 0, 0, 21, 1, 0, 4, 0, 0];
+    if solve(in dead[0..12], 8, inout report[0..2]) != 4 {
+        return 3;
+    }
+    let congruent: [u64; 18] = [0, 0, 0, 1, 0, 0, 18, 0, 1, 25, 0, 2, 25, 2, 2, 4, 3, 4];
+    if solve(in congruent[0..18], 8, inout report[0..4]) != 1 {
+        return 4;
+    }
+    let bad: [u64; 6] = [0, 0, 0, 4, 0, 1];
+    if solve(in bad[0..6], 8, inout report[0..2]) != 0
+        || solve(in add[0..12], 0, inout report[0..2]) != 0
+        || solve(in add[0..12], 8, inout report[0..1]) != 0
+    {
+        return 5;
+    }
+    let undefined: [u64; 12] = [0, 0, 0, 1, 0, 0, 13, 0, 1, 22, 2, 0];
+    if solve(in undefined[0..12], 8, inout report[0..2]) != 2 {
+        return 6;
+    }
+    42
+}
