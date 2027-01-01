@@ -9,6 +9,7 @@ import unittest
 from astral_pager import PAGE, REQUEST, Pager, worker
 from astral_store import Publisher, Store, initialize
 from castore_hash import digest
+from graft_service import Tenant, select
 from prism_vault import Vault
 from test_astral_manifest import tree
 from vpkg import write
@@ -69,6 +70,45 @@ class Paging(unittest.TestCase):
             self.assertEqual(reader.collectives, 1)
             self.assertEqual(reader.fault(0).page, self.data[:PAGE])
             self.assertEqual(reader.collectives, 2)
+
+    def test_eviction(self):
+        tenant = Tenant(self.db)
+        for capacity in (0, 1, 5):
+            with Pager(self.db, 1, tenant=tenant, cache_slots=capacity) as reader:
+                original = reader.fault(0)
+                self.assertEqual(len(reader._packed), capacity)
+                self.assertEqual(reader.read(0, len(self.data)), self.data)
+                self.assertIs(reader.fault(0), original)
+                self.assertLessEqual(len(reader._packed), capacity)
+                self.assertGreater(reader.transferred, 18)
+        for bad in (-1, 257, False):
+            with self.assertRaises(ValueError):
+                Pager(self.db, 1, tenant=tenant, cache_slots=bad)
+
+    def test_offers(self):
+        # Drive the real offer ABI without installing executable authority.
+        class Decisions:
+            def choose_live(self, slot, eligible, baseline, ranked, *, fuel):
+                return select(slot, (1, 2, 1, fuel), (1, 2, eligible, baseline, ranked))
+
+            def trial(self, fuel):
+                return self.choose_live("Polymorph", 3, 0, 1, fuel=fuel)
+
+            def finish(self, decision, hits, tail_us):
+                self.sample = (decision.index, hits, tail_us)
+
+        choices = Decisions()
+        with Pager(self.db, 1, tenant=choices, cache_slots=2) as reader:
+            self.assertEqual(reader.fault(3).page, self.data[3*PAGE:4*PAGE])
+            self.assertEqual(reader.transferred, 11)
+            for i in (2, 4):
+                self.assertEqual(reader.fault(i).rights, 1)
+            self.assertEqual(reader.transferred, 11)
+        self.assertEqual(choices.sample[:2], (1, 2))
+        self.assertIsNotNone(choices.sample[2])
+        with Pager(self.db, 1, tenant=choices, fuel=0) as reader:
+            reader.fault(3)
+            self.assertEqual(reader.transferred, 1)
 
     def test_cancel(self):
         with Pager(self.db, 1) as reader:

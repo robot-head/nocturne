@@ -6,6 +6,7 @@ import itertools
 import struct
 import subprocess
 from threading import RLock
+from time import monotonic_ns
 
 from astral_fault import ARCH, frame
 from astral_manifest import check
@@ -46,7 +47,8 @@ class Mapping:
 class Pager:
     """One pinned file. No dictionary or mapping survives the address space."""
 
-    def __init__(self, store, target="current", *, path=None, base=0x400000, fuel=2):
+    def __init__(self, store, target="current", *, path=None, base=0x400000, fuel=2,
+                 tenant=None, cache_slots=64):
         self.store = store
         self.package = store.package(target)
         item = self.package.manifest
@@ -58,6 +60,9 @@ class Pager:
         limit = 1 << (38 if self.arch == "rv64" else 47)
         check(type(base) is int and base % PAGE == 0 and PAGE <= base <= limit-self.file.size)
         check(type(fuel) is int and 0 <= fuel < 1 << 64)
+        check(type(cache_slots) is int and 0 <= cache_slots <= 256)
+        self.tenant, self._cache_slots, self._fuel = tenant, cache_slots, fuel
+        self._trial, self._latency, self._hits = None, None, 0
         self.base, self.domain = base, next(_domains)
         self._epoch = 0
         self._records = self.package.header.records
@@ -69,7 +74,16 @@ class Pager:
         startup = item.startup if self.path == item.entry else ()
         mode = engine().call("choose", self.domain, self.package.number, len(startup), fuel)
         check(mode in (1, 2))
+        if tenant and startup:
+            decision = tenant.choose_live("FaultPolicy", 3, 0, 1, fuel=fuel)
+            if decision:
+                mode = decision.index+1
+            if mode == 2:
+                self._trial = tenant.trial(fuel)
+                if self._trial:
+                    mode = self._trial.index+1
         self._predicted = startup if mode == 2 else ()
+        self._hints = {self._key(i): i for i in self._predicted}
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oxbow-fault")
 
     def _copy(self, raw):
@@ -118,12 +132,27 @@ class Pager:
         data = frame(record, self.file.leaves[index], self.arch, self.base, self.file.size, index*PAGE)
         return data, self.base+index*PAGE, 1
 
+    def _trim(self, index, required):
+        # Grafts see two indices. Private buffers and the already-mapped
+        # page table stay in this pager, including during a policy switch.
+        while len(self._packed) > self._cache_slots+1:
+            candidates = [k for k in self._packed if k != required]
+            victim = candidates[0]
+            if self.tenant and len(candidates) > 1:
+                far = max(candidates, key=lambda k: abs(self._hints.get(k, index)-index))
+                action = self.tenant.choose_live("CacheEvict", 3, 0, 1, fuel=self._fuel)
+                if action is not None and action.index == 1:
+                    victim = far
+            del self._packed[victim]
+
     def fault(self, index, checkpoint=lambda: None):
         with self._lock:
             key = self._key(index)
             checkpoint()
             if index in self._pages:
                 return self._pages[index]
+            start = monotonic_ns()
+            hit = key in self._packed
             while key not in self._packed:
                 self.begin(index)
                 request = self._pending
@@ -134,8 +163,11 @@ class Pager:
                 checkpoint()
             page, va, rights = self._decode(index, self._packed[key])
             checkpoint()
+            self._trim(index, key)
             mapped = self._publish(index, page, va, rights)
             del self._packed[key]
+            self._hits += int(hit)
+            self._latency = max(self._latency or 0, (monotonic_ns()-start)//1000)
             return mapped
 
     def read(self, start, length, *, checkpoint=lambda: None):
@@ -161,6 +193,9 @@ class Pager:
             self._packed.clear()
             self._blocks.clear()
             self._pages.clear()
+            if self._trial is not None:
+                ticket, self._trial = self._trial, None
+                self.tenant.finish(ticket, self._hits, self._latency)
 
     def __enter__(self):
         return self

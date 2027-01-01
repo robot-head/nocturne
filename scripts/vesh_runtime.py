@@ -295,7 +295,7 @@ class Runtime:
                     elif isinstance(step, Spawn):
                         self._spawn(step, mount)
                     elif (mount and index < len(statements)
-                          and evidence(step, statements[index])):
+                          and evidence(step, statements[index]) and self._speculate()):
                         self._parallel(step, statements[index], mount, send)
                         index += 1
                     else:
@@ -304,6 +304,16 @@ class Runtime:
                     break
         finally:
             self._reap(prior)
+
+    def _speculate(self):
+        # The scheduler can suppress a proven-independent pair. It cannot
+        # authorize a pair which failed the disjointness proof above.
+        tenant = getattr(self.services, "grafts", None)
+        if tenant and self.wallet.rights & Right.GRAFT:
+            choice = tenant.choose_live("SchedPolicy", 3, 0, 1)
+            if choice is not None:
+                return choice.index == 1
+        return True
 
     def _parallel(self, first, second, mount, send):
         self.speculations += 1

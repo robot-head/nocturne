@@ -115,6 +115,22 @@ class Tenant:
                 self._pending = result
             return result
 
+    def trial(self, fuel):
+        """Reserve at most one measured prefetch window per controller."""
+        with self._lock:
+            if self._pending is not None:
+                return None
+            return self.choose_live("Polymorph", 3, 0, 1, fuel=fuel)
+
+    def finish(self, decision, hits, tail_us):
+        with self._lock, self.store._lock:
+            if decision is None or self._pending is not decision:
+                return
+            if decision.epoch != self.store.profiles["Polymorph"].epoch or tail_us is None:
+                self._pending = None
+                return
+            self.observe(decision, min(0xffffffff, hits), min(0xffffffff, tail_us))
+
     def observe(self, decision, hits, tail_us):
         with self._lock, self.store._lock:
             check(self._pending is not None and decision is self._pending)

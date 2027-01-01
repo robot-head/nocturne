@@ -184,3 +184,11 @@ a package from the granted input lane. The `prism sysinfo` card names
 only the grafts whose proofs are live in that session. The four dispatch
 slots take a tenant-specific offer and a separate checked lease. A
 stale epoch or spent fuel selects a bounded fallback.
+
+A tenant passed to `Pager` can select demand reads or signed startup hints,
+then choose between FIFO and distance-based eviction of unconsumed
+prefetch records. The page being faulted and all published translations
+are excluded from eviction. Polymorph learns from cache hits and the
+maximum fault latency during a mapping. A busy controller declines a second
+trial. Vesh offers its scheduler a serial or speculative pair only after
+the directory independence test has succeeded.
