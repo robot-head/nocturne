@@ -1,0 +1,74 @@
+// One offer and one reply per Chorus channel. A frame embeds an NWD1
+// workspace, including its own checksum, and a 32-byte exchange digest.
+// Histories admit insertions only. No arbitrary workspace tombstones.
+wire struct Envelope {
+    const magic: u32be = 0x4e564831,
+    kind: u16le,
+    const reserved: u16le = 0,
+    channel: u64le,
+    payload: u32le,
+    const graph: u32be = 0x4e574431,
+    const domain: u64be = 0x5645534831000000,
+}
+
+const OFFER: u64 = 1;
+const MERGED: u64 = 2;
+const PREFIX: u64 = 20;
+const GRAPH: u64 = 32;
+const DIGEST: u64 = 32;
+const EVENT: u64 = 44;
+const LIMIT: u64 = 67108864;
+
+fn number(in wire: Slice[u8], at: u64) -> u64 {
+    widen_u64(wire.try_read_u32_le(at).unwrap_or(0))
+}
+
+// Cover every declared atom exactly. The workspace engine checks the
+// Lamport graph and the shell checks the closed vocabulary separately.
+fn insertions(in wire: Slice[u8], end: u64) -> bool {
+    let count = number(in wire, PREFIX +% 28);
+    if count > 1048576 {
+        return false;
+    }
+    let mut at = PREFIX +% GRAPH;
+    for _i in 0..count {
+        if at +% EVENT > end {
+            return false;
+        }
+        let side = wire.try_read_u64_le(at +% 32).unwrap_or(0);
+        let bytes = number(in wire, at +% 40);
+        if (side != 1 && side != 2) || bytes == 0 || bytes > 65536 {
+            return false;
+        }
+        at = at +% EVENT +% bytes;
+        if at > end {
+            return false;
+        }
+    }
+    at == end
+}
+
+pub fn accept(in wire: Slice[u8], kind: u64, expected: u64) -> u64 {
+    if wire.len() < PREFIX +% GRAPH +% DIGEST *% 2 || wire.len() > PREFIX +% LIMIT +% DIGEST {
+        return 0;
+    }
+    let header = match wire.view_wire_checked[Envelope]() {
+        Result::Ok(entry) => entry,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let channel = header.channel;
+    let size = widen_u64(header.payload);
+    if (kind != OFFER && kind != MERGED)
+        || (header.kind :> u64) != kind
+        || channel == 0
+        || (kind == OFFER && expected != 0)
+        || (kind == MERGED && expected != channel)
+        || PREFIX +% size +% DIGEST != wire.len()
+        || !insertions(in wire, PREFIX +% size -% DIGEST)
+    {
+        return 0;
+    }
+    channel
+}

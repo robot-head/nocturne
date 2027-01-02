@@ -148,6 +148,49 @@ the document ID. Concurrent histories merge in deterministic order
 and imported atoms pass the same vocabulary check. The displayed lines
 are for review, with no replay or shell-evaluation operation.
 
+#### Synchronizing history
+
+Use two private file names in directories you control. This hosted
+example starts a second Vesh process to represent another device.
+
+~~~sh
+bin/vesh --history laptop.events -c 'vscan star' </dev/null
+bin/vesh --sync-history laptop.events desktop.events
+bin/vesh --history laptop.events -c 'vwire --format=hex' </dev/null
+bin/vesh --history desktop.events -c 'sysinfo' >/dev/null
+bin/vesh --sync-history laptop.events desktop.events
+cmp laptop.events desktop.events
+~~~
+
+The local file must exist. The receiver seeds a missing peer file with
+the same document ID. An existing peer must already belong to that
+history. Two independently initialized logs have different IDs and are
+refused. Use `bin/vesh --history laptop.events -c history` to display
+the merged entries. That command adds another local entry.
+
+For another machine, pass an authenticated binary transport after
+`--via`. The command runs as an argument vector without a local shell.
+For example, with a preconfigured SSH host called `desktop` and Nocturne
+installed on that machine, use
+
+~~~sh
+bin/vesh --sync-history laptop.events --via ssh -T desktop /opt/nocturne/bin/vesh --sync-history desktop.events --receive
+~~~
+
+Each side reads only its own configured path. The [Vesper decoder](history/)
+accepts one bounded, insertion-only VESH1 graph per message. The
+[Chorus exchange](../rendezvous/) carries offer and receipt IDs. The
+[adapter](../../scripts/history_sync.py) binds the reply to the complete
+offer with a BLAKE3 digest and a fresh channel. The transport must provide
+privacy and peer authentication. The graph reveals the order and shape
+of commands even when all values are redacted.
+
+The receiver persists the union before sending its reply. If the link
+fails, rerun the same command. Identical events merge once. A local edit
+made during transfer survives the merge and travels on the next sync.
+Both sides send full graphs with a limit of 64 MiB each. No background
+synchronization runs.
+
 ### Tab and live samples
 
 Press Tab or use `bin/vesh --complete 'vscan --metrics |>> vsort --by=@'`.

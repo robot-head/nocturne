@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/history-wire-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/history-wire" = { version = "^0.1", path = "../../services/vesh/history" }

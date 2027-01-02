@@ -39,6 +39,9 @@ const ORIGIN_SESSION: Str = "roles OriginCapsule, NetworkBroker, Transport;\nOri
 pub const POD: u64 = 4;
 const POD_SESSION: Str = "roles PodClient, PodRouter, RegionOwner;\nPodClient -> PodRouter: RegionTransfer(u64);\nPodRouter -> RegionOwner: RegionTransfer(u64);\nRegionOwner -> PodRouter: PodAck(u64);\nPodRouter -> PodClient: PodAck(u64);\n";
 
+pub const HISTORY: u64 = 5;
+const HISTORY_SESSION: Str = "roles LocalLog, HistoryRelay, PeerLog;\nLocalLog -> HistoryRelay: HistoryOffer(u64);\nHistoryRelay -> PeerLog: HistoryOffer(u64);\nPeerLog -> HistoryRelay: MergedHistory(u64);\nHistoryRelay -> LocalLog: MergedHistory(u64);\n";
+
 fn protocol(profile: u64) -> Str {
     if profile == SHELL {
         SHELL_SESSION
@@ -48,8 +51,10 @@ fn protocol(profile: u64) -> Str {
         } else {
             if profile == ORIGIN {
                 ORIGIN_SESSION
-            } else {
+            } else if profile == POD {
                 POD_SESSION
+            } else {
+                HISTORY_SESSION
             }
         }
     }
@@ -71,8 +76,10 @@ impl RoleName for Term {
             } else {
                 if self.profile == ORIGIN {
                     "OriginCapsule"
-                } else {
+                } else if self.profile == POD {
                     "PodClient"
+                } else {
+                    "LocalLog"
                 }
             }
         }
@@ -89,8 +96,10 @@ impl RoleName for Host {
             } else {
                 if self.profile == ORIGIN {
                     "NetworkBroker"
-                } else {
+                } else if self.profile == POD {
                     "PodRouter"
+                } else {
+                    "HistoryRelay"
                 }
             }
         }
@@ -107,8 +116,10 @@ impl RoleName for Worker {
             } else {
                 if self.profile == ORIGIN {
                     "Transport"
-                } else {
+                } else if self.profile == POD {
                     "RegionOwner"
+                } else {
+                    "PeerLog"
                 }
             }
         }
@@ -125,8 +136,10 @@ impl Label for Control {
             } else {
                 if self.profile == ORIGIN {
                     "HttpRequest"
-                } else {
+                } else if self.profile == POD {
                     "RegionTransfer"
+                } else {
+                    "HistoryOffer"
                 }
             }
         }
@@ -147,8 +160,10 @@ impl Label for Receipt {
             } else {
                 if self.profile == ORIGIN {
                     "HttpResponse"
-                } else {
+                } else if self.profile == POD {
                     "PodAck"
+                } else {
+                    "MergedHistory"
                 }
             }
         }
@@ -180,7 +195,7 @@ impl Codec[u64] for Receipt {
 }
 
 pub fn explore(profile: u64) -> u64 {
-    if profile < SHELL || profile > POD {
+    if profile < SHELL || profile > HISTORY {
         return 0;
     }
     let spec = protocol(profile);
@@ -196,7 +211,7 @@ pub fn explore(profile: u64) -> u64 {
 }
 
 pub fn complete(profile: u64, channel: u64, request: u64, expected: u64, reply_word: u64) -> u64 {
-    if profile < SHELL || profile > POD || channel == 0 || request == 0 || reply_word == 0 {
+    if profile < SHELL || profile > HISTORY || channel == 0 || request == 0 || reply_word == 0 {
         return 0;
     }
     let producer = Term { profile };

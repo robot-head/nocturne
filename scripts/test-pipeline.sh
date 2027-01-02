@@ -14,6 +14,9 @@ python3 scripts/test_runtime.py
 python3 scripts/test_terminal.py
 python3 scripts/test_vesh_build.py
 python3 scripts/test_history.py
+check_package services/vesh/history
+replay_package tests/history-wire
+python3 scripts/test_history_sync.py
 check_package services/preview/lane
 check_package services/preview
 replay_package tests/preview

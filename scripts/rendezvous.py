@@ -9,6 +9,7 @@ class Protocol(IntEnum):
     DISPLAY = 2
     ORIGIN = 3
     POD = 4
+    HISTORY = 5
 
 
 @lru_cache(maxsize=1)

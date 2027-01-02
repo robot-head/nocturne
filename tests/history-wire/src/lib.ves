@@ -1,0 +1,60 @@
+use @nocturne/history-wire::accept;
+
+pub fn main() -> u64 {
+    let mut data = [0u8; 162];
+    data[0] = 78;
+    data[1] = 86;
+    data[2] = 72;
+    data[3] = 49;
+    data[4] = 1;
+    data[8] = 42;
+    data[16] = 64;
+    data[20] = 78;
+    data[21] = 87;
+    data[22] = 68;
+    data[23] = 49;
+    data[24] = 86;
+    data[25] = 69;
+    data[26] = 83;
+    data[27] = 72;
+    data[28] = 49;
+    if accept(in data[0..116], 1, 0) != 42
+        || accept(in data[0..115], 1, 0) != 0
+        || accept(in data[0..117], 1, 0) != 0
+        || accept(in data[0..116], 2, 42) != 0
+        || accept(in data[0..116], 1, 42) != 0
+    {
+        return 1;
+    }
+    data[4] = 2;
+    data[16] = 109;
+    data[48] = 1;
+    data[84] = 2;
+    data[92] = 1;
+    if accept(in data[0..161], 2, 42) != 42
+        || accept(in data[0..161], 2, 43) != 0
+        || accept(in data[0..161], 1, 0) != 0
+        || accept(in data[0..162], 2, 42) != 0
+    {
+        return 2;
+    }
+    for i in 0..32 {
+        let x = data[i];
+        data[i] = x ^ 1;
+        if accept(in data[0..161], 2, 42) != 0 {
+            return 3;
+        }
+        data[i] = x;
+    }
+    data[84] = 3;
+    if accept(in data[0..161], 2, 42) != 0 {
+        return 4;
+    }
+    data[84] = 1;
+    data[92] = 2;
+    if accept(in data[0..161], 2, 42) == 0 {
+        42
+    } else {
+        5
+    }
+}

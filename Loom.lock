@@ -1455,7 +1455,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.412e13f60ab871c75c39eba40f4156d811ba8a281492bf38ccd294445f931e73",
+          "version": "0.1.0+blake3.434e1726b4f499a489612fdf0368a7acb059a19915161106619f7938ba4f6a8a",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1866,6 +1866,12 @@
             "features": []
           },
           "@nocturne/guest-image-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/history-wire-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -3611,6 +3617,50 @@
             "optional": false,
             "features": [],
             "path": "../../lumen/image"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/history-wire",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/history-wire-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/history-wire": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/vesh/history"
           }
         },
         "build-sandbox": null,
