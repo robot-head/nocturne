@@ -33,6 +33,22 @@ bin/vesperglass --app cartograph --image atlas.oxbow --cwd work
   with the same path, filter, order and projection in an empty GlassTerm
   prompt. Inspect it and press Enter there to read the directory again.
 
+## Preview a batch rename
+
+Open the image with `--write --unlink` as well as the directory grant.
+Filter the directory, press **F2** or **Ctrl+Shift+R**, enter a prefix
+such as `release-` and press Enter. Every matching file, including
+offscreen rows, is staged in a private Oxbow layer. Folders and their
+contents stay in place. A slash, a filename longer than 40 UTF-8 bytes
+or a collision with an unrelated entry blocks the entire batch.
+
+Open the [feedforward tray](../vesperglass/#feedforward-tray) with
+**F12**. Check each old name, new name and inode. **Ctrl+Enter**
+publishes one generation after every page has been presented.
+**Escape** discards the layer. A concurrent write invalidates the draft.
+Folio follows the same open file across a move, retaining its document
+and selection. Save any pending edits before staging a move.
+
 The [Vesper package](src/lib.ves) computes adjacency and generates
 the typed stage suffix without filesystem or shell privileges. The
 [adapter](../scripts/cartograph.py) resolves the directory under a

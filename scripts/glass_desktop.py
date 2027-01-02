@@ -49,6 +49,7 @@ class Desktop:
         self._minute = None
         with ExitStack() as stack:
             self.wallet = stack.enter_context(open_wallet(args))
+            stack.callback(self._drop_review)
             seat = stack.enter_context(Seat())
             self.picker = stack.enter_context(Picker())
             self.desk = Manager(seat, width, height, tiled=True)
@@ -174,9 +175,7 @@ class Desktop:
         self.shell.close()
         if self.desk.seat.xray:
             self.apps[LUMEN].browser.dismiss()
-            if self.inspector:
-                self.inspector.review.close()
-                self.inspector = None
+            self._drop_review()
         elif self.inspector:
             self.show(self.review_owner)
         self.visible_review = None
@@ -184,6 +183,22 @@ class Desktop:
         self.status = ""
         self.desk.transfer(Gesture.ATTENTION, self.apps)
         self.changed()
+
+    def _drop_review(self):
+        if self.inspector:
+            self.inspector.review.close()
+            self.inspector = None
+
+    def _stage_rename(self, prefix):
+        from cartograph_rename import Rename
+        from glass_review import Inspector
+        if self.inspector:
+            raise ValueError("Review or drop the already staged draft with F12")
+        if self.desk.front != CARTOGRAPH or self.desk.seat.xray:
+            raise ValueError("Focus the live directory to rename files")
+        self.inspector = Inspector(Rename(self.apps[CARTOGRAPH].model, prefix))
+        self.review_owner = CARTOGRAPH
+        self.hint("Staged file moves. F12 to review or drop.")
 
     def review(self):
         d = self.desk
@@ -207,17 +222,25 @@ class Desktop:
         panel = self.inspector
         app = self.apps[FOLIO]
         opened = relative(app.editor.name) if app.editor.name else None
-        touched = any(relative(file.name) == opened for file in panel.review.files)
-        if touched and (app.editor.dirty or app.dialog):
+        destination = panel.review.destination(opened)
+        if destination and (app.editor.dirty or app.dialog):
             raise ValueError("An affected file has pending edits. Esc drops this draft.")
         try:
             head = panel.approve(self.desk.seat, focus, page)
         finally:
             if not panel.review.action:
                 self.inspector = None
-        if not self.deferred or touched:
-            name = app.editor.name if touched else panel.review.files[0].name
-            app.open_file(name)
+        if self.review_owner == CARTOGRAPH:
+            client = self.apps[CARTOGRAPH]
+            client.model.refresh()
+            client.touch(first=True)
+            if destination:
+                app.editor.follow_move(destination)
+                self.changed(FOLIO)
+            client.message = f"Renamed {page.action.count} files in Oxbow generation {head}"
+            return
+        if not self.deferred or destination:
+            app.open_file(destination or panel.review.files[0].name)
         app.message = f"Applied to Oxbow generation {head}"
 
     def _gesture(self, gesture):
@@ -243,6 +266,8 @@ class Desktop:
         kind, value = action
         if kind == "space":
             self.desk.switch(value)
+        elif kind == "rename":
+            self._stage_rename(value)
         elif kind == "file":
             path, inode = value
             folio = self.apps[FOLIO]
@@ -533,17 +558,21 @@ class Desktop:
         action = self.inspector.review.action if self.inspector else None
         ui.bar(frame, d, self.apps, now, staged=action)
         ui.dock(frame, d, self.apps, self.mouse)
-        if d.seat.xray:
+        self.review_frame = self.review()
+        if d.seat.xray and not self.review_frame:
             message = "X-Ray   Ctrl+Shift+C  Copy    Ctrl+Shift+V  Paste    Esc  Return"
             ui.hint(frame, self.status or message, trusted=True)
-        elif self.status:
+        elif self.status and not self.review_frame:
             ui.hint(frame, self.status)
         if self.shell.panel:
             self.shell.paint(frame, d, self.apps)
-        self.review_frame = self.review()
         paint = self.inspector.paint if self.inspector else ui.review
         if self.review_frame and not paint(frame, self.review_frame[1]):
             self.review_frame = None
+        elif self.review_frame and self.inspector and self.status:
+            # The review leaves at least 40 px above the diff. Keep
+            # rejections legible without covering any text being approved.
+            ui.mono(frame, 18, 23, self.status[:(d.width-36)//8], ui.WARM, 13)
         self.pending = False
         return frame
 

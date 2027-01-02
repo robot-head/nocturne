@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from cartograph import Explorer, HISTORY, suffix
+from cartograph_rename import Rename
 from glass_desktop import CARTOGRAPH, CONDUIT, FOLIO, Desktop
 from glass_lens import Preferences
 from oxbow import Volume, format_volume
@@ -213,6 +214,121 @@ class CartographTests(unittest.TestCase):
         d.pointer("down", row.x+35, row.y+8, twice=True)
         d.pointer("up", row.x+35, row.y+8)
         self.assertEqual(d.desk.front, FOLIO)
+
+    def stage(self, d, prefix="p"):
+        d.key("r", ctrl=True)
+        d.key("f2")
+        d.text(prefix)
+        d.key("return")
+        self.assertIsNotNone(d.inspector, d.status)
+        self.assertFalse(d.desk.seat.xray)
+        self.assertEqual(d.desk.front, CARTOGRAPH)
+        d.key("f12")
+
+    def present(self, d):
+        while True:
+            packet = d.scene().finish().packet
+            self.assertIn(b"Review batch rename", packet)
+            d.presented(d.review_frame)
+            if d.inspector.index == len(d.inspector.pages)-1:
+                break
+            d.key("pagedown")
+
+    def test_publish(self):
+        d = self.desktop()
+        w = d.wallet
+        volume = w._cwd.image
+        w.mkdir("folder")
+        w.write("folder/p", b"nested")
+        w.write("a", b"evening")
+        w.reflink("a", w, "pa")
+        w.write("b", b"")
+        inode = w.stat("a").inode
+        gen = volume.generation
+        app = d.apps[FOLIO]
+        app.open_file("a")
+        e = app.editor
+        e.select(1, 3)
+        d.key("r", ctrl=True)
+        d.key("f", ctrl=True)
+        d.text("1")
+        d.key("return")
+        self.stage(d)
+        self.assertEqual(d.inspector.review.action.count, 2)
+        self.assertEqual(volume.generation, gen)
+        self.assertEqual(w.stat("a").inode, inode)
+        d.key("return", ctrl=True)
+        self.assertEqual(volume.generation, gen)
+        self.present(d)
+        d.key("return", ctrl=True)
+        self.assertEqual(volume.generation, gen+1)
+        self.assertFalse(volume._leases)
+        self.assertIsNone(d.inspector)
+        self.assertFalse(d.desk.seat.xray)
+        self.assertEqual(w.stat("pa").inode, inode)
+        self.assertEqual(w.stat("ppa").pages, w.stat("pa").pages)
+        self.assertIs(e, app.editor)
+        self.assertEqual(e.name, "pa")
+        self.assertEqual(e.selected(), "ve")
+        self.assertEqual(w.read("folder/p"), b"nested")
+        self.assertEqual(w.read("b"), b"")
+        with self.assertRaises(FileNotFoundError):
+            w.read("a")
+        e.insert("o")
+        e.save()
+        self.assertEqual(w.read("pa"), b"eoning")
+        self.assertEqual(w.read("ppa"), b"evening")
+
+    def test_collision(self):
+        w = self.grant()
+        w.write("a", b"keep")
+        w.mkdir("pa")
+        w.write("longer", b"keep too")
+        gen = w._cwd.image.generation
+        m = Explorer(w, Preferences())
+        for prefix in ("", "/", "../", "\x00", "n"*40, "p"):
+            with self.assertRaises((ValueError, OSError)):
+                with Rename(m, prefix):
+                    pass
+            self.assertEqual(w.read("longer"), b"keep too")
+            self.assertEqual(w.read("a"), b"keep")
+            self.assertEqual(w._cwd.image.generation, gen)
+            self.assertFalse(w._cwd.image._leases)
+        with self.assertRaises(PermissionError):
+            Rename(Explorer(w.project(RO, RO), Preferences()), "n")
+        w.write("b", b"race")
+        with self.assertRaises(OSError):
+            Rename(m, "n")
+        m.refresh()
+        m.seek(0)
+        with self.assertRaises(ValueError):
+            Rename(m, "n")
+        self.assertFalse(w._cwd.image._leases)
+
+    def test_rename_cancel_and_race(self):
+        d = self.desktop()
+        w = d.wallet
+        text = "alert\x1b[0m\u202e"
+        w.write(text, b"x")
+        w.write("another", b"y")
+        self.stage(d)
+        self.assertIn(b"\\u001b[0m\\u202e", d.scene().finish().packet)
+        d.key("escape")
+        self.assertFalse(w._cwd.image._leases)
+        self.assertEqual(w.read(text), b"x")
+        self.stage(d)
+        self.present(d)
+        w.write("another", b"concurrent")
+        d.key("return", ctrl=True)
+        self.assertIsNone(d.inspector)
+        self.assertIn("parent changed", d.status)
+        self.assertEqual(w.read("another"), b"concurrent")
+        self.assertEqual(w.read(text), b"x")
+        self.assertFalse(w._cwd.image._leases)
+        self.stage(d)
+        d.close()
+        with Volume(self.disk) as volume:
+            self.assertEqual(volume.read("work/"+text), b"x")
 
 
 if __name__ == "__main__":

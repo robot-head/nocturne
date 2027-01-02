@@ -111,6 +111,13 @@ class Editor:
         self._sync()
         return changed
 
+    def follow_move(self, name):
+        """Retarget only the same Oxbow file, preserving revision and selection."""
+        if (not self._wallet or not self._version
+                or self._wallet.read_version(name) != self._version):
+            raise OSError("The file changed during the move. Reopen it in Folio.")
+        self.name = name
+
     def save(self, *, wallet=None, name=None):
         self._sync()
         if wallet is None and name is None:

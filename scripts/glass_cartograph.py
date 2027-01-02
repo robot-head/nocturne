@@ -29,7 +29,7 @@ class Cartograph:
         self.rev = self.top = self.row = self.next_check = 0
         self.rows = 1
         self.targets = []
-        self.minimum = self.brush = None
+        self.minimum = self.brush = self.prefix = None
         self.message = ""
 
     def open(self):
@@ -61,7 +61,7 @@ class Cartograph:
 
     def poll(self):
         m = self.model
-        if not m or not m.live or self.brush or monotonic() < self.next_check:
+        if not m or not m.live or self.brush or self.prefix is not None or monotonic() < self.next_check:
             return False
         self.next_check = monotonic()+0.4
         if m.wallet._cwd.image.generation == m.source.generation:
@@ -92,6 +92,12 @@ class Cartograph:
         return False
 
     def insert(self, text):
+        if self.prefix is not None:
+            if "/" in text or printable(text) != text or len((self.prefix+text).encode()) > 40:
+                raise ValueError("Prefix must fit a single Oxbow filename")
+            self.prefix += text
+            self.touch()
+            return True
         if self.minimum is None or not text.isascii() or not text.isdecimal():
             return False
         value = self.minimum+text
@@ -125,6 +131,16 @@ class Cartograph:
         m = self.model
         if not m:
             return False
+        if self.prefix is not None:
+            if key == "return":
+                self.launch(("rename", self.prefix))
+                self.prefix = None
+            elif key == "escape":
+                self.prefix = None
+            elif key == "backspace":
+                self.prefix = self.prefix[:-1]
+            self.touch()
+            return True
         if self.minimum is not None:
             if key == "return":
                 m.filter(m.column, int(self.minimum or "0"), m.reverse)
@@ -138,6 +154,12 @@ class Cartograph:
             return True
         if ctrl and key == "return":
             self.launch(("command", m.pipeline()))
+        elif key == "f2" or (ctrl and shift and key == "r"):
+            if not m.live:
+                raise ValueError("Return to the live directory to rename files")
+            self.prefix = ""
+            self.touch()
+            return True
         elif ctrl and key == "r":
             m.refresh()
         elif ctrl and key == "f":
@@ -176,6 +198,8 @@ class Cartograph:
             self.touch(first=True)
             return
         if phase != "down":
+            return
+        if self.prefix is not None:
             return
         for r, action, value in self.targets:
             if not r.has(x, y):
@@ -266,7 +290,16 @@ class Cartograph:
             if span > 32:
                 ui.label(s, r.x+27, y+25, name, ink, 12, 1)
             self.targets.append((r, "mode", i))
-        threshold = str(m.minimum) if self.minimum is None else self.minimum+"▏"
+        if self.prefix is not None:
+            s.rect(x+11, y+42, w-22, 29, "223447", 6)
+            tail = 161 if w >= 544 else 0
+            limit = (w-46-tail)//8
+            text = "Prefix   "+self.prefix+"|"
+            ui.mono(s, x+20, y+61, text[-limit:], GOLD, 13)
+            if tail:
+                ui.label(s, x+w-tail-5, y+61, "Enter    Stage file moves", TEAL, 12, 1)
+            return
+        threshold = str(m.minimum) if self.minimum is None else self.minimum+"|"
         width = min(max(112, 70+len(threshold)*8), w-132)
         ui.mono(s, x+16, y+62, m.field+" ≥ "+threshold, TEAL if self.minimum is not None else ui.TEXT, 12)
         limit = max((m.source.batch.value(i, m.field) for i in range(m.source.batch.count)), default=0)
@@ -407,5 +440,7 @@ class Cartograph:
                 circle(s, at, y+15, 5 if i == m.at else 3, TEAL if i == m.at else ui.MUTED)
                 self.targets.append((Rect(at-10, y+3, 20, 24), "seek", i))
         if h > 32:
-            text = "Ctrl+F   Threshold     Tab   View     [ ]   History     Enter   Open     Super+M   Reshape"
+            text = "Ctrl+F  Filter    F2  Rename    Tab  View    [ ]  History    Enter  Open    Super+M  Reshape"
+            if self.prefix is not None:
+                text = "Enter  Stage filtered files    Esc  Cancel    Folders stay in place"
             ui.mono(s, x+14, y+43, fit(text, (w-28)//7), ui.MUTED, 11)

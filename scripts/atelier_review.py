@@ -147,6 +147,9 @@ class Staged:
 class Review(Staged):
     """The supervisor owns the layer. A guest can only submit an immutable plan."""
 
+    def destination(self, name):
+        return next((f.name for f in self.files if relative(f.name) == name), None)
+
     def __init__(self, wallet, raw, *, run=None):
         files = parse(raw)
         required = RO | Right.TRUNCATE
