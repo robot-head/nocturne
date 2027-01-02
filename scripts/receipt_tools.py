@@ -1,6 +1,5 @@
 """Build Vesper's source verifier and independent Lean receipt kernel."""
 from dataclasses import dataclass
-import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -15,11 +14,6 @@ PLAN = "scripts/lean-model-plan.json"
 WASMTIME = os.environ.get("WASMTIME_BIN", "wasmtime")
 
 
-def sha256(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def upstream():
     tree = (ROOT/"build/vesper").resolve(strict=True)
     rev = (ROOT/"tools/vesper.rev").read_text().strip()
@@ -31,38 +25,13 @@ def upstream():
     return tree
 
 
-def stage(tree, compiler, package, target, *, upstream_tree=None):
-    # The upstream compiler tree can be a symlink outside the WASI preopen.
-    extra = ['--dir', f'{upstream_tree}::build/vesper'] if upstream_tree else []
-    subprocess.run([WASMTIME, "run", "-C", "cache=n", "-O", "memory-reservation=17179869184",
-                    "--env", "VESPER_STAGE2_HEAP_PAGES=262144", "--dir", ".::.", *extra,
-                    "--dir", f"{target.parent}::/out", "--argv0", "stage2",
-                    compiler, package, "/out/"+target.name, "main"],
-                   cwd=tree, check=True, timeout=14400)
-    if not target.exists():
-        reason = target.with_suffix(".wasm.err.txt")
-        raise ValueError(reason.read_text()[:1024] if reason.exists() else "Stage 2 failed")
-
-
-def checked_compiler(path):
-    compiler = Path(path).resolve(strict=True)
-    expected = (ROOT/"tools/receipt-stage2.sha256").read_text().strip()
-    if sha256(compiler) != expected:
-        raise ValueError("Vesper Stage 2 compiler digest mismatch")
-    return compiler
-
-
 def build_exporter(tree, output):
     export = output/"producer.wasm"
-    known = os.environ.get("VESPER_STAGE2")
-    if known:
-        stage(tree, checked_compiler(known), AUDIT, export)
-    else:
-        compiler = shutil.which(VESPER)
-        if not compiler:
-            raise FileNotFoundError("Vesper compiler unavailable")
-        subprocess.run([Path(compiler).resolve(), "build", tree/AUDIT, "--target", "wasm32-wasip2",
-                        "--simple", "-o", export], cwd=tree, check=True, timeout=14400)
+    compiler = shutil.which(VESPER)
+    if not compiler:
+        raise FileNotFoundError("Vesper compiler unavailable")
+    subprocess.run([Path(compiler).resolve(), "build", tree/AUDIT, "--target", "wasm32-wasip2",
+                    "--simple", "-o", export], cwd=tree, check=True, timeout=14400)
     if not export.is_file() or export.stat().st_size == 0:
         raise ValueError("Vesper did not produce the receipt exporter")
     return export

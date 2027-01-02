@@ -52,12 +52,10 @@ Git LFS and invokes Bazelisk as `bazel` on `//:vesper_shipped` (24 GiB
 reservation). Either mode accepts `--locked`. An existing `VESPER` path
 works too.
 
-For import-free components such as [Atelier](atelier/) checks and
-[Forge](nucleus/forge/) macros, the builder normally uses the CLI.
-To reuse a locally bootstrapped second-pass compiler, set
-`VESPER_STAGE2` to the [matching Wasm file](proofs/README.md). The build
-checks its SHA-256 and upstream source revision before cache lookup.
-Native workers continue to use `VESPER`.
+Native workers, import-free components such as [Atelier](atelier/)
+checks and [Forge](nucleus/forge/) macros, and the source receipt
+exporter all use `VESPER`. A leftover `VESPER_STAGE2` setting is
+ignored. Worker cache keys include the compiler digest.
 
 ### Check and update the distribution
 
