@@ -41,6 +41,7 @@
       "symbols": [
         "frame_byte",
         "invoke",
+        "present",
         "set_frame_byte"
       ]
     }

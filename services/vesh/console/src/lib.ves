@@ -21,6 +21,7 @@ use self::disk::{
     open_disk,
 };
 use self::network::{fetch, origin};
+use self::results::{GRID, PLOT, publish};
 use self::search::find;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
 
@@ -229,6 +230,14 @@ fn reduction(in raw: Slice[u8], in records: Slice[u8], n: u64, first: u64) -> u6
         COUNT
     } else if is_word(in raw, verb, in "vsort") && spelling(in raw, flag, in "--reverse") {
         REVERSE
+    } else if pipe.kind == TILE && is_word(in raw, verb, in "conduit") {
+        if spelling(in raw, flag, in "--grid") {
+            GRID
+        } else if spelling(in raw, flag, in "--plot") {
+            PLOT
+        } else {
+            0
+        }
     } else {
         0
     }
@@ -243,6 +252,10 @@ fn vscan(in s: State, in raw: Slice[u8], part: Token, plan: u64) eff [Ffi[Initia
         say(in "frame unavailable\n");
         return;
     }
+    if !s.display && (plan == GRID || plan == PLOT) {
+        say(in "display unavailable\n");
+        return;
+    }
     let mut pattern: [u8; 160] = [0; 160];
     let n = decode(in raw, part, inout pattern[0..160]);
     if n == 0 || n > INPUT {
@@ -253,6 +266,10 @@ fn vscan(in s: State, in raw: Slice[u8], part: Token, plan: u64) eff [Ffi[Initia
     let count = find(s.length, in pattern[0..n], inout hits[0..64]);
     if count > s.length {
         say(in "worker unavailable\n");
+        return;
+    }
+    if plan == GRID || plan == PLOT {
+        publish(in hits[0..64], s.length, n, count, plan);
         return;
     }
     if plan == COUNT {
@@ -426,6 +443,9 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ff
         );
         if s.broker {
             say(in "prism net-cap | fetch URL\n");
+        }
+        if s.display {
+            say(in "vscan PATTERN |>> conduit --grid   vscan PATTERN |>> conduit --plot\n");
         }
     } else if n == 2 && is_word(in raw, cmd, in "echo") && (op.kind == WORD || op.kind == STRING) {
         let _bytes = emit(in raw, op, false);

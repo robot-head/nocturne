@@ -6,6 +6,8 @@
 extern uint64_t invoke_raw(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_monitor_start(const struct slice *, const struct slice *, uint64_t, uint64_t);
 extern uint64_t vesper_monitor_feed(const struct slice *, const struct slice *, uint64_t, uint64_t);
+extern uint64_t vesper_monitor_present(const struct slice *, const struct slice *, uint64_t,
+                                       const struct slice *);
 extern const uint8_t glass_atlas[14320], glass_banner[];
 #define SURFACE (*(uint64_t (*)[262144])(uintptr_t)0x800000)
 // The two fixed views are read-only and valid throughout this task.
@@ -21,6 +23,18 @@ void screen_init(uint64_t isa) {
 
 static void put(uint64_t byte) {
     cursor = vesper_monitor_feed(&frame, &art, cursor, byte);
+}
+
+// Borrow the caller's bounded stack packet. No operation on the serial
+// stream can select this endpoint. The renderer checks the entire view.
+uint64_t present(const uint8_t *packet, size_t size) {
+    if (!cursor || !packet || size < 24 || size > 1536) return 0;
+    const struct allocation owner = {size, size, (uintptr_t)packet};
+    const struct slice view = {&owner, 0, size};
+    uint64_t next = vesper_monitor_present(&frame, &art, cursor, &view);
+    if (!next) return 0;
+    cursor = next;
+    return packet[4];
 }
 
 static void open_screen(uint64_t network) {

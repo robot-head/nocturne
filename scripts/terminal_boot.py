@@ -16,6 +16,7 @@ from rv64 import ROOT, SPLASH, require
 TERMINAL = ROOT/"vesperglass/terminal"
 ART = TERMINAL/"data/atlas.bin"
 EXPORTS = {name: ["word_buffer", "bytes", "u64", "u64"] for name in ("feed", "start")}
+EXPORTS["present"] = ["word_buffer", "bytes", "u64", "bytes"]
 
 
 def user(work, arch, loader, module, adapter, *, quiet=False):
@@ -80,41 +81,76 @@ def scripted(arch, args, fds, commands, path, prompt, retired):
     return trace
 
 
-def render(arch, access, text):
-    """Replay the serial bytes with the host target of the same Vesper package."""
+def renderer():
     import local_library
-    engine = local_library.load("vesperglass/terminal", "monitor", EXPORTS)
+    return local_library.load("vesperglass/terminal", "monitor", EXPORTS, ("services/conduit",))
+
+
+def render(arch, access, text, packets=()):
+    """Replay bytes and independently generated data frames at known boundaries."""
+    engine = renderer()
     pixels = bytearray(2 << 20)
     art = ART.read_bytes()
     state = engine.call("start", pixels, art, TARGETS[arch][0], access)
     require(state == 1, "bad terminal layout")
-    for value in text:
-        state = engine.call("feed", pixels, art, state, value)
-        require(state != 0, "terminal refused its own byte stream")
+    start = 0
+    for end, packet in [*packets, (len(text), None)]:
+        require(start <= end <= len(text), "invalid panel boundary")
+        for value in text[start:end]:
+            state = engine.call("feed", pixels, art, state, value)
+            require(state != 0, "terminal refused its own byte stream")
+        if packet is not None:
+            state = engine.call("present", pixels, art, state, packet)
+            require(state != 0, "terminal refused a reference packet")
+        start = end
     rgb = bytearray(1024*512*3)
     rgb[0::3], rgb[1::3], rgb[2::3] = pixels[2::4], pixels[1::4], pixels[0::4]
     return bytes(rgb)
 
 
 def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0):
+    from test_ramfb_terminal import grid_packet, plot_packet
+
     grant = (b"", b" | oxbow:r", b" | oxbow:rw")[access]
     wallet = b"[console:rw | frame:rw | display:rw"+grant+b"]"
     args = [*arguments(command, show=False), *devices]
     steps = [(b"", prompt), (b"frame put \"evening stax\br\"\n", prompt),
-             (b"prism vscan e\n", prompt), (b"prism sysinfo\n", prompt)]
+             (b"prism vscan e\n", prompt), (b"prism sysinfo\n", prompt),
+             (b"prism vscan e |>> conduit --grid\n", prompt),
+             (b"vscan e |>> conduit --plot\n", prompt),
+             (b"frame put "+b"a"*32+b"\n", prompt),
+             (b"vscan aa |>> conduit --grid\n", prompt),
+             (b"vscan aa |>> conduit --plot\n", prompt),
+             (b"vscan z |>> conduit --grid\n", prompt)]
     trace, frames = display_session.capture(arch, args, steps, b"exit\n", fds=fds)
     splash = SPLASH.read_bytes()
     require(trace.startswith(splash) and trace.endswith(retired), "incomplete graphical session")
     rows = trace.split(prompt)
-    require(len(rows) == 5 and wallet in rows[0] and wallet in rows[3]
+    require(len(rows) == len(steps)+1 and len(frames) == len(steps)
+            and wallet in rows[0] and wallet in rows[3]
             and b"12 bytes written\n" in rows[1] and b"matches=2 0 2\n" in rows[2]
-            and b"Selector: 129\n" in rows[3], "display wallet, shell or search mismatch")
+            and b"Selector: 129\n" in rows[3]
+            and rows[4].endswith(b"matches=2  grid rows=2\n")
+            and rows[5].endswith(b"matches=2  plot bytes/bin=1\n")
+            and rows[6].endswith(b"32 bytes written\n")
+            and rows[7].endswith(b"matches=31  grid rows=16\n")
+            and rows[8].endswith(b"matches=31  plot bytes/bin=1\n")
+            and rows[9].endswith(b"matches=0\n"), "display wallet, shell or search mismatch")
     # Only the boot banner and user task output are drawn. Supervisor
     # diagnostics between them stay on the physical serial port.
     text = splash+b"".join(rows[0].splitlines(keepends=True)[-5:])+prompt
+    packets = []
+    reference = {4: grid_packet([(0, 1, 1), (2, 1, 1)]),
+                 5: plot_packet([1, 0, 1]+[0]*9),
+                 7: grid_packet([(i, 2, 1) for i in range(16)]),
+                 8: plot_packet([1]*31+[0])}
     for index, captured in enumerate(frames):
         if index:
-            text += rows[index]+prompt
-        require(captured == render(arch, access, text), f"{arch} terminal pixels differ at step {index}")
+            text += rows[index]
+            if index in reference:
+                packets.append((len(text), reference[index]))
+            text += prompt
+        require(captured == render(arch, access, text, packets),
+                f"{arch} terminal pixels differ at step {index}")
     print(f"{arch} guest and host terminal match on {len(frames)} full frames")
     return trace

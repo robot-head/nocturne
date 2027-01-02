@@ -1,5 +1,7 @@
 // A fixed, directly visible console for the single-surface boot profile.
 // Each word holds two XRGB8888 pixels. All text origins are even.
+use self::results::{accept, cell, field};
+
 const WORDS: u64 = 262144;
 const STRIDE: u64 = 512;
 const COLUMNS: u64 = 96;
@@ -173,16 +175,19 @@ pub fn start(inout pixels: Slice[u64], in art: Slice[u8], isa: u64, volume: u64)
     1
 }
 
-// Copy only the text rectangle. Destination precedes source by one row.
-fn scroll(inout pixels: Slice[u64]) {
-    for y in 0..384 {
+// Copy only the text rectangle. Destination precedes source. Moving a
+// whole Conduit panel costs one pass, independent of its row count.
+fn scroll(inout pixels: Slice[u64], rows: u64) {
+    let height = rows *% 16;
+    let keep = 400 -% height;
+    for y in 0..keep {
         let dst = (TOP +% y) *% STRIDE +% LEFT;
         for x in 0..384 {
-            let word = pixels.try_get(dst +% x +% 8192).unwrap_or(0);
+            let word = pixels.try_get(dst +% x +% height *% STRIDE).unwrap_or(0);
             let _moved = pixels.try_set(dst +% x, word);
         }
     }
-    rect(inout pixels, 24, 440, 768, 16, INK);
+    rect(inout pixels, 24, TOP +% keep, 768, height, INK);
 }
 
 fn tint(byte: u64) -> u64 {
@@ -231,7 +236,7 @@ pub fn feed(inout pixels: Slice[u64], in art: Slice[u8], state: u64, byte: u64) 
             pos = pos +% 1;
         }
         if pos == CELLS {
-            scroll(inout pixels);
+            scroll(inout pixels, 1);
             pos = CELLS -% COLUMNS;
         }
         if byte == 9 {
@@ -247,9 +252,127 @@ pub fn feed(inout pixels: Slice[u64], in art: Slice[u8], state: u64, byte: u64) 
         }
     }
     if pos == CELLS {
-        scroll(inout pixels);
+        scroll(inout pixels, 1);
         pos = CELLS -% COLUMNS;
     }
     cursor(inout pixels, pos, TEAL);
     pos +% 1
+}
+
+fn digits(
+    inout pixels: Slice[u64],
+    in art: Slice[u8],
+    end: u64,
+    y: u64,
+    value: u64,
+    fg: u64,
+    bg: u64,
+) {
+    let mut n = value;
+    for i in 0..4 {
+        glyph(inout pixels, in art, end -% i *% 8, y, 48 +% n % 10, fg, bg, false);
+        n = n / 10;
+        if n == 0 {
+            return;
+        }
+    }
+}
+
+fn grid(inout pixels: Slice[u64], in art: Slice[u8], y: u64, in data: Slice[u8], rows: u64) {
+    rect(inout pixels, 24, y, 768, 24, RAIL);
+    rect(inout pixels, 24, y, 4, 24, TEAL);
+    line(inout pixels, in art, 44, y +% 4, in "VSCAN", TEAL, false);
+    line(inout pixels, in art, 102, y +% 4, in "match", MUTE, false);
+    line(inout pixels, in art, 300, y +% 4, in "offset", WHITE, false);
+    line(inout pixels, in art, 510, y +% 4, in "length", WHITE, false);
+    line(inout pixels, in art, 732, y +% 4, in "line", WHITE, false);
+    for i in 0..rows {
+        let y0 = y +% 24 +% i *% 16;
+        let bg = if (i & 1) == 0 { INK } else { 0x0f1924 };
+        rect(inout pixels, 24, y0, 768, 16, bg);
+        digits(inout pixels, in art, 134, y0, i +% 1, MUTE, bg);
+        digits(inout pixels, in art, 340, y0, cell(in data, i, 0), TEAL, bg);
+        digits(inout pixels, in art, 550, y0, cell(in data, i, 1), WHITE, bg);
+        digits(inout pixels, in art, 756, y0, cell(in data, i, 2), WHITE, bg);
+    }
+    rect(inout pixels, 24, y +% 25 +% rows *% 16, 768, 1, EDGE);
+}
+
+// Coordinates remain local to the inset, measured in pairs of pixels
+// horizontally and single pixels vertically. Interpolate both endpoints.
+// A fixed 363 steps span the widest line, including vertical segments
+// produced by rounding nearby x coordinates to the same pixel pair.
+fn stroke(inout pixels: Slice[u64], x: u64, y: u64, x2: u64, y2: u64) {
+    let extent = 363u64;
+    for j in 0..(extent +% 1) {
+        let k = extent -% j;
+        let a = (k *% x +% j *% x2 +% extent / 2) / extent;
+        let b = (k *% y +% j *% y2 +% extent / 2) / extent;
+        rect(inout pixels, a *% 2, b, 2, 2, TEAL);
+    }
+}
+
+fn chart(inout pixels: Slice[u64], in art: Slice[u8], y: u64, in data: Slice[u8], rows: u64) {
+    rect(inout pixels, 24, y, 768, 184, RAIL);
+    rect(inout pixels, 24, y, 4, 24, TEAL);
+    line(inout pixels, in art, 44, y +% 4, in "VSCAN", TEAL, false);
+    line(inout pixels, in art, 108, y +% 4, in "Match starts per bin", WHITE, false);
+    line(inout pixels, in art, 604, y +% 4, in "Frame byte offset  ->", MUTE, false);
+    for i in 0..5 {
+        rect(inout pixels, 44, y +% 36 +% i *% 34, 728, 1, EDGE);
+    }
+    for i in 0..rows {
+        let x = field(in data, i, 2);
+        let top = field(in data, i, 3);
+        let x2 = field(in data, i, 4);
+        let bottom = field(in data, i, 5);
+        if field(in data, i, 0) == 1 {
+            let a = 22 +% (x *% 363) / 65535;
+            let b = 22 +% (x2 *% 363) / 65535;
+            let h = y +% 36 +% (top *% 136) / 65535;
+            let v = y +% 36 +% (bottom *% 136) / 65535;
+            stroke(inout pixels, a, h, b, v);
+        } else {
+            let a = 44 +% (((x +% x2) *% 363) / 131070) *% 2;
+            let b = y +% 36 +% ((top +% bottom) *% 136) / 131070;
+            rect(inout pixels, a -% 2, b -% 2, 6, 6, TEAL);
+            rect(inout pixels, a, b -% 1, 2, 4, WHITE);
+        }
+    }
+}
+
+// Insert a data frame at column zero and reserve one row for the next
+// prompt. Failure preserves every pixel and the caller's cursor.
+pub fn present(
+    inout pixels: Slice[u64],
+    in art: Slice[u8],
+    state: u64,
+    in packet: Slice[u8],
+) -> u64 {
+    if pixels.len() != WORDS || art.len() != ATLAS || state == 0 || state > CELLS {
+        return 0;
+    }
+    let pos = state -% 1;
+    let kind = accept(in packet);
+    if pos % COLUMNS != 0 || kind == 0 {
+        return 0;
+    }
+    let rows = packet.try_read_u32_le(14).unwrap_or(0) :> u64;
+    let height = if kind == 1 { rows +% 2 } else { 12u64 };
+    let mut first = pos / COLUMNS;
+    cursor(inout pixels, pos, INK);
+    if first +% height > 24 {
+        scroll(inout pixels, first +% height -% 24);
+        first = 24 -% height;
+    }
+    let y = TOP +% first *% 16;
+    rect(inout pixels, 24, y, 768, height *% 16, INK);
+    if kind == 1 {
+        grid(inout pixels, in art, y, in packet[24..packet.len()], rows);
+    } else {
+        chart(inout pixels, in art, y, in packet[24..packet.len()], rows);
+    }
+    let next = (first +% height) *% COLUMNS;
+    cursor(inout pixels, next, TEAL);
+    next +% 1
 }

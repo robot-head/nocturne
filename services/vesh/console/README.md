@@ -87,6 +87,23 @@ vesh> vscan aba |>> vrel --count
 {"count":2}
 ```
 
+With a display grant, send a scan to [Conduit](../../conduit/) using a
+tile pipe. The grid shows the first 16 matches in byte order with their
+length and one-based line number. The plot counts match starts in up to
+32 consecutive byte ranges. Its caption gives the bin width in bytes.
+
+```text
+vesh> frame put "evening star, evening sky"
+vesh> vscan e |>> conduit --grid
+matches=4  grid rows=4
+vesh> vscan e |>> conduit --plot
+matches=4  plot bytes/bin=1
+```
+
+Change the search pattern to `evening` to see two matches. The same
+commands work on a note read from Oxbow or fetched from the broker.
+Serial-only guests report `display unavailable`.
+
 `prism ps-cap` lists the two roles. `prism pulse-top` reads both tasks'
 timer counts and the dispatcher's switch, preemption and reply counters.
 A reply completes one packet. A search takes several packets. The

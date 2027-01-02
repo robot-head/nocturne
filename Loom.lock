@@ -412,6 +412,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/conduit-plot": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../conduit/plot"
+          },
           "@nocturne/oxbow-recovery": {
             "version": "^0.1",
             "effects": [],
@@ -1433,7 +1440,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.0020b07b755c399a4caabcf964e370051c83fdf3d1d8ad10b125b55e39f30f3e",
+          "version": "0.1.0+blake3.1260c17e43ebda80145536039c4cbf817e87b57168b41b07612886de90f87071",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3415,7 +3422,15 @@
           "forbid_unsafe_ffi": true
         },
         "features": {},
-        "dependencies": {},
+        "dependencies": {
+          "@nocturne/conduit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/conduit"
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null

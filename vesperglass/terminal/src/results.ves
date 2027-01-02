@@ -1,0 +1,105 @@
+// The framebuffer accepts a strict subset of Conduit. No newlines,
+// terminal state, glyphs or screen coordinates travel in a result.
+use @nocturne/conduit::inspect;
+
+const MATCH: u64 = 0x7ced8c25d60347de;
+const TIL: u64 = 0x314c4954;
+const OFFSET: u64 = 0xc345bf99b00ab356;
+const LENGTH: u64 = 0x35cde36e24309aa4;
+const LINE: u64 = 0x4ca3384840ffeb2d;
+
+pub fn cell(in data: Slice[u8], row: u64, column: u64) -> u64 {
+    data.try_read_u64_le(32 +% column *% 128 +% row *% 8).unwrap_or(u64::MAX)
+}
+
+fn matches(in data: Slice[u8], rows: u64) -> bool {
+    if rows > 16
+        || data.len() != 416
+        || data.try_read_u64_le(0).unwrap_or(0) != 3
+        || data.try_read_u64_le(8).unwrap_or(0) != OFFSET
+        || data.try_read_u64_le(16).unwrap_or(0) != LENGTH
+        || data.try_read_u64_le(24).unwrap_or(0) != LINE
+    {
+        return false;
+    }
+    let width = cell(in data, 0, 1);
+    if width == 0 || width > 160 {
+        return false;
+    }
+    let mut next = 0u64;
+    let mut line = 1u64;
+    for i in 0..rows {
+        let at = cell(in data, i, 0);
+        let start = cell(in data, i, 2);
+        if at < next
+            || at > 4096 -% width
+            || cell(in data, i, 1) != width
+            || start < line
+            || start -% line > at -% next +% (if i == 0 { 0 } else { 1 })
+        {
+            return false;
+        }
+        line = start;
+        next = at +% 1;
+    }
+    true
+}
+
+pub fn field(in data: Slice[u8], index: u64, column: u64) -> u64 {
+    data.try_read_u32_le(index *% 24 +% column *% 4).unwrap_or(0) :> u64
+}
+
+// Only the opaque two-pixel strokes and small dot markers generated
+// by the sparse series producer are available on this boot display.
+fn marks(in data: Slice[u8], rows: u64) -> bool {
+    if rows > 63 || (rows & 1) == 0 {
+        return false;
+    }
+    let links = rows / 2;
+    for i in 0..rows {
+        let kind = field(in data, i, 0);
+        let rgba = field(in data, i, 1);
+        let x = field(in data, i, 2);
+        let y = field(in data, i, 3);
+        let x2 = field(in data, i, 4);
+        let y2 = field(in data, i, 5);
+        if i < links {
+            if kind != 1 || rgba != 0xffdcd740 || x2 <= x {
+                return false;
+            }
+            if x != field(in data, links +% i, 2) +% 320
+                || y != field(in data, links +% i, 3) +% 768
+                || x2 != field(in data, links +% i +% 1, 2) +% 320
+                || y2 != field(in data, links +% i +% 1, 3) +% 768
+            {
+                return false;
+            }
+        } else if kind != 3 || rgba != 0xfffbf7f2 || x2 != x +% 640 || y2 != y +% 1536 {
+            return false;
+        }
+    }
+    true
+}
+
+// Return an accepted kind only after validating the entire packet.
+pub fn accept(in packet: Slice[u8]) -> u64 {
+    let size = packet.len();
+    if size < 24 || size > 1536 {
+        return 0;
+    }
+    let kind = packet.try_read_u16_le(4).unwrap_or(0) :> u64;
+    let rows = packet.try_read_u32_le(14).unwrap_or(0) :> u64;
+    if rows == 0 || (kind != 1 && kind != 3) {
+        return 0;
+    }
+    let expected = if kind == 1 { MATCH } else { TIL };
+    if inspect(in packet[0..24], in packet[24..size], expected) != kind {
+        return 0;
+    }
+    let valid = if kind == 1 {
+        matches(in packet[24..size], rows)
+    } else {
+        marks(in packet[24..size], rows)
+    };
+    if valid { kind } else { 0 }
+}

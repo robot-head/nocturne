@@ -116,6 +116,15 @@ slot immediately after rendering the text transcript, then scroll
 and sort the same tiles without replaying the producer. The viewer
 holds the dictionary associated with each individual page.
 
+## Guest scan results
+
+On a [display image](../../vesperglass/terminal/), `vscan e |>> conduit --grid`
+delivers a match tile to the RAM framebuffer terminal. Use `--plot` for
+a line series of match counts. The initial task presents one complete
+NCD1 packet synchronously. Its renderer accepts the match schema and
+the small TIL1 series subset. Page loans between processes and the
+desktop renderer are separate hosted paths.
+
 ## Vector plots
 
 [The Vesper producer](plot/src/lib.ves) converts 1–131,072 unsigned

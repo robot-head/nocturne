@@ -7,6 +7,15 @@ extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_bootsh_session(uint64_t);
 #define FRAME ((volatile uint8_t *)(uintptr_t)0x480000)
 
+#ifndef NOCTURNE_DISPLAY
+// The serial link has no Conduit data endpoint.
+uint64_t present(const uint8_t *packet, size_t size) {
+    (void)packet;
+    (void)size;
+    return 0;
+}
+#endif
+
 extern _Noreturn void exit(int);
 
 uint64_t frame_byte(uint64_t off) {

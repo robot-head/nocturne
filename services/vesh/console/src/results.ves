@@ -1,0 +1,119 @@
+// Borrow a complete NCD1 frame for the duration of one synchronous
+// presentation. Neither the shell nor the worker passes a pixel address.
+use @nocturne/conduit-plot::series;
+use self::serial::{number, say};
+use self::sys::initial::{frame_byte, present};
+
+pub const GRID: u64 = 4;
+pub const PLOT: u64 = 5;
+
+// prism_scan.MATCH, the BLAKE3 identifiers of its three u64 columns
+// and their ordered layout. The host replay derives these from the names.
+const MATCH: u64 = 0x7ced8c25d60347de;
+const OFFSET: u64 = 0xc345bf99b00ab356;
+const LENGTH: u64 = 0x35cde36e24309aa4;
+const LINE: u64 = 0x4ca3384840ffeb2d;
+const TIL: u64 = 0x314c4954;
+
+fn header(inout packet: Slice[u8], kind: u16, schema: u64, rows: u64, bytes: u64) -> bool {
+    packet.try_write_u32_be(0, 0x4e434431)
+        && packet.try_write_u16_le(4, kind)
+        && packet.try_write_u64_le(6, schema)
+        && packet.try_write_u32_le(14, rows as% u32)
+        && packet.try_write_u32_le(18, bytes as% u32)
+        && packet.try_write_u16_le(22, 0)
+}
+
+fn hit(in hits: Slice[u64], i: u64) -> u64 {
+    (hits.try_get(i >>% 6).unwrap_or(0) >>% ((i & 63) as% u32)) & 1
+}
+
+// One active AoSoA tile, with zeroed inactive lanes. Count line breaks
+// strictly before the match start, including across a packet boundary.
+fn table(in hits: Slice[u64], n: u64, width: u64, count: u64) -> bool eff [Ffi[InitialTask]] {
+    let rows = if count > 16 { 16u64 } else { count };
+    let mut packet = [0u8; 440];
+    fill(inout packet[0..440], in hits, n, width, rows) && present(in packet[0..440]) == 1
+}
+
+fn fill(inout packet: Slice[u8], in hits: Slice[u64], n: u64, width: u64, rows: u64) -> bool
+    eff [Ffi[InitialTask]] {
+    if !header(inout packet, 1, MATCH, rows, 416)
+        || !packet.try_write_u64_le(24, 3)
+        || !packet.try_write_u64_le(32, OFFSET)
+        || !packet.try_write_u64_le(40, LENGTH)
+        || !packet.try_write_u64_le(48, LINE)
+    {
+        return false;
+    }
+    let mut row = 0u64;
+    let mut line = 1u64;
+    for i in 0..n {
+        if hit(in hits, i) != 0 {
+            let at = row *% 8;
+            if !packet.try_write_u64_le(56 +% at, i)
+                || !packet.try_write_u64_le(184 +% at, width)
+                || !packet.try_write_u64_le(312 +% at, line)
+            {
+                return false;
+            }
+            row = row +% 1;
+            if row == rows {
+                return true;
+            }
+        }
+        if frame_byte(i) == 10 {
+            line = line +% 1;
+        }
+    }
+    false
+}
+
+// Count the starts of overlapping matches in contiguous byte intervals.
+// At most 32 samples means at most 31 lines and 32 endpoint markers.
+fn density(in hits: Slice[u64], n: u64, step: u64) -> bool eff [Ffi[InitialTask]] {
+    if step == 0 {
+        return false;
+    }
+    let bins = (n +% step -% 1) / step;
+    if bins > 32 {
+        return false;
+    }
+    let mut samples = [0u64; 32];
+    for i in 0..n {
+        let pos = (i / step) & 31;
+        samples[pos] = samples[pos] +% hit(in hits, i);
+    }
+    let mut packet = [0u8; 1536];
+    let paths = series(in samples[0..bins], 32, inout packet[24..1536]);
+    let bytes = paths *% 24;
+    paths != 0
+        && paths <= 63
+        && header(inout packet[0..1536], 3, TIL, paths, bytes)
+        && present(in packet[0..(24 +% bytes)]) == 3
+}
+
+pub fn publish(in hits: Slice[u64], n: u64, width: u64, count: u64, plan: u64)
+    eff [Ffi[InitialTask]] {
+    say(in "matches=");
+    number(count);
+    if n == 0 || (count == 0 && plan == GRID) {
+        say(in "\n");
+        return;
+    }
+    let shown = if plan == GRID {
+        say(in "  grid rows=");
+        number(if count > 16 { 16u64 } else { count });
+        say(in "\n");
+        table(in hits, n, width, count)
+    } else {
+        let step = (n +% 31) / 32;
+        say(in "  plot bytes/bin=");
+        number(step);
+        say(in "\n");
+        density(in hits, n, step)
+    };
+    if !shown {
+        say(in "display refused the result\n");
+    }
+}

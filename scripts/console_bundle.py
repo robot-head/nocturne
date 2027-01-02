@@ -40,6 +40,12 @@ launching terminal. The guest has a serial input device. The display
 mirrors the session after login. Use a QEMU build that supports ramfb.
 To run with no window, set NOCTURNE_HEADLESS=1 in the environment.
 Each board's FONT.txt contains the license for the glyph atlas.
+
+To see overlapping matches and a plot of match counts, enter
+
+  frame put "evening star, evening sky"
+  vscan e |>> conduit --grid
+  vscan e |>> conduit --plot
 """
     return f"""Nocturne 0.1.0   {edition} edition
 

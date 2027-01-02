@@ -23,12 +23,24 @@ ASCII, CR, LF, backspace and tabs, with deferred wrap at column 96. This is
 a single software surface with no GPU commands, refresh guarantee, keyboard
 driver or compositing. The [hosted desktop](../) is a separate application.
 
+## Scan results
+
+After `frame put "evening star"`, run `vscan e |>> conduit --grid` or
+`vscan e |>> conduit --plot`. The [client](../../services/vesh/console/src/results.ves)
+packs a 16-lane Prism match tile or a TIL1 series into one stack buffer.
+The worker has no access to this buffer. A synchronous call borrows up to
+1,536 bytes for one presentation. The [decoder](src/results.ves) checks
+the NCD1 envelope, schema, offsets and line numbers or the exact stroke
+and marker layout before drawing. An invalid packet leaves the cursor
+and all pixels unchanged. The panel scrolls with the surrounding text.
+
 ## Verification
 
 `bin/nocturne test` checks all three targets. A private QMP socket captures
 the scanout after login, line editing, a worker search and `prism sysinfo`.
-The test compares every pixel with a native build of the same renderer
-fed from serial. The [unit suite](../../scripts/test_ramfb_terminal.py)
+The test also checks tables and plots against a native build of the same
+renderer, deriving packets independently from the expected matches. It
+compares every pixel. The [unit suite](../../scripts/test_ramfb_terminal.py)
 also checks malformed views, state bounds, wrapping, chrome outside the
 scroll area, PNG checksums and output-file protection.
 

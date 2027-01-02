@@ -7,15 +7,33 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-import local_library
+from conduit import Descriptor, TABLE, PATHS, SCHEMA
+from prism_scan import MATCH
 from rv64 import SPLASH
+from test_conduit_plot import expected
 import terminal_boot as term
+
+
+def grid_packet(rows):
+    """Encode the hosted Prism match schema independently of the guest."""
+    page = bytearray(416)
+    struct.pack_into("<4Q", page, 0, 3, *MATCH.ids)
+    for index, row in enumerate(rows):
+        for column, value in enumerate(row):
+            struct.pack_into("<Q", page, 32+128*column+8*index, value)
+    return Descriptor(TABLE, len(rows), MATCH.schema, len(page)).encode()+page
+
+
+def plot_packet(values):
+    records = expected(values, len(values))
+    page = b"".join(struct.pack("<I4B4I", *record) for record in records)
+    return Descriptor(PATHS, len(records), SCHEMA[PATHS], len(page)).encode()+page
 
 
 class Renderer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.engine = local_library.load("vesperglass/terminal", "monitor", term.EXPORTS)
+        cls.engine = term.renderer()
         cls.art = term.ART.read_bytes()
 
     def setUp(self):
@@ -24,6 +42,50 @@ class Renderer(unittest.TestCase):
 
     def feed(self, state, value):
         return self.engine.call("feed", self.frame, self.art, state, value)
+
+    def present(self, state, packet):
+        return self.engine.call("present", self.frame, self.art, state, packet)
+
+    def test_packets(self):
+        before = bytes(self.frame)
+        state = 1
+        for data, height in ((grid_packet([(0, 3, 1), (2, 3, 1), (5, 3, 2)]), 5),
+                             (plot_packet([7]), 12), (plot_packet([1, 0, 1, 4]), 12),
+                             (grid_packet([(i*2, 2, i+1) for i in range(16)]), 18),
+                             (plot_packet([0]*32), 12)):
+            last = bytes(self.frame)
+            row = (state-1)//96
+            state = self.present(state, data)
+            self.assertEqual(state, 1+96*min(row+height, 24))
+            self.assertNotEqual(last, self.frame)
+            self.assertEqual(self.feed(state, 62), state+1)
+            state = self.feed(state+1, 10)
+        for row in range(512):
+            lo = row*4096
+            if 56 <= row < 456:
+                self.assertEqual(before[lo:lo+96], self.frame[lo:lo+96])
+                lo += 792*4
+            self.assertEqual(before[lo:(row+1)*4096], self.frame[lo:(row+1)*4096])
+
+    def test_packet_refusal(self):
+        before = bytes(self.frame)
+        grid = grid_packet([(1, 2, 1), (4, 2, 2)])
+        plot = plot_packet([1, 3, 0])
+        for state in (0, 2, 96, 2401, 4096+96, 2**64-1):
+            self.assertEqual(self.present(state, grid), 0)
+        for data in (b"", grid[:24], grid[:-1], plot+b"\0", plot_packet([1])*33,
+                     grid_packet([]), grid_packet([(0, 0, 1)]), grid_packet([(4095, 2, 1)]),
+                     grid_packet([(0, 2, 2)]), grid_packet([(1, 2, 1), (1, 2, 1)]),
+                     grid_packet([(1, 2, 1), (2, 3, 1)]), grid_packet([(1, 2, 1), (2, 2, 3)])):
+            self.assertEqual(self.present(2305, data), 0)
+        for data, positions in ((grid, [0, 4, 6, 14, 18, 22, 24, 32, 40, 48, 72, 200, 328]),
+                                (plot, [0, 6, 14, 18, 23, 24, 28, 32, 40, 72, 76, 80, 91])):
+            for at in positions:
+                changed = bytearray(data)
+                changed[at] ^= 1
+                with self.subTest(at=at, kind=data[4]):
+                    self.assertEqual(self.present(2305, bytes(changed)), 0)
+        self.assertEqual(before, self.frame)
 
     def test_broker_grant(self):
         for access in range(3):
