@@ -94,7 +94,9 @@ def audit(image, arch, capsule=False, peer=False):
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
          network=False, keyboard=False, firmware=False, arm16=False, entry_objects=(), reflect=0,
-         apple=None, sprr=False, la57=False):
+         apple=None, sprr=False, la57=False, bochs=False):
+    require(not bochs or (arch == "x86_64" and not (firmware or display or keyboard or network or disk)),
+            "Bochs requires the serial x86-64 board")
     require(not la57 or (arch == "x86_64" and not firmware),
             "LA57 requires the x86-64 Multiboot entry")
     require(not sprr or apple is not None, "SPRR requires an Apple handoff")
@@ -141,6 +143,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             args.append("-DNOCTURNE_ARM16")
         if la57:
             args.append("-DNOCTURNE_PML5")
+        if bochs:
+            args.append("-DNOCTURNE_BOCHS")
         if apple is not None and name == "start":
             args.append("-DNOCTURNE_M4")
             if sprr:

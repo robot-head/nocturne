@@ -16,7 +16,7 @@ In a paired image the initial client can use `invoke(4, 6, 0, 0)` to read
 the boot profile. Its low byte identifies the ISA (1 for RV64, 2 for
 AArch64 and 3 for x86-64). Standard QEMU images return that byte alone.
 The Arm 16 KiB board returns `0x102`, the physical T8132 build `0x202`,
-the m1n1 fixture `0x302` and the x86-64 UEFI boot path `0x103`. The
+the m1n1 fixture `0x302`, x86-64 UEFI `0x103` and PML5 `0x203`. The
 supervisor checks both reserved operands, rejects unpaired queries and
 denies the worker. The profile describes the linked board code. It
 confers no authority and provides no hardware attestation.
@@ -123,11 +123,38 @@ qemu-system-x86_64 -machine pc -cpu max -m 128M -display none -nic none \
 The legacy IDT path enters long mode with NX and CR0.WP, installs a fresh
 PML4 and uses a TSS for the privilege stack. Hardware interrupt 32 is
 PIT IRQ0. The only DPL3 gate is INT 0x80, with RDI for the operation,
-RAX, RBX and RDX for arguments, and RAX for the result. CR4.PCIDE is
-clear and INVLPG retires the current translation. The trace must show
+RAX, RBX and RDX for arguments, and RAX for the result. The trace must show
 CPL3 events from user CS and SS. The negative image reads supervisor-only
 text. The FRED decoder has a separate wire test. QEMU 10.0.13 TCG lacks
 FRED event delivery.
+
+### Tagged address spaces
+
+The board checks CPUID for PCID and INVPCID. When both are available,
+it starts from a 4 KiB aligned CR3, enables CR4.PCIDE and invalidates
+all old contexts including global entries. The initial task owns PCID 1
+and the worker owns PCID 2 for the life of the boot. Switches preserve
+cached translations. A changed leaf triggers a single-context INVPCID
+for its owner, even when that task is inactive. On other CPUs the board
+uses INVLPG and flushes on every CR3 reload.
+
+QEMU 10 TCG exercises the fallback. To exercise tagged translations,
+use Bochs 3 with the term plugin and the VGA BIOS installed. Set
+`BOCHS` to the absolute path of `bochs-bin` if it is outside PATH.
+The following commands run the guest on a Haswell CPU, select Sapphire
+Rapids with five-level paging, and check both plus an untagged Core 2.
+
+```sh
+bin/nocturne run x86_64 --bochs
+printf 'frame put ababa\nvscan aba\n' | bin/nocturne run x86_64 --bochs --la57
+python3 scripts/test_bochs_boot.py
+```
+
+Look for `Translation  PCID  INVPCID` above the prompt. The Bochs
+launcher connects COM1 to a private pseudo-terminal and accepts
+interactive input or a pipe. Type `exit` to retire both tasks.
+This profile has no device grants or UEFI handoff. Setting `BOCHS`
+also includes these checks in `sh scripts/test-ports.sh`.
 
 ### Five-level paging
 

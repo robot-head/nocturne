@@ -20,6 +20,11 @@ standalone QEMU launcher. The x86 launcher uses the Multiboot binary and
 accepts the board's success status 33. Checksums detect accidental changes.
 Authenticate the distribution separately before running a copied launcher.
 
+`bin/nocturne run x86_64 --bochs` uses the same two tasks in a private
+Bochs 3 serial machine. Add `--la57` for the five-level paging variant.
+See [tagged address spaces](../../../nucleus/ports/#tagged-address-spaces)
+for setup and tests.
+
 Add `--display` for a [1024×512 guest terminal](../../../vesperglass/terminal/).
 Add `--keyboard` to accept input in the QEMU window. The console also
 reads the launching terminal. Use `--capture FILE.png`

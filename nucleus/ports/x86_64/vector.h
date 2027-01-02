@@ -3,6 +3,7 @@
 // their identity from a user register.
 .macro vector_context
     movq %cr3, %rax
+    andq $-4096, %rax
     subq $(tables + ROOT_OFFSET), %rax
     jz 1f
     cmpq $(1 << ROOT_SHIFT), %rax

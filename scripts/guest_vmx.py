@@ -106,7 +106,7 @@ ata0-master: type=disk, path="payload.img", mode=flat, cylinders={cyl}, heads=16
 """)
 
 
-def emulate(work, timeout, checkpoint=lambda: None, *, serial_limit=4*MIB):
+def machine(work, timeout, checkpoint, *, serial_limit=4*MIB):
     # The term plugin needs a terminal even when it has no human input.
     # Drain that separate channel without sending escape codes to the user.
     bochs = shutil.which(os.environ.get("BOCHS", "bochs-bin"))
@@ -118,12 +118,12 @@ def emulate(work, timeout, checkpoint=lambda: None, *, serial_limit=4*MIB):
                               env=dict(os.environ, TERM="xterm"), start_new_session=True,
                               stdin=slave, stdout=slave, stderr=slave) as proc:
             try:
-                deadline = monotonic() + timeout
+                deadline = monotonic() + timeout if timeout is not None else None
                 with selectors.DefaultSelector() as poll:
                     poll.register(master, selectors.EVENT_READ)
                     while proc.poll() is None:
                         checkpoint()
-                        left = deadline - monotonic()
+                        left = deadline - monotonic() if deadline is not None else 0.05
                         if left <= 0:
                             raise TimeoutError("Bochs guest timed out")
                         if poll.select(min(0.05, left)):
@@ -140,12 +140,16 @@ def emulate(work, timeout, checkpoint=lambda: None, *, serial_limit=4*MIB):
         check(proc.returncode in (0, 1) and log.is_file() and log.stat().st_size <= 4*MIB
               and b"Shutdown port: shutdown requested" in log.read_bytes(),
               "Bochs did not shut down through Nocturne")
-        serial = work / "serial"
-        check(serial.stat().st_size <= serial_limit, "Bochs serial limit exceeded")
-        return serial.read_bytes()
     finally:
         os.close(master)
         os.close(slave)
+
+
+def emulate(work, timeout, checkpoint=lambda: None, *, serial_limit=4*MIB):
+    machine(work, timeout, checkpoint, serial_limit=serial_limit)
+    serial = work / "serial"
+    check(serial.stat().st_size <= serial_limit, "Bochs serial limit exceeded")
+    return serial.read_bytes()
 
 
 def run(work, memory, kernel, disk, timeout, checkpoint, *, serial_limit=4*MIB):

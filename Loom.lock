@@ -2025,7 +2025,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.992cffde2b2e19149b8ce100d5f01a0c78856094ab0f1fc43162653704067450",
+          "version": "0.1.0+blake3.4723167ac8c78293919f7695a072654dd9bd8c462827f218dde5894d1813314e",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3122,6 +3122,12 @@
             "features": []
           },
           "@nocturne/test-apple": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-constellation": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -9082,6 +9088,39 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/test-constellation",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesperglass": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass"
+          },
+          "@nocturne/vesperglass-constellation": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass/constellation"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/test-crucible-linux",
           "version": "0.1.0",
           "edition": "2026",
@@ -10135,6 +10174,39 @@
             "optional": false,
             "features": [],
             "path": "../../vesperglass"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/vesperglass-constellation",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/seat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../seat"
+          },
+          "@nocturne/vesperglass": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
           }
         },
         "build-sandbox": null,

@@ -10,3 +10,6 @@ check_package nucleus/ports
 python3 scripts/ports.py test aarch64
 python3 scripts/apple_boot.py
 python3 scripts/ports.py test x86_64
+if [ -n "${BOCHS:-}" ]; then
+    python3 scripts/test_bochs_boot.py
+fi

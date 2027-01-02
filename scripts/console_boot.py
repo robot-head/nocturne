@@ -340,7 +340,7 @@ def compile_worker(work, arch, service=None, *, quiet=False):
 
 
 def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-          service=None, keyboard=False, firmware=False, arm16=False, la57=False):
+          service=None, keyboard=False, firmware=False, arm16=False, la57=False, bochs=False):
     require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
@@ -352,11 +352,12 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, 
     else:
         ports.compile_board(work, arch, quiet=quiet)
     return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network,
-                      keyboard=keyboard, firmware=firmware, arm16=arm16, la57=la57)
+                      keyboard=keyboard, firmware=firmware, arm16=arm16, la57=la57, bochs=bochs)
 
 
 def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-               keyboard=False, firmware=False, arm16=False, la57=False):
+               keyboard=False, firmware=False, arm16=False, la57=False, bochs=False):
+    require(not bochs or arch == "x86_64", "Bochs requires x86-64")
     require(not firmware or arch == "x86_64", "the UEFI port requires x86-64")
     require(not la57 or arch == "x86_64", "LA57 requires x86-64")
     require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
@@ -374,7 +375,7 @@ def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=Fa
     else:
         image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
                            disk=disk, display=display, network=network, keyboard=keyboard, firmware=firmware,
-                           arm16=arm16, la57=la57)
+                           arm16=arm16, la57=la57, bochs=bochs)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
@@ -500,6 +501,7 @@ def main():
     parser.add_argument("--uefi", action="store_true", help="boot x86-64 from a serial UEFI disk with OVMF")
     parser.add_argument("--arm16", action="store_true", help="run the diskless AArch64 16 KiB serial image")
     parser.add_argument("--la57", action="store_true", help="run the x86-64 Multiboot image with PML5")
+    parser.add_argument("--bochs", action="store_true", help="run a serial x86-64 board with Bochs 3")
     parser.add_argument("--m4", action="store_true", help="build raw T8132 m1n1 payloads with and without SPRR")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
     parser.add_argument("--service", type=Path, metavar="FILE",
@@ -517,6 +519,12 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.bochs:
+        if (args.mode != "run" or args.arch not in (None, "x86_64") or args.uefi or args.store
+                or args.display or args.capture or args.keyboard or args.net_origin or args.local_origin
+                or args.volume):
+            parser.error("--bochs requires run x86_64 without firmware, device grants or store")
+        args.arch = "x86_64"
     if args.la57:
         if args.mode != "run" or args.arch not in (None, "x86_64") or args.uefi or args.store:
             parser.error("--la57 requires run x86_64 without firmware or store")
@@ -604,9 +612,14 @@ def main():
             image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
                           display=display and args.mode != "test",
                           keyboard=args.keyboard and args.mode != "test",
-                          network=broker is not None, service=service, arm16=args.arm16, la57=args.la57)
+                          network=broker is not None, service=service, arm16=args.arm16,
+                          la57=args.la57, bochs=args.bochs)
             if args.mode == "run":
                 try:
+                    if args.bochs:
+                        from bochs_boot import console
+                        console(work, image, la57=args.la57)
+                        return
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,
                                   display=display, show=args.display, capture=args.capture, broker=broker,
                                   keyboard=args.keyboard)

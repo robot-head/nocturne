@@ -102,9 +102,9 @@ fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] eff
 }
 
 fn shootdown(arm: bool, va: u64, tag: u16) -> Option[Flush] eff [Ffi[Board]] {
-    // CR4.PCIDE stays off on the legacy interrupt path. Flush the current
-    // address space by linear address. EL1 uses TTBR0's boot ASID.
-    let p = Port { levels: depth(arm), tag: if arm { tag } else { 0 }, overlay: false };
+    // The logical tags have fixed owners, even on x86 CPUs which
+    // invalidate the entire untagged context on each root switch.
+    let p = Port { levels: depth(arm), tag, overlay: false };
     if arm {
         use model AArch64Armv9Hal;
         p.invalidation(va)
@@ -117,6 +117,18 @@ fn shootdown(arm: bool, va: u64, tag: u16) -> Option[Flush] eff [Ffi[Board]] {
 fn child(arm: bool, tables: u64, index: u64, slot: u64, link: u64) eff [Ffi[Board]] {
     let bits = (tables +% link *% PAGE_BYTES) | (if arm { 3 } else { 7 });
     install(index, slot, bits);
+}
+
+fn retire(f: Flush) eff [Ffi[Board]] {
+    if f.isa == X64 {
+        if (f.operand & 4095) != 0 || (f.tag != ASID && f.tag != 2) {
+            stop_bad_mapping();
+            return;
+        }
+        invalidate(f.operand | (f.tag :> u64));
+    } else {
+        invalidate(f.operand);
+    }
 }
 
 fn map_page(arm: bool, table: u64, va: u64, pa: u64, rights: u8, user: bool) -> bool
@@ -434,12 +446,12 @@ fn peer_page(arm: bool, word: u64) -> u64 eff [Ffi[Board]] {
         return 13;
     };
     install(11, (va >>% 12) & 511, 0);
-    invalidate(flush.operand);
+    retire(flush);
     if access != 0 {
         if !map_page(arm, 11, va, pa, access, true) {
             return 13;
         }
-        invalidate(flush.operand);
+        retire(flush);
     }
     0
 }
@@ -568,7 +580,7 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
                     if hart != 0 || va != WINDOW || tag != ASID {
                         stop_bad_mapping();
                     }
-                    invalidate(f.operand);
+                    retire(f);
                 },
                 Option::None => stop_bad_mapping(),
             }

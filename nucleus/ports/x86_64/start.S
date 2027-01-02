@@ -25,6 +25,12 @@ header:
     .long 0x1badb002, 0x10003, -(0x1badb002 + 0x10003)
     .long header, kernel_base, image_end, 0, _start
 enter32:
+#ifdef NOCTURNE_BOCHS
+    // The reset ROM far-jumps with CS loaded but DS still covering
+    // the 64 KiB ROM. Select its flat data descriptor before LGDT.
+    movw $0x10, %ax
+    movw %ax, %ds
+#endif
     lgdt gdtr
     movw $0x10, %ax
     movw %ax, %ss
@@ -255,11 +261,18 @@ long_mode:
 #endif
     movl $(tables + ROOT_OFFSET), %eax
     movq %rax, %cr3
+    call enable_pcid
 #ifdef NOCTURNE_NVME
     call vtd_initialize
 #endif
     leaq greeting(%rip), %rsi
     call puts
+    movq %cr4, %rax
+    testl $0x20000, %eax
+    jz 1f
+    leaq tagged(%rip), %rsi
+    call puts
+1:
     call overlay_supported
     testl %eax, %eax
     jz 2f
@@ -337,8 +350,62 @@ install:
     movq %rdx, tables(%rdi,%rsi,8)
     ret
 
+// CR3 now names the new client root, with all twelve low bits clear.
+// Drop any inherited PCID mode before choosing a supported policy.
+// Tags 1 and 2 have fixed owners until this CPU shuts down.
+enable_pcid:
+    movq %cr4, %rax
+    btrq $17, %rax
+    jnc 1f
+    movq %rax, %cr4
+1:  pushq %rbx
+    xorl %eax, %eax
+    cpuid
+    cmpl $7, %eax
+    jb 2f
+    movl $1, %eax
+    cpuid
+    testl $0x20000, %ecx           // PCID
+    jz 2f
+    movl $7, %eax
+    xorl %ecx, %ecx
+    cpuid
+    testl $0x400, %ebx             // INVPCID
+    jz 2f
+    movq %cr4, %rax
+    btsq $17, %rax
+    movq %rax, %cr4
+    pushq $0
+    pushq $0
+    movl $2, %eax
+    invpcid (%rsp), %rax           // All contexts, including globals
+    addq $16, %rsp
+    movl $(tables + ROOT_OFFSET + 1), %eax
+    movq %rax, %cr3
+2:  popq %rbx
+    ret
+
 .globl invalidate
 invalidate:
+    // The low 12 bits of the aligned Vesper operand carry the
+    // logical ASID. A supervisor may edit an inactive worker root.
+    movl %edi, %edx
+    andl $4095, %edx
+    andq $-4096, %rdi
+    cmpl $1, %edx
+    jb stop_bad_mapping
+    cmpl $2, %edx
+    ja stop_bad_mapping
+    movq %cr4, %rax
+    testl $0x20000, %eax
+    jz 1f
+    pushq $0
+    pushq %rdx
+    movl $1, %eax
+    invpcid (%rsp), %rax           // Single context, including inactive tags
+    addq $16, %rsp
+    ret
+1:
     invlpg (%rdi)
     ret
 
@@ -407,7 +474,18 @@ stop_bad_mapping:
     call put_byte
     movl $32, %eax
 exit_board:
+#ifdef NOCTURNE_BOCHS
+    movw $0x3fd, %dx
+1:  inb %dx, %al
+    testb $0x40, %al
+    jz 1b
+    movw $0x8900, %dx
+    leaq poweroff(%rip), %rsi
+    movl $8, %ecx
+    rep outsb
+#else
     outl %eax, $0xf4
+#endif
 1:
     hlt
     jmp 1b
@@ -605,6 +683,10 @@ greeting:
     .asciz "Nocturne  x86-64  IDT  PML4\n"
 #endif
 active: .asciz "Isolation  PKRU\n"
+tagged: .asciz "Translation  PCID  INVPCID\n"
+#ifdef NOCTURNE_BOCHS
+poweroff: .ascii "Shutdown"
+#endif
 passed: .asciz "Nucleus  donation retired\n"
 .balign 8
 gdtr:
@@ -660,14 +742,22 @@ worker_text:
 #endif
     ret
 
-// PCID and PGE are clear. Reloading CR3 retires previous translations.
+// Untagged roots flush on every switch. With PCID the two private
+// roots have fixed tags, and leaf edits invalidate the affected tag.
 .globl select_space
 select_space:
 #ifdef WORKER_TEXT
     cmpq $2, %rdi
     jae stop_bad_mapping
+    leaq 1(%rdi), %rdx
     shlq $ROOT_SHIFT, %rdi
     leaq tables+ROOT_OFFSET(%rdi), %rax
+    movq %cr4, %rcx
+    testl $0x20000, %ecx
+    jz 1f
+    orq %rdx, %rax
+    btsq $63, %rax
+1:
     movq %rax, %cr3
     ret
 #else

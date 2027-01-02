@@ -156,7 +156,9 @@ Recreate signed boot generations from the matching source tree.
 
 RV64 switches Sv48 roots on hart zero and fences translations.
 Other harts service client invalidations. Arm uses separate TTBR0
-roots with ASIDs 1 and 2. x86 switches CR3 with PCID and PGE clear.
+roots with ASIDs 1 and 2. x86 uses [PCIDs 1 and 2](../ports/#tagged-address-spaces)
+if both PCID and INVPCID are present. Otherwise CR3 reloads flush all
+non-global translations. Both profiles keep the global bit clear.
 The secondary address space has no mapping for the loan or its
 neighbour, even when hardware overlays are supported.
 
