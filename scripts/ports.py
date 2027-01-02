@@ -93,7 +93,7 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     objects = []
     if firmware:
         import uefi
-        require(arch == "x86_64" and peer and not (disk or display or network or keyboard or negative),
+        require(arch == "x86_64" and peer and not (display or network or keyboard or negative),
                 "UEFI requires the x86-64 serial capsule pair")
         objects.extend(uefi.handoff(work))
     if keyboard:
@@ -122,6 +122,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             args.append("-DNOCTURNE_NIC")
         if name == "disk" and disk:
             args.append("-DVOLUME_RW" if disk == "volume-rw" else "-DVOLUME_RO")
+            if firmware:
+                args.append("-DNOCTURNE_NVME")
         if peer:
             require(init is not None and 0 < peer <= MAX_TEXT, "invalid capsule pair")
             args.append(f"-DWORKER_TEXT={peer}")

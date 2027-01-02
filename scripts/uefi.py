@@ -88,11 +88,25 @@ Wait for the vesh> prompt before typing. Try the following.
   prism pulse-top
   exit
 
-The disk contains a FAT16 EFI System Partition, BOOTX64.EFI and the
-paired Nocturne image. The launcher boots QEMU q35 from the read-only
-disk and makes a temporary copy of the OVMF variable store. The guest
-has no data volume, network or display grants. The firmware may print
-diagnostics before the Nocturne banner. session.txt starts at handoff.
+The launcher boots QEMU q35 from a read-only FAT16 EFI System Partition
+and makes a temporary copy of the OVMF variable store. Firmware messages
+can precede the Nocturne banner. session.txt starts at handoff. The
+default guest has no data volume, network or display grants.
+
+To read the sample Oxbow volume from an emulated NVMe controller, run
+
+  python3 boot.py --volume evening.oxbow
+
+Try 'oxbow get welcome', 'oxbow load greeting', 'prism vscan e' and
+'exit'. To edit a copy, explicitly grant write access to that file.
+
+  cp evening.oxbow notes.oxbow
+  python3 boot.py --volume notes.oxbow --write-volume
+
+Try 'oxbow put note "evening sky"', then exit and reopen without the
+write flag. Read the saved note with 'oxbow get note'. One session can
+hold a data file at a time. The two nvme-*.img files are boot programs
+with separate device grants. Always use boot.py to select the program.
 
 For other installations set OVMF_CODE and OVMF_VARS to matching
 non-Secure-Boot firmware and variable files. QEMU_X86_64 can point
@@ -120,18 +134,66 @@ def check_session(disk):
     return trace
 
 
-def export(folder, disk, trace):
+def export(folder, disks, sample, trace):
     from hashlib import sha256
-    from uefi_boot import IMAGE
     folder.mkdir(parents=True, exist_ok=True)
-    files = [folder/IMAGE, folder/"boot.py", folder/"session.txt"]
-    shutil.copyfile(disk, files[0])
-    shutil.copyfile(ROOT/"scripts/uefi_boot.py", files[1])
-    files[1].chmod(0o755)
-    files[2].write_bytes(trace)
+    files = []
+    for source in [*disks, sample]:
+        files.append(folder/source.name)
+        shutil.copyfile(source, files[-1])
+    digests = {disk.name: sha256(disk.read_bytes()).hexdigest() for disk in disks}
+    launcher = folder/"boot.py"
+    launcher.write_text((ROOT/"scripts/uefi_boot.py").read_text() + "\n"
+                        + (ROOT/"scripts/guest_disk.py").read_text()
+                        + f"\n\nif __name__ == '__main__':\n    main(attach, {digests!r})\n")
+    launcher.chmod(0o755)
+    files.extend([launcher, folder/"session.txt"])
+    files[-1].write_bytes(trace)
     manifest = folder/"SHA256SUMS"
     manifest.write_text("".join(f"{sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files))
     return [*files, manifest]
+
+
+def make_disk(work, image, path):
+    from efi_disk import assemble
+    app, board = install(work, image, path.with_suffix(".esp"))
+    path.write_bytes(assemble(app.read_bytes(), board.read_bytes()))
+    return path
+
+
+def check_storage(base, work, loader):
+    from console_boot import link_tasks
+    from guest_disk import attach
+    from oxbow import Volume
+    from volume_boot import sample_volume
+    import uefi_boot
+    sample = sample_volume(base)
+    trial = base/"scratch.oxbow"
+    original = sample.read_bytes()
+    trial.write_bytes(original)
+    disks = []
+    for index, grant in enumerate(("volume-ro", "volume-rw")):
+        board = link_tasks(work, "x86_64", 1, loader, firmware=True, disk=grant)
+        disk = make_disk(work, board, base/uefi_boot.NVME[index])
+        disks.append(disk)
+        trace = base/(grant+".trace")
+        log = uefi_boot.session(disk, trial, bool(index), attach,
+                                b'oxbow get greeting\noxbow put note "evening sky"\n', trace=trace)
+        require(b"PCIe  q35=1  NVMe=1\n" in log and b"\nevening star\n" in log,
+                f"missing NVMe read {log[-240:]!r}")
+        events = [int(x, 0) for x in re.findall(rb"pci_nvme_io_cmd .*?\bopc (0x[0-9a-f]+|[0-9]+)\b",
+                                                trace.read_bytes())]
+        require(2 in events and set(events) <= {0, 1, 2}, "missing or unexpected NVMe I/O")
+        updates = [op for op in events if op != 2]
+        if index:
+            require(updates == [1, 0, 1, 0] and b"committed generation=" in log,
+                    f"expected data and journal writes with flush, got {events}")
+            with Volume(trial, background=False) as fs:
+                require(fs.read("note") == b"evening sky", "NVMe write not recovered on host")
+        else:
+            require(not updates and b"volume read only" in log and trial.read_bytes() == original,
+                    "read-only grant allowed NVMe writes")
+    return disks, sample
 
 
 def execute(args, service):
@@ -139,28 +201,30 @@ def execute(args, service):
     from tempfile import TemporaryDirectory
     from console_boot import Library, build, verify_abi
     from console_bundle import pack
-    from efi_disk import assemble
+    from guest_disk import attach
     import uefi_boot
     with TemporaryDirectory() as tmp:
         base = Path(tmp)
         work = base/"x86_64"
         loader = Library(ROOT/"astral/loader", base, "check", {"capsule": ["u64", "bytes"]},
                          quiet=args.mode == "run")
-        payload = build(work, "x86_64", 1, loader, service=service, firmware=True, quiet=args.mode == "run")
+        grant = ("volume-rw" if args.write_volume else "volume-ro") if args.volume else False
+        payload = build(work, "x86_64", 1, loader, service=service, firmware=True, disk=grant,
+                        quiet=args.mode == "run")
         verify_abi(work, "x86_64", quiet=args.mode == "run")
-        app, board = install(work, payload, base/"esp")
-        disk = base/uefi_boot.IMAGE
-        disk.write_bytes(assemble(app.read_bytes(), board.read_bytes()))
+        disk = make_disk(work, payload, base/uefi_boot.IMAGE)
         if args.mode == "run":
-            result = uefi_boot.run(disk)
+            result = uefi_boot.session(disk, args.volume, args.write_volume, attach)
             if result:
                 sys.stdout.buffer.write(result)
             return
         trace = check_session(disk)
         print("x86_64 UEFI, ACPI, frame mapping and worker IPC passed")
+        variants, sample = check_storage(base, work, loader)
+        print("NVMe grants, write and flush order, and Oxbow recovery passed")
         if args.mode == "build" or args.output or args.archive:
             folder = (args.output or ROOT/"build/uefi")/"x86_64"
-            files = export(folder, disk, trace)
+            files = export(folder, [disk, *variants], sample, trace)
             print(f"Boot image {files[0]}")
             if args.archive:
                 digest = pack(args.archive, {"x86_64": files}, readme=GUIDE)

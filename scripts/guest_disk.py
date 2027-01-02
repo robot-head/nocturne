@@ -6,11 +6,15 @@ import stat
 
 
 @contextmanager
-def attach(path, *, writable=False, arch="riscv64"):
+def attach(path, *, writable=False, arch="riscv64", nvme=False):
     """Keep the exact inode locked through guest shutdown, including reset."""
     if arch not in ("riscv64", "aarch64", "x86_64"):
         raise ValueError("unknown block transport")
-    if arch == "x86_64":
+    if nvme:
+        if arch != "x86_64":
+            raise ValueError("the NVMe volume grant requires x86-64 UEFI")
+        transport = ["-device", "nvme,drive=oxbow,serial=NOCTURNE,addr=05.0"]
+    elif arch == "x86_64":
         transport = ["-device", "virtio-blk-pci,drive=oxbow,disable-legacy=on,addr=05.0,write-cache=off"]
     else:
         transport = ["-global", "virtio-mmio.force-legacy=false", "-device",

@@ -400,8 +400,8 @@ def main():
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
     if args.uefi and (args.arch not in (None, "x86_64") or args.store or args.display or args.capture
-                      or args.volume or args.keyboard or args.net_origin or args.local_origin):
-        parser.error("--uefi requires a serial x86_64 build without volume, store or network grants")
+                      or args.keyboard or args.net_origin or args.local_origin):
+        parser.error("--uefi requires a serial x86_64 build without store or network grants")
     if args.keyboard and not args.display:
         parser.error("--keyboard requires --display")
     service = None

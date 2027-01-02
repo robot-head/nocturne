@@ -110,6 +110,8 @@ prevent a task from changing and restoring its mask within one time slice.
 
 Use `bin/nocturne run aarch64 --volume FILE` or
 `bin/nocturne run x86_64 --volume FILE` with an existing Oxbow image.
+On x86-64, adding `--uefi` selects the [q35 NVMe adapter](../uefi/#nvme-storage).
+The following description covers the default VirtIO adapter.
 Adding `--write-volume` grants whole-image updates. The Linux launcher
 locks the descriptor and attaches that exact inode to QEMU. The
 diskless board has neither device mapping nor grant. Only the serial

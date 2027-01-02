@@ -195,11 +195,13 @@
 {"blake3":"4ef942311ac7d0011470b8d2223fc21dca21543a6ad6c4b23e5b17a5125a9e81","path":"nocturne/nucleus/ports/aarch64/start.S"}
 {"blake3":"a3111b6ef9432d4d29ad6488e13875a34fbef134621818e687d61e9ba2950e63","path":"nocturne/nucleus/ports/aarch64/vector.h"}
 {"blake3":"61ddfbe0fad538a923e241471d2e4cc1be8a47fcf781a16d4780c5533f4ac7e0","path":"nocturne/nucleus/ports/kernel.ld"}
-{"blake3":"f420a5575d4658a6f5d3673937c72e7f11a9ae6b11d1ea4f8de87a4964bd265f","path":"nocturne/nucleus/ports/src/block.ves"}
-{"blake3":"dd5cfcc4bc9fc88784131c56124e8eb4094ef2370104a8d1c6342e4b9d74cf59","path":"nocturne/nucleus/ports/src/lib.ves"}
-{"blake3":"29c4322680cb56bf28d68c9cce1e3fa53fdd39596b3aa4e513903e2254340af3","path":"nocturne/nucleus/ports/sys/board.vsys"}
-{"blake3":"2d44f7f966b3071d084aff77cef512d1101464fb3a36364c956557c44c387917","path":"nocturne/nucleus/ports/x86_64/disk.S"}
+{"blake3":"a6fdb779dcdbf1506adc6b630ea4edd1ee9917f934cf7317cfade43c64529516","path":"nocturne/nucleus/ports/src/block.ves"}
+{"blake3":"23118f118b692be86fbb603e4e26257420dc8a2c0b9a1c4b738ba0bfde40e70f","path":"nocturne/nucleus/ports/src/lib.ves"}
+{"blake3":"56d7fd25d040e0ada43ee6ca9b3f62d51ba9f4a548c61deb38e780ef1c2ed23e","path":"nocturne/nucleus/ports/src/nvme.ves"}
+{"blake3":"2feb8b3e0d1f1cb592af350e95c749f2ac4f1c3163dcdb6c525399067c843ec0","path":"nocturne/nucleus/ports/sys/board.vsys"}
+{"blake3":"664f536765ab23a2514b753424f6249b3f0b4c3cc0857ff3fc33d852c4480402","path":"nocturne/nucleus/ports/x86_64/disk.S"}
 {"blake3":"b489f69acf7d5312366bd3dfba1df5f1231aa24bc57903d9c5802c24351516c5","path":"nocturne/nucleus/ports/x86_64/init.S"}
+{"blake3":"32c019557ece9b8be1f5534b4c025c85f9dc75ba2305d214aca110a65c7c00ba","path":"nocturne/nucleus/ports/x86_64/nvme.S"}
 {"blake3":"44ce9e94acebffeeacf080ce36fe0d23a96e9ac03557cf28d7d5011da590616d","path":"nocturne/nucleus/ports/x86_64/start.S"}
 {"blake3":"3ad99f3c0c2743570e1e30715028891a38516186b81fdd2507ed10e74bfb06ff","path":"nocturne/nucleus/ports/x86_64/vector.h"}
 {"blake3":"ece3e5482f760f831da2cc408deda64af02ba0a24b425cf40dde26565d5755c0","ceiling":["Ffi[Virt]"],"package":"@nocturne/rv64","path":"nocturne/nucleus/rv64/Loom.toml"}

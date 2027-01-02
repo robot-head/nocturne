@@ -1,0 +1,155 @@
+// x86-64 UEFI only. The firmware handoff limits the ECAM page to the
+// q35 NVMe at 00:05.0. The port takes over the BAR assigned by OVMF.
+.globl disk_capability
+disk_capability:
+#ifdef VOLUME_RW
+    movl $6, %eax
+#else
+    movl $5, %eax
+#endif
+    ret
+
+// Called only under the temporary firmware identity map.
+.globl pci_config
+pci_config:
+    movq nvme_config(%rip), %rdx
+    testq %rdx, %rdx
+    jz .Lmissing
+    testq $3, %rdi
+    jnz stop_bad_mapping
+    cmpq $20, %rdi
+    ja stop_bad_mapping
+    movl (%rdx,%rdi), %eax
+    lfence
+    ret
+.Lmissing:
+    movl $-1, %eax
+    ret
+
+.globl pci_bind
+pci_bind:
+    movq nvme_config(%rip), %rdx
+    testq %rdx, %rdx
+    jz stop_bad_mapping
+    // Disable INTx, memory and bus mastering. Never clear W1C status.
+    movw $0x400, 4(%rdx)
+    mfence
+    movzwl 4(%rdx), %eax
+    andl $0x407, %eax
+    cmpl $0x400, %eax
+    jne stop_bad_mapping
+    movl 16(%rdx), %eax
+    movl 20(%rdx), %ecx
+    shlq $32, %rcx
+    orq %rcx, %rax
+    orq $4, %rdi
+    cmpq %rdi, %rax
+    jne stop_bad_mapping
+    // Size BAR0 with decoding disabled. Require a 64-bit, non-prefetchable
+    // region between 8 KiB and 64 KiB, aligned to its own size.
+    movl $-1, 16(%rdx)
+    movl $-1, 20(%rdx)
+    mfence
+    movl 16(%rdx), %eax
+    movl 20(%rdx), %ecx
+    movl %edi, 16(%rdx)
+    movq %rdi, %r8
+    shrq $32, %r8
+    movl %r8d, 20(%rdx)
+    mfence
+    cmpl $-1, %ecx
+    jne stop_bad_mapping
+    andl $-16, %eax
+    negl %eax
+    cmpl $8192, %eax
+    jb stop_bad_mapping
+    cmpl $65536, %eax
+    ja stop_bad_mapping
+    leal -1(%rax), %ecx
+    testl %eax, %ecx
+    jne stop_bad_mapping
+    andq $-16, %rdi
+    testq %rcx, %rdi
+    jne stop_bad_mapping
+    movw $0x402, 4(%rdx)
+    mfence
+    movq %rdx, %rax
+    ret
+
+// The final supervisor root maps one ECAM page at 0x09001000,
+// BAR registers at 0x09002000 and doorbells at 0x09003000.
+.globl disk_read
+disk_read:
+    cmpq $4, %rsi
+    jne stop_bad_mapping
+    cmpq $4, %rdi
+    je .Lread32
+    cmpq $0x1000, %rdi
+    je .Lread32
+    cmpq $0x1004, %rdi
+    je .Lread32
+    cmpq $0x101c, %rdi
+    jne stop_bad_mapping
+.Lread32:
+    mfence
+    movl 0x09001000(%rdi), %eax
+    lfence
+    ret
+
+.globl disk_write
+disk_write:
+    cmpq $4, %rsi
+    jne stop_bad_mapping
+    testb $3, %dil
+    jne stop_bad_mapping
+    cmpq $4, %rdi
+    jne .Lbar
+    cmpq $0x406, %rdx
+    jne stop_bad_mapping
+    mfence
+    movw %dx, 0x09001004
+    mfence
+    ret
+.Lbar:
+    cmpq $0x100c, %rdi
+    je .Lwrite32
+    cmpq $0x1014, %rdi
+    je .Lwrite32
+    cmpq $0x1024, %rdi
+    jb stop_bad_mapping
+    cmpq $0x1034, %rdi
+    jbe .Lwrite32
+    cmpq $0x2000, %rdi
+    jb stop_bad_mapping
+    cmpq $0x200c, %rdi
+    ja stop_bad_mapping
+.Lwrite32:
+    mfence
+    movl %edx, 0x09001000(%rdi)
+    mfence
+    ret
+
+// Fail stopped if the controller cannot quiesce. Do not release the
+// outstanding DMA loan based on elapsed time.
+.globl disk_reset
+disk_reset:
+    mfence
+    movl $0, 0x09002014
+    mfence
+    movl $1000000, %ecx
+.Lwait_idle:
+    testl $1, 0x0900201c
+    jz .Lquiesced
+    pause
+    decl %ecx
+    jnz .Lwait_idle
+    jmp stop_bad_mapping
+.Lquiesced:
+    movw $0x402, 0x09001004
+    mfence
+    movzwl 0x09001004, %eax
+    andl $0x407, %eax
+    cmpl $0x402, %eax
+    jne stop_bad_mapping
+    mfence
+    ret

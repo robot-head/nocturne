@@ -44,7 +44,7 @@ class Efi(unittest.TestCase):
     @unittest.skipUnless(ARCHIVE, "supply the UEFI ZIP to run the firmware tests")
     def test_launch(self):
         tmp = Path(self.enterContext(TemporaryDirectory()))
-        names = [boot.IMAGE, "boot.py", "session.txt", "SHA256SUMS"]
+        names = [boot.IMAGE, *boot.NVME, "evening.oxbow", "boot.py", "session.txt", "SHA256SUMS"]
         with ZipFile(ARCHIVE) as archive:
             self.assertEqual(archive.namelist(), ["nocturne/README.txt"]+
                              ["nocturne/x86_64/"+name for name in names])
@@ -107,6 +107,62 @@ class Efi(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+
+    @unittest.skipUnless(ARCHIVE, "supply the UEFI ZIP to run the storage tests")
+    def test_nvme(self):
+        from guest_disk import attach
+        from oxbow import Volume
+        tmp = Path(self.enterContext(TemporaryDirectory()))
+        with ZipFile(ARCHIVE) as archive:
+            archive.extractall(tmp)
+        folder = tmp/"nocturne/x86_64"
+        sample = folder/"evening.oxbow"
+        note = tmp/"writable,copy.oxbow"
+        original = sample.read_bytes()
+        note.write_bytes(original)
+        launcher = [sys.executable, "-I", str(folder/"boot.py")]
+
+        def run(*args, inputs=b"", ok=True):
+            result = subprocess.run([*launcher, *args], cwd=tmp, input=inputs, capture_output=True,
+                                    timeout=330 if ok else 10)
+            if ok:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(b"PCIe  q35=1  NVMe=1\n", result.stdout)
+                self.assertTrue(result.stdout.endswith(boot.RETIRED))
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn(boot.PROMPT, result.stdout)
+            return result
+
+        run("--write-volume", ok=False)
+        run("--volume", folder/boot.IMAGE, ok=False)
+        link = tmp/"link.oxbow"
+        link.symlink_to(note)
+        run("--volume", link, "--write-volume", ok=False)
+        with attach(note, arch="x86_64", nvme=True):
+            run("--volume", note, ok=False)
+        read = run("--volume", sample, inputs=b'oxbow get greeting\noxbow put note secret\n')
+        self.assertIn(b"\nevening star\n", read.stdout)
+        self.assertIn(b"volume read only", read.stdout)
+        self.assertEqual(sample.read_bytes(), original)
+        edit = run("--volume", note, "--write-volume",
+                   inputs=b'oxbow load greeting\nfolio\n sky\x0foxbow save message\n')
+        self.assertIn(b"committed generation=", edit.stdout)
+        with Volume(note, background=False) as fs:
+            self.assertEqual(fs.read("message"), b"evening star sky")
+        again = run("--volume", note, inputs=b'oxbow get message\n')
+        self.assertIn(b"\nevening star sky\n", again.stdout)
+        self.assertEqual(sample.read_bytes(), original)
+
+        # Even a rewritten text manifest cannot turn an RO selection
+        # into the program built with write authority.
+        ro, rw = (folder/name for name in boot.NVME)
+        old = sha256(ro.read_bytes()).hexdigest()
+        ro.write_bytes(rw.read_bytes())
+        manifest = folder/"SHA256SUMS"
+        manifest.write_text(manifest.read_text().replace(old, sha256(ro.read_bytes()).hexdigest()))
+        result = run("--volume", sample, ok=False)
+        self.assertIn(b"changed UEFI image", result.stderr)
 
 
 if __name__ == "__main__":

@@ -45,9 +45,36 @@ piped input, then sends `exit`. When typing, wait for `vesh>` and enter
 
 This profile uses one virtual CPU, COM1, the PIC and the PIT.
 Discovering an ACPI remapping unit does not turn on DMA isolation.
-No data volume, network or display is granted. Use this experimental
+The default boot grants no data volume, network or display. Use this experimental
 unsigned image only in QEMU. Checksums detect damaged files and do
 not verify who produced the disk.
+
+## NVMe storage
+
+The ZIP contains three read-only boot disks. The launcher defaults to
+the disk without a storage grant. With `--volume` it uses `nvme-ro.img`
+and opens the data file read-only. Adding `--write-volume` selects
+`nvme-rw.img` and gives the guest write access to the whole named data
+file. The launcher holds an exclusive lock until QEMU exits. The data
+file must be a regular file of 11 through 4,096 complete 4 KiB blocks.
+
+~~~sh
+python3 boot.py --volume evening.oxbow
+cp evening.oxbow notes.oxbow
+printf 'oxbow put note "evening sky"\n' | python3 boot.py --volume notes.oxbow --write-volume
+printf 'oxbow get note\n' | python3 boot.py --volume notes.oxbow
+~~~
+
+The [port](../ports/src/nvme.ves) checks the ECAM function, preserves
+the OVMF BAR0 assignment and maps just the configuration page and two
+register pages as supervisor-only, uncached and non-executable. The
+[queue driver](../../drivers/transport/src/nvme.ves) uses namespace one,
+512-byte LBAs, a single 4 KiB PRP and polled completions. The only
+data PRP is the donated task frame. The five private queue and identify
+pages are separate. The driver resets the controller and the adapter
+checks that bus mastering is off before resuming a loan. A timeout
+during reset stops the machine. This profile assumes a coherent,
+conforming QEMU device. Physical DMA isolation and MSI-X remain untested.
 
 ## Reproduce the checks
 
@@ -57,3 +84,9 @@ extracts the ZIP away from the source tree, tests both presence and
 absence of Intel remapping hardware and checks that the disk is
 unchanged. It then changes a byte in a private copy. Both the launcher
 and the EFI program must independently refuse it.
+
+The build also inspects QEMU's NVMe I/O trace. It requires a write
+and flush for the data and again for the journal. The archive tests
+edit a frame in Folio, save to a disposable volume and reopen it from
+the host and a fresh read-only guest. They reject a substituted boot
+program, an already locked data file and symbolic links.

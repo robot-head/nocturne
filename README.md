@@ -155,6 +155,12 @@ sha256sum -c SHA256SUMS
 python3 boot.py
 ~~~
 
+To try [NVMe storage](nucleus/uefi/#nvme-storage), start
+`python3 boot.py --volume evening.oxbow`. Enter `oxbow get welcome`
+and `exit`. To save changes, copy the sample and start
+`python3 boot.py --volume copy.oxbow --write-volume` on your copy.
+The boot disk stays read-only.
+
 The [workflow](.github/workflows/boot-images.yml) runs on pushes to
 `main` and on manual dispatch. It builds and boots each image, verifies
 the task ABI and checks the extracted launchers and volume grants in QEMU
@@ -180,6 +186,7 @@ bin/oxbow build/evening.raw get copy
 bin/nocturne build --archive build/nocturne-qemu.zip
 bin/nocturne run x86_64 --uefi
 bin/nocturne build x86_64 --uefi --archive build/nocturne-uefi.zip
+bin/nocturne run x86_64 --uefi --volume build/evening.raw
 sh build/console/x86_64/boot.sh
 python3 build/console/riscv64/volume.py build/console/riscv64/evening.oxbow
 ```

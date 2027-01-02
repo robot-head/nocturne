@@ -20,6 +20,12 @@ network:
     ret
 #endif
 
+#ifdef NOCTURNE_NVME
+#define QUEUE_BYTES 20480
+#include "nvme.S"
+#else
+#define QUEUE_BYTES 4096
+
 .globl disk_capability
 disk_capability:
 #ifdef VOLUME_RW
@@ -171,6 +177,7 @@ disk_reset:
     command 0x402
     mfence
     ret
+#endif
 
 .globl timebase
 timebase:
@@ -189,7 +196,7 @@ queue_address:
 
 .globl queue_load
 queue_load:
-    cmpq $4096, %rdi
+    cmpq $QUEUE_BYTES, %rdi
     jae stop_bad_mapping
     testb $7, %dil
     jne stop_bad_mapping
@@ -200,7 +207,7 @@ queue_load:
 
 .globl queue_store
 queue_store:
-    cmpq $4096, %rdi
+    cmpq $QUEUE_BYTES, %rdi
     jae stop_bad_mapping
     testb $7, %dil
     jne stop_bad_mapping
@@ -211,4 +218,4 @@ queue_store:
 
 .section .bss,"aw",@nobits
 .balign 4096
-disk_queue: .space 4096
+disk_queue: .space QUEUE_BYTES

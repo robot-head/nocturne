@@ -20,7 +20,7 @@ fn capsule_text() -> u64;
 fn worker_text() -> u64;
 fn select_space(slot: u64);
 
-// Optional VirtIO block transport. PCI config is restricted to 00:05.0.
+// Optional VirtIO or NVMe transport. PCI config is restricted to 00:05.0.
 fn disk_capability() -> u64;
 fn disk_read(offset: u64, width: u64) -> u64;
 fn disk_write(offset: u64, width: u64, value: u64);

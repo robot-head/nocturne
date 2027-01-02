@@ -1,0 +1,70 @@
+// The q35 port obtains the endpoint through ACPI and preserves the
+// firmware BAR assignment. Only these three MMIO pages enter the root.
+use @nocturne/block-transport::Command;
+use @nocturne/block-transport::device::Action;
+use @nocturne/block-transport::nvme::{advance, begin};
+use @nocturne/nucleus::task::DATA_WINDOW;
+use self::sys::board::{
+    disk_read,
+    disk_reset,
+    disk_write,
+    pci_bind,
+    pci_config,
+    queue_address,
+    queue_load,
+    queue_store,
+    timebase,
+};
+
+pub fn pages() -> Option[(u64, u64)] eff [Ffi[Board]] {
+    if pci_config(0) != 0x00101b36 || (pci_config(8) >>% 8) != 0x010802 {
+        return Option::None;
+    }
+    let low = pci_config(16);
+    let base = (pci_config(20) <<% 32) | (low & 0xfffffff0);
+    // Reject normal RAM, the ECAM aperture, the local APIC, flash and
+    // addresses above 46 bits. The launcher supplies only 256 MiB RAM.
+    if (low & 0x1fff) != 4
+        || base < 0x80000000
+        || (base >= 0xe0000000 && base < 0x100000000)
+        || base >= 0x400000000000
+    {
+        return Option::None;
+    }
+    let ecam = pci_bind(base);
+    if ecam != 0xe0028000 {
+        return Option::None;
+    }
+    Option::Some((ecam, base))
+}
+
+pub fn access(grant: u64, request: Option[Command], index: u64) -> u64 eff [Ffi[Board]] {
+    let base = queue_address();
+    if base < 0x100000 || base > 0x200000 -% 20480 {
+        return 13;
+    }
+    let mut bus = begin(grant, 0x300000 +% (DATA_WINDOW <<% 12), base, request, index);
+    let mut reply = 0u64;
+    loop {
+        reply = match advance(inout bus, reply) {
+            Action::Read(offset) => disk_read(offset, 4),
+            Action::Write(offset, value) => {
+                disk_write(offset, 4, value);
+                0
+            },
+            Action::Load(offset) => queue_load(offset),
+            Action::Store(offset, value) => {
+                queue_store(offset, value);
+                0
+            },
+            Action::Time => timebase(),
+            Action::Reset => {
+                disk_reset();
+                0
+            },
+            Action::Complete(status) => {
+                return status;
+            },
+        };
+    }
+}

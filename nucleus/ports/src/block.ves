@@ -2,10 +2,12 @@
 // common configuration pages. The initial task owns one donated frame.
 use @nocturne/block-transport::Command;
 use @nocturne/block-transport::device::{Action, advance, begin};
+use @nocturne/block-transport::nvme::{READ_ONLY, WRITABLE};
 use @nocturne/block-transport::pci::{Access, BAR, NOTIFY, NOTIFY_INDEX, supported, translate};
 use @nocturne/nucleus::arch::ARM64;
 use @nocturne/nucleus::dma::{Descriptor, FROM_DEVICE, TO_DEVICE};
 use @nocturne/nucleus::task::DATA_WINDOW;
+use self::nvme::access;
 use self::sys::board::{
     architecture,
     disk_capability,
@@ -64,10 +66,14 @@ fn write(arm: bool, offset: u64, value: u64) eff [Ffi[Board]] {
 }
 
 fn run(request: Option[Command], index: u64) -> u64 eff [Ffi[Board]] {
+    let grant = disk_capability();
+    if grant == READ_ONLY || grant == WRITABLE {
+        return access(grant, request, index);
+    }
     let arm = architecture() == (ARM64 :> u64);
     let image = if arm { 0x40200000u64 } else { 0x300000u64 };
     let frame = image +% (DATA_WINDOW <<% 12);
-    let mut bus = begin(disk_capability(), frame, queue_address(), request, index);
+    let mut bus = begin(grant, frame, queue_address(), request, index);
     let mut reply = 0u64;
     loop {
         reply = match advance(inout bus, reply) {
@@ -98,7 +104,11 @@ pub fn volume_info() -> u64 eff [Ffi[Board]] {
 }
 
 pub fn transfer(d: Descriptor, index: u64) -> u64 eff [Ffi[Board]] {
-    if d.direction != TO_DEVICE && d.direction != FROM_DEVICE {
+    if d.id.queue.sqid != 1
+        || d.id.slot != 0
+        || d.id.cid == 0
+        || (d.direction != TO_DEVICE && d.direction != FROM_DEVICE)
+    {
         return 13;
     }
     let op = Command {

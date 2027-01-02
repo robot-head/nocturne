@@ -4,6 +4,7 @@ use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, SLOT
 // The only architecture-dependent operations below are typed encoders,
 // exception delivery and the narrow board interface.
 use @nocturne/engines::hal::{AArch64Armv9Hal, Port, X86_64FredHal};
+use @nocturne/block-transport::nvme::{READ_ONLY, WRITABLE};
 use @nocturne/block-transport::pci::BAR;
 use @nocturne/nucleus::{EXECUTE, Machine, PAGE_BYTES, READ, WRITE, run_initial_task};
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
@@ -11,6 +12,7 @@ use @nocturne/nucleus::mmu::PtePerms;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, NETWORK, USER_PC, UserContext, VOLUME, WINDOW};
 use self::block::{bind_pci, transfer, volume_info};
+use self::nvme::pages;
 use sys::board::{
     architecture,
     capsule_text,
@@ -130,6 +132,15 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
                 install(5, i +% 1, (BAR +% (i <<% 12)) | 0x800000000000001b);
             }
         }
+    } else if !arm && (drive == READ_ONLY || drive == WRITABLE) {
+        let Option::Some((config, registers)) = pages() else {
+            return 5;
+        };
+        child(false, tables, 2, SERIAL >>% 21, 5);
+        // UC, supervisor-only, non-executable ECAM, registers and doorbells.
+        install(5, 1, config | 0x800000000000001b);
+        install(5, 2, registers | 0x800000000000001b);
+        install(5, 3, (registers +% 4096) | 0x800000000000001b);
     } else if drive != 0 {
         return 5;
     }

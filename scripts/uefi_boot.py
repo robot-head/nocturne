@@ -12,6 +12,7 @@ import time
 
 
 IMAGE = "nocturne-x86_64-uefi.img"
+NVME = ("nvme-ro.img", "nvme-rw.img")
 PROMPT = b"vesh> "
 RETIRED = b"Nucleus  donation retired\n"
 
@@ -102,21 +103,39 @@ def run(image, commands=None, *, iommu=True, devices=(), fds=()):
             return start[first:]+output
 
 
-def main():
-    if len(sys.argv) != 1:
-        raise ValueError("usage: python3 boot.py")
-    folder = Path(__file__).resolve().parent
-    image = folder/IMAGE
-    expected = f"{sha256(image.read_bytes()).hexdigest()}  {IMAGE}"
-    if expected not in (folder/"SHA256SUMS").read_text().splitlines():
-        raise ValueError("changed UEFI image")
-    result = run(image)
-    if result:
-        sys.stdout.buffer.write(result)
+def session(image, volume, writable, attach, commands=None, *, trace=None):
+    """Bind only the explicitly opened and locked data file to the NVMe slot."""
+    if not volume:
+        if writable:
+            raise ValueError("--write-volume requires --volume")
+        return run(image, commands)
+    with attach(volume, arch="x86_64", nvme=True, writable=writable) as (devices, fds):
+        if trace is not None:
+            devices.extend(["-trace", "enable=pci_nvme_io_cmd,file="+str(trace).replace(",", ",,")])
+        return run(image, commands, devices=devices, fds=fds)
 
 
-if __name__ == "__main__":
+def main(attach, digests):
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--volume", type=Path, help="attach an existing Oxbow file as NVMe")
+    parser.add_argument("--write-volume", action="store_true", help="allow changes to the data volume")
+    args = parser.parse_args()
+    if args.write_volume and not args.volume:
+        parser.error("--write-volume requires --volume")
+    name = NVME[int(args.write_volume)] if args.volume else IMAGE
     try:
-        main()
+        folder = Path(__file__).resolve().parent
+        data = (folder/name).read_bytes()
+        digest = sha256(data).hexdigest()
+        if digest != digests[name] or f"{digest}  {name}" not in (folder/"SHA256SUMS").read_text().splitlines():
+            raise ValueError("changed UEFI image")
+        with TemporaryDirectory() as tmp:
+            # Use the checked bytes even if the extracted file is replaced.
+            disk = Path(tmp)/name
+            disk.write_bytes(data)
+            result = session(disk, args.volume, args.write_volume, attach)
+        if result:
+            sys.stdout.buffer.write(result)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         sys.exit(f"nocturne: {exc}")
