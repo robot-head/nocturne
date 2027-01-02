@@ -23,7 +23,9 @@ pub fn alias_rights(access: u8, va: u64) -> u8 {
 pub fn loan_address(word: u64, granule: u64) -> bool {
     let mode = word & 3;
     (granule == 4096 || granule == 16384)
-        && word >= ARENA && word < ARENA_END && mode != 2
+        && word >= ARENA
+        && word < ARENA_END
+        && mode != 2
         && (word & (granule -% 1)) == mode
 }
 

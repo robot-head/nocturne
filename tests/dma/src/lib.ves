@@ -17,12 +17,14 @@ use @nocturne/nucleus::dma::{
     expected_phase,
     finish,
     new_ring,
+    new_ring_16k,
     outstanding,
     quiescent,
     revoke_iova,
     sq_tail,
     stop_queue,
     submit,
+    submit_16k,
     submit_copy,
 };
 use @nocturne/nucleus::doorbell::{arm_hardware_queue, disarmed, tail, take_tail};
@@ -317,7 +319,60 @@ fn end_of_space() -> bool {
         && dma_address(in q, 1, 0, 1, FROM_DEVICE).is_none()
 }
 
+fn large(base: u64) -> bool {
+    match new_ring_16k(key(1), base) {
+        Option::Some(_) => true,
+        Option::None => false,
+    }
+}
+
+fn dart_slots() -> bool {
+    let base = 0xfffffffffffc0000u64;
+    if large(4096) || large(base +% 16384) {
+        return false;
+    }
+    let Option::Some(small) = new_ring(key(1), 4096) else {
+        return false;
+    };
+    let mut four = small;
+    let Option::Some(start) = new_ring_16k(key(1), base) else {
+        return false;
+    };
+    let mut q = start;
+    if submit_16k(inout four, 0, TO_DEVICE).is_some()
+        || submit(inout q, 1, 4096, TO_DEVICE).is_some()
+        || submit(inout q, 1, 16384, TO_DEVICE).is_some()
+        || submit_copy(inout q, 0, 1, 16384).is_some()
+        || submit_16k(inout q, 0x400000000, TO_DEVICE).is_some()
+    {
+        return false;
+    }
+    for i in 0u64..16 {
+        let addr = base +% i *% 16384;
+        let pfn = 0x3ffffffffu64 -% i;
+        let Option::Some(d) = submit_16k(inout q, pfn, TO_DEVICE) else {
+            return false;
+        };
+        if d.id.slot != i
+            || d.iova != addr
+            || d.bytes != 16384
+            || submit_16k(inout q, pfn, FROM_DEVICE).is_some()
+            || dma_address(in q, 1, addr, 16384, TO_DEVICE) != Option::Some(pfn <<% 14)
+            || dma_address(in q, 1, addr +% 16383, 1, TO_DEVICE)
+                != Option::Some((pfn <<% 14) | 16383)
+            || dma_address(in q, 1, addr +% 16383, 2, TO_DEVICE).is_some()
+            || dma_address(in q, 1, addr, 1, FROM_DEVICE).is_some()
+        {
+            return false;
+        }
+    }
+    outstanding(in q) == 16 && submit_16k(inout q, 0, TO_DEVICE).is_none()
+}
+
 pub fn main() -> u64 eff [IoReap @<= 3, EscrowMem @<= 24] {
+    if !dart_slots() {
+        return 6;
+    }
     if admitted(key(0), 4096)
         || admitted(key(1), 0)
         || admitted(key(1), 4095)

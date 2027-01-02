@@ -46,6 +46,16 @@ cat tests/quads.ves >> "$scratch/quads.ves"
 fixture quads "$scratch/quads.ves"
 replay_package "$scratch/quads"
 
+# Keep one DMA fission site per replay. Exercise normal completion and
+# reset through the same linear function with a freshly allocated frame.
+{
+    sed '/^fn test_invalid_boot_extent_and_rights(/,$d' tests/replay.ves
+    sed -n '/^fn no_quad(/,/^}/p' tests/quads.ves
+    cat tests/dma16k.ves
+} > "$scratch/quad-dma.ves"
+fixture quad-dma "$scratch/quad-dma.ves"
+replay_package "$scratch/quad-dma"
+
 # Only this test harness constructs the atomic counter. The production
 # kernel takes a borrowed counter and still has an empty ceiling.
 {
@@ -57,7 +67,7 @@ fixture rdma "$scratch/rdma.ves"
 sed 's/^capability_ceiling = .*/capability_ceiling = ["Alloc"]/' nucleus/Loom.toml > "$scratch/rdma/Loom.toml"
 replay_package "$scratch/rdma"
 
-for name in forget_frame forget_frame16k duplicate_frame forget_shootdown forget_window forget_rdma_reap forget_doorbell forget_fence forget_dma early_dma reversed_irq reversed_za; do
+for name in forget_frame forget_frame16k duplicate_frame forget_shootdown forget_window forget_rdma_reap forget_doorbell forget_fence forget_dma forget_dma16k early_dma reversed_irq reversed_za; do
     fixture "$name" "tests/negative/$name.ves"
     case "$name" in
         duplicate_frame|early_dma) code=E0303 ;;

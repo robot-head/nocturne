@@ -34,6 +34,16 @@ port takes a whole aligned donation before entering its single-hart
 dispatch loop and seals it on failure. A successful exit retires
 all four constituent pages together.
 
+The [DMA ring](src/dma.ves) fixes its granule at creation. A 16 KiB
+ring reserves 16 aligned IOVAs, accepts only whole `PhysFrame16K`
+loans and rejects requests through the 4 KiB and copy interfaces.
+Conversely, a standard ring rejects the 16 KiB entry point.
+The linear transfer holds the frame while the [continuation](src/escrow.ves)
+escrows a 24-byte notification cell. An ordinary completion or an
+acknowledged queue drain must precede address revocation. Only a
+matching IOTLB fence releases the frame. Cancellation reaps the waiter
+and returns all four blocks to their original pool together.
+
 ## Capability derivation
 
 A slot index alone conveys no authority. [The tree](src/cdt.ves) checks

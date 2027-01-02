@@ -1,0 +1,3 @@
+pub fn forget_quad_transfer(sink transfer: DmaTransfer16K) -> u64 {
+    transfer.descriptor.iova
+}

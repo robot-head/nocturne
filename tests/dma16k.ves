@@ -1,0 +1,80 @@
+fn hold_quad(
+    inout ring: Ring,
+    inout pool.{available, base, pages, region_id}: FramePool,
+    sink frame: PhysFrame16K,
+    aborted: bool,
+) -> bool eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let frame = match lend_dma_16k(inout ring, sink frame, FROM_DEVICE) {
+        Result::Err(v) => v,
+        Result::Ok(bad) => {
+            let DmaTransfer16K { frame: f, descriptor: _ } = bad;
+            return no_quad(Option::Some(f));
+        },
+    };
+    let loan = match lend_dma_16k(inout ring, sink frame, TO_DEVICE) {
+        Result::Ok(v) => v,
+        Result::Err(f) => { return no_quad(Option::Some(f)); },
+    };
+    let desc = loan.descriptor;
+    let id = desc.id;
+    let active = desc.bytes == 16384 && desc.iova == 32768 && pool.available == 0
+        && self::dma::dma_address(in ring, 1, 49151, 1, TO_DEVICE) == Option::Some(81919);
+    let closed = if aborted {
+        self::dma::stop_queue(inout ring) && self::dma::accept_drain(inout ring, id.queue)
+    } else {
+        accept_cqe(inout ring, Completion { queue: id.queue, cid: id.cid, phase: true, status: 0 })
+    };
+    let fence = revoke_iova(inout ring, id);
+    let held = match finish_dma_16k(inout ring, sink loan) {
+        Result::Err(v) => v,
+        Result::Ok(early) => {
+            let ReturnedDma16K { frame: f, notification: _ } = early;
+            return no_quad(Option::Some(f));
+        },
+    };
+    let fenced = match fence {
+        Option::None => false,
+        Option::Some(token) => {
+            let bad = self::dma::IotlbFence { id, iova: token.iova +% 4096 };
+            !accept_fence(inout ring, bad) && accept_fence(inout ring, token)
+        },
+    };
+    match finish_dma_16k(inout ring, sink held) {
+        Result::Err(v) => {
+            let DmaTransfer16K { frame: f, descriptor: _ } = v;
+            no_quad(Option::Some(f))
+        },
+        Result::Ok(ret) => {
+            let ReturnedDma16K { frame: f, notification } = ret;
+            let right = f.pfn_16k == 4 && f.region_id == 7 && f.rights == READ;
+            no_quad(release_16k(inout pool, sink f)) && right && active && closed && fenced
+                && notification == if aborted { 0u64 } else { 0x100004000u64 }
+        },
+    }
+}
+
+fn quad_transfer(aborted: bool) -> bool eff [IoReap @<= 2, EscrowMem @<= 24] {
+    let key = QueueKey { domain: 1, epoch: 7, sqid: 1 };
+    let Option::Some(q) = self::dma::new_ring_16k(key, 32768) else { return false; };
+    let mut ring = q;
+    match provision_boot_pool(16, 4, 7, READ) {
+        Option::None => false,
+        Option::Some(v) => {
+            let mut pool = v;
+            let ok = match allocate_16k(inout pool, READ) {
+                Option::Some(f) => hold_quad(inout ring, inout pool, sink f, aborted),
+                Option::None => false,
+            };
+            retire_ok(sink pool) && ok && self::dma::outstanding(in ring) == 0
+        },
+    }
+}
+
+pub fn main() -> u64 eff [IoReap @<= 4, EscrowMem @<= 24] {
+    for i in 0u64..2 {
+        if !quad_transfer(i == 1) {
+            return 1;
+        }
+    }
+    42
+}
