@@ -49,9 +49,9 @@ class Newc:
         return self.data
 
 
-def initrd(image, init, control, stdin, *, project=None):
+def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None):
     check(image.tier == 2 and len(stdin) <= MAX_IO)
-    image.pkg.manifest.verify_files(image.pkg.tree)
+    image.pkg.manifest.verify_files(image.pkg.tree, checkpoint)
     fs = Newc()
     fs.add(b"init", stat.S_IFREG | 0o500, init)
     fs.add(b"dev")
@@ -68,7 +68,8 @@ def initrd(image, init, control, stdin, *, project=None):
         else:
             check(stat.S_ISDIR(image.entries[key].mode), "invalid Linux mount point")
     for key, item in image.entries.items():
-        content = b"" if stat.S_ISDIR(item.mode) else image.file(key)
+        checkpoint()
+        content = b"" if stat.S_ISDIR(item.mode) else image.file(key, checkpoint)
         fs.add(b"rootfs/"+key, item.mode, content, uid=item.uid, gid=item.gid)
     if project is not None:
         workspace = image.entries.get(b"workspace")
@@ -110,11 +111,24 @@ def parse(serial):
                   bytes(data[12+out:12+out+err]), project)
 
 
-def build_init(arch, directory):
+def build_init(arch, directory, checkpoint):
     path = directory/"init"
-    subprocess.run([*zig(), "build-exe", ROOT/"aegis/data/init.zig", "-target",
-                    TARGET[arch][0]+"-linux-musl", "-O", "ReleaseSmall", "-fstrip",
-                    "-femit-bin="+str(path)], check=True)
+    cmd = [*zig(), "build-exe", ROOT/"aegis/data/init.zig", "-target",
+           TARGET[arch][0]+"-linux-musl", "-O", "ReleaseSmall", "-fstrip",
+           "-femit-bin="+str(path)]
+    with subprocess.Popen(cmd, stdin=subprocess.DEVNULL) as proc:
+        try:
+            while proc.poll() is None:
+                checkpoint()
+                try:
+                    proc.wait(timeout=0.05)
+                except subprocess.TimeoutExpired:
+                    pass
+            if proc.returncode:
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
     return path.read_bytes()
 
 
@@ -128,7 +142,7 @@ def command(arch, memory, kernel, ramdisk):
             "-append", f"console={tty} quiet loglevel=0 panic=-1 rdinit=/init"]
 
 
-def capture(cmd, timeout):
+def capture(cmd, timeout, checkpoint=lambda: None):
     check(0 < timeout <= 300)
     serial = bytearray()
     deadline = monotonic()+timeout
@@ -137,32 +151,48 @@ def capture(cmd, timeout):
         try:
             poll.register(proc.stdout, selectors.EVENT_READ)
             while True:
-                if not poll.select(max(0, deadline-monotonic())):
+                checkpoint()
+                remaining = deadline-monotonic()
+                if remaining <= 0:
                     raise TimeoutError("Linux guest timed out")
+                if not poll.select(min(0.05, remaining)):
+                    continue
                 block = os.read(proc.stdout.fileno(), 65536)
                 if not block:
                     break
                 serial.extend(block)
                 check(len(serial) <= 4*MAX_IO, "Linux serial limit exceeded")
-            check(proc.wait(timeout=max(0, deadline-monotonic())) == 0, "QEMU failed")
+            while proc.poll() is None:
+                checkpoint()
+                if monotonic() >= deadline:
+                    raise TimeoutError("QEMU did not shut down")
+                try:
+                    proc.wait(timeout=0.05)
+                except subprocess.TimeoutExpired:
+                    pass
+            check(proc.returncode == 0, "QEMU failed")
         finally:
             if proc.poll() is None:
                 proc.kill()
     return parse(serial)
 
 
-def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45, project=None):
+def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45, project=None,
+        checkpoint=lambda: None):
     check(image.tier == 2, "expected a Tier 2 image")
     control = image.control(args, entry=entry, cwd="/workspace" if project is not None else None)
     with TemporaryDirectory(prefix="aegis-") as tmp:
         work = Path(tmp)
-        init = build_init(image.arch, work)
+        checkpoint()
+        init = build_init(image.arch, work, checkpoint)
         boot = kernel if isinstance(kernel, bytes) else local(None, kernel, 128 << 20)
         (work/"kernel").write_bytes(boot)
-        disk = initrd(image, init, control, stdin, project=project)
+        disk = initrd(image, init, control, stdin, project=project, checkpoint=checkpoint)
         check(2*len(disk) <= image.memory << 20, "initramfs exceeds memory budget")
         (work/"initrd").write_bytes(disk)
-        result = capture(command(image.arch, image.memory, work/"kernel", work/"initrd"), timeout)
+        checkpoint()
+        result = capture(command(image.arch, image.memory, work/"kernel", work/"initrd"),
+                         timeout, checkpoint)
         check((result.project is not None) == (project is not None and result.status == 0),
               "missing or unsolicited workspace")
         return result

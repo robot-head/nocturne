@@ -79,6 +79,40 @@ The host worker pool uses cooperative checkpoints and joins cancelled
 workers before releasing their pages. The separate linear controller
 above handles device queues in Vesper.
 
+### Linux tools
+
+Grant a single [pinned devbox](../../atelier/linux/) with
+`--devbox PROJECT STORE KERNEL`. This delegates the wallet's DEVBOX
+bit (8192). It grants no Astral install, activation or rollback
+authority. The same option is available on `bin/vesperglass`.
+
+~~~sh
+printf 'WARN one\nok\nWARN two\n' |
+  bin/vesh --devbox demo/project demo/linux-store demo/bzImage --machine \
+    -c 'vscan WARN |~> crucible exec -- /bin/busybox cat |>> vrel --count'
+~~~
+
+The result is `{"count":2}`. A single literal `--` separates the
+subcommand from the guest argv. Keep each argument in its own Vesh
+word. Quote options containing `=`. Secret values and glob expansion
+cannot cross this interface. Redacted history keeps only the command
+shape. Tab completion never runs guest code.
+
+Use `|~>` to serialize the preceding table as newline-delimited JSON,
+or supply printable UTF-8 bytes on stdin. The guest sees up to 1 MiB.
+A following `|>>` checks UTF-8 and turns each output line into a typed
+row with one-based `line`, zero-based byte `offset` and `text`. A final
+Linux stage returns checked text. Use `!>` for structured errors.
+Control bytes that could modify the terminal are rejected.
+
+The Linux command has no directory grant by default. With an explicit
+Vesh binding such as `crucible [@cwd=cwd] exec -- /bin/busybox ls`,
+the guest gets a private copy of that non-root Oxbow directory.
+Vesh cannot publish changes from this copy. For publication, use
+the [Crucible CLI](../../atelier/linux/#editing-an-oxbow-project).
+Ctrl+C and job deadlines interrupt the emulator via a separate control
+path. A failed or cancelled stage cannot publish a redirected file.
+
 ### Suspending a command in GlassTerm
 
 Ctrl+Z sends a suspend request on the [Chorus control lane](../control/).

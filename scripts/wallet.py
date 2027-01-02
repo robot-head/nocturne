@@ -32,12 +32,13 @@ class Right(IntFlag):
     POD = 1024
     KEY = 2048
     GRAFT = 4096
+    DEVBOX = 8192
 
 
 RO = Right.LOOKUP | Right.READ
 RW = RO | Right.CREATE | Right.TRUNCATE
 DIRECTORY = RW | Right.UNLINK
-ALL = Right(8191)
+ALL = Right(16383)
 
 
 @lru_cache(maxsize=1)

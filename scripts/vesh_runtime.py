@@ -571,6 +571,12 @@ class Runtime:
         name, args = stage.name, stage.args
         check = run.task.check
         wallet = project(stage.wallet, run.mount)
+        if name == "crucible":
+            devbox = getattr(self.services, "devbox", None)
+            if devbox is None or not wallet or wallet.rights != Right.DEVBOX:
+                raise PermissionError()
+            from linux_stage import execute
+            return execute(devbox, stage, source, run, project(stage.destination, run.mount))
         if name == "cap":
             if self.layers or self.jobs or self.daemons:
                 raise CliDiag("E_EFFECT", stage.offset, "settle outstanding layers and jobs first")

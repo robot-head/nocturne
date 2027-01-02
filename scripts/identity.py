@@ -88,6 +88,8 @@ def add_grants(parser):
                         help="allow one exact cross-origin iframe within the origin grants")
     parser.add_argument("--grafts", metavar="DIR", help="install policy grafts in this Astral store")
     parser.add_argument("--store", metavar="DIR", help="delegate an initialized Astral store")
+    parser.add_argument("--devbox", nargs=3, metavar=("PROJECT", "STORE", "KERNEL"),
+                        help="delegate one pinned Crucible Linux devbox")
     parser.add_argument("--vault", metavar="DIR", help="delegate a private Vault directory")
     parser.add_argument("--admin", action="store_true", help="allow narrowing the session wallet")
     parser.add_argument("--sys", action="store_true", help="inspect this session's task ledger")
@@ -105,6 +107,8 @@ def open_wallet(args):
         services |= Right.NETWORK
     if getattr(args, "store", None):
         services |= Right.STORE
+    if getattr(args, "devbox", None):
+        services |= Right.DEVBOX
     if getattr(args, "grafts", None):
         services |= Right.GRAFT
     if getattr(args, "vault", None):

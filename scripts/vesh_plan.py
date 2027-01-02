@@ -1,5 +1,5 @@
 """Lower the Vesper AST to a typed, capability-bound execution plan once."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 import re
 import struct
@@ -15,6 +15,7 @@ from vesh_syntax import ERRORS, Kind, SyntaxFault, parse
 from wallet import DIRECTORY, RO, Right, Wallet, relative
 
 BYTES = "Bytes"
+LINUX_LINES = Layout(("line", "offset", "text"), frozenset({"text"}))
 START, RAW, TABLE, TWIN, ANY = range(5)
 LINK, ENTER, LEAVE, SPAWN, AWAIT, CANCEL, ADOPT = range(1, 8)
 WRITE, EMIT, DEVICE, AUTHORITY = 1, 2, 4, 8
@@ -398,7 +399,7 @@ class Compiler:
         expected, output, args = START, BYTES, {}
         if len(params) == 1 and params[0][:2] == ("--help", None) and name in TOOLS:
             name, params = "help", [(None, Value(name), at)]
-        if name not in TOOLS and grants:
+        if name not in TOOLS and name != "crucible" and grants:
             raise CliDiag("E_CAP_DENIED", at, "unexpected grant")
         if name in TOOLS:
             tool = TOOLS[name]
@@ -424,6 +425,26 @@ class Compiler:
                 if nested or self.jobs:
                     raise CliDiag("E_EFFECT", at, "settle jobs before reducing session rights")
                 self.wallet = narrow(self.wallet, env, args["rights"], at)
+        elif name == "crucible":
+            if (len(params) < 3 or params[0][:2] != (None, Value("exec"))
+                    or params[1][:2] != ("--", None)
+                    or any(k or v.secret or v.glob for k, v, _ in params[2:])):
+                raise CliDiag("E_FLAG", at, "expected crucible exec -- COMMAND [ARG ...]")
+            if edge and edge != Kind.LEGACY:
+                raise CliDiag("E_SCHEMA", at, "use |~> for Linux byte input")
+            try:
+                wallet = self.wallet.project(Right.DEVBOX, Right.DEVBOX, Right.DEVBOX)
+                if grants:
+                    if set(grants) != {"@cwd"}:
+                        raise PermissionError()
+                    base = env.caps.get(grants["@cwd"][0])
+                    if not base:
+                        raise PermissionError()
+                    destination = base.project(RO, RO, RO)
+            except PermissionError:
+                raise CliDiag("E_CAP_DENIED", at, "missing devbox or invalid directory grant") from None
+            args = {"argv": tuple(value.data for _, value, _ in params[2:])}
+            source, expected, effects = BYTES, RAW, EMIT
         elif name == "sysinfo":
             if params and not (len(params) == 1 and params[0][:2] == ("--json", None)):
                 raise CliDiag("E_FLAG", at, "sysinfo accepts only --json")
@@ -541,7 +562,7 @@ class Compiler:
         stages, edge = [], 0
         previous = BYTES if read else incoming
         effects = WRITE if write else 0
-        for part in node.children:
+        for index, part in enumerate(node.children):
             if part.kind == Kind.REDIR:
                 break
             if part.kind == Kind.EDGE:
@@ -552,6 +573,10 @@ class Compiler:
                 stage, expected = self._fork(part, env, source, edge)
             else:
                 stage, expected = self._bind(part, env, source, edge, nested)
+            if stage.name == "crucible" and index+1 < len(node.children):
+                following = node.children[index+1]
+                if following.kind == Kind.EDGE and following.tokens[0].kind == Kind.TILE:
+                    stage = replace(stage, output=LINUX_LINES)
             if not stages and previous is None:
                 previous = stage.source
             self.emit(LINK, part.offset, shape(previous), expected, edge, stage.effects)

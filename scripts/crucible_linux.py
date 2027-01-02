@@ -77,11 +77,13 @@ class Devbox:
         check(engine().call("admit", pins, actual, policy), "stale or unsupported Linux devbox lock")
         return cls(image, boot)
 
-    def execute(self, argv, *, stdin=b"", timeout=45, project=None, commit=False):
+    def execute(self, argv, *, stdin=b"", timeout=45, project=None, commit=False,
+                checkpoint=lambda: None):
         check(argv and argv[0], "supply a guest command after --")
         check(not commit or project is not None)
         result = run(self.image, self.kernel, argv[1:], entry=argv[0], stdin=stdin,
-                     timeout=timeout, project=project)
+                     timeout=timeout, project=project, checkpoint=checkpoint)
+        checkpoint()
         if project is not None:
             project.finish(result, commit=commit)
         return result

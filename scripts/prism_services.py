@@ -9,7 +9,7 @@ from wallet import Right
 
 class Services:
     def __init__(self, stack, args):
-        self.store = self.vault = self.grafts = self.network = None
+        self.store = self.vault = self.grafts = self.network = self.devbox = None
         if any(getattr(args, key, None) for key in ("net_origin", "local_origin", "http3",
                                                    "credential_url", "allow_frame")):
             from lumen_network import bind
@@ -25,6 +25,14 @@ class Services:
         if args.vault:
             from prism_vault import Vault
             self.vault = stack.enter_context(Vault(args.vault))
+        if getattr(args, "devbox", None):
+            from astral_store import Store
+            from crucible_linux import Devbox
+            project, path, kernel = args.devbox
+            store = self.store if self.store and os.path.samefile(path, args.store) else None
+            if not store and self.grafts and os.path.samefile(path, args.grafts):
+                store = self.grafts.store
+            self.devbox = Devbox.open(store or stack.enter_context(Store(path)), project, kernel)
 
     def facts(self):
         result = {"packages": len(self.store.rows)} if self.store else {}

@@ -23,6 +23,9 @@ commands from it. Neither the descriptor nor the lock may supply
 host paths to the process. Check the pins into the project and
 review changes whenever inputs change.
 
+For a session that can run the pinned tools without installing
+packages or changing files, see [Vesh Linux tools](../../services/vesh/#linux-tools).
+
 ## Editing an Oxbow project
 
 ~~~sh

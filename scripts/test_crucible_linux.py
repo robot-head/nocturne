@@ -151,6 +151,11 @@ pwd"""
         out = subprocess.check_output([cli, "dev", "--linux", *options, "--",
                                        "/bin/busybox", "sh", "-c", script])
         self.assertEqual(out, b"original\n/workspace\n")
+        mixed = subprocess.check_output([
+            ROOT/"bin/vesh", "--devbox", self.path, self.path/"db", os.environ["AEGIS_KERNEL"],
+            "--machine", "-c", 'vscan WARN |~> crucible exec -- /bin/busybox cat |>> vrel --count'],
+            input=b"WARN one\nok\nWARN two\n")
+        self.assertEqual(mixed, b'{"count":2}\n')
         with Volume(volume) as fs:
             self.assertEqual(fs.generation, base+1)
             self.assertEqual(fs.read("src/input"), b"next\n")

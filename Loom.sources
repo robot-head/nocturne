@@ -307,7 +307,7 @@
 {"blake3":"0b7b116f8d8a7845c885ddcf50fac60a8b555d89c82c7a896c12ee3239ed1cd0","path":"nocturne/prism/relation/src/lib.ves"}
 {"blake3":"05ee4b9c1a45232222a229d3f14acd710180671e4e947bd4e21c802ec33937ee","ceiling":["Isa","Pulse"],"package":"@nocturne/prism-scan","path":"nocturne/prism/scan/Loom.toml"}
 {"blake3":"78dfd954226bd2aae00f2cf7ef946d2cc8056fa919fad833d7613b8c8347e49a","path":"nocturne/prism/scan/src/lib.ves"}
-{"blake3":"defd166b35f58f7f4b5c81049994d37ad1beef9f2d7dbafc1003cb31b472e975","path":"nocturne/prism/src/args.ves"}
+{"blake3":"1690fe0e5bf8d80e41a6af06fba7b7ce1db870646423ee2202e7f84713d77df7","path":"nocturne/prism/src/args.ves"}
 {"blake3":"e6fe4d94a7f3fdad23e19721d7522ea950c7d67cd0f0c1729074e9727911f233","path":"nocturne/prism/src/lib.ves"}
 {"blake3":"342cc76c9bcd8def2aa318abba5ace40c65abc21330f6db083c3c2adf8d654f6","path":"nocturne/prism/src/rows.ves"}
 {"blake3":"2069240f0ae2d796ebf1ea240985332203831178fa65b73d3404d000c9cb6527","ceiling":[],"package":"@nocturne/vault","path":"nocturne/prism/vault/Loom.toml"}
@@ -354,7 +354,7 @@
 {"blake3":"8bf1956d927ab30ede43b053e0a9b12305a5e76d91dfc42f40c91586362e6689","ceiling":[],"package":"@nocturne/strata","path":"nocturne/services/strata/Loom.toml"}
 {"blake3":"3c9d607150f8ff1998902971abb3a56469f1264531c5dd983a526d7434d9f11c","path":"nocturne/services/strata/src/lib.ves"}
 {"blake3":"628cc5fdb1bb85a34e47889b7509492355a4c6aaef6201508915337e0878f7c9","ceiling":[],"package":"@nocturne/vesh-syntax","path":"nocturne/services/syntax/Loom.toml"}
-{"blake3":"86d7bd7c60fa66ef49bb9538a292c2715f1a233e466613f16cddbd9c0713646a","path":"nocturne/services/syntax/src/lib.ves"}
+{"blake3":"d369621ce78215c0e917c5e58cc5998e8cb30758426668ef4b3b865ef71611a1","path":"nocturne/services/syntax/src/lib.ves"}
 {"blake3":"d18f2fa693a1b2ffc08a88877cd1e3f4af3f0b593b51f28327529e5fb694e145","ceiling":["Alloc"],"package":"@nocturne/vesh","path":"nocturne/services/vesh/Loom.toml"}
 {"blake3":"425bb29c0e5b5267ed07724a0860b09cd55b6591eda8143ce036439f495f62ae","ceiling":["Ffi[InitialTask]"],"package":"@nocturne/boot-console","path":"nocturne/services/vesh/console/Loom.toml"}
 {"blake3":"043bb4e6b14f6a993d4717d1472e095eca682ed1bf06497e303ef6aa412f2bc7","path":"nocturne/services/vesh/console/data/login.txt"}
@@ -391,7 +391,7 @@
 {"blake3":"25d72e49248b0f0518bff9dc34fdb211aadc123c4ac56c958de7929a03a6ce46","path":"nocturne/services/vesh/worker/sys/endpoint.vsys"}
 {"blake3":"16cf5bc19a7e701d2ffd2c5072dbebd1a1a71f677f9d54f9d250c3f8a8c7656f","path":"nocturne/services/vesh/worker/task.c"}
 {"blake3":"68fbf6e2287b92359796620c871153b5771002aa6bc8a62d1f8edb03182f88ea","ceiling":[],"package":"@nocturne/wallet","path":"nocturne/services/wallet/Loom.toml"}
-{"blake3":"4874dd2f05bdec60556d3932b5c586c33855a90d5597fb11f47d3b3d3f39e39f","path":"nocturne/services/wallet/src/lib.ves"}
+{"blake3":"3f77ba3f4e07f606ca5adec222b92f14a246544f86289b44fa05571b663560ff","path":"nocturne/services/wallet/src/lib.ves"}
 {"blake3":"3f626193e666bb3bd8da50140a7718787d30319f14b7e1dbe00742f76355a29a","ceiling":[],"package":"@nocturne/workspace","path":"nocturne/services/workspace/Loom.toml"}
 {"blake3":"486543ffaaa59c49ba44068e43fb6d3550f6325adf2fa0482e98067e27144a52","path":"nocturne/services/workspace/src/lib.ves"}
 {"blake3":"628233e602e8f2b9700936cc12cd979c293238ed74a064b47bce63027fcf98d2","ceiling":[],"package":"@nocturne/admission-check","path":"nocturne/tests/admission/Loom.toml"}
@@ -729,7 +729,7 @@
 {"blake3":"be534ac2d32fa1177b1b8f16e866ca96d5f712dd152eb22903225ef6fbab9342","ceiling":[],"package":"@nocturne/volume-check","path":"nocturne/tests/volume/Loom.toml"}
 {"blake3":"cf7543c092ee6556cd3a767340f969b266c5cadcd83d17feabbf3249fd956598","path":"nocturne/tests/volume/src/lib.ves"}
 {"blake3":"2896c422e5e17686730c9d69f43032dcb245d79388be604d484b6cef08c7c359","ceiling":[],"package":"@nocturne/wallet-check","path":"nocturne/tests/wallet/Loom.toml"}
-{"blake3":"5833e4d6fde002450f7624a75d2e6446bb2b039587bf559ae3fb91fa0e9fc51c","path":"nocturne/tests/wallet/src/lib.ves"}
+{"blake3":"32a3e64f6ec2e3dc67bd2991dc59cfe73f78e79122688b8f909aec7aff35adbb","path":"nocturne/tests/wallet/src/lib.ves"}
 {"blake3":"966c1629043938b9023ebd3fc959d0122883b1d90c6ea20022cd9e92dcb2e30e","ceiling":[],"package":"@nocturne/webcrypto-check","path":"nocturne/tests/webcrypto/Loom.toml"}
 {"blake3":"d7062ae36b32ff1be32c4fbac4a9d022205e8c0b531e52aa890f471c2b06a130","path":"nocturne/tests/webcrypto/src/lib.ves"}
 {"blake3":"2b20f09ad9fe84b3938ab8abd70bb5880a15e14654202932cdba38f227bc0568","ceiling":["Isa"],"package":"@nocturne/prism-wire-tests","path":"nocturne/tests/wire/Loom.toml"}

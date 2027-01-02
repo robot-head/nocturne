@@ -78,10 +78,10 @@ class Image:
                     files=len(self.entries), region_mib=self.memory, fuel=self.fuel, tier=self.tier,
                     network=False, gpu=False, process=self.process)
 
-    def file(self, key):
+    def file(self, key, checkpoint=lambda: None):
         entry = self.entries[key]
         check(not stat.S_ISDIR(entry.mode))
-        raw = self.pkg.tree.read(FILES+key, limit=MAX_LAYER)
+        raw = self.pkg.tree.read(FILES+key, limit=MAX_LAYER, checkpoint=checkpoint)
         if stat.S_ISLNK(entry.mode):
             check(b"\0" not in raw)
         return raw

@@ -5,6 +5,16 @@ from vesh_syntax import Kind, SyntaxFault, parse
 
 
 class ScriptTests(unittest.TestCase):
+    def test_devbox_separator(self):
+        pipe, = parse('vscan "WARN" |~> crucible exec -- jq --raw-output .msg |>> vrel --count').children
+        stage = pipe.children[2]
+        self.assertEqual([p.kind for p in stage.children],
+                         [Kind.ARGUMENT, Kind.OPTION, Kind.ARGUMENT, Kind.ARGUMENT, Kind.ARGUMENT])
+        self.assertEqual([p.tokens[0].raw for p in stage.children], ["exec", "--", "jq", "--raw-output", ".msg"])
+        for invalid in ("vscan x -- foo", "crucible -- hi"):
+            with self.assertRaises(SyntaxFault):
+                parse(invalid)
+
     def test_bind_and_transaction(self):
         script = ('let cap logs = path"./données";\n'
                   'try --preview draft { walk [@cwd=logs] |> vrel --sum=size }\n'
