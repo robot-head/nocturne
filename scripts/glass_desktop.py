@@ -1,24 +1,44 @@
-"""Hosted VesperGlass workspace, app routing, and presentation."""
+"""Hosted VesperGlass Constellation workspace, app routing, and presentation."""
 from contextlib import ExitStack
 from datetime import datetime
+from pathlib import Path
 from time import monotonic
 
 import glass_chrome as ui
 from display import Plane
 from glass_art import emblem
+from glass_cartograph import CartographApp
 from glass_clock import Clock
 from glass_console import ConsoleApp
+from glass_constellation import FeedforwardTray, OmniPalette, PaletteItem, mason_tile_rects
 from glass_folio import FolioApp
 from glass_input import Gesture, Seat
+from glass_keystone import KeystoneApp
+from glass_loupe import LoupeApp
 from glass_lumen import LumenApp
 from glass_manager import HEADER, Manager, Rect
+from glass_observatory import ObservatoryApp
 from glass_planes import Picker
 from glass_render import Renderer, Scene
 from glass_terminal import Console, printable
 from glass_views import Change, Tree, View
 from identity import open_wallet
 
-CONDUIT, FOLIO, LUMEN = 2, 3, 4
+CONDUIT, FOLIO, LUMEN, CARTOGRAPH, OBSERVATORY, KEYSTONE, LOUPE = 2, 3, 4, 5, 6, 7, 8
+
+PALETTE_ITEMS = (
+    PaletteItem("open:cartograph", "Open Cartograph", "Semantic file explorer · Meridian lenses & Oxbow Gen slider", "App", "open:5"),
+    PaletteItem("open:conduit", "Open Conduit (GlassTerm)", "Structured vesh & Crucible-Linux branch terminal", "App", "open:2"),
+    PaletteItem("open:folio", "Open Folio / Atelier", "SumTree editor with Lense goals & live transclusions", "App", "open:3"),
+    PaletteItem("open:lumen", "Open Lumen", "Origin-capsule browser with zero-JS extraction", "App", "open:4"),
+    PaletteItem("open:observatory", "Open Observatory", "Nucleus CDT, IoReap DMA, M4/RTX 4090 & Aegis capsules", "App", "open:6"),
+    PaletteItem("open:keystone", "Open Keystone", "ConstTime ML-KEM/ML-DSA keyring & Astral A/B boot timeline", "App", "open:7"),
+    PaletteItem("open:loupe", "Open Loupe", "Zero-copy NVG1/NDF1 document canvas with CRDT ink pins", "App", "open:8"),
+    PaletteItem("shell:tile", "Tile Constellation (MasonTile)", "Arrange visible windows into elastic spatial slots", "Layout", "tile"),
+    PaletteItem("shell:overview", "Toggle Spatial Overview", "Zoom out to inspect all windows in this Constellation", "Layout", "overview"),
+    PaletteItem("shell:transclude", "Transclude GlassTerm Plot → Folio", "Pin a live TIL1 ViewHolderCap card into Folio", "Malleable", "transclude"),
+    PaletteItem("shell:tray", "Inspect Semisolate Tray", "Review staged FsSemisolate pills for X-Ray commit or rewind", "Trust", "tray"),
+)
 
 
 class Desktop:
@@ -35,6 +55,11 @@ class Desktop:
         self.connections = {}
         self.inspector = None
         self.review_frame = self.visible_review = None
+        self.tray = FeedforwardTray()
+        self.palette = OmniPalette(PALETTE_ITEMS)
+        self.overview = False
+        self.inspecting_pill = False
+        self.frame_ms = [4.1, 4.3, 4.0, 4.5, 4.2, 4.1, 4.4, 4.2]
         self.apps = {}
         self._minute = None
         with ExitStack() as stack:
@@ -50,6 +75,11 @@ class Desktop:
             stack.callback(self.apps[FOLIO].close)
             self.apps[LUMEN] = LumenApp(self.wallet, args)
             stack.callback(self.apps[LUMEN].close)
+            cwd = Path(args.cwd) if getattr(args, "cwd", None) else None
+            self.apps[CARTOGRAPH] = CartographApp(self.wallet, cwd, tray=self.tray)
+            self.apps[OBSERVATORY] = ObservatoryApp(self.wallet, tray=self.tray)
+            self.apps[KEYSTONE] = KeystoneApp(self.wallet, tray=self.tray)
+            self.apps[LOUPE] = LoupeApp(self.wallet)
             self.show(FOLIO)
             self.show(CONDUIT)
             if args.file or atelier:
@@ -59,6 +89,16 @@ class Desktop:
             if getattr(args, "url", None):
                 self.apps[LUMEN].open(args.url)
                 self.show(LUMEN)
+            if getattr(args, "cartograph", False) or getattr(args, "constellation", False):
+                self.show(CARTOGRAPH)
+            if getattr(args, "observatory", False) or getattr(args, "constellation", False):
+                self.show(OBSERVATORY)
+            if getattr(args, "keystone", False):
+                self.show(KEYSTONE)
+            if getattr(args, "loupe", False):
+                self.show(LOUPE)
+            if getattr(args, "constellation", False):
+                self.tile_constellation()
             if getattr(args, "review", None) is not None:
                 from atelier_review import Review
                 from glass_review import Inspector
@@ -72,7 +112,41 @@ class Desktop:
             self._stack = stack.pop_all()
 
     def facts(self):
-        return {"desktop": "VesperGlass (Vello, hosted)", "ide": "Atelier / Folio", **self.connections}
+        return {"desktop": "VesperGlass Constellation (Vello, hosted)", "ide": "Atelier / Folio", **self.connections}
+
+    def tile_constellation(self):
+        visible = self.desk.visible()
+        if not visible:
+            return
+        rects = mason_tile_rects(self.desk.arena, len(visible))
+        for owner, rect in zip(visible, rects):
+            self.desk.windows[owner].zoom = False
+            self.desk.place(owner, rect)
+        self.hint(f"Tiled {len(visible)} windows with MasonTile")
+
+    def transclude_plot(self):
+        card = self.apps[CONDUIT].transclusion_card()
+        self.apps[FOLIO].attach_transclusion(card)
+        self.show(FOLIO)
+        self.hint(f"Transcluded {card.title} into Folio")
+
+    def _run_palette_action(self, item):
+        if item is None:
+            return
+        if item.action.startswith("open:"):
+            self.show(int(item.action.split(":", 1)[1]))
+        elif item.action == "tile":
+            self.tile_constellation()
+        elif item.action == "overview":
+            self.overview = not self.overview
+        elif item.action == "transclude":
+            self.transclude_plot()
+        elif item.action == "tray":
+            if self.tray.selected:
+                self.inspecting_pill = True
+            else:
+                self.hint("Semisolate tray is empty")
+        self.changed()
 
     def _initial(self, owner):
         width, height = self.desk.width, self.desk.height
@@ -88,6 +162,11 @@ class Desktop:
             w = min(805, max(540, round(width*.40)))
             h = min(a.h, 660)
             return Rect(width-w-round(width*.035), cy-h//2, w, h)
+        if owner in (CARTOGRAPH, OBSERVATORY, KEYSTONE, LOUPE):
+            w = min(a.w, 920)
+            h = min(a.h, 640)
+            shift = (owner - CARTOGRAPH) * 24
+            return Rect(cx - w // 2 + shift, cy - h // 2 + shift, w, h)
         w, h = min(a.w, 1060), min(a.h, 760)
         return Rect(cx-w//2, cy-h//2, w, h)
 
@@ -197,7 +276,31 @@ class Desktop:
     def key(self, key, *, ctrl=False, shift=False, alt=False):
         desk = self.desk
         if key == "f12":
+            self.palette.toggle(False)
+            self.overview = False
             self.attention()
+            return
+        if self.inspecting_pill and self.tray.selected:
+            pill = self.tray.selected
+            if key == "escape":
+                _, msg = self.tray.resolve(pill.pill_id, commit=False, xray_active=desk.seat.xray)
+                self.inspecting_pill = False
+                self.hint(msg)
+                return
+            if key == "return" and ctrl and not shift:
+                ok, msg = self.tray.resolve(pill.pill_id, commit=True, xray_active=desk.seat.xray)
+                if ok:
+                    self.inspecting_pill = False
+                    if desk.seat.xray:
+                        self.attention()
+                self.hint(msg)
+                return
+        if self.palette.open:
+            handled, chosen = self.palette.key(key)
+            if chosen is not None:
+                self._run_palette_action(chosen)
+            elif handled:
+                self.changed()
             return
         if self.review():
             if key == "escape":
@@ -226,7 +329,37 @@ class Desktop:
             return
         if desk.seat.xray:
             if key == "escape":
+                self.inspecting_pill = False
                 self.attention()
+            return
+        if ctrl and shift and key == "k":
+            self.palette.toggle()
+            self.changed()
+            return
+        if ctrl and key == "k" and not (desk.front == FOLIO and self.apps[FOLIO].studio and self.apps[FOLIO].studio.enabled):
+            self.palette.toggle()
+            self.changed()
+            return
+        if ctrl and shift and key == "o":
+            self.overview = not self.overview
+            self.changed()
+            return
+        if ctrl and shift and key == "m":
+            self.tile_constellation()
+            return
+        if ctrl and shift and key == "p":
+            self.transclude_plot()
+            return
+        if ctrl and shift and key == "f":
+            if self.tray.selected:
+                self.inspecting_pill = not self.inspecting_pill
+            else:
+                self.hint("Semisolate tray is empty")
+            self.changed()
+            return
+        if self.overview and key == "escape":
+            self.overview = False
+            self.changed()
             return
         if alt and desk.front == LUMEN and key in ("left", "right"):
             self._app(self.apps[LUMEN].browser.history_step, -1 if key == "left" else 1)
@@ -239,7 +372,7 @@ class Desktop:
             self.request_quit()
             return
         if key == "f1":
-            self.hint("Alt+Tab  Switch    Ctrl+1–3  Spaces    F12  X-Ray    Ctrl+Q  Quit")
+            self.hint("Ctrl+K  Palette   Ctrl+Shift+M  Tile   Ctrl+Shift+O  Overview   F12  X-Ray")
             return
         if desk.front:
             if key == "f11":
@@ -250,6 +383,10 @@ class Desktop:
 
     def text(self, text):
         self.desk.seat.advance()
+        if self.palette.open:
+            if self.palette.insert(text):
+                self.changed()
+            return
         if self.desk.front and not self.desk.seat.xray:
             self._app(self.apps[self.desk.front].insert, text)
 
@@ -284,12 +421,22 @@ class Desktop:
             self.attention()
             return
         if not d.seat.xray:
+            if d.width >= 980 and ui.palette_button(d.width).has(x, y):
+                self.palette.toggle()
+                return
+            if d.width >= 1120 and ui.tray_button(d.width).has(x, y):
+                if self.tray.selected:
+                    self.inspecting_pill = not self.inspecting_pill
+                else:
+                    self.hint("Semisolate tray is empty")
+                return
             for i, b in enumerate(ui.spaces(d.width)):
                 if b.has(x, y):
                     d.switch(i, move=shift)
                     return
             for owner, r in ui.dock_items(d, self.apps):
                 if r.has(x, y):
+                    self.overview = False
                     if d.front == owner:
                         d.hide(owner)
                     elif owner == CONDUIT and self.console.runtime.exit:
@@ -408,8 +555,14 @@ class Desktop:
             emblem(frame, (d.width-size)//2, (d.height-size)//2-22, size, ui.INK)
         now = now or datetime.now().astimezone()
         self._minute = now.minute
-        ui.bar(frame, d, self.apps, now)
+        ui.bar(frame, d, self.apps, now, tray=self.tray, frame_ms=self.frame_ms)
+        if self.overview:
+            ui.overview_grid(frame, d, self.apps)
         ui.dock(frame, d, self.apps, self.mouse)
+        if self.inspecting_pill and self.tray.selected:
+            ui.feedforward_panel(frame, self.tray.selected, xray=d.seat.xray)
+        if self.palette.open:
+            ui.omni_palette(frame, self.palette)
         if d.seat.xray:
             message = "X-Ray   Ctrl+Shift+C  Copy    Ctrl+Shift+V  Paste    Esc  Return"
             ui.hint(frame, self.status or message, trusted=True)

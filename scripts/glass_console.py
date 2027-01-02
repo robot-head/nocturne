@@ -1,6 +1,7 @@
-"""Keyboard, selection and Vello surface for the Conduit client."""
+"""Keyboard, selection and Vello surface for the Conduit / GlassTerm client."""
 from glass_art import TEAL, MOON, icon
 from glass_chrome import FAINT, MUTED, RED, TEXT, VIOLET, cell, label, mono
+from glass_constellation import DomainKind, SculptedFilterOp, TransclusionCard
 from glass_grid import Grid
 from glass_terminal import Console
 from rv64 import ROOT
@@ -12,7 +13,8 @@ COLUMNS = 99
 
 class ConsoleApp:
     label, domain, icon, accent = "Conduit", "@nocturne/conduit", "terminal", TEAL
-    note = "vesh"
+    domain_kind = DomainKind.NATIVE_VESPER
+    BRANCHES = ("vesh", "aegis:crucible-linux")
 
     def __init__(self, console: Console):
         self.console = console
@@ -24,6 +26,59 @@ class ConsoleApp:
         self.grid = None
         self.sources = {}
         self.waiting = False
+        self.branch_idx = 0
+
+    @property
+    def note(self):
+        return self.BRANCHES[self.branch_idx]
+
+    def toggle_branch(self):
+        self.branch_idx = (self.branch_idx + 1) % len(self.BRANCHES)
+        self.domain_kind = DomainKind.AEGIS_LINUX if self.branch_idx == 1 else DomainKind.NATIVE_VESPER
+        self.counter += 1
+        return self.note
+
+    def brushed_vrel(self):
+        """Synthesize a Sculpin |> vrel query from the active Conduit table/plot."""
+        if not self.grid or not self.grid.table:
+            return ""
+        t = self.grid.table
+        col = self.grid.col
+        name = t.layout.names[col]
+        val = t.value(self.grid.row, col)
+        threshold = val if isinstance(val, int) and val > 0 else 0
+        desc = bool(t.sorted_by and t.sorted_by[1])
+        return SculptedFilterOp(name, col, min_threshold=threshold, sort_descending=desc).to_vrel("conduit.stream")
+
+    def transclusion_card(self):
+        """Build a live ViewHolderCap TransclusionCard for pinning into Folio/Atelier."""
+        if self.grid and self.grid.table:
+            t = self.grid.table
+            col = self.grid.col
+            name = t.layout.names[col]
+            samples = []
+            for r in range(min(16, t.count)):
+                v = t.value(r, col)
+                if isinstance(v, (int, float)):
+                    samples.append(float(v))
+            return TransclusionCard(
+                card_id=f"conduit-col-{col}-{self.counter}",
+                source_app=self.label,
+                title=f"TIL1 · {name}",
+                vrel_query=self.brushed_vrel(),
+                samples=tuple(samples) or (1.0, 2.0, 1.5, 3.0),
+                unit="val",
+                epoch=self.counter,
+            )
+        return TransclusionCard(
+            card_id=f"conduit-live-{self.counter}",
+            source_app=self.label,
+            title=f"GlassTerm · {self.note}",
+            vrel_query="conduit.stream |> vrel sort tick asc",
+            samples=(4.1, 4.3, 4.0, 4.6, 4.2, 4.1, 4.4, 4.2),
+            unit="ms",
+            epoch=self.counter,
+        )
 
     def _sync_table(self):
         current = self.console.table
@@ -107,6 +162,9 @@ class ConsoleApp:
     def key(self, key, ctrl, shift):
         term = self.console
         self._sync_table()
+        if ctrl and key == "t":
+            self.toggle_branch()
+            return True
         if ctrl and key == "z":
             return term.suspend()
         if ctrl and key == "g" and self.grid:

@@ -66,3 +66,6 @@ python3 scripts/test_glass_clients.py
 python3 scripts/test_glass_desktop.py
 python3 scripts/test_glass_host.py
 python3 scripts/test_glass_lumen.py
+check_package vesperglass/constellation
+replay_package tests/constellation
+python3 scripts/test_glass_constellation.py

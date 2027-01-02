@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/vesperglass-constellation"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/vesperglass" = { version = "^0.1", path = ".." }
+"@nocturne/seat" = { version = "^0.1", path = "../seat" }

@@ -4,7 +4,9 @@ import re
 
 from folio import Editor
 from glass_art import MOON, TEAL
-from glass_chrome import FAINT, GREEN, MUTED, RULE, TEXT, VIOLET, WARM, cell, label, mono
+from glass_chrome import FAINT, GREEN, MUTED, RULE, TEXT, VIOLET, WARM, cell, inset, label, mono
+from glass_constellation import DomainKind
+from glass_manager import Rect
 from glass_terminal import printable
 from rv64 import ROOT
 from wallet import RO, RW, Wallet
@@ -45,6 +47,7 @@ def syntax(text):
 
 class FolioApp:
     label, domain, icon, accent = "Folio", "@nocturne/folio", "editor", VIOLET
+    domain_kind = DomainKind.NATIVE_VESPER
 
     def __init__(self, wallet, filename=None, *, atelier=False, trace=None):
         self.wallet = wallet.project(wallet.rights & RW, RW) if wallet.rights & RO == RO else Wallet()
@@ -70,6 +73,12 @@ class FolioApp:
         self.width = 80
         self.height = 20
         self.studio = None
+        self.transcluded = None
+
+    def attach_transclusion(self, card):
+        self.transcluded = card
+        self.counter += 1
+        self.message = f"Pinned live ViewHolderCap: {card.title}"
         if atelier or trace is not None:
             self._attach(trace)
 
@@ -275,6 +284,18 @@ class FolioApp:
         if lens:
             lens.markings(scene, e, box, self.page, left, top, step, advance)
             lens.paint(scene, panel)
+        if self.transcluded and box.w >= 340 and box.h >= 200:
+            card = self.transcluded
+            cw, ch = min(250, box.w - 36), 86
+            cx, cy = box.x + box.w - cw - 14, bottom - ch - 10
+            inset(scene, Rect(cx, cy, cw, ch), "101f2d", TEAL, 8)
+            label(scene, cx + 10, cy + 18, f"LIVE · {card.title}"[:30], TEAL, 11, 1)
+            vals = card.samples or (1.0,)
+            hi = max(vals) or 1.0
+            for idx, v in enumerate(vals[:14]):
+                bh = max(4, int(34 * v / hi))
+                scene.rect(cx + 12 + idx * 15, cy + 62 - bh, 10, bh, WARM if idx == len(vals[:14]) - 1 else TEAL, 2)
+            mono(scene, cx + 10, cy + 78, card.vrel_query[:34], MUTED, 10)
         if self.page[-1].more or self.page[-1].end < len(e.tree) or e.top:
             height = bottom-top
             n = len(e.tree) or 1

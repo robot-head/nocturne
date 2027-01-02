@@ -178,3 +178,18 @@ submitting a frame. Layers charge one unit per glyph against their local
 text allowance. Image, label and glyph data retain submission order.
 The separate guest display protocol still admits only its existing
 subset of commands.
+
+## Constellation shell and 7-application suite
+
+VesperGlass implements the **Constellation** desktop shell (`vesperglass/constellation`,
+`scripts/glass_constellation.py`) and seven first-party applications:
+
+- **Cartograph** (`--cartograph`, `@nocturne/cartograph`): semantic & provenance file explorer with four Meridian overview layouts (Miller columns, 16-lane grid, CoW lineage graph, vector plot), an Oxbow epoch time-slider, live Sculpin `|> vrel` synthesis, and `FsSemisolate` batch-rename staging (`Ctrl+R`).
+- **Conduit / GlassTerm** (`@nocturne/conduit`): `Ctrl+T` toggles between native `vesh` and `aegis:crucible-linux` branches; `Ctrl+Shift+P` transcludes a live `TIL1` plot card into Folio.
+- **Lumen** (`@nocturne/lumen`): `Ctrl+B` toggles the vertical Origin Capsule Tree with per-origin RAM/Fuel meters; `Ctrl+E` extracts zero-JS page text into a transferable `WorkspaceDoc`.
+- **Folio & Atelier** (`@nocturne/folio`): renders live transcluded `ViewHolderCap` plot cards alongside the SumTree editor and Lense panel.
+- **Observatory** (`--observatory`, `@nocturne/observatory`): Nucleus 64-slot CDT ring, `IoReap` DMA utilization, Apple M4 (`AGX/SME2`) & Intel `x86_64` + RTX 4090 (`AD102`) telemetry (`Tab`), and Aegis container rollback staging (`R`).
+- **Keystone** (`--keystone`, `@nocturne/keystone`): `ConstTime` `ML-KEM-1024`/`ML-DSA-87` keyring with `TelemetryAttr::Redacted` masking (`V`) and Astral A/B boot-generation timeline (`Tab`, `Enter` to stage).
+- **Loupe** (`--loupe`, `@nocturne/loupe`): `capability_ceiling = ["Isa"]` zero-copy `NVG1`/`NDF1` document canvas with page stepping (`←`/`→`), zoom (`+`/`-`/`0`), and CRDT ink pins (`P` or click).
+
+Shell controls: `Ctrl+K` (or `Ctrl+Shift+K`) opens the Omni-Palette, `Ctrl+Shift+M` tiles visible windows with `MasonTile`, `Ctrl+Shift+O` toggles Spatial Overview, `Ctrl+Shift+F` inspects staged `FsSemisolate` pills (confirm with `F12` then `Ctrl+Enter`, or rewind with `Esc`), and `F12` renders domain-colored X-Ray halos (Cyan native Vesper, Amber Aegis/Crucible-Linux, Violet Lumen web origin, Emerald Keystone sealed). Launch a pre-tiled workspace with `bin/vesperglass --constellation`.

@@ -30,6 +30,11 @@ def main():
     cli.add_argument("--review", type=Path, metavar="PLAN",
                      help="review a private Oxbow draft in Folio with compositor approval")
     cli.add_argument("--atelier", action="store_true", help="show the Folio editor with Lense")
+    cli.add_argument("--cartograph", action="store_true", help="open Cartograph semantic file explorer")
+    cli.add_argument("--observatory", action="store_true", help="open Observatory telemetry and Aegis monitor")
+    cli.add_argument("--keystone", action="store_true", help="open Keystone keyring and Astral boot timeline")
+    cli.add_argument("--loupe", action="store_true", help="open Loupe zero-copy document and CRDT ink canvas")
+    cli.add_argument("--constellation", action="store_true", help="open and MasonTile the Constellation suite")
     cli.add_argument("--chronicle", metavar=("FILE", "ROOT"), nargs=2,
                      help="open one explicit trace and its BLAKE3 root against the editor source")
     cli.add_argument("--capture", type=Path, metavar="PNG", help="write a new PNG and exit without opening a window")

@@ -1,0 +1,81 @@
+use @nocturne/vesperglass::Rect;
+use @nocturne/vesperglass-constellation::{
+    DETAIL_CANVAS_FOCUS, DETAIL_INLINE_PEEK, DETAIL_SPLIT_RIGHT,
+    DOMAIN_AEGIS_LINUX, DOMAIN_KEYSTONE_SECRET, DOMAIN_LUMEN_WEB, DOMAIN_NATIVE_VESPER,
+    HALO_AMBER, HALO_CYAN, HALO_EMERALD, HALO_VIOLET,
+    OVERVIEW_AOSOA_GRID, OVERVIEW_MILLER_COLUMNS, OVERVIEW_VECTOR_PLOT,
+    SculptedFilterOp, halo_color, mason_tile, open_lens, reshape_lens_without_copy,
+    resolve_feedforward_pill, stage_feedforward_pill,
+};
+
+pub fn main() -> u64 {
+    if halo_color(DOMAIN_NATIVE_VESPER) != HALO_CYAN
+        || halo_color(DOMAIN_AEGIS_LINUX) != HALO_AMBER
+        || halo_color(DOMAIN_LUMEN_WEB) != HALO_VIOLET
+        || halo_color(DOMAIN_KEYSTONE_SECRET) != HALO_EMERALD
+    {
+        return 1;
+    }
+
+    let mut lens = match open_lens(0x9e3779b9, 0x0f, OVERVIEW_MILLER_COLUMNS, DETAIL_INLINE_PEEK) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 2;
+        },
+    };
+    let op = SculptedFilterOp { column_slot: 5, min_threshold: 1024, sort_descending: true };
+    if !reshape_lens_without_copy(inout lens, OVERVIEW_AOSOA_GRID, DETAIL_SPLIT_RIGHT, op) {
+        return 3;
+    }
+    if lens.revision != 2 || (lens.spec.projected_hot_mask & (1u64 <<% 5)) == 0 {
+        return 4;
+    }
+    let bad_op = SculptedFilterOp { column_slot: 99, min_threshold: 0, sort_descending: false };
+    if reshape_lens_without_copy(inout lens, OVERVIEW_VECTOR_PLOT, DETAIL_CANVAS_FOCUS, bad_op) {
+        return 5;
+    }
+
+    // Staged pill rejected when X-Ray is inactive.
+    let p1 = match stage_feedforward_pill(0x1111, 7, 0x03, 12, 0xabcd) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 6;
+        },
+    };
+    let o1 = resolve_feedforward_pill(sink p1, true, false, 0x03, 0xabcd);
+    if o1.committed || o1.changed_files != 0 {
+        return 7;
+    }
+
+    // Staged pill committed when X-Ray active, caps sufficient, and digest matches.
+    let p2 = match stage_feedforward_pill(0x2222, 4, 0x05, 13, 0xbeef) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 8;
+        },
+    };
+    let o2 = resolve_feedforward_pill(sink p2, true, true, 0x07, 0xbeef);
+    if !o2.committed || o2.changed_files != 4 || o2.epoch != 13 {
+        return 9;
+    }
+
+    // Elastic MasonTile layout check.
+    let arena = Rect { x: 12, y: 56, w: 1536, h: 766 };
+    let t0 = match mason_tile(arena, 3, 0, 12) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 10;
+        },
+    };
+    let t2 = match mason_tile(arena, 3, 2, 12) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 11;
+        },
+    };
+    if t0.x != 12 || t0.h != 766 || t2.x != t0.x +% t0.w +% 12 || t2.y +% t2.h != arena.y +% arena.h {
+        return 12;
+    }
+
+    42
+}

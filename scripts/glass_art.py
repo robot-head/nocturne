@@ -131,5 +131,38 @@ def icon(scene, name, x, y, size, paint=MOON, weight=None):
             line((4, offset), (20, offset))
     elif name == "play":
         line((6, 4), (20, 12), (6, 20), (6, 4))
+    elif name == "cartograph":
+        line((3, 4), (21, 4), (21, 20), (3, 20), (3, 4))
+        line((9, 4), (9, 20))
+        line((15, 4), (15, 20))
+        line((5, 9), (7, 9))
+        line((11, 13), (13, 13))
+    elif name == "observatory":
+        ring(12, 12, 9.5)
+        line((5, 13), (9, 13), (11, 7), (14, 17), (16, 12), (19, 12))
+    elif name == "keystone":
+        ring(8.5, 12, 4.5)
+        line((13, 12), (21, 12))
+        line((18, 12), (18, 16))
+        line((21, 12), (21, 15))
+    elif name == "loupe":
+        ring(10.5, 10.5, 6.8)
+        line((15.5, 15.5), (21, 21))
+        line((8, 10.5), (13, 10.5))
+        line((10.5, 8), (10.5, 13))
+    elif name == "palette":
+        line((4, 7), (20, 7))
+        line((4, 12), (16, 12))
+        line((4, 17), (12, 17))
+        ring(18, 16, 2.5)
+    elif name == "pill":
+        line((7, 7), (17, 7))
+        line((7, 17), (17, 17))
+        scene.path(arc(x+7*s, y+12*s, 5*s, math.pi/2, 3*math.pi/2), paint, stroke=weight)
+        scene.path(arc(x+17*s, y+12*s, 5*s, -math.pi/2, math.pi/2), paint, stroke=weight)
+    elif name == "tile":
+        line((3, 4), (11, 4), (11, 20), (3, 20), (3, 4))
+        line((14, 4), (21, 4), (21, 11), (14, 11), (14, 4))
+        line((14, 14), (21, 14), (21, 20), (14, 20), (14, 14))
     else:
         raise ValueError("unknown window icon")
