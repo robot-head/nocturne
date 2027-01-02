@@ -1,4 +1,5 @@
 {"blake3":"e2f6ecb12a0885729781b33db11368758c81d92244bd75c458be239799cf74d8","ceiling":[],"package":"@nocturne/aegis","path":"nocturne/aegis/Loom.toml"}
+{"blake3":"d1a9d0fb39be25bc82afdbecd0bbe33bb69cbad28ecc34d8954143a1d8855393","path":"nocturne/aegis/data/init.zig"}
 {"blake3":"da144abb22b58babf268e68654d12ea587bdb142c8437f4af50789523852fe78","path":"nocturne/aegis/src/fd.ves"}
 {"blake3":"a7e256ddb2aed24518b00d05910566241eb38c1aac6b7bd923545e68efba985f","path":"nocturne/aegis/src/lib.ves"}
 {"blake3":"f482efff5763a75878494c3e56ca1d7c5367e73d1c02c1b8273a66b2ed26cb97","ceiling":[],"package":"@nocturne/astral","path":"nocturne/astral/Loom.toml"}

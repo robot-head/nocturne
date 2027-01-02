@@ -15,3 +15,4 @@ if test -z "${VESPER_LOGOS42:-}"; then
 fi
 sh scripts/build-aegis.sh
 python3 scripts/test_aegis_oci.py
+python3 scripts/test_aegis_vm.py

@@ -1,0 +1,62 @@
+"""Read signed image metadata, fault in file ranges or boot a disposable Linux VM."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from aegis_image import Image
+from aegis_vm import MAX_IO, run
+from astral_store import Store
+from conduit import Legacy
+
+
+def output(stream, raw):
+    stream.buffer.write(Legacy().feed(raw) if stream.isatty() else raw)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="aegis", allow_abbrev=False,
+                                     epilog="Use run ... -- ARG ... to replace OCI Cmd.")
+    actions = parser.add_subparsers(dest="action", required=True)
+    for name in ("inspect", "read", "run"):
+        sub = actions.add_parser(name, allow_abbrev=False)
+        sub.add_argument("--store", type=Path, required=True)
+        sub.add_argument("generation", help="generation number or full signed package root")
+        if name == "read":
+            sub.add_argument("file", help="path relative to the Linux root")
+            sub.add_argument("--offset", type=int, default=0)
+            sub.add_argument("--size", type=int, default=4096)
+        if name == "run":
+            sub.add_argument("--kernel", type=Path, required=True, help="trusted Linux boot image")
+            sub.add_argument("--entrypoint", help="override OCI executable")
+            sub.add_argument("--stdin", action="store_true", help="pass up to 1 MiB from stdin")
+            sub.add_argument("--timeout", type=float, default=45, help="wall time in seconds")
+            sub.add_argument("--max-memory", type=int, default=512, help="admission limit in MiB")
+            sub.add_argument("--max-fuel", type=int, default=4 << 20)
+    split = argv.index("--") if "--" in argv else len(argv)
+    args = parser.parse_args(argv[:split])
+    if args.action != "run" and split != len(argv):
+        parser.error("only run takes a command")
+    try:
+        with Store(args.store) as store:
+            if args.action == "run":
+                image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel, tiers=2)
+                data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
+                result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
+                             stdin=data, timeout=args.timeout)
+                output(sys.stdout, result.stdout)
+                output(sys.stderr, result.stderr)
+                return result.status
+            image = Image(store, args.generation, memory=4096, fuel=1 << 24)
+            if args.action == "inspect":
+                print(json.dumps(image.summary(), sort_keys=True))
+            else:
+                output(sys.stdout, image.read(args.file, args.offset, args.size))
+        return 0
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        msg = str(exc) if type(exc) in (ValueError, TimeoutError) else "cannot open image or run guest"
+        print("aegis:", ascii(msg), file=sys.stderr)
+        return 125
