@@ -141,6 +141,7 @@ pub copy struct Geometry {
     levels: u8,
     tag: u16,
     overlay: bool,
+    shift: u8,
 }
 
 // The boot adapter has already checked feature availability. AArch64's
@@ -153,7 +154,20 @@ pub fn geometry(isa: u8, levels: u8, tag: u16, overlay: bool) -> Option[Geometry
     {
         return Option::None;
     }
-    Option::Some(Geometry { isa, levels, tag, overlay })
+    Option::Some(Geometry { isa, levels, tag, overlay, shift: 12 })
+}
+
+// 48-bit TTBR0, TG0=10. Four levels cover 1 + 11 + 11 + 11 bits.
+// A caller cannot combine this granule with a 4 KiB LPA2 descriptor.
+pub fn apple_m4_geometry(levels: u8, tag: u16, overlay: bool) -> Option[Geometry] {
+    if levels != 4 {
+        return Option::None;
+    }
+    Option::Some(Geometry { isa: ARM64, levels, tag, overlay, shift: 14 })
+}
+
+pub fn granule_shift(g: Geometry) -> u8 {
+    g.shift
 }
 
 pub fn virtual_bits(g: Geometry) -> u8 {
@@ -179,8 +193,10 @@ pub fn page_index(g: Geometry, va: u64, level: u8) -> Option[u64] {
     if level >= g.levels || !valid_user_address(g, va) {
         return Option::None;
     }
-    let shift = 12u32 +% (level :> u32) *% 9;
-    Option::Some(wrapping_shr_u64(va, shift) & 511)
+    let shift = g.shift :> u32;
+    let bits = shift -% 3;
+    let index = wrapping_shr_u64(va, shift +% (level :> u32) *% bits);
+    Option::Some(index & (wrapping_shl_u64(1, bits) -% 1))
 }
 
 const NX: u64 = 0x8000000000000000;
@@ -209,7 +225,9 @@ pub fn descriptor(g: Geometry, pfn: u64, perms: PtePerms, key: u8) -> Option[u64
     }
     let writable = (perms.rights & WRITE) != 0;
     let executable = (perms.rights & EXECUTE) != 0;
-    let pa = pfn <<% 12;
+    // PFNs count units of the selected CPU and IOMMU granule.
+    // The 52-bit check above also keeps this shift nonwrapping.
+    let pa = wrapping_shl_u64(pfn, g.shift :> u32);
     if g.isa == X64 {
         if key > 15 {
             return Option::None;
@@ -249,9 +267,12 @@ pub copy struct Flush {
 // A request is only a description. The board completes a broadcast with
 // DSB ISH/ISB or collects target-specific acknowledgements after IPIs.
 pub fn flush_plan(g: Geometry, va: u64) -> Option[Flush] {
-    if !valid_user_address(g, va) || (va & 4095) != 0 {
+    let mask = wrapping_shl_u64(1, g.shift :> u32) -% 1;
+    if !valid_user_address(g, va) || (va & mask) != 0 {
         return Option::None;
     }
+    // VAE1IS encodes VA[55:12] for both granules. With 16 KiB pages
+    // the low two operand bits are zero, as required for this encoding.
     let operand = if g.isa == ARM64 {
         ((g.tag :> u64) <<% 48) | ((va >>% 12) & 0xfffffffffff)
     } else {

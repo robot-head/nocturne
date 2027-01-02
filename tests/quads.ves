@@ -1,0 +1,104 @@
+use self::sme::{enter_za, leave_za, selected_svcr};
+
+fn test_za() -> bool {
+    let absent = enter_za(false, 1, false);
+    let a = selected_svcr(in absent).is_none();
+    let b = leave_za(sink absent);
+    let outer = enter_za(true, 0, false);
+    let c = selected_svcr(in outer);
+    let unsaved = enter_za(true, 3, false);
+    let d = selected_svcr(in unsaved).is_none();
+    let e = leave_za(sink unsaved);
+    let inner = enter_za(true, 3, true);
+    let f = selected_svcr(in inner);
+    let g = leave_za(sink inner);
+    let h = leave_za(sink outer);
+    a && b == 1 && c == Option::Some(3) && d && e == 3 && f == c && g == 3 && h == 0
+}
+
+fn no_quad(sink loan: Option[PhysFrame16K]) -> bool {
+    match loan {
+        Option::None => true,
+        Option::Some(frame) => {
+            let PhysFrame16K { pfn_16k: _, region_id: _, rights: _ } = frame;
+            false
+        },
+    }
+}
+
+fn loans(sink a: FramePool, sink b: FramePool) -> bool {
+    let mut pool = a;
+    let mut other = b;
+    let denied = no_quad(allocate_16k(inout pool, WRITE)) && available_pages(in pool) == 7;
+    match allocate_16k(inout pool, READ) {
+        Option::None => {
+            dispose_test_pool(sink pool);
+            dispose_test_pool(sink other);
+            false
+        },
+        Option::Some(frame) => {
+            let before = frame.pfn_16k == 1 && frame.rights == READ && pool.available == 7
+                && no_quad(allocate_16k(inout pool, READ))
+                && rejected_frame(allocate_mask(inout pool, READ, 120));
+            match release_16k(inout other, sink frame) {
+                Option::None => {
+                    dispose_test_pool(sink pool);
+                    dispose_test_pool(sink other);
+                    false
+                },
+                Option::Some(back) => {
+                    let returned = no_quad(release_16k(inout pool, sink back));
+                    let left = retire_ok(sink pool);
+                    let right = retire_ok(sink other);
+                    before && denied && returned && left && right
+                },
+            }
+        },
+    }
+}
+
+fn test_quads() -> bool {
+    // Base 1 leaves an unaligned prefix of three usable 4 KiB pages.
+    match provision_boot_pool(1, 7, 9, READ) {
+        Option::None => false,
+        Option::Some(a) => match provision_boot_pool(16, 4, 10, READ) {
+            Option::Some(b) => loans(sink a, sink b),
+            Option::None => {
+                dispose_test_pool(sink a);
+                false
+            },
+        },
+    }
+}
+
+fn boundary(base: u64, pages: u64, available: u64, expected: u64) -> bool {
+    let mut pool = match provision_boot_pool(base, pages, 1, READ | WRITE) {
+        Option::Some(v) => v,
+        Option::None => { return false; },
+    };
+    // Simulate existing 4 KiB donations in this test-only private fixture.
+    pool.available = available;
+    let matched = match allocate_16k(inout pool, WRITE) {
+        Option::None => expected == u64::MAX,
+        Option::Some(frame) => {
+            let same = frame.pfn_16k == expected && frame.rights == WRITE;
+            no_quad(release_16k(inout pool, sink frame)) && same
+        },
+    };
+    let unchanged = pool.available == available;
+    dispose_test_pool(sink pool);
+    matched && unchanged
+}
+
+pub fn main() -> u64 {
+    let bases = [0u64, 0, 2, 3, 4, 4, 5, 0xffffffffc, 0x1000000000];
+    let pages = [4u64, 64, 6, 5, 8, 8, 4, 4, 4];
+    let masks = [15u64, 0xf000000000000000, 63, 31, 253, 126, 15, 15, 15];
+    let expected = [0u64, 15, 1, 1, 2, u64::MAX, u64::MAX, 0x3ffffffff, u64::MAX];
+    for i in 0..9 {
+        if !boundary(bases[i], pages[i], masks[i], expected[i]) {
+            return 10 +% i;
+        }
+    }
+    if test_za() && test_quads() { 42 } else { 1 }
+}

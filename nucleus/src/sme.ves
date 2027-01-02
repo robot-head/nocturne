@@ -1,0 +1,26 @@
+// §4.5. The board owns the real SVCR and the ZA spill buffer.
+// Request streaming mode and ZA only on an SME2-capable core. A live
+// array must be saved by the adapter before its owner can change.
+pub linear + pinned + lifo struct SmeZaGuard {
+    saved_svcr: u64,
+    requested: Option[u64],
+}
+
+pub fn enter_za(sme2: bool, prior: u64, array_saved: bool) -> SmeZaGuard {
+    let allowed = sme2 && (prior & ~3u64) == 0 && ((prior & 2) == 0 || array_saved);
+    let requested = if allowed {
+        Option::Some(3u64)
+    } else {
+        Option::None
+    };
+    SmeZaGuard { saved_svcr: prior, requested }
+}
+
+pub fn selected_svcr(in guard: SmeZaGuard) -> Option[u64] {
+    guard.requested
+}
+
+pub fn leave_za(sink guard: SmeZaGuard) -> u64 {
+    let SmeZaGuard { saved_svcr, requested: _ } = guard;
+    saved_svcr
+}

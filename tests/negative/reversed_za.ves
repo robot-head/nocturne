@@ -1,0 +1,9 @@
+
+use self::sme::{enter_za, leave_za};
+
+pub fn reversed_za() -> u64 {
+    let outer = enter_za(true, 0, false);
+    let inner = enter_za(true, 3, true);
+    let wrong = leave_za(sink outer);
+    leave_za(sink inner) | wrong
+}

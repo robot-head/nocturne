@@ -13,6 +13,7 @@ use @nocturne/nucleus::arch::{
     STORE_FAULT,
     decode_frame,
     geometry,
+    apple_m4_geometry,
     descriptor,
     flush_plan,
 };
@@ -27,6 +28,14 @@ pub copy struct Port {
 pub copy struct RvTrap { value: Event }
 pub copy struct ArmTrap { value: Event }
 pub copy struct FredTrap { value: Event }
+pub copy struct AppleM4Ctx { value: Event }
+
+// Internal model selector. The architectural event and ELF ISA stay ARM64.
+const M4_PORT: u8 = 4;
+
+fn decode_port(isa: u8, in bytes: Slice[u8]) -> Option[Event] {
+    decode_frame(if isa == M4_PORT { ARM64 } else { isa }, in bytes)
+}
 
 fn address_of(e: Event) -> Option[u64] {
     if e.user && (e.cause == LOAD_FAULT || e.cause == STORE_FAULT) {
@@ -37,6 +46,9 @@ fn address_of(e: Event) -> Option[u64] {
 }
 
 fn parameters(in p: Port, isa: u8) -> Option[Geometry] {
+    if isa == M4_PORT {
+        return apple_m4_geometry(p.levels, p.tag, p.overlay);
+    }
     geometry(isa, p.levels, p.tag, p.overlay)
 }
 
@@ -60,7 +72,7 @@ pub model Rv64Rva23Hal: ArchHal for Port {
         if parameters(in self, RV64).is_none() {
             return Option::None;
         }
-        match decode_frame(RV64, in bytes) {
+        match decode_port(RV64, in bytes) {
             Option::Some(value) => Option::Some(RvTrap { value }),
             Option::None => Option::None,
         }
@@ -93,7 +105,7 @@ pub model AArch64Armv9Hal: ArchHal for Port {
         if parameters(in self, ARM64).is_none() {
             return Option::None;
         }
-        match decode_frame(ARM64, in bytes) {
+        match decode_port(ARM64, in bytes) {
             Option::Some(value) => Option::Some(ArmTrap { value }),
             Option::None => Option::None,
         }
@@ -126,7 +138,7 @@ pub model X86_64FredHal: ArchHal for Port {
         if parameters(in self, X64).is_none() {
             return Option::None;
         }
-        match decode_frame(X64, in bytes) {
+        match decode_port(X64, in bytes) {
             Option::Some(value) => Option::Some(FredTrap { value }),
             Option::None => Option::None,
         }
@@ -150,5 +162,38 @@ pub model X86_64FredHal: ArchHal for Port {
 
     fn invalidation(in self, address: u64) -> Option[Flush] {
         plan(in self, X64, address)
+    }
+}
+
+pub model AppleM4Hal: ArchHal for Port {
+    type TrapFrame = AppleM4Ctx;
+    fn decode(in self, in bytes: Slice[u8]) -> Option[AppleM4Ctx] {
+        if parameters(in self, M4_PORT).is_none() {
+            return Option::None;
+        }
+        match decode_port(M4_PORT, in bytes) {
+            Option::Some(value) => Option::Some(AppleM4Ctx { value }),
+            Option::None => Option::None,
+        }
+    }
+
+    fn event(in self, frame: AppleM4Ctx) -> Event {
+        frame.value
+    }
+
+    fn fault_linear_addr(in self, frame: AppleM4Ctx) -> Option[u64] {
+        address_of(frame.value)
+    }
+
+    fn layout(in self) -> Option[Geometry] {
+        parameters(in self, M4_PORT)
+    }
+
+    fn leaf(in self, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
+        encode(in self, M4_PORT, pfn, perms, key)
+    }
+
+    fn invalidation(in self, address: u64) -> Option[Flush] {
+        plan(in self, M4_PORT, address)
     }
 }

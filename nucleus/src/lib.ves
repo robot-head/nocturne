@@ -34,6 +34,14 @@ linear struct PhysFrame4K {
     rights: u8,
 }
 
+// §4.5. One indivisible CPU/DART page. Use the same pool as 4 KiB
+// donations so the constituent Oxbow blocks can never be lent twice.
+linear struct PhysFrame16K {
+    pfn_16k: u64,
+    region_id: u64,
+    rights: u8,
+}
+
 linear struct FramePool {
     base: u64,
     pages: u64,
@@ -140,6 +148,55 @@ fn allocate_mask(
     pool.available = clear_members(pool.available, bit(index));
     // The availability mask is a subset of the validated extent.
     Option::Some(PhysFrame4K { pfn: pool.base +% index, region_id: pool.region_id, rights })
+}
+
+fn allocate_16k(
+    inout pool.{base, region_id, rights, available}: FramePool,
+    rights: u8,
+) -> Option[PhysFrame16K] {
+    if !valid_rights(rights) || (rights & pool.rights) != rights {
+        return Option::None;
+    }
+    let a = pool.available;
+    let pairs = a & (a >>% 1);
+    let quads = pairs & (pairs >>% 2);
+    let shift = (0u64 -% pool.base) & 3;
+    let eligible = quads & (0x1111111111111111u64 <<% shift);
+    if eligible == 0 {
+        return Option::None;
+    }
+    let index = trailing_zeros_u64(eligible) :> u64;
+    let frame = (pool.base +% index) >>% 2;
+    if frame >= 0x400000000 {
+        return Option::None;
+    }
+    pool.available = clear_members(a, 15u64 <<% index);
+    Option::Some(PhysFrame16K { pfn_16k: frame, region_id: pool.region_id, rights })
+}
+
+fn release_16k(
+    inout pool.{base, pages, region_id, available}: FramePool,
+    sink frame: PhysFrame16K,
+) -> Option[PhysFrame16K] {
+    let base = frame.pfn_16k <<% 2;
+    if frame.region_id != pool.region_id
+        || frame.pfn_16k >= 0x400000000
+        || base < pool.base
+        || pool.pages < 4
+    {
+        return Option::Some(frame);
+    }
+    let index = base -% pool.base;
+    if index > pool.pages -% 4 {
+        return Option::Some(frame);
+    }
+    let mask = 15u64 <<% index;
+    if (pool.available & mask) != 0 {
+        return Option::Some(frame);
+    }
+    let PhysFrame16K { pfn_16k: _, region_id: _, rights: _ } = frame;
+    pool.available = restore_pages(pool.available, mask);
+    Option::None
 }
 
 // Restrict, never enlarge, the token's existing rights.

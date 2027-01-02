@@ -95,7 +95,7 @@ cursors confer no frame authority. The RV64 board uses Sv48.
 
 Run `sh scripts/test-engines.sh` to exercise model selection, cross-brand
 rejection and delayed reuse. Vesper excludes the generated dispatch bodies
-from ordinary lint. The script matches the exact 63 excluded source ranges
+from ordinary lint. The script matches the exact 69 excluded source ranges
 and repeats typed lint on those methods as ordinary functions with explicit
 receivers. The [quotient contract](contracts/vspace.ves) runs in the source
 evaluator and rejects an observer that leaks hidden rehash history. The

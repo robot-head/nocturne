@@ -39,6 +39,13 @@ cat tests/cdt.ves tests/dma.ves tests/translation.ves tests/replay.ves > "$scrat
 fixture replay "$scratch/replay.ves"
 replay_package "$scratch/replay"
 
+# Replay the 16 KiB and streaming-state transitions with the same
+# private pool destructors, outside the DMA fission entry point.
+sed '/^fn test_invalid_boot_extent_and_rights(/,$d' tests/replay.ves > "$scratch/quads.ves"
+cat tests/quads.ves >> "$scratch/quads.ves"
+fixture quads "$scratch/quads.ves"
+replay_package "$scratch/quads"
+
 # Only this test harness constructs the atomic counter. The production
 # kernel takes a borrowed counter and still has an empty ceiling.
 {
@@ -50,11 +57,11 @@ fixture rdma "$scratch/rdma.ves"
 sed 's/^capability_ceiling = .*/capability_ceiling = ["Alloc"]/' nucleus/Loom.toml > "$scratch/rdma/Loom.toml"
 replay_package "$scratch/rdma"
 
-for name in forget_frame duplicate_frame forget_shootdown forget_window forget_rdma_reap forget_doorbell forget_fence forget_dma early_dma reversed_irq; do
+for name in forget_frame forget_frame16k duplicate_frame forget_shootdown forget_window forget_rdma_reap forget_doorbell forget_fence forget_dma early_dma reversed_irq reversed_za; do
     fixture "$name" "tests/negative/$name.ves"
     case "$name" in
         duplicate_frame|early_dma) code=E0303 ;;
-        reversed_irq) code=E0315 ;;
+        reversed_irq|reversed_za) code=E0315 ;;
         *) code=E0302 ;;
     esac
     reject "$scratch/$name" "$code"

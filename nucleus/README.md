@@ -5,6 +5,31 @@ device loans and capability spaces. The [dispatcher](dispatcher/)
 manages runnable capsules. See the [RV64 board](rv64/) and the
 [Arm and x86 ports](ports/) for the hardware boundary.
 
+## Apple M4 page and register model
+
+The [AppleM4Hal model](../engines/src/hal.ves) uses AArch64 trap
+bytes with a distinct trap type, a 48-bit TTBR0 address space and
+16 KiB leaves. Its indices use 11 bits per level and one bit at the
+root. A frame number counts whole 16 KiB units. For `TLBI VAE1IS` the
+architecture encodes VA bits 55 through 12 even with a 16 KiB granule.
+The [flush plan](src/arch.ves) checks 16 KiB alignment and shifts by
+12 for the instruction. The shift by 14 in §4.5 computes a page number.
+
+The private pool moves four adjacent bits into a single linear
+`PhysFrame16K`. Alignment is relative to physical address zero.
+An unaligned donation can still supply individual 4 KiB pages from
+either end. Missing rights, a fragmented group and addresses outside
+the 48-bit window leave the pool unchanged. The [ZA guard](src/sme.ves)
+requires an SME2-capable core and a saved copy of any active array
+before it requests streaming mode. The pinned guards unwind in reverse
+order. Hardware detection, spilling and restoring registers remain
+board responsibilities.
+
+Run `sh scripts/test-engines.sh` for the model and trap types, and
+`sh scripts/test-nucleus.sh` for [frame loans](../tests/quads.ves) and
+the rejection cases. These are software tests. The QEMU Arm image
+continues to use the 4 KiB port.
+
 ## Capability derivation
 
 A slot index alone conveys no authority. [The tree](src/cdt.ves) checks

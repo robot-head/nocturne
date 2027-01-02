@@ -1,5 +1,5 @@
-use @nocturne/engines::hal::{AArch64Armv9Hal, Port, Rv64Rva23Hal, X86_64FredHal};
-use @nocturne/nucleus::arch::{ARM64, ArchHal, RV64, X64};
+use @nocturne/engines::hal::{AArch64Armv9Hal, AppleM4Hal, Port, Rv64Rva23Hal, X86_64FredHal};
+use @nocturne/nucleus::arch::{ARM64, ArchHal, RV64, X64, granule_shift, page_index, virtual_bits};
 use @nocturne/nucleus::mmu::PtePerms;
 
 fn rv(in p: Port) -> bool {
@@ -52,7 +52,49 @@ fn x86(in p: Port) -> bool {
     }
 }
 
+fn m4() -> bool {
+    use model AppleM4Hal;
+    let p = Port { levels: 4, tag: 0x8754, overlay: true };
+    let bad = Port { levels: 5, tag: 1, overlay: false };
+    let perms = PtePerms { rights: 3, user: true };
+    let Option::Some(g) = p.layout() else {
+        return false;
+    };
+    let Option::Some(flush) = p.invalidation(0x424000) else {
+        return false;
+    };
+    let mut bytes: [u8; 48] = [0; 48];
+    bytes[16] = 7;
+    bytes[19] = 146;
+    bytes[26] = 66;
+    let Option::Some(f) = p.decode(in bytes[0..48]) else {
+        return false;
+    };
+    granule_shift(g) == 14
+        && virtual_bits(g) == 48
+        && page_index(g, 0x3fff, 0) == Option::Some(0)
+        && page_index(g, 0x1ffffff, 0) == Option::Some(2047)
+        && page_index(g, 0x2000000, 1) == Option::Some(1)
+        && page_index(g, 0x1000000000, 2) == Option::Some(1)
+        && page_index(g, 0xffffffffffff, 3) == Option::Some(1)
+        && page_index(g, 0x1000000000000, 0).is_none()
+        && page_index(g, 0, 4).is_none()
+        && p.fault_linear_addr(f) == Option::Some(0x420000)
+        && p.event(f).isa == ARM64
+        && p.leaf(1, perms, 1) == Option::Some(0x1060000000004f43)
+        && p.leaf(0x3ffffffff, perms, 0).is_some()
+        && p.leaf(0x400000000, perms, 0).is_none()
+        && p.leaf(1, PtePerms { rights: 7, user: true }, 0).is_none()
+        && p.invalidation(0x421000).is_none()
+        && flush.operand == 0x8754000000000424
+        && flush.broadcast
+        && bad.layout().is_none()
+        && bad.leaf(1, perms, 0).is_none()
+        && bad.invalidation(0x420000).is_none()
+        && bad.decode(in bytes[0..48]).is_none()
+}
+
 pub fn all() -> bool {
     let p = Port { levels: 4, tag: 1, overlay: false };
-    rv(in p) && arm(in p) && x86(in p)
+    rv(in p) && arm(in p) && x86(in p) && m4()
 }

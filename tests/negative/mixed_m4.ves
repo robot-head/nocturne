@@ -1,0 +1,5 @@
+
+fn wrong_granule(in p: Port, f: @nocturne/engines::hal::ArmTrap) -> u8 {
+    use model AppleM4Hal;
+    p.event(f).isa
+}

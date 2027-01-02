@@ -1,0 +1,4 @@
+
+pub fn forget_quad(sink frame: PhysFrame16K) -> u64 {
+    frame.pfn_16k
+}

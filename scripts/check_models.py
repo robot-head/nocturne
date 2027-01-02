@@ -24,13 +24,14 @@ MODELS = {
         (b"Rv64Rva23Hal", b"RV64", b"RvTrap"),
         (b"AArch64Armv9Hal", b"ARM64", b"ArmTrap"),
         (b"X86_64FredHal", b"X64", b"FredTrap"),
+        (b"AppleM4Hal", b"M4_PORT", b"AppleM4Ctx"),
     )),
 }
 
 
 def extract(source, trait, receiver, count, models):
     pieces = source.split(b"pub model ")
-    require(len(pieces) == 4, "expected three named models")
+    require(len(pieces) == len(models)+1, "wrong named model count")
     plain = [pieces[0]]
     spans = []
     offset = len(pieces[0])
