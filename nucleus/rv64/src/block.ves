@@ -14,7 +14,7 @@ use self::sys::virt::{
 };
 
 fn run(request: Option[Command], index: u64) -> u64 eff [Ffi[Virt]] {
-    let mut bus = begin(disk_capability(), 0x80280000, queue_address(), request, index);
+    let mut bus = begin(disk_capability(), 0x80380000, queue_address(), request, index);
     let mut reply = 0u64;
     loop {
         reply = match advance(inout bus, reply) {

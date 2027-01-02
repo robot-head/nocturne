@@ -3,8 +3,8 @@
 #include <stdint.h>
 
 #define DELIVERED (UINT64_C(1) << 63)
-#define WINDOW ((volatile uint64_t *)(uintptr_t)0x480000)
-#define PRIVATE ((volatile uint64_t *)(uintptr_t)0x47a000)
+#define WINDOW ((volatile uint64_t *)(uintptr_t)0x580000)
+#define PRIVATE ((volatile uint64_t *)(uintptr_t)0x520000)
 #define COOKIE UINT64_C(0x73546172646f776e)
 extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t read_window(void);
@@ -20,7 +20,7 @@ static inline uint64_t vector_read(uint64_t unused) { (void)unused; return 1; }
 static inline void vector_write(uint64_t unused) { (void)unused; }
 #endif
 
-#define LOW_STACK ((volatile uint64_t *)(uintptr_t)0x4a0000)
+#define LOW_STACK ((volatile uint64_t *)(uintptr_t)0x5a0000)
 
 static int full_extent(uint64_t value) {
     if (extent() != far_constant || far_constant != 73 || far_data != 18 || *LOW_STACK) return 0;

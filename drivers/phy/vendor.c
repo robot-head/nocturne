@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define BAR ((volatile unsigned char *)0x480000)
+#define BAR ((volatile unsigned char *)0x580000)
 static int active;
 static int mapped;
 
@@ -21,7 +21,7 @@ int vendor_phy_poll_link(int h) {
 #ifdef BAD_DRIVER
     // A present translation belonging to the other domain on PMP/PKRU.
     // No exception handler is registered in the driver capsule.
-    return *(volatile unsigned char *)0x481000;
+    return *(volatile unsigned char *)0x581000;
 #else
     const unsigned char report[16] = {
         'P','H','Y','1', 1,1,1,0, 0xe8,3,0,0, 0,0,0,0

@@ -92,7 +92,7 @@ faults. These ports currently use a single processor per machine.
 The [linear, pinned guard](../src/overlay.ves) selects only key one during
 each user entry and restores the prior mask before servicing the trap. The
 task accesses the loan under key one, then expects a fault on another page
-at 0x481000. On a CPU with PKU or stage-one permission overlays the second
+at 0x581000. On a CPU with PKU or stage-one permission overlays the second
 page is present under key two. Without these features, the second page
 stays outside the address space. QEMU 10.0.13 max on x86 exercises PKRU
 and requires error 0x25. The qemu64 model requires error 4 instead.

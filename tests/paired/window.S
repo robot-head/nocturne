@@ -3,7 +3,7 @@
 #ifdef DISPLAY_PROBE
 #define TEST_VA 0x800000
 #else
-#define TEST_VA 0x480000
+#define TEST_VA 0x580000
 #endif
 .text
 .globl read_window

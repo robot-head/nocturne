@@ -151,7 +151,7 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         || guard >= USER_FRAME
         || end <= guard +% SIZE
         || end > USER_FRAME
-        || WINDOW != 0x480000
+        || WINDOW != 0x580000
         || USER_PC != 0x400000
     {
         return 0;

@@ -25,10 +25,10 @@ def test(work, arch, harts, loader, boot, command):
                           name="worker", defines=flags)
         require(min(text, peer) > MAX_TEXT-2*PAGE, "large entry test was discarded")
         raw = (path/"user.elf").read_bytes()
-        # Mutate each side of the two slot boundaries independently.
+        # Mutate both slot boundaries and replay the superseded 1 MiB layout.
         for segment, field, value in ((1, 16, CONSTANTS-PAGE), (2, 16, PRIVATE+PAGE),
-                                      (1, 16, 0x460000), (2, 16, 0x464000),
-                                      (1, 40, 0x4001), (2, 40, 0x4001)):
+                                      (1, 16, 0x476000), (2, 16, 0x47a000),
+                                      (1, 40, 0x20001), (2, 40, 0x20001)):
             changed = bytearray(raw)
             struct.pack_into("<Q", changed, 64 + segment * 56 + field, value)
             require(loader.call("capsule", TARGETS[arch][0], bytes(changed)) == 0,

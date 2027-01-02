@@ -72,7 +72,7 @@ fn wire_frames() -> bool {
     let mut data: [u8; 64] = [0; 64];
     data[2] = 64;
     data[16] = 13;
-    data[26] = 0x48;
+    data[26] = 0x58;
     let rv = match decode_frame(RV64, in data[0..32]) {
         Option::Some(v) => v,
         Option::None => {
@@ -95,7 +95,7 @@ fn wire_frames() -> bool {
     data[26] = 0;
     data[44] = 14;
     data[46] = 3;
-    data[50] = 0x48;
+    data[50] = 0x58;
     let x = match decode_frame(X64, in data[0..64]) {
         Option::Some(v) => v,
         Option::None => {
@@ -188,7 +188,7 @@ fn extents() -> bool {
     if deliver_task(inout too_large, late, 0, false, MAX_TEXT +% 1) != EXIT {
         return false;
     }
-    for i in 0..258 {
+    for i in 0..514 {
         let r = rights(0x3002, i);
         if (r & WRITE) != 0 && (r & EXECUTE) != 0 {
             return false;
@@ -199,22 +199,22 @@ fn extents() -> bool {
     }
     rights(0x3002, 3) == (READ | EXECUTE)
         && rights(0x3002, 4) == 0
-        && rights(MAX_TEXT, 117) == (READ | EXECUTE)
-        && rights(0x3002, 117) == 0
-        && rights(MAX_TEXT, 118) == READ
-        && rights(0x3002, 121) == READ
-        && rights(0x3002, 122) == (READ | WRITE)
-        && rights(MAX_TEXT, 125) == (READ | WRITE)
-        && rights(MAX_TEXT, 126) == 0
+        && rights(MAX_TEXT, 255) == (READ | EXECUTE)
+        && rights(0x3002, 255) == 0
+        && rights(MAX_TEXT, 256) == READ
+        && rights(0x3002, 287) == READ
+        && rights(0x3002, 288) == (READ | WRITE)
+        && rights(MAX_TEXT, 319) == (READ | WRITE)
+        && rights(MAX_TEXT, 320) == 0
         && rights(0x3002, 111) == 0
-        && rights(0x3002, 127) == 0
-        && rights(0x3002, 128) == 0
-        && rights(0x3002, 129) == 0
-        && rights(MAX_TEXT, 159) == 0
-        && rights(0x3002, 160) == (READ | WRITE)
-        && rights(0, 254) == 0
-        && rights(0, 255) == (READ | WRITE)
-        && rights(MAX_TEXT, 256) == 0
+        && rights(0x3002, 383) == 0
+        && rights(0x3002, 384) == 0
+        && rights(0x3002, 385) == 0
+        && rights(MAX_TEXT, 415) == 0
+        && rights(0x3002, 416) == (READ | WRITE)
+        && rights(0, 510) == 0
+        && rights(0, 511) == (READ | WRITE)
+        && rights(MAX_TEXT, 512) == 0
 }
 
 pub fn main() -> u64 {

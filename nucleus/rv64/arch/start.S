@@ -18,7 +18,7 @@ _start:
     // domain, even when a translation exists. Only the primary hart may
     // loan the donation. Bounds are constant for the lifetime of the hart.
     bnez a0, 1f
-    // Clear the private tail of each 1 MiB task slot, including the
+    // Clear the private tail of each 2 MiB task slot, including the
     // window and stack. No part of either admitted image is changed.
     lla t0, user_clear
     lla t1, user_limit
@@ -68,7 +68,7 @@ _start:
     csrw pmpcfg0, t0
     csrr t1, pmpcfg0
     bne t0, t1, fatal
-#if defined(NOCTURNE_NIC) || defined(NOCTURNE_KEYBOARD)
+#if defined(NOCTURNE_NIC) || defined(NOCTURNE_KEYBOARD) || defined(WORKER_TEXT)
     li t2, 0
 #ifdef NOCTURNE_NIC
     // Reserve exactly the second VirtIO MMIO page. Do not widen the UART
@@ -82,6 +82,14 @@ _start:
     li t0, (0x10003000 >> 2) | (4096 / 8 - 1)
     csrw pmpaddr9, t0
     li t0, 0x1b00
+    or t2, t2, t0
+#endif
+#ifdef WORKER_TEXT
+    // Entry 10 covers only the second task slot. The first 4 MiB
+    // already contain the kernel and client, including the TOR exclusions.
+    li t0, (0x80400000 >> 2) | (0x200000 / 8 - 1)
+    csrw pmpaddr10, t0
+    li t0, 0x1f0000
     or t2, t2, t0
 #endif
     csrw pmpcfg2, t2
@@ -287,9 +295,7 @@ install_pte:
 
 .globl board_pte
 board_pte:
-    lla t0, tables
-    li t1, 7 * 4096 + 128 * 8
-    add t0, t0, t1
+    lla t0, loan_pte
     ld t1, 0(t0)
     beqz a0, .Lunmap
     bnez t1, fatal

@@ -32,11 +32,11 @@ SECTIONS {
     ASSERT(stack_top <= ((KERNEL & ~0x1fffff) + 0x200000), "kernel overflows L3 table")
     . = USER_IMAGE;
     .init_task : ALIGN(4096) { KEEP(*(.user)) } :init
-    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x7e000 || SIZEOF(.init_task) == 0x17e000), "invalid task layout")
-    user_clear = USER_IMAGE + 0x7e000;
-    worker_clear = USER_IMAGE + 0x17e000;
-    user_limit = USER_IMAGE + 0x100000;
-    worker_limit = USER_IMAGE + 0x200000;
-    window_frame = USER_IMAGE + 0x80000;
+    ASSERT(SIZEOF(.init_task) > 0 && (SIZEOF(.init_task) <= 4096 || SIZEOF(.init_task) == 0x140000 || SIZEOF(.init_task) == 0x340000), "invalid task layout")
+    user_clear = USER_IMAGE + 0x140000;
+    worker_clear = USER_IMAGE + 0x340000;
+    user_limit = USER_IMAGE + 0x200000;
+    worker_limit = USER_IMAGE + 0x400000;
+    window_frame = USER_IMAGE + 0x180000;
     /DISCARD/ : { *(.eh_frame* .comment .note* .llvm_addrsig .ARM.attributes) }
 }

@@ -27,15 +27,16 @@ this negative control. `QEMU_RV64` overrides the emulator path.
 ## Boot and custody
 
 1. `arch/start.S` configures PMP for the first 4 MiB of DRAM, the UART
-   and the SiFive test finisher. It clears the three user data frames before
-   entering S-mode. Higher-priority TOR entries deny physical access to
+   and the SiFive test finisher. Paired boots add one 2 MiB PMP region
+   for the worker at `0x80400000`. Hart zero clears the private tail of
+   each slot before entering S-mode. Higher-priority TOR entries deny physical access to
    both the donation and its neighbor. The supervisor clears BSS and calls
    `prepare`.
 2. Vesper builds four levels of Sv48 tables, excluding the stack guard,
    supervisor aliases of the user frames and unused DRAM. One task starts
    in U-mode at `0x400000` with a single 4 KiB RX code page, RW stack below
-   `0x500000` and an initially absent loan window at `0x480000`. The
-   adjacent domain at `0x481000` has a present PTE. Its read must cause a
+   `0x600000` and an initially absent loan window at `0x580000`. The
+   adjacent domain at `0x581000` has a present PTE. Its read must cause a
    PMP load access fault (5), distinct from a missing mapping (13).
 3. `arch/trap.S` switches via `sscratch`. The supervisor owns the register
    image, saved PC, cause, status and trap value. It initializes status on

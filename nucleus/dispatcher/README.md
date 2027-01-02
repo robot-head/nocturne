@@ -44,18 +44,24 @@ preservation, preemption, worker failure, timeout and single-task behavior.
 
 Each image carries either one linked program or an independently
 admitted pair. The two tasks use the same virtual addresses. In a
-paired image the worker's physical slot starts 1 MiB after the
+paired image the worker's physical slot starts 2 MiB after the
 client's. Both have their own code, read-only data, writable data
-and 384 KiB stack. Code starts at 0x400000 and occupies at most 472 KiB.
+and 384 KiB stack. Code starts at 0x400000 and occupies at most 1 MiB.
 Only the pages that intersect the admitted executable are mapped RX.
-The next two 16 KiB slots, at 0x476000 and 0x47a000, hold constants
-and private data. The packed image has a 504 KiB extent. There are
-two unmapped pages below the loan window
-at 0x480000. A second page at 0x481000 exercises domain protection.
-The next 30 pages are an unmapped guard. The stack runs from 0x4a0000
-through 0x4fffff. The one-page built-in acceptance task uses only the
+The next two 128 KiB slots, at 0x500000 and 0x520000, hold constants
+and private data. The packed image has a 1.25 MiB extent. There are
+64 unmapped pages below the loan window
+at 0x580000. A second page at 0x581000 exercises domain protection.
+The next 30 pages are an unmapped guard. The stack runs from 0x5a0000
+through 0x5fffff. The one-page built-in acceptance task uses only the
 top page of its stack. Tables 8–11 form a second root and private path
 to the user leaves. Only supervisor mappings are shared.
+
+Rebuild the board and both tasks together when upgrading from the
+previous 1 MiB layout. The loan moved from `0x480000` to `0x580000`.
+An old client cannot use the new board's window. Astral checks the
+three ELF segments and rejects the old addresses before launch.
+Recreate signed boot generations from the matching source tree.
 
 RV64 switches Sv48 roots on hart zero and fences translations.
 Other harts service client invalidations. Arm uses separate TTBR0

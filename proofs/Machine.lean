@@ -168,33 +168,33 @@ theorem noImplicitWrite {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
   rcases small with h | h <;> by_cases rv : p.isa = 1 <;>
     by_cases offline : p.origin = 0 <;> cases keys : p.keyboard <;> cases screen : p.display <;> simp [required, h, rv, screen, keys, offline] <;> decide
 
--- The image builder places the two checked 504 KiB expansions one
--- mebibyte apart. Every other byte of the loadable extent is zero.
+-- The image builder places the two checked 1.25 MiB expansions two
+-- mebibytes apart. Every other byte of the loadable extent is zero.
 abbrev Bytes := Nat → Nat
 
 def expand (client worker : Bytes) (i : Nat) : Nat :=
-  if i < 0x7e000 then client i else
-  if i < 0x100000 then 0 else
-  if i < 0x17e000 then worker (i - 0x100000) else 0
+  if i < 0x140000 then client i else
+  if i < 0x200000 then 0 else
+  if i < 0x340000 then worker (i - 0x200000) else 0
 
-theorem privateClient (c w : Bytes) {i : Nat} (inside : i < 0x7e000) :
+theorem privateClient (c w : Bytes) {i : Nat} (inside : i < 0x140000) :
     expand c w i = c i := by simp [expand, inside]
 
-theorem clearedGap (c w : Bytes) {i : Nat} (lo : 0x7e000 ≤ i) (hi : i < 0x100000) :
+theorem clearedGap (c w : Bytes) {i : Nat} (lo : 0x140000 ≤ i) (hi : i < 0x200000) :
     expand c w i = 0 := by simp [expand, Nat.not_lt.mpr lo, hi]
 
-theorem privateWorker (c w : Bytes) {i : Nat} (inside : i < 0x7e000) :
-    expand c w (0x100000 + i) = w i := by
-  have a : ¬ 0x100000 + i < 0x7e000 := by omega
-  have b : ¬ 0x100000 + i < 0x100000 := by omega
-  have d : 0x100000 + i < 0x17e000 := by omega
+theorem privateWorker (c w : Bytes) {i : Nat} (inside : i < 0x140000) :
+    expand c w (0x200000 + i) = w i := by
+  have a : ¬ 0x200000 + i < 0x140000 := by omega
+  have b : ¬ 0x200000 + i < 0x200000 := by omega
+  have d : 0x200000 + i < 0x340000 := by omega
   simp [expand, a, b, d]
 
 theorem taskEquality {a b c d : Bytes} (same : expand a b = expand c d)
-    {i : Nat} (inside : i < 0x7e000) : a i = c i ∧ b i = d i := by
+    {i : Nat} (inside : i < 0x140000) : a i = c i ∧ b i = d i := by
   constructor
   · simpa [privateClient a b inside, privateClient c d inside] using congrFun same i
-  · simpa [privateWorker a b inside, privateWorker c d inside] using congrFun same (0x100000 + i)
+  · simpa [privateWorker a b inside, privateWorker c d inside] using congrFun same (0x200000 + i)
 
 structure Selection where
   root : Nat

@@ -25,7 +25,7 @@ use self::results::{GRID, PLOT, publish};
 use self::search::find;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
 
-const WINDOW: u64 = 0x480000;
+const WINDOW: u64 = 0x580000;
 const INPUT: u64 = 160;
 const WORD: u64 = 2;
 const STRING: u64 = 3;

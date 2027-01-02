@@ -22,7 +22,8 @@ BOARD = ("board.elf", "volume-ro.elf", "volume-rw.elf")
 # Display, single-origin broker, closed Vesh service and keyboard use bits 0..3.
 RECIPE = struct.Struct("<8sBBBB20s")
 ASSETS = ROOT/"vesperglass/terminal/data"
-MAX_IMAGE = 4 << 20
+# The flat x86 Multiboot file includes the full two-MiB kernel region.
+MAX_IMAGE = 0x540000
 
 
 @dataclass(frozen=True)

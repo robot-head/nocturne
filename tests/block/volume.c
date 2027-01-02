@@ -2,7 +2,7 @@
 // and kernels never include this fixture.
 #include <stdint.h>
 extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
-#define FRAME ((volatile uint8_t *)(uintptr_t)0x480000)
+#define FRAME ((volatile uint8_t *)(uintptr_t)0x580000)
 #define DO(op, n) invoke(3, cap, op, n)
 #define CHECK(c) do { if (!(c)) fail(#c); } while (0)
 static void say(const char *s) {

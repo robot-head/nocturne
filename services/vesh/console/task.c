@@ -5,7 +5,7 @@
 
 extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_bootsh_session(uint64_t);
-#define FRAME ((volatile uint8_t *)(uintptr_t)0x480000)
+#define FRAME ((volatile uint8_t *)(uintptr_t)0x580000)
 
 #ifndef NOCTURNE_DISPLAY
 // The serial link has no Conduit data endpoint.

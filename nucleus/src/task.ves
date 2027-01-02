@@ -2,11 +2,11 @@
 // offset within each task. Only the initial task has a loan window.
 use self::{READ, WRITE, EXECUTE, PAGE_BYTES};
 
-pub const SLOT_PAGES: u64 = 256;
-pub const DATA_WINDOW: u64 = 128;
-pub const NEIGHBOR: u64 = 129;
-pub const MAX_TEXT: u64 = 0x76000;
-pub const PEER_OFFSET: u64 = 0x100000;
+pub const SLOT_PAGES: u64 = 512;
+pub const DATA_WINDOW: u64 = 384;
+pub const NEIGHBOR: u64 = 385;
+pub const MAX_TEXT: u64 = 0x100000;
+pub const PEER_OFFSET: u64 = 0x200000;
 
 pub fn rights(text: u64, index: u64) -> u8 {
     if index >= SLOT_PAGES || text > MAX_TEXT {
@@ -16,10 +16,10 @@ pub fn rights(text: u64, index: u64) -> u8 {
     if index == 0 || index *% PAGE_BYTES < text {
         return READ | EXECUTE;
     }
-    if text != 0 && index >= 118 && index < 122 {
+    if text != 0 && index >= 256 && index < 288 {
         return READ;
     }
-    if index == 255 || (text != 0 && ((index >= 122 && index < 126) || index >= 160)) {
+    if index == 511 || (text != 0 && ((index >= 288 && index < 320) || index >= 416)) {
         return READ | WRITE;
     }
     0

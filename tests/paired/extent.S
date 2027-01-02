@@ -2,7 +2,7 @@
 // No padding is executed. The test calls the aligned symbol directly.
 .section .text.extent,"ax"
 .balign 16
-.space 0x74000
+.space 0xfe000
 .globl extent
 extent:
 #ifdef __x86_64__
@@ -18,14 +18,14 @@ extent:
 
 .section .rodata.extent,"a"
 .balign 8
-.space 0x3000
+.space 0x1f000
 .globl far_constant
 far_constant:
     .quad 73
 
 .section .data.extent,"aw"
 .balign 8
-.space 0x3000
+.space 0x1f000
 .globl far_data
 far_data:
     .quad 18
