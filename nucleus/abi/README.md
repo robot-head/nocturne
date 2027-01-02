@@ -17,6 +17,12 @@ the linked assembly and the capability boundary. There is no automatic
 baseline refresh. A deliberate change should be accompanied by the
 updated manifest, matching stubs and new compatibility tests.
 
+The m1n1 adapter and its receiving kernel share [apple.json](apple.json).
+The import-free `register_map` export borrows the fixed handoff header
+to check firmware offsets without touching MMIO. Rebuild both sides for
+the [NOCTM4M2 record](../apple/handoff.h). Run `python3 scripts/apple_boot.py`
+to compare the export manifest and exercise both AIC versions.
+
 The optional [x86-64 UEFI entry](../uefi/) adds `boot.json`. The
 firmware adapter borrows map and table bytes and donates output storage
 to the import-free Vesper package. The firmware build checks this

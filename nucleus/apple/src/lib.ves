@@ -180,10 +180,48 @@ pub fn layout(in boot: Slice[u64], in claims: Slice[u64], inout dst: Slice[u8]) 
     }
 }
 
-const FIXED: u64 = 600;
+const FIXED: u64 = 656;
 
 fn field(in record: Slice[u8], pos: u64) -> u64 {
     record.try_read_u64_le(pos).unwrap_or(u64::MAX)
+}
+
+// This runs twice without touching MMIO. Reject an IACK alias before
+// the first capability read, which would otherwise consume an event.
+pub fn register_map(in packet: Slice[u8]) -> u64 {
+    if packet.len() < FIXED {
+        return 0;
+    }
+    let span = field(in packet, 40);
+    let event = field(in packet, 64);
+    let version = field(in packet, 600);
+    let cap = field(in packet, 608);
+    let limit = field(in packet, 616);
+    let start = field(in packet, 624);
+    if span < PAGE
+        || span > 0x100000000
+        || span % PAGE != 0
+        || field(in packet, 32) % PAGE != 0
+        || (version != 3 && (version != 2 || cap != 4 || limit != 12))
+        || (cap | limit | start | event) % 4 != 0
+        || cap == limit
+        || cap >= start
+        || limit >= start
+        || event == cap
+        || event == limit
+        || event == start
+        || event >= span
+        || start >= span
+    {
+        return 0;
+    }
+    for i in 0..3 {
+        let stride = field(in packet, 632 +% 8 *% i);
+        if stride % 4 != 0 || stride > span {
+            return 0;
+        }
+    }
+    1
 }
 
 fn holds(in map: Slice[u8], base: u64, bytes: u64) -> bool {
@@ -234,7 +272,7 @@ pub fn admit(
 ) -> u64 {
     if packet.len() < FIXED +% WIDTH
         || packet.len() > FIXED +% WIDTH *% 1024
-        || field(in packet, 0) != 0x314d344d54434f4e
+        || field(in packet, 0) != 0x324d344d54434f4e
         || field(in packet, 8) != packet.len() -% FIXED
         || field(in packet, 16) != image
         || field(in packet, 24) != length
@@ -249,7 +287,6 @@ pub fn admit(
     let span = field(in packet, 40);
     let uart = field(in packet, 48);
     let window = field(in packet, 56);
-    let offset = field(in packet, 64);
     let map = packet[FIXED..packet.len()];
     let tail = map.len() -% WIDTH;
     // covers checks the full sorted table against the shared 52-bit
@@ -265,8 +302,7 @@ pub fn admit(
         || aic == 0
         || uart == 0
         || arena == 0
-        || offset % 4 != 0
-        || offset > span -% 4
+        || register_map(in packet) != 1
         || !cores(in packet, in map, address)
     {
         return 0;

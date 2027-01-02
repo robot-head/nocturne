@@ -74,15 +74,30 @@ memory before returning a 4 KiB PFN. Zero denies admission. The record
 carries no cryptographic authentication. The loader and its inputs are
 part of the trusted boot path.
 
+Rebuild both the adapter and payload for the `NOCTM4M2` wire format.
+The 656-byte prefix carries the AIC version, CAP0, MAXNUMIRQ and
+external configuration offsets and three per-die strides after the
+parked CPU table. All offsets and strides are byte counts. The event
+offset stays at byte 64. Both sides check the register offsets before
+any MMIO. The receiver rejects the old 600-byte prefix.
+
+For v2, CAP0 and MAXNUMIRQ are at 4 and 12 and external configuration
+defaults to 0x2000. For v3, the ADT must supply `cap0-offset`,
+`maxnumirq-offset` and `extint-baseaddress`. Both profiles require
+`aic-iack-offset`. Missing `extintrcfg-stride`, `intmaskset-stride`
+and `intmaskclear-stride` properties request the packed layout.
+An explicit zero or truncated property fails preparation. The loader
+leaves external interrupt routing to the firmware.
+
 ## What the QEMU test establishes
 
 The first ELF supplies test ADT, CPU and cache operations to the real
-adapter. It checks nineteen invalid entries and then jumps through
-`next_stage`. The second ELF checks the record before starting the
+adapter. It checks twenty-seven invalid entries and then jumps through
+`next_stage` for both AIC versions. The second ELF checks the record before starting the
 16 KiB EL1 port. QEMU's loader has already installed the init task in
 the proposed arena. The test checks its EL0 traps, interrupts and frame
-retirement. A separate run damages the extent count after preparation
-and must stop before EL0.
+retirement. Separate runs damage the extent count and alias MAXNUMIRQ
+with the destructive event read after preparation. Both must stop before EL0.
 
 This test uses QEMU virt, GICv3, PL011 and the stage-1 test stack.
 It does not run iBoot, parse a physical machine's ADT, service AIC

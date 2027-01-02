@@ -121,6 +121,31 @@
       "result_words": 1,
       "result_pointer": false,
       "errors": []
+    },
+    {
+      "name": "register_map",
+      "symbol": "vesper_apple_register_map",
+      "params": [
+        {
+          "name": "packet",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
     }
   ],
   "runtime": {

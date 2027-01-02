@@ -35,7 +35,9 @@ static unsigned wake, clean, sync_count;
 enum rejected {
     SUCCESS, HEADER, CHIP, MISSING, WIDTH, NON_PROGRESS, BAD_LIST, BAD_RESERVATION,
     OVERLAP_KERNEL, DEVICE_RAM, SHARED_IO, UNKNOWN_AIC, IACK, DUPLICATE_MPIDR,
-    DUPLICATE_SLOT, UNALIGNED_SLOT, BAD_SPIN, OVERFLOW, SHORT_HEAP, BAD_ENTRY, END
+    DUPLICATE_SLOT, UNALIGNED_SLOT, BAD_SPIN, OVERFLOW, SHORT_HEAP, BAD_ENTRY,
+    NO_CAP0, CAP_ALIAS, NO_LIMIT, BAD_CONFIG, NO_CONFIG, SHORT_STRIDE,
+    BAD_STRIDE, ZERO_STRIDE, END
 };
 static enum rejected bad;
 
@@ -113,7 +115,11 @@ int adt_path_offset_trace(const void *tree, const char *path, int *trace)
 
 bool adt_is_compatible(const void *tree, int node, const char *name)
 {
+#ifdef AIC2
+    return tree == adt && node == 4 && equal(name, "aic,2") && bad != UNKNOWN_AIC;
+#else
     return tree == adt && node == 4 && equal(name, "aic,3") && bad != UNKNOWN_AIC;
+#endif
 }
 
 int adt_get_reg(const void *tree, int *trace, const char *property, int index,
@@ -138,8 +144,28 @@ const void *adt_getprop(const void *tree, int node, const char *name, uint32_t *
         return NULL;
     *size = 8;
     if (node == 4 && equal(name, "aic-iack-offset")) {
-        value = bad == IACK ? 0x40000 : 0x2000;
+        value = bad == IACK ? 0x40000 : 0x38000;
         *size = 4;
+#ifndef AIC2
+    } else if (node == 4 && equal(name, "cap0-offset") && bad != NO_CAP0) {
+        value = bad == CAP_ALIAS ? 0x38000 : 0x30;
+        *size = 4;
+    } else if (node == 4 && equal(name, "maxnumirq-offset") && bad != NO_LIMIT) {
+        value = 0x38;
+        *size = 4;
+    } else if (node == 4 && equal(name, "extint-baseaddress") && bad != NO_CONFIG) {
+        value = bad == BAD_CONFIG ? 0x10001 : 0x10000;
+        *size = 4;
+    } else if (node == 4 && equal(name, "extintrcfg-stride")) {
+        value = 0x6000;
+        *size = bad == SHORT_STRIDE ? 2 : 4;
+    } else if (node == 4 && equal(name, "intmaskset-stride")) {
+        value = bad == BAD_STRIDE ? 0x8041 : 0x6100;
+        *size = 4;
+    } else if (node == 4 && equal(name, "intmaskclear-stride")) {
+        value = bad == ZERO_STRIDE ? 0 : 0x6200;
+        *size = 4;
+#endif
     } else if (node == 1 && equal(name, "dram-base")) {
         value = DRAM;
     } else if (node == 1 && equal(name, "dram-size")) {
@@ -207,6 +233,10 @@ static int find(const struct nocturne_handoff *p, uint64_t address)
 void exercise(void)
 {
     for (bad = HEADER; bad < END; bad++) {
+#ifdef AIC2
+        if (bad >= NO_CAP0)
+            break;
+#endif
         cur_boot_args.video.height = bad == OVERFLOW ? UINT64_MAX : 128;
         if (!nocturne_m1n1_prepare(IMAGE, LENGTH, bad == BAD_ENTRY ? HEAP : IMAGE) ||
             next_stage.entry || clean || wake || sync_count)
@@ -219,10 +249,19 @@ void exercise(void)
     if ((uintptr_t)next_stage.entry != IMAGE || !p || next_stage.args[2] ||
         next_stage.args[3] || next_stage.args[4] || next_stage.restore_logo ||
         p->magic != NOCTURNE_M4_MAGIC || p->boot_mpidr != 1 || p->parked != 2 ||
-        p->cpu[0].release != SPIN || p->cpu[1].mpidr != 3 || p->iack_offset != 0x2000 ||
+        p->cpu[0].release != SPIN || p->cpu[1].mpidr != 3 || p->iack_offset != 0x38000 ||
+#ifdef AIC2
+        p->irq.version != 2 || p->irq.cap0 != 4 || p->irq.maxnumirq != 12 ||
+        p->irq.config != 0x2000 || p->irq.config_stride || p->irq.mask_stride ||
+        p->irq.unmask_stride ||
+#else
+        p->irq.version != 3 || p->irq.cap0 != 0x30 || p->irq.maxnumirq != 0x38 ||
+        p->irq.config != 0x10000 || p->irq.config_stride != 0x6000 ||
+        p->irq.mask_stride != 0x6100 || p->irq.unmask_stride != 0x6200 ||
+#endif
         clean != 2 || sync_count != 1 || wake != 1 || !p->extent_bytes ||
         p->extent_bytes > NOCTURNE_M4_BYTES || p->extent_bytes % 24 ||
-        next_stage.args[1] != 600 + p->extent_bytes ||
+        next_stage.args[1] != 656 + p->extent_bytes ||
         find(p, SPIN) != 2 || find(p, VRAM) != 2 || find(p, DRAM + 0x7000000) != 2 ||
         find(p, AIC) != 3 || find(p, UART) != 3 || find(p, IMAGE) != 2 ||
         find(p, (uintptr_t)p) != 2 || find(p, HEAP) != 1 || find(p, 0x43000000) != 2 ||
@@ -231,6 +270,9 @@ void exercise(void)
         return;
 #ifdef DAMAGE_PACKET
     ((struct nocturne_handoff *)p)->extent_bytes -= 24;
+#endif
+#ifdef DAMAGE_AIC
+    ((struct nocturne_handoff *)p)->irq.maxnumirq = p->iack_offset;
 #endif
     next_stage.entry((uintptr_t)p, next_stage.args[1], 0, 0, 0);
 }

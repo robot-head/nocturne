@@ -21,12 +21,15 @@ IMPORTS = set("""
     smp_set_wfe_mode
 """.split())
 
+EXPORTS = {
+    "layout": ("words", "words", "buffer"),
+    "register_map": ("bytes",),
+    "admit": ("bytes", "u64", "u64", "u64", "u64", "u64"),
+}
+
 
 def build(work, m1n1, output):
-    obj = compile_object(APPLE, work, "apple", {
-        "layout": ["words", "words", "buffer"],
-        "admit": ["bytes", "u64", "u64", "u64", "u64", "u64"]},
-        "aarch64-unknown-linux-gnu")
+    obj = compile_object(APPLE, work, "apple", EXPORTS, "aarch64-unknown-linux-gnu")
     boot_abi.check_manifests(work, "aarch64", ("apple",))
     cc = [*zig(), "cc", "-target", "aarch64-linux-gnu", "-mgeneral-regs-only",
           "-mstrict-align", "-mcpu=generic+v8_2a", "-ffreestanding", "-fno-stack-protector",
@@ -51,14 +54,15 @@ def build(work, m1n1, output):
         subprocess.run([*cc, "-c", TEST/(unit+".S"), "-o", work/("stage-start.o" if unit == "start" else "gate.o")], check=True)
     payload = ports.link(work, "aarch64", work/"payload.elf", board, False,
                          arm16=True, entry_objects=[work/"gate.o", obj])
-    for damaged in (True, False):
+    for flags in (["-DDAMAGE_PACKET"], ["-DDAMAGE_AIC"], ["-DAIC2"], []):
         stage1 = work/"stage.elf"
-        subprocess.run([*cc, *(["-DDAMAGE_PACKET"] if damaged else []),
+        subprocess.run([*cc, *flags,
                         "-c", TEST/"fixture.c", "-o", work/"fixture.o"], check=True)
         subprocess.run([*ld, "-static", "-z", "max-page-size=4096", "-T", TEST/"stage.ld",
                         work/"stage-start.o", work/"fixture.o", adapter, "-o", stage1], check=True)
-        ports.boot_arm(payload, "max", False, arm16=True, stage1=stage1, damaged=damaged)
-    print("AArch64 m1n1 API fixture passed 19 stage-1 refusals and the 16 KiB handoff")
+        ports.boot_arm(payload, "max", False, arm16=True, stage1=stage1,
+                       damaged=any("DAMAGE" in flag for flag in flags))
+    print("AArch64 m1n1 fixture passed 27 stage-1 refusals and AIC v2/v3 handoffs")
     if output:
         shutil.copyfile(adapter, output)
         print(f"Stage-1 link object {output}")

@@ -4,6 +4,7 @@ import struct
 import unittest
 
 import local_library
+from apple_boot import EXPORTS
 
 PAGE = 1 << 14
 BASE = 0x800000000
@@ -44,9 +45,7 @@ def oracle(args, regions):
 class Apple(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.api = local_library.load("nucleus/apple", "apple", {
-            "layout": ("words", "words", "buffer"),
-            "admit": ("bytes", "u64", "u64", "u64", "u64", "u64")}, ("nucleus/firmware",))
+        cls.api = local_library.load("nucleus/apple", "apple", EXPORTS, ("nucleus/firmware",))
 
     def run_map(self, regions=(), args=DEFAULT, capacity=24576):
         data = bytearray(b"\xaa"*capacity)
@@ -117,22 +116,27 @@ class Apple(unittest.TestCase):
         kernel, length = DEFAULT[6:8]
         mmio = [(5*PAGE, PAGE, 3), (8*PAGE, 4*PAGE, 3)]
         cores = [0x100, BASE+42*PAGE+8, 0x101, BASE+42*PAGE+16]
-        rows = mmio+[(record, 25176, 2), (BASE+42*PAGE, 32, 2)]
+        rows = mmio+[(record, 25232, 2), (BASE+42*PAGE, 32, 2)]
         raw = self.run_map(rows)
-        data = words([0x314d344d54434f4e, len(raw), kernel, length,
-                      *mmio[0][:2], *mmio[1][:2], 4, 0, 2, *cores]).ljust(600, b"\0")+raw
+        header = words([0x324d344d54434f4e, len(raw), kernel, length,
+                        *mmio[0][:2], *mmio[1][:2], 0x3ffc, 0, 2, *cores]).ljust(600, b"\0")
+        data = header+words([2, 4, 12, 0x2000, 0, 0, 0])+raw
 
         def admit(packet, base=record, arena=BASE+32*PAGE):
             return self.api.call("admit", packet, base, kernel, length, arena, 8*PAGE)
 
         self.assertEqual(admit(data), (BASE+32*PAGE)//4096)
-        for i in (0, 1, 599, 600, len(data)-1):
+        self.assertEqual(admit(header+words([3, 0x10, 0x20, 0x2000, 0, 0, 0])+raw),
+                         (BASE+32*PAGE)//4096)
+        for i in (0, 1, 599, 600, 655, 656, len(data)-1):
             self.assertFalse(admit(data[:i]))
         for at, value in ((0, 0), (8, 24), (16, BASE), (24, 0), (32, kernel),
                           (40, PAGE+1), (48, 5*PAGE), (56, PAGE-1),
                           (64, PAGE), (64, 3), (80, 32), (88, 0),
                           (96, BASE+32*PAGE), (96, record+8), (96, kernel),
-                          (104, cores[0]), (112, cores[1])):
+                          (104, cores[0]), (112, cores[1]), (0, 0x314d344d54434f4e),
+                          (64, 4), (64, 12), (64, 0x2000), (600, 1), (608, 8),
+                          (616, 4), (624, 0), (632, 9), (640, 1 << 40), (648, 3)):
             self.assertFalse(admit(data[:at]+words([value])+data[at+8:]), at)
         self.assertFalse(admit(data[:-1]+b"\x01"))
         extra = struct.pack("<QQIH2x", END, PAGE, 2, 14)

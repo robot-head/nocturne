@@ -5,9 +5,9 @@
 _start:
     msr daifset, #15
     cbz x0, stop_bad_mapping
-    cmp x1, #600
+    cmp x1, #656
     b.ls stop_bad_mapping
-    mov x2, #25176
+    mov x2, #25232
     cmp x1, x2
     b.hi stop_bad_mapping
     sub sp, sp, #48

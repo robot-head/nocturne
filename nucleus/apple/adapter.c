@@ -18,6 +18,7 @@ static struct nocturne_handoff record __attribute__((aligned(16384)));
 static uint64_t rows[CLAIMS * 3];
 static size_t used;
 extern uint64_t vesper_apple_layout(const uint64_t *, const uint64_t *, const uint64_t *);
+extern uint64_t vesper_apple_register_map(const uint64_t *);
 
 // The Vesper bounds-failure path has no console or return to firmware.
 // ld.lld redirects these two imports only inside this relocatable object.
@@ -131,13 +132,55 @@ static int window(const char *path, struct nocturne_window *reg)
     return node;
 }
 
+// An absent optional property uses its architectural default. Never
+// reinterpret a malformed property as an absent one.
+static bool optional_word(int node, const char *key, uint64_t fallback, uint64_t *out)
+{
+    uint32_t n = 0;
+    const uint8_t *p = adt_getprop(adt, node, key, &n);
+    if (!p) {
+        *out = fallback;
+        return true;
+    }
+    if (n != 4)
+        return false;
+    *out = little(p, n);
+    return *out != 0;
+}
+
+static bool interrupts(int node)
+{
+    struct nocturne_aic *irq = &record.irq;
+    if (node < 0 || !integer(node, "aic-iack-offset", 4, &record.iack_offset))
+        return false;
+    if (adt_is_compatible(adt, node, "aic,3")) {
+        irq->version = 3;
+        if (!integer(node, "cap0-offset", 4, &irq->cap0) ||
+            !integer(node, "maxnumirq-offset", 4, &irq->maxnumirq) ||
+            !integer(node, "extint-baseaddress", 4, &irq->config))
+            return false;
+    } else if (adt_is_compatible(adt, node, "aic,2")) {
+        irq->version = 2;
+        irq->cap0 = 4;
+        irq->maxnumirq = 12;
+        if (!optional_word(node, "extint-baseaddress", 0x2000, &irq->config))
+            return false;
+    } else {
+        return false;
+    }
+    if (!optional_word(node, "extintrcfg-stride", 0, &irq->config_stride) ||
+        !optional_word(node, "intmaskset-stride", 0, &irq->mask_stride) ||
+        !optional_word(node, "intmaskclear-stride", 0, &irq->unmask_stride))
+        return false;
+    const uint64_t len = offsetof(struct nocturne_handoff, extents);
+    uint64_t header[] = {len, len, (uintptr_t)&record};
+    return vesper_apple_register_map((uint64_t[]){(uintptr_t)header, 0, len}) == 1;
+}
+
 static bool devices(void)
 {
     int aic = window("/arm-io/aic", &record.aic);
-    if (aic < 0 || (!adt_is_compatible(adt, aic, "aic,2") &&
-                    !adt_is_compatible(adt, aic, "aic,3")) ||
-        !integer(aic, "aic-iack-offset", 4, &record.iack_offset) ||
-        (record.iack_offset & 3) || record.iack_offset + 4 > record.aic.size)
+    if (!interrupts(aic))
         return false;
     const char *console = adt_path_offset(adt, "/arm-io/uart6/debug-console") > 0
                               ? "/arm-io/uart6" : "/arm-io/uart0";
