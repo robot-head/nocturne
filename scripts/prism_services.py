@@ -32,7 +32,8 @@ class Services:
             store = self.store if self.store and os.path.samefile(path, args.store) else None
             if not store and self.grafts and os.path.samefile(path, args.grafts):
                 store = self.grafts.store
-            self.devbox = Devbox.open(store or stack.enter_context(Store(path)), project, kernel)
+            self.devbox = Devbox.open(store or stack.enter_context(Store(path)), project, kernel,
+                                      stage2=getattr(args, "devbox_stage2", False))
 
     def facts(self):
         result = {"packages": len(self.store.rows)} if self.store else {}

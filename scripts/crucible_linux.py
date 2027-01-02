@@ -55,9 +55,10 @@ def lock(store, path, kernel, target, manifest=None):
 class Devbox:
     image: Image
     kernel: bytes
+    stage2: bool = False
 
     @classmethod
-    def open(cls, store, path, kernel):
+    def open(cls, store, path, kernel, *, stage2=False):
         with subdirectory(path) as fd:
             doc = document(metadata(fd, LOCK))
             fields(doc, ("format", "linux"))
@@ -75,14 +76,14 @@ class Devbox:
         boot = local(None, kernel, 128 << 20)
         actual = b"".join(identity(image, boot, project))
         check(engine().call("admit", pins, actual, policy), "stale or unsupported Linux devbox lock")
-        return cls(image, boot)
+        return cls(image, boot, stage2)
 
-    def execute(self, argv, *, stdin=b"", timeout=45, project=None, commit=False,
+    def execute(self, argv, *, stdin=b"", timeout=None, project=None, commit=False,
                 checkpoint=lambda: None):
         check(argv and argv[0], "supply a guest command after --")
         check(not commit or project is not None)
         result = run(self.image, self.kernel, argv[1:], entry=argv[0], stdin=stdin,
-                     timeout=timeout, project=project, checkpoint=checkpoint)
+                     timeout=timeout, project=project, checkpoint=checkpoint, stage2=self.stage2)
         checkpoint()
         if project is not None:
             project.finish(result, commit=commit)
@@ -105,7 +106,8 @@ def main(argv):
         parser.add_argument("--commit", action="store_true", help="publish changed files on success")
         parser.add_argument("--delete", action="store_true", help="also allow deletion on commit")
         parser.add_argument("--stdin", action="store_true")
-        parser.add_argument("--timeout", type=float, default=45)
+        parser.add_argument("--stage2", action="store_true", help="boot Linux under Nocturne")
+        parser.add_argument("--timeout", type=float, help="emulator seconds (45, or 300 for Bochs)")
     end = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_intermixed_args(argv[:end])
     try:
@@ -117,7 +119,7 @@ def main(argv):
                 return 0
             check(bool(args.volume) == bool(args.cwd) and (not args.commit or args.volume)
                   and (not args.delete or args.commit), "inconsistent project directory grant")
-            devbox = Devbox.open(store, args.workspace, args.kernel)
+            devbox = Devbox.open(store, args.workspace, args.kernel, stage2=args.stage2)
             project = None
             if args.volume:
                 volume = stack.enter_context(Volume(args.volume))

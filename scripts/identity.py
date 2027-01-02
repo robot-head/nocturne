@@ -90,6 +90,8 @@ def add_grants(parser):
     parser.add_argument("--store", metavar="DIR", help="delegate an initialized Astral store")
     parser.add_argument("--devbox", nargs=3, metavar=("PROJECT", "STORE", "KERNEL"),
                         help="delegate one pinned Crucible Linux devbox")
+    parser.add_argument("--devbox-stage2", action="store_true",
+                        help="require Nocturne stage 2 for --devbox commands")
     parser.add_argument("--vault", metavar="DIR", help="delegate a private Vault directory")
     parser.add_argument("--admin", action="store_true", help="allow narrowing the session wallet")
     parser.add_argument("--sys", action="store_true", help="inspect this session's task ledger")
@@ -103,6 +105,8 @@ def add_grants(parser):
 @contextmanager
 def open_wallet(args):
     services = Right(0)
+    if getattr(args, "devbox_stage2", False) and not getattr(args, "devbox", None):
+        raise ValueError("--devbox-stage2 requires --devbox")
     if getattr(args, "net_origin", None) or getattr(args, "local_origin", None):
         services |= Right.NETWORK
     if getattr(args, "store", None):

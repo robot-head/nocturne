@@ -1,6 +1,16 @@
 # Crucible-Linux
 
 The hosted Linux backend uses the [Aegis Tier 2 adapter](../../aegis/#running-linux-under-qemu).
+
+Add `--stage2` to `crucible dev --linux` or `crucible exec` to start
+the pinned kernel under the [Nocturne monitor](../../nucleus/hv/).
+Use `--devbox-stage2` alongside `--devbox PROJECT STORE KERNEL` in Vesh
+or GlassTerm. The caller selects this mode for each session. The same
+four pins, directory grants, output checks and transaction rules apply.
+There is no automatic retry in another emulator on failure. A direct
+Linux boot in QEMU remains the default. The VMX path uses Bochs and
+defaults to a 300-second timeout.
+
 Install a signed image for your architecture, supply a trusted local
 Linux kernel and put a project descriptor in a directory. The commands
 below use the BusyBox image from the Aegis integration test.

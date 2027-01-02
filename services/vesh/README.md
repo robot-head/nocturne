@@ -82,7 +82,8 @@ above handles device queues in Vesper.
 ### Linux tools
 
 Grant a single [pinned devbox](../../atelier/linux/) with
-`--devbox PROJECT STORE KERNEL`. This delegates the wallet's DEVBOX
+`--devbox PROJECT STORE KERNEL`. Add `--devbox-stage2` to run the pinned
+kernel under the [Nocturne monitor](../../nucleus/hv/). This delegates the wallet's DEVBOX
 bit (8192). It grants no Astral install, activation or rollback
 authority. The same option is available on `bin/vesperglass`.
 

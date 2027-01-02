@@ -6,6 +6,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from aegis_oci import ANNO, project
 from aegis_unpack import DIRECTORY, Node
@@ -113,6 +114,13 @@ class Lock(unittest.TestCase):
             file = self.path/LOCK
             file.write_bytes(pinned)
             self.assertEqual(Devbox.open(db, self.path, kernel).kernel, b"boot")
+            with patch("crucible_linux.run", side_effect=ValueError("guest fault")) as launch:
+                box = Devbox.open(db, self.path, kernel, stage2=True)
+                with self.assertRaisesRegex(ValueError, "guest fault"):
+                    box.execute(["/bin/busybox", "true"])
+                launch.assert_called_once()
+                self.assertTrue(launch.call_args.kwargs["stage2"])
+                self.assertEqual(launch.call_args.args[1], b"boot")
             kernel.write_bytes(b"replacement")
             with self.assertRaises(ValueError):
                 Devbox.open(db, self.path, kernel)
@@ -129,6 +137,15 @@ class Lock(unittest.TestCase):
 
     @unittest.skipUnless("AEGIS_ARCH" in os.environ, "set AEGIS_ARCH, AEGIS_KERNEL and AEGIS_BUSYBOX")
     def test_execution(self):
+        self.run_execution(False)
+
+    @unittest.skipUnless("AEGIS_ARCH" in os.environ and
+                         (os.environ["AEGIS_ARCH"] != "x86_64" or os.environ.get("BOCHS")),
+                         "set the Linux fixture and, on x86, BOCHS")
+    def test_stage2(self):
+        self.run_execution(True)
+
+    def run_execution(self, stage2):
         options = ["--store", self.path/"db", "--kernel", os.environ["AEGIS_KERNEL"], self.path]
         cli = ROOT/"bin/crucible"
         data = subprocess.check_output([cli, "lock", "--linux", *options, "--image", "1"])
@@ -141,6 +158,8 @@ class Lock(unittest.TestCase):
             fs.write("sibling", b"private")
             base = fs.generation
         options.extend(["--volume", volume, "--cwd", "src", "--commit"])
+        if stage2:
+            options.append("--stage2")
         script = """set -e
 test ! -e ../sibling
 /bin/busybox cat input
@@ -153,6 +172,7 @@ pwd"""
         self.assertEqual(out, b"original\n/workspace\n")
         mixed = subprocess.check_output([
             ROOT/"bin/vesh", "--devbox", self.path, self.path/"db", os.environ["AEGIS_KERNEL"],
+            *(["--devbox-stage2"] if stage2 else []),
             "--machine", "-c", 'vscan WARN |~> crucible exec -- /bin/busybox cat |>> vrel --count'],
             input=b"WARN one\nok\nWARN two\n")
         self.assertEqual(mixed, b'{"count":2}\n')
