@@ -1,6 +1,7 @@
 # VesperGlass
 
-The Linux host runs a desktop with Conduit, Folio and the [Lumen browser](../lumen/).
+The Linux host runs the Constellation desktop with GlassTerm (Conduit),
+Folio and the [Lumen browser](../lumen/).
 Install the [Python dependencies](../tools/requirements.txt).
 Use the Vesper installation and source checkout in the [build guide](../README.md).
 Install SDL2, a Vulkan compute driver, Rust with Cargo, Open Sans and DejaVu
@@ -20,6 +21,26 @@ The capture command creates a new file. It does not open a host window.
 The terminal uses the same checked Vesh plan and Conduit lanes as the command
 line. Startup runs `prism sysinfo`. Values reflect this session, including the
 host account and wallet. A plain launch grants no directory.
+
+## Constellation
+
+The 28 px top bar shows nine workspaces, the focused surface, a launcher,
+the active wallet or origin when it fits, and X-Ray. Click the mark to
+see the overview or press **Super+Tab**. Choose an app or workspace with
+the pointer, or move the highlight with the arrow keys and press Enter.
+The overview uses compositor labels and geometry. It never copies a
+client's document into a miniature.
+
+**Super+K** opens the Omni-Palette. Type part of a name to find an app,
+enter a Lumen address, or type `> vscan timeout` to prepare a Vesh
+pipeline. Preparation only fills an empty prompt. Review it in GlassTerm
+and press Enter there to run it. Escape dismisses the palette. If the
+host intercepts Super, use Ctrl+Alt for these shortcuts.
+
+[MasonTile](shell/src/lib.ves) assigns panes in a stable order with
+four-pixel gutters. Focus changes preserve positions. If there is too
+little room for 320×200 panes, the front pane fills the workspace.
+Manual dragging suspends tiling on that workspace until you restore it.
 
 ## Inspecting command errors
 
@@ -100,7 +121,10 @@ A large read-only SumTree can be streamed independently of that log.
 | --- | --- |
 | F1 | Show desktop shortcuts |
 | Ctrl+Tab or Alt+Tab | Switch the front two windows |
-| Ctrl+1 through Ctrl+3 | Switch workspace. Add Shift to move the focused window |
+| Ctrl+1 through Ctrl+9 | Switch workspace. Add Shift to move the focused window |
+| Super+Arrow keys | Focus a neighboring pane |
+| Super+H, J, Shift+K, L | Focus left, down, up, right. Super+K opens the palette |
+| Super+T | Restore tiled placement on this workspace |
 | F11 or double-click the title bar | Maximize or restore |
 | Drag the title bar or lower right corner | Move or resize |
 | Click a dock icon | Show or hide the app. The session keeps its document |

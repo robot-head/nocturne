@@ -1,15 +1,19 @@
 """Hosted workspace manager. The seat and compositor own all focus and transfer state."""
 from dataclasses import dataclass
+from functools import lru_cache
+from struct import Struct
 
+import local_library
 from glass_input import Focus, Gesture, NONE
 from glass_layout import Layer, compose
 from workspace_doc import Document
 
-TOP = 44
+TOP = 28
 BOTTOM = 88
 GAP = 12
 HEADER = 44
-SPACES = 3
+SPACES = 9
+BOX = Struct("<4H")
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +27,23 @@ class Rect:
         return self.x <= x < self.x+self.w and self.y <= y < self.y+self.h
 
 
+@lru_cache(maxsize=1)
+def mason():
+    return local_library.load("vesperglass/shell", "mason", {
+        "tile": ("u64", "u64", "word_buffer"),
+        "neighbor": ("words", "u64", "u64")})
+
+
+@lru_cache(maxsize=64)
+def tiles(arena, count):
+    if not 0 < count <= 32:
+        return ()
+    result = bytearray(count*BOX.size)
+    if mason().call("tile", arena.w, arena.h, result) != count:
+        return ()
+    return tuple(Rect(arena.x+x, arena.y+y, w, h) for x, y, w, h in BOX.iter_unpack(result))
+
+
 @dataclass(slots=True)
 class Surface:
     identity: Focus
@@ -33,12 +54,13 @@ class Surface:
 
 
 class Manager:
-    def __init__(self, seat, width, height):
+    def __init__(self, seat, width, height, *, tiled=False):
         self.seat = seat
         self.windows = {}
         self.serial = 0
         self.space = 0
         self.order = []
+        self.tiling = [tiled]*SPACES
         self.resize(width, height)
 
     @property
@@ -69,7 +91,46 @@ class Manager:
 
     def bounds(self, owner):
         item = self.windows[owner]
-        return self.arena if item.zoom else item.bounds
+        if item.zoom:
+            return self.arena
+        if self.tiling[item.space] and not item.hidden:
+            keys = self.panes(item.space)
+            layout = tiles(self.arena, len(keys))
+            return layout[keys.index(owner)] if layout else self.arena
+        return item.bounds
+
+    def panes(self, space):
+        return sorted(k for k, item in self.windows.items() if item.space == space and not item.hidden)
+
+    def paintable(self):
+        keys = self.visible()
+        if self.tiling[self.space] and keys and (self.windows[keys[-1]].zoom
+                                                or not tiles(self.arena, len(keys))):
+            return keys[-1:]
+        return keys
+
+    def set_tiling(self, enabled):
+        if self.tiling[self.space] and not enabled:
+            for key in self.visible():
+                self.windows[key].bounds = self.bounds(key)
+        self.tiling[self.space] = enabled
+        for key in self.visible():
+            self.windows[key].zoom = False
+
+    def navigate(self, key):
+        keys = self.panes(self.space)
+        if self.front not in keys or len(keys) < 2 or key not in ("h", "j", "k", "l"):
+            return
+        source = keys.index(self.front)
+        if self.tiling[self.space] and not tiles(self.arena, len(keys)):
+            target = (source+(-1 if key in ("h", "k") else 1)) % len(keys)
+        else:
+            rects = [self.bounds(owner) for owner in keys]
+            raw = b"".join(BOX.pack(b.x, b.y, b.w, b.h) for b in rects)
+            target = mason().call("neighbor", raw, source, "hjkl".index(key))-1
+            if target < 0:
+                return
+        self.focus(keys[target])
 
     def visible(self):
         return [key for key in self.order
@@ -77,7 +138,7 @@ class Manager:
 
     def layout(self, pointer=None):
         layers = []
-        for i, key in enumerate(self.visible(), 1):
+        for i, key in enumerate(self.paintable(), 1):
             a = self.bounds(key)
             layers.append(Layer(key, i, a.x, a.y, a.w, a.h))
         return compose(self.width, self.height, layers, pointer=pointer)
@@ -125,7 +186,10 @@ class Manager:
     def place(self, owner, bounds):
         item = self.windows[owner]
         if not item.zoom:
-            item.bounds = self.fit(bounds)
+            fitted = self.fit(bounds)
+            if self.tiling[self.space] and fitted != self.bounds(owner):
+                self.set_tiling(False)
+            item.bounds = fitted
 
     def next(self):
         keys = self.visible()

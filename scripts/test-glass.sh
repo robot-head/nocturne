@@ -7,6 +7,8 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package vesperglass
 replay_package tests/glass
+check_package vesperglass/shell
+replay_package tests/shell
 reject tests/duplicate-view E0303
 reject tests/private-view E0112
 check_package vesperglass/seat
@@ -57,6 +59,7 @@ python3 scripts/test_glass_clock.py
 check_package vesperglass/planes
 python3 scripts/test_glass_planes.py
 python3 scripts/test_glass_manager.py
+python3 scripts/test_glass_shell.py
 python3 scripts/test_glass_terminal.py
 python3 scripts/test_glass_grid.py
 python3 scripts/test_glass_jobs.py

@@ -11,9 +11,10 @@ from glass_console import ConsoleApp
 from glass_folio import FolioApp
 from glass_input import Gesture, Seat
 from glass_lumen import LumenApp
-from glass_manager import HEADER, Manager, Rect
+from glass_manager import HEADER, SPACES, Manager, Rect
 from glass_planes import Picker
 from glass_render import Renderer, Scene
+from glass_shell import Shell
 from glass_terminal import Console, printable
 from glass_views import Change, Tree, View
 from identity import open_wallet
@@ -34,6 +35,7 @@ class Desktop:
         self.epoch = {}
         self.connections = {}
         self.inspector = None
+        self.shell = Shell()
         self.review_frame = self.visible_review = None
         self.apps = {}
         self._minute = None
@@ -41,7 +43,7 @@ class Desktop:
             self.wallet = stack.enter_context(open_wallet(args))
             seat = stack.enter_context(Seat())
             self.picker = stack.enter_context(Picker())
-            self.desk = Manager(seat, width, height)
+            self.desk = Manager(seat, width, height, tiled=True)
             self.console = stack.enter_context(Console(self.wallet, args, connections=self.facts))
             self.apps[CONDUIT] = ConsoleApp(self.console)
             atelier = getattr(args, "atelier", False)
@@ -127,6 +129,7 @@ class Desktop:
 
     def resize(self, width, height):
         self.visible_review = None
+        self.shell.targets.clear()
         self.desk.resize(width, height)
         self._background = None
         self._cache.clear()
@@ -148,6 +151,7 @@ class Desktop:
         return self.pending
 
     def attention(self):
+        self.shell.close()
         if self.desk.seat.xray:
             self.apps[LUMEN].browser.dismiss()
             if self.inspector:
@@ -194,7 +198,39 @@ class Desktop:
         elif accepted is not None:
             self.hint("Choose selected text in one window and a different destination")
 
-    def key(self, key, *, ctrl=False, shift=False, alt=False):
+    def panel(self, name):
+        self.drag = None
+        self.shell.open(name, self.desk)
+        self.changed()
+
+    def launch(self, action):
+        self.changed()
+        if not action:
+            return
+        self.shell.close()
+        kind, value = action
+        if kind == "space":
+            self.desk.switch(value)
+        elif kind == "overview":
+            self.panel("overview")
+        elif kind == "tile":
+            self.desk.set_tiling(True)
+        elif kind == "address":
+            self.show(LUMEN)
+            self._app(self.apps[LUMEN].browser.direct, value)
+        elif kind == "command":
+            if self.console.line or self.console.busy or self.console.runtime.exit:
+                self.hint("GlassTerm needs an empty prompt")
+                return
+            self.show(CONDUIT)
+            self._app(self.apps[CONDUIT].insert, value)
+        elif kind == "application" and value in self.apps:
+            if value == CONDUIT and self.console.runtime.exit:
+                self.hint("Vesh has exited")
+            else:
+                self.show(value)
+
+    def key(self, key, *, ctrl=False, shift=False, alt=False, meta=False):
         desk = self.desk
         if key == "f12":
             self.attention()
@@ -205,13 +241,29 @@ class Desktop:
             elif self.inspector and self.inspector.step(key):
                 self.visible_review = None
                 self.changed()
-            elif key == "return" and ctrl and not shift and self.visible_review == self.review():
+            elif (key == "return" and ctrl and not (shift or meta or alt)
+                  and self.visible_review == self.review()):
                 focus, action, _, _ = self.visible_review
                 self.visible_review = None
                 if self.inspector:
                     self._app(self._apply_edit, focus, action)
                 else:
                     self._app(self.apps[LUMEN].browser.approve, desk.seat, focus, action)
+            return
+        if not desk.seat.xray and (meta or (ctrl and alt)):
+            desk.seat.advance()
+            arrows = {"up": "k", "down": "j", "left": "h", "right": "l"}
+            if key in ("k", "tab") and (key == "tab" or not shift):
+                self.panel("palette" if key == "k" else "overview")
+            elif key in ("h", "j", "k", "l") or key in arrows:
+                self.shell.close()
+                desk.navigate(arrows.get(key, key))
+                self.changed()
+            elif key == "t":
+                self.launch(("tile", None))
+            return
+        if self.shell.panel:
+            self.launch(self.shell.key(key, desk, self.apps))
             return
         if ctrl and shift and key in ("c", "v"):
             if desk.seat.xray:
@@ -231,7 +283,7 @@ class Desktop:
         if alt and desk.front == LUMEN and key in ("left", "right"):
             self._app(self.apps[LUMEN].browser.history_step, -1 if key == "left" else 1)
             return
-        if ctrl and key in ("1", "2", "3"):
+        if ctrl and key in tuple(str(i+1) for i in range(SPACES)):
             desk.switch(int(key)-1, move=shift)
             self.changed()
             return
@@ -239,7 +291,7 @@ class Desktop:
             self.request_quit()
             return
         if key == "f1":
-            self.hint("Alt+Tab  Switch    Ctrl+1–3  Spaces    F12  X-Ray    Ctrl+Q  Quit")
+            self.hint("Super+K  Find   Super+Tab  Overview   Ctrl+1–9  Spaces   F12  X-Ray   Ctrl+Q  Quit")
             return
         if desk.front:
             if key == "f11":
@@ -250,11 +302,18 @@ class Desktop:
 
     def text(self, text):
         self.desk.seat.advance()
+        if self.shell.panel:
+            self.shell.text(text)
+            self.changed()
+            return
         if self.desk.front and not self.desk.seat.xray:
             self._app(self.apps[self.desk.front].insert, text)
 
     def scroll(self, x, y, amount):
         self.desk.seat.advance()
+        if self.shell.panel:
+            self.key("up" if amount < 0 else "down")
+            return
         if not self.desk.seat.xray:
             hit = self.desk.layout((x, y)).hit
             if hit is not None:
@@ -270,7 +329,7 @@ class Desktop:
         for k, r in ui.dock_items(self.desk, self.apps):
             if r.has(*self.mouse):
                 return "dock", k
-        for k in reversed(self.desk.visible()):
+        for k in reversed(self.desk.paintable()):
             r = self.desk.bounds(k)
             if r.has(*self.mouse):
                 return next(((k, name) for name, b in ui.controls(r) if b.has(*self.mouse)), None)
@@ -280,10 +339,19 @@ class Desktop:
         d = self.desk
         if self.review():
             return
+        if self.shell.panel:
+            self.launch(self.shell.click(x, y))
+            return
         if ui.shield(d.width).has(x, y):
             self.attention()
             return
         if not d.seat.xray:
+            if ui.palette(d.width).has(x, y):
+                self.panel("palette")
+                return
+            if ui.overview(d.width).has(x, y):
+                self.panel("overview")
+                return
             for i, b in enumerate(ui.spaces(d.width)):
                 if b.has(x, y):
                     d.switch(i, move=shift)
@@ -385,7 +453,7 @@ class Desktop:
         for p in plan.primary:
             k = p.owner
             app = self.apps[k]
-            stamp = (self.epoch.get(k, 0), app.version(), d.front == k, d.seat.xray,
+            stamp = (self.epoch.get(k, 0), app.version(), d.front == k, d.seat.xray, d.tiling[d.space],
                      hover[1] if hover and hover[0] == k else None, cursor and d.front == k)
             prev, number = self.stamp.get(k, (None, 0))
             self.stamp[k] = stamp, number+(prev != stamp)
@@ -399,6 +467,7 @@ class Desktop:
             if layer is None or widget.change != Change.REUSE:
                 layer = Scene(d.width, d.height)
                 ui.window(layer, d.bounds(k), self.apps[k], focus=d.front == k, xray=d.seat.xray,
+                          tiled=d.tiling[d.space],
                           mouse=self.mouse if hover and hover[0] == k else None, clock=cursor)
             frame.extend(layer)
             cache[k] = layer
@@ -415,6 +484,8 @@ class Desktop:
             ui.hint(frame, self.status or message, trusted=True)
         elif self.status:
             ui.hint(frame, self.status)
+        if self.shell.panel:
+            self.shell.paint(frame, d, self.apps)
         self.review_frame = self.review()
         paint = self.inspector.paint if self.inspector else ui.review
         if self.review_frame and not paint(frame, self.review_frame[1]):

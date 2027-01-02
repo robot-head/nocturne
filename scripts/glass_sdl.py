@@ -96,6 +96,9 @@ class Host:
             elif event == 13:
                 self.keys = 0
                 d.drag = None
+                if d.shell.panel:
+                    d.shell.close()
+                    d.changed()
                 if d.desk.seat.xray:
                     d.attention()
             # SDL emits one SDL_QUIT for the last window. Treating the
@@ -106,9 +109,10 @@ class Host:
             self.keys = mods
             key = KEYS.get(scan, chr(symbol).lower() if 32 <= symbol <= 126 else None)
             if (kind == 0x300 and key is not None and
-                    not (raw[13] and (scan in (58, 68, 69) or (mods & 0x3c0 and key != "backspace")))):
-                d.key(key, ctrl=bool(mods & 0xc0), shift=bool(mods & 3), alt=bool(mods & 0x300))
-        elif kind == 0x303 and not self.keys & 0x3c0:
+                    not (raw[13] and (scan in (58, 68, 69) or (mods & 0xfc0 and key != "backspace")))):
+                d.key(key, ctrl=bool(mods & 0xc0), shift=bool(mods & 3),
+                      alt=bool(mods & 0x300), meta=bool(mods & 0xc00))
+        elif kind == 0x303 and not self.keys & 0xfc0:
             d.text(bytes(raw[12:44]).split(b"\0", 1)[0].decode("utf-8", "replace"))
         elif kind in (0x400, 0x401, 0x402):
             if kind != 0x400 and raw[16] != 1:

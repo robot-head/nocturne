@@ -76,12 +76,25 @@ def wallpaper(scene):
 
 
 def spaces(width):
-    start = width//2-54
-    return [Rect(start+36*i, 8, 33, 28) for i in range(SPACES)]
+    left, gap = (132, 24) if width >= 1100 else (38, 19)
+    return [Rect(left+gap*i, 3, gap-2, TOP-6) for i in range(SPACES)]
+
+
+def overview(width):
+    return Rect(3, 0, 119 if width >= 1100 else 31, TOP)
 
 
 def shield(width):
-    return Rect(width-(265 if width >= 800 else 157), 5, 87, 34)
+    return Rect(width-157, 2, 91, TOP-4)
+
+
+def palette(width):
+    w = 224 if width >= 1400 else (130 if width >= 1100 else 83)
+    return Rect(max(width//2-w//2, spaces(width)[-1].x+64), 3, w, TOP-6)
+
+
+def origin(app):
+    return getattr(app, "provenance", TEAL)
 
 
 def bar(scene, desk, apps, now=None):
@@ -91,28 +104,50 @@ def bar(scene, desk, apps, now=None):
     dark = "0c1520"
     scene.rect(0, 0, w, TOP, dark)
     scene.rect(0, TOP-1, w, 1, "203343")
-    emblem(scene, 15, 6, 31, dark)
-    label(scene, 54, 28, "Nocturne", MOON, 16, 1, .2)
-    if current and w >= 780:
-        scene.rect(153, 14, 1, 16, "334450")
-        label(scene, 173, 28, apps[current].label, MUTED, 14, 1)
+    emblem(scene, 8, 2, 24, dark)
+    if w >= 1100:
+        label(scene, 41, 19, "Nocturne", MOON, 14, 1, .2)
+        scene.rect(120, 6, 1, 16, "334450")
     for i, box in enumerate(spaces(w)):
         active = desk.space == i
         if active:
-            scene.rect(box.x, box.y, box.w, box.h, "1d3e48", 8)
-        mono(scene, box.x+9, 26.5, f"0{i+1}", TEAL if active else MUTED, 12.5)
+            scene.rect(box.x, box.y, box.w, box.h, "1d3e48", 6)
+        x = box.x+box.w/2
+        mono(scene, x-3.7, 18.5, str(i+1), TEAL if active else MUTED, 12)
         if not active and any(s.space == i and not s.hidden for s in desk.windows.values()):
-            circle(scene, box.x+16, 34, 1.4, TEAL)
+            circle(scene, x, 23, 1.25, TEAL)
+    command = palette(w)
+    scene.rect(command.x, 3, command.w, command.h, "182939", 7)
+    icon(scene, "search", command.x+8, 7, 13, MUTED, 1.4)
+    label(scene, command.x+28, 18, "Find" if w < 1400 else "Find an app or action", TEXT, 11.5)
+    if w >= 1100:
+        mono(scene, command.x+command.w-58, 18, "Super K", MUTED, 11)
+    x = spaces(w)[-1].x+38
+    if current:
+        app = apps[current]
+        left = command.x-x-10
+        icon(scene, app.icon, x, 6, 16, origin(app), 1.5)
+        if left >= 32+len(app.label)*8:
+            label(scene, x+22, 18.5, app.label, MOON, 12.5, 1)
+        x = command.x+command.w+16
+        end = shield(w).x-(125 if w >= 1300 else 8)
+        if end-x > 100:
+            size = min((end-x-20)//7, 60)
+            badge = app.badge()
+            if len(badge) > size:
+                badge = badge[:size-1]+"…"
+            scene.rect(x, 4, min(len(badge)*7+18, end-x), 20, "172a35", 9)
+            mono(scene, x+8, 18, badge, origin(app), 11)
     b = shield(w)
     color = TEAL if desk.seat.xray else MUTED
     if desk.seat.xray:
-        scene.rect(b.x, b.y, b.w, b.h, "173b48", 8)
-    icon(scene, "xray", b.x+6, 13, 18, color)
-    label(scene, b.x+30, 27, "X-Ray", color, 13, 1)
-    if w >= 800:
-        scene.rect(w-171, 14, 1, 16, "334450")
-        label(scene, w-154, 27, now.strftime("%a, %b %d"), TEXT, 13, 1)
-    mono(scene, w-58, 27, now.strftime("%H:%M"), MOON, 13.5)
+        scene.rect(b.x, b.y, b.w, b.h, "173b48", 7)
+    icon(scene, "xray", b.x+5, 6, 16, color)
+    label(scene, b.x+25, 18.5, "F12  X-Ray", color, 12, 1)
+    if w >= 1300:
+        label(scene, b.x-98, 18.5, now.strftime("%a, %b %d"), TEXT, 12, 1)
+    scene.rect(w-61, 6, 1, 16, "334450")
+    mono(scene, w-50, 18.5, now.strftime("%H:%M"), MOON, 12.5)
 
 
 def controls(r):
@@ -124,10 +159,11 @@ def body(r):
     return Rect(r.x+2, r.y+HEADER, r.w-4, r.h-HEADER-2)
 
 
-def window(scene, r, app, *, focus, xray, mouse, clock):
-    accent = app.accent
+def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False):
+    accent = origin(app) if xray else app.accent
     edge = accent if xray else ("526778" if focus else "304255")
-    shadow(scene, r, 15)
+    if not tiled:
+        shadow(scene, r, 15)
     inset(scene, r, BODY, edge, 15, 2 if xray else 1)
     content = body(r)
     with scene.clip(r.x+2, r.y+2, r.w-4, r.h-4, 13):

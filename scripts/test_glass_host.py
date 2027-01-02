@@ -46,6 +46,13 @@ class HostTest(unittest.TestCase):
         with patch.dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software"):
             with Host(840, 630) as host, Desktop(options(), *host.size) as d:
                 self.assertEqual(d.desk.front, 2)
+                host.dispatch(d, event(0x300, b16=14, b20=ord("k"), b24=0x400))
+                host.dispatch(d, event(0x303, b12=b"k"))
+                self.assertEqual(d.shell.panel, "palette")
+                self.assertFalse(d.shell.query)
+                host.dispatch(d, event(0x301, b16=14))
+                host.dispatch(d, event(0x200, b12=13))
+                self.assertFalse(d.shell.panel)
                 host.dispatch(d, event(0x303, b12=b"sysinfo"))
                 self.assertEqual(d.console.line, "sysinfo")
                 host.dispatch(d, event(0x300, b16=42))

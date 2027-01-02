@@ -11,7 +11,7 @@ COLUMNS = 99
 
 
 class ConsoleApp:
-    label, domain, icon, accent = "Conduit", "@nocturne/conduit", "terminal", TEAL
+    label, domain, icon, accent = "GlassTerm", "@nocturne/conduit", "terminal", TEAL
     note = "vesh"
 
     def __init__(self, console: Console):
