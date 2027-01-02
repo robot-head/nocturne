@@ -36,8 +36,9 @@ NOCTURNE_HEADLESS=1 sh build/display/riscv64/boot.sh
 ```
 
 For [signed profiles](../../../astral/#booting-a-signed-machine),
-the selected machine must already grant display access. These profiles
-use serial input and reject the additional keyboard device.
+the selected machine must already grant display access. To accept
+window input, authorize `--allow-keyboard` when creating the store
+and include `--keyboard` at build, signing and launch.
 
 The graphical launcher enables a display by default. Both `boot.sh` and
 `volume.py` honor `NOCTURNE_HEADLESS=1` to suppress the window while

@@ -176,6 +176,12 @@ volume. The store and disk are distinct resources.
   `bin/nocturne run`. A display profile must receive a display even
   with no host window. A serial profile cannot acquire a framebuffer
   at launch. Disk grants remain independent.
+* To use the QEMU window for input, include `--allow-keyboard` alongside
+  `--allow-display` at store creation. Use `--display --keyboard` to build,
+  sign and run the machine. This applies to the display ZIP from Actions.
+  A keyboard requires the `Input` bit in both ceilings. Adding or omitting
+  the device at launch invalidates the selection. For `--capture`, choose
+  a display profile with serial input only.
 * The default profile has no network device. For a single origin, set
   `--allow-broker` alongside `--allow-boot`. The signer then uses
   `--from-source` in place of `--images`. Include the same `--net-origin`

@@ -34,6 +34,7 @@ THEOREMS = tuple("Machine."+name for name in (
     "parameters", "bothPrincipals", "explicitBoot", "diskDma", "diskless",
     "brokerAccess", "brokerGrant", "brokerDma", "originChange",
     "screenAccess", "displayGrant", "displayDma", "vectorState", "screenChange",
+    "keyboardAccess", "keyboardGrant", "keyboardDisplay", "keyboardChange",
     "boardInterface", "noExtraHarts",
     "diskRead", "diskWrite", "noImplicitWrite", "privateClient", "clearedGap",
     "privateWorker", "taskEquality", "currentOnly", "rollbackRechecks",

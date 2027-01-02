@@ -298,7 +298,7 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
 
 
 def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
-             display=False, capture=None, show=False, broker=None, service=None):
+             display=False, capture=None, show=False, broker=None, service=None, keyboard=False):
     """Hold the profile stable through launch and retire the private boot copy on exit."""
     from astral_machine import Plan, active
     note = None
@@ -309,7 +309,7 @@ def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
     require(not writable or volume is not None, "write access needs an explicit image")
     with store._lock, TemporaryDirectory() as tmp:
         request = Plan(store.arch, harts, access, display or capture is not None,
-                       broker.origin if broker is not None else None, note)
+                       broker.origin if broker is not None else None, note, keyboard=keyboard)
         require(arch is None or arch == request.target, "machine target differs from the store")
         data = active(store, request)
         image = Path(tmp)/request.loader.decode()
@@ -317,7 +317,7 @@ def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
         print(f"Astral  generation={store.profiles['system'].current}  "
               f"root={store.package('current').manifest.root.hex()}", file=sys.stderr)
         return boot(request.target, image, harts, commands, volume=volume, writable=writable,
-                    display=request.display, capture=capture, show=show, broker=broker)
+                    display=request.display, capture=capture, show=show, broker=broker, keyboard=request.keyboard)
 
 
 def main():
@@ -345,8 +345,6 @@ def main():
     args = parser.parse_args()
     if args.keyboard and not args.display:
         parser.error("--keyboard requires --display")
-    if args.keyboard and args.store:
-        parser.error("the signed machine profile does not grant a keyboard")
     service = None
     if args.service is not None:
         from guest_service import reduction
@@ -387,7 +385,7 @@ def main():
             with Store(args.store) as store:
                 result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume,
                                   display=args.display, capture=args.capture, show=args.display, broker=broker,
-                                  service=service)
+                                  service=service, keyboard=args.keyboard)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         if result:

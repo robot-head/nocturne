@@ -65,7 +65,7 @@ def pack(args):
             with args.service.open("rb") as source:
                 service = describe(reduction(source.read(65537)))
         plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access),
-                                   args.display, site, service)
+                                   args.display, site, service, keyboard=args.keyboard)
         if args.from_source:
             archive = astral_machine.build_local(plan)
         else:
@@ -96,12 +96,13 @@ def pack(args):
 def provision(args):
     policy = mask(args.allow)
     check(not args.allow_display or args.allow_boot, "--allow-display requires --allow-boot")
+    check(not args.allow_keyboard or args.allow_display, "--allow-keyboard requires --allow-display")
     check(not args.allow_broker or args.allow_boot, "--allow-broker requires --allow-boot")
     if args.allow_broker:
         policy |= mask(["NetBroker", "Dma"])
     if args.allow_boot:
         policy |= astral_machine.Plan(args.arch, 1, astral_machine.GRANTS.index(args.allow_boot),
-                                      args.allow_display).mask
+                                      args.allow_display, keyboard=args.allow_keyboard).mask
     publishers = []
     for source in args.publisher:
         with Path(source).open("rb") as stream:
@@ -123,6 +124,8 @@ def main(argv):
                       help="authorize the serial machine and its maximum volume access")
     init.add_argument("--allow-display", action="store_true",
                       help="allow an explicit display grant for boot profiles")
+    init.add_argument("--allow-keyboard", action="store_true",
+                      help="allow an explicit keyboard grant for graphical boot profiles")
     init.add_argument("--allow-broker", action="store_true",
                       help="allow the initial task a single-origin network broker at boot")
     machine = commands.add_parser("machine", help="sign a machine from a source build or image directory",
@@ -137,6 +140,7 @@ def main(argv):
     machine.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     machine.add_argument("--access", choices=astral_machine.GRANTS, default="diskless")
     machine.add_argument("--display", action="store_true", help="require the guest display at boot")
+    machine.add_argument("--keyboard", action="store_true", help="require QEMU window input with --display")
     machine.add_argument("--service", type=Path, metavar="FILE",
                          help="bind a Vesh frame reduction to the worker with --from-source")
     build = commands.add_parser("pack", help="sign a Castore stream or an explicit directory")

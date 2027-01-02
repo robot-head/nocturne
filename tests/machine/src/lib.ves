@@ -23,6 +23,14 @@ fn grants() -> bool {
         && profile(1, 1, 0, 6) == (rv | nic)
         && profile(1, 4, 2, 7) == (write | nic | screen)
         && profile(1, 1, 0, 8) == 0
+        && profile(1, 1, 0, 9) == (rv | screen | (1u64 <<% 27))
+        && profile(2, 1, 1, 10) == 0
+        && profile(3, 1, 0, 11) == (arm | vector | nic | (1u64 <<% 27))
+        && profile(1, 1, 0, 12) == 0
+        && profile(2, 1, 2, 13) == (authority(2, 1, 2) | vector | (1u64 <<% 27))
+        && profile(1, 4, 2, 14) == 0
+        && profile(1, 4, 2, 15) == (write | nic | screen | (1u64 <<% 27))
+        && profile(1, 4, 2, 16) == 0
         && profile(0, 1, 0, 1) == 0
         && profile(3, 2, 0, 1) == 0
         && profile(1, 4, 3, 1) == 0

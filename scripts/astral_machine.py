@@ -19,7 +19,7 @@ MODEL = "serial-machine-v1"
 TARGET = {"rv64": "riscv64", "aarch64": "aarch64", "x86_64": "x86_64"}
 GRANTS = ("diskless", "read", "write")
 BOARD = ("board.elf", "volume-ro.elf", "volume-rw.elf")
-# Display, single-origin broker and a closed Vesh service occupy bits 0..2.
+# Display, single-origin broker, closed Vesh service and keyboard use bits 0..3.
 RECIPE = struct.Struct("<8sBBBB20s")
 ASSETS = ROOT/"vesperglass/terminal/data"
 MAX_IMAGE = 4 << 20
@@ -33,6 +33,7 @@ class Plan:
     display: bool = False
     origin: str | None = None
     service: bytes | None = field(default=None, repr=False)
+    keyboard: bool = False
 
     def worker(self):
         if self.service is not None:
@@ -41,14 +42,16 @@ class Plan:
 
     @property
     def features(self):
-        check(type(self.display) is bool)
+        check(type(self.display) is bool and type(self.keyboard) is bool)
+        check(not self.keyboard or self.display, "keyboard requires a display")
         if self.origin is not None:
             from lumen_origin import parse_url, loopback, public_host
             check(type(self.origin) is str and 0 < len(self.origin) <= 256, "invalid broker origin")
             site = parse_url(self.origin, origin=True)
             check(site.origin == self.origin and (loopback(site) or (site.secure and public_host(site))),
                   "machine requires a canonical public HTTPS or loopback origin")
-        return int(self.display) | (2 if self.origin is not None else 0) | (4 if self.worker() else 0)
+        return (int(self.display) | (2 if self.origin is not None else 0)
+                | (4 if self.worker() else 0) | (8 if self.keyboard else 0))
 
     @property
     def mask(self):
@@ -135,6 +138,8 @@ text = "{images.text_id(plan).hex()}"
     if plan.display:
         names += ("screen", "monitor")
         art = ((b"FONT.txt", 1, (ASSETS/"FONT.txt").read_bytes()),)
+    if plan.keyboard:
+        names += ("keyboard",)
     if plan.origin is not None:
         names += ("nic",)
         art += ((b"origin.v1", 1, plan.origin.encode("ascii")),)
@@ -187,7 +192,9 @@ def read_plan(package, arch):
     data = package.tree.read(b"machine.v1", limit=RECIPE.size)
     check(len(data) == RECIPE.size)
     _, _, harts, access, features, _ = RECIPE.unpack(data)
-    check(features <= 7, "unknown machine features")
+    check(features <= 15, "unknown machine features")
+    check(bool(features & 8) == (b"keyboard.json" in package.tree.index.entries),
+          "inconsistent keyboard grant")
     check(bool(features & 2) == (b"origin.v1" in package.tree.index.entries),
           "inconsistent network grant")
     site = package.tree.read(b"origin.v1", limit=256).decode("ascii") if features & 2 else None
@@ -197,7 +204,7 @@ def read_plan(package, arch):
     if features & 4:
         from service_note import MAX_SIZE
         service = package.tree.read(b"service.v1", limit=MAX_SIZE)
-    plan = Plan(arch, harts, access, bool(features & 1), site, service)
+    plan = Plan(arch, harts, access, bool(features & 1), site, service, keyboard=bool(features & 8))
     check(plan.encode() == data and plan.mask == item.identity.cbom,
           "machine target, toolchain or authority mismatch")
     return plan
@@ -216,7 +223,8 @@ def _rebuild(plan):
                          quiet=True)
         grant = (False, "volume-ro", "volume-rw")[plan.access]
         boot = compile_machine(work, plan.target, plan.harts, loader, disk=grant, quiet=True,
-                               display=plan.display, network=plan.origin is not None, service=plan.worker())
+                               display=plan.display, network=plan.origin is not None, service=plan.worker(),
+                               keyboard=plan.keyboard)
         verify(work, plan.target, quiet=True)
         return Images((work/"board.elf").read_bytes(), (work/"user.elf").read_bytes(),
                       (work/"worker.elf").read_bytes(), boot.read_bytes() if plan.arch == "x86_64" else b"")
@@ -233,7 +241,7 @@ class Machine:
 
     def summary(self):
         return dict(root=self.root.hex(), arch=self.plan.arch, harts=self.plan.harts,
-                    access=GRANTS[self.plan.access], display=self.plan.display,
+                    access=GRANTS[self.plan.access], display=self.plan.display, keyboard=self.plan.keyboard,
                     origin=self.plan.origin, text=self.text.hex(),
                     service=digest(self.plan.service).hex() if self.plan.service else None,
                     reduction=self.reduction,
@@ -288,7 +296,7 @@ def active(store, requested, checkpoint=lambda: None):
     with store._lock:
         package = store.package("current")
         plan = read_plan(package, store.arch)
-        check(plan == requested, "requested machine, display, service, broker or volume rights differ from the selected profile")
+        check(plan == requested, "requested machine, display, keyboard, service, broker or volume rights differ from the selected profile")
         current = store.profiles["system"]
         prior, evidence = store._admissions.get("system", (None, None))
         if prior != current or not evidence or not evidence.machine:

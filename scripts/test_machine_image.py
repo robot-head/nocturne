@@ -35,13 +35,15 @@ class Machine(unittest.TestCase):
                     with self.subTest(arch=arch, harts=harts, access=access):
                         self.assertEqual(verifier().call("authority", isa, harts, access),
                                          0 if invalid else mask(keys+grants))
-                        for features in (*range(9), 2**64-1):
+                        for features in (*range(17), 2**64-1):
                             extra = ["Display", "Dma"] if features & 1 else []
                             if features & 1 and isa != 1:
                                 extra.append("Isa")
                             if features & 2:
                                 extra.extend(("NetBroker", "Dma"))
-                            expected = (0 if invalid or features > 7 else
+                            if features & 8:
+                                extra.append("Input")
+                            expected = (0 if invalid or features > 15 or features & 9 == 8 else
                                         mask(sorted(set(keys+grants+extra))))
                             self.assertEqual(verifier().call("profile", isa, harts, access, features), expected)
         for isa in (0, 4, 2**64-1):
@@ -66,6 +68,15 @@ class Machine(unittest.TestCase):
                         worker = Plan(arch, 1, access, display, site, note)
                         self.assertEqual(worker.encode()[11], base.encode()[11] | 4)
                         self.assertEqual(worker.mask, base.mask)
+                        for original in (base, worker):
+                            keys = Plan(arch, 1, access, display, site, original.service, keyboard=True)
+                            if not display:
+                                self.assertRaises(ValueError, keys.encode)
+                            else:
+                                self.assertEqual(keys.encode()[11], original.encode()[11] | 8)
+                                self.assertEqual(keys.mask ^ original.mask, mask(["Input"]))
+        for bad in (0, 1, None, "yes"):
+            self.assertRaises(ValueError, Plan("rv64", 1, 0, True, keyboard=bad).encode)
         for bad in (False, 1, "", b"", b"x", note[:-1], note+b"x", bytearray(note)):
             self.assertRaises(ValueError, Plan("rv64", 1, 1, service=bad).encode)
         for bad in ("", "http://nocturne.invalid", "https://nocturne.invalid/", "https://nocturne.invalid/a",

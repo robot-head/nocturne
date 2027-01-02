@@ -31,12 +31,18 @@ pub fn authority(isa: u64, harts: u64, access: u64) -> u64 {
 // these grants imply GPU command queues, input devices or file access.
 // Bit zero selects RAMFB. Bit one selects a single-origin network
 // broker with its own queue pair. Bit two binds a compiled worker
-// that can only use the existing scalar endpoint.
+// that can only use the existing scalar endpoint. Bit three selects
+// the VirtIO keyboard and requires RAMFB as well as explicit Input.
 pub fn profile(isa: u64, harts: u64, access: u64, features: u64) -> u64 {
     let base = authority(isa, harts, access);
-    if base == 0 || features > 7 {
+    if base == 0 || features > 15 || (features & 9) == 8 {
         return 0;
     }
+    let keyboard = if (features & 8) != 0 {
+        1u64 <<% 27
+    } else {
+        0u64
+    };
     let network = if (features & 2) != 0 {
         1u64 <<% 16
     } else {
@@ -52,7 +58,7 @@ pub fn profile(isa: u64, harts: u64, access: u64, features: u64) -> u64 {
     } else {
         0u64
     };
-    base | screen | network | dma
+    base | screen | network | dma | keyboard
 }
 
 // The service note contains a bounded value and typed comparisons.

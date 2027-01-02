@@ -24,16 +24,20 @@ from vpkg import write
 
 IMAGES = None
 DISPLAY = False
+KEYBOARD = False
 if __name__ == "__main__" and "--display" in sys.argv:
     DISPLAY = True
     sys.argv.remove("--display")
+if __name__ == "__main__" and "--keyboard" in sys.argv:
+    KEYBOARD = True
+    sys.argv.remove("--keyboard")
 if __name__ == "__main__" and len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
     IMAGES = Path(sys.argv.pop(1))
 
 
 @unittest.skipUnless(IMAGES, "supply a tested console export")
 class System(unittest.TestCase):
-    plan = Plan("rv64", 1, 2, DISPLAY)
+    plan = Plan("rv64", 1, 2, DISPLAY, keyboard=KEYBOARD)
 
     @classmethod
     def setUpClass(cls):
@@ -59,6 +63,8 @@ class System(unittest.TestCase):
         requirements = ["Dma", "FsRead", "FsWrite", "SystemBoot", "Ffi[Worker]"]
         if DISPLAY:
             requirements.append("Display")
+        if KEYBOARD:
+            requirements.append("Input")
         for i, bit in enumerate(requirements):
             reduced = original ^ BITS[bit]
             for j, (owner, publisher) in enumerate(((original, reduced), (reduced, original))):
@@ -68,6 +74,27 @@ class System(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         store.stage(self.data)
                     self.assertEqual(store.status()["packages"], 0)
+
+    def test_keyboard_shape(self):
+        path = self.path/"profile"
+        initialize(path, [Publisher(self.public, self.plan.mask)], policy=self.plan.mask)
+        with Store(path) as store:
+            item, _ = store.stage(self.data)
+            self.assertEqual(b"keyboard.json" in self.archive.index.entries, KEYBOARD)
+            raw = self.plan.encode()
+            for flag in (raw[11] ^ 8, raw[11] | 16):
+                parts = [(name, row.mode, self.archive.read(name)) for name, row in
+                         self.archive.index.entries.items() if name != b"machine.v1"]
+                parts.append((b"machine.v1", 1, raw[:11]+bytes([flag])+raw[12:]))
+                tree = Archive(encode(parts))
+                candidate = replace(item, manifest=load(tree), tree=tree)
+                self.assertRaises(ValueError, read_plan, candidate, "rv64")
+            if KEYBOARD:
+                parts = [(name, row.mode, self.archive.read(name)) for name, row in
+                         self.archive.index.entries.items() if name != b"keyboard.json"]
+                tree = Archive(encode([*parts, (b"keyboard.json", 1, b"{}")]))
+                candidate = replace(item, manifest=load(tree), tree=tree)
+                self.assertRaises(ValueError, verify_inputs, candidate, "rv64", self.plan.mask)
 
     def test_origin_shape(self):
         # Re-index each malformed candidate so the root and manifest agree.
@@ -85,7 +112,7 @@ class System(unittest.TestCase):
                                  (2, b""), (2, b"\xff"), (2, b"x"*257), (2, site+b"/path"),
                                  (2, site), (3, site)):
                 with self.subTest(flag=flag, origin=origin):
-                    updated = recipe[:11]+bytes([flag])+recipe[12:]
+                    updated = recipe[:11]+bytes([flag | (8 if KEYBOARD else 0)])+recipe[12:]
                     extras = [] if origin is None else [(b"origin.v1", 1, origin)]
                     tree = Archive(encode([*inputs, (b"machine.v1", 1, updated), *extras]))
                     candidate = replace(item, tree=tree, manifest=load(tree))
@@ -146,11 +173,11 @@ class System(unittest.TestCase):
         for target in ("aarch64", "x86_64"):
             for access, board in enumerate(("board", "volume-ro", "volume-rw")):
                 with self.subTest(target=target, access=access):
-                    plan = Plan(target, 1, access, DISPLAY)
+                    plan = replace(self.plan, arch=target, access=access)
                     folder = IMAGES/target
                     with subdirectory(folder) as src:
                         package = self.sign(build(src, plan))
-                        self.assertRaises(ValueError, build, src, Plan(target, 2, access, DISPLAY))
+                        self.assertRaises(ValueError, build, src, replace(plan, harts=2))
                         with self.assertRaisesRegex(ValueError, "client display"):
                             build(src, Plan(target, 1, access, not DISPLAY))
                     path = self.path/f"{target}-{access}"
@@ -172,7 +199,7 @@ class System(unittest.TestCase):
             shutil.copyfile(IMAGES/"x86_64"/name, other/name)
         shutil.copyfile(IMAGES/"x86_64"/"volume-rw.bin", other/"volume-ro.bin")
         with subdirectory(other) as src:
-            self.assertRaises(ValueError, build, src, Plan("x86_64", 1, 1, DISPLAY))
+            self.assertRaises(ValueError, build, src, replace(self.plan, arch="x86_64", access=1))
         root = self.path/"source"
         root.mkdir()
         (root/"volume-rw.elf").symlink_to((IMAGES/"riscv64"/"volume-rw.elf").resolve())
@@ -181,7 +208,7 @@ class System(unittest.TestCase):
 
     def test_prism_switch(self):
         # Success is a single JSON document, including on a cold driver build.
-        plan = Plan("x86_64", 1, 1, DISPLAY)
+        plan = replace(self.plan, arch="x86_64", access=1)
         path = self.path/"prism"
         initialize(path, [Publisher(self.public, plan.mask)], policy=plan.mask, arch=plan.arch)
         with subdirectory(IMAGES/plan.target) as src:
@@ -194,9 +221,11 @@ class System(unittest.TestCase):
         self.assertEqual(result["current"], package.number)
         self.assertEqual(result["root"], package.manifest.root.hex())
         self.assertIs(result["proof"]["machine"]["display"], DISPLAY)
+        self.assertIs(result["proof"]["machine"]["keyboard"], KEYBOARD)
 
     def test_switch_and_boot(self):
-        for plan in (self.plan, Plan("aarch64", 1, 1, DISPLAY), Plan("x86_64", 1, 2, DISPLAY)):
+        for plan in (self.plan, replace(self.plan, arch="aarch64", access=1),
+                     replace(self.plan, arch="x86_64")):
             with self.subTest(arch=plan.arch):
                 with subdirectory(IMAGES/plan.target) as src:
                     data = self.sign(build(src, plan))
@@ -214,19 +243,22 @@ class System(unittest.TestCase):
             proof = result["proof"]["machine"]
             self.assertEqual(proof["root"], package.manifest.root.hex())
             self.assertEqual(proof["text"], package.manifest.text.hex())
-            self.assertEqual((len(proof["theorems"]), proof["controls"]), (27, 42))
+            self.assertEqual((len(proof["theorems"]), proof["controls"]), (31, 42))
             self.assertIs(proof["display"], DISPLAY)
-            self.assertRaises(ValueError, active, store, Plan(plan.arch, 1, 3-plan.access, DISPLAY))
-            self.assertRaises(ValueError, active, store, Plan(plan.arch, 2, plan.access, DISPLAY))
+            self.assertIs(proof["keyboard"], KEYBOARD)
+            self.assertRaises(ValueError, active, store, replace(plan, access=3-plan.access))
+            self.assertRaises(ValueError, active, store, replace(plan, harts=2))
             other = "aarch64" if plan.arch == "rv64" else "riscv64"
             self.assertRaises(ValueError, selected, store, other, 1, b"")
             self.assertRaises(ValueError, selected, store, plan.target, 1, b"", volume=disk,
-                              writable=plan.access != 2, display=DISPLAY)
+                              writable=plan.access != 2, display=DISPLAY, keyboard=KEYBOARD)
             self.assertRaises(ValueError, selected, store, plan.target, 1, b"", volume=disk,
-                              writable=plan.access == 2, display=not DISPLAY)
+                              writable=plan.access == 2, display=not DISPLAY, keyboard=KEYBOARD)
+            self.assertRaises(ValueError, selected, store, plan.target, 1, b"", volume=disk,
+                              writable=plan.access == 2, display=DISPLAY, keyboard=not KEYBOARD)
             capture = self.path/(plan.arch+".png") if DISPLAY else None
             out = selected(store, plan.target, 1, b"oxbow load greeting\nprism vscan e\noxbow save clone",
-                           volume=disk, writable=plan.access == 2, capture=capture)
+                           volume=disk, writable=plan.access == 2, capture=capture, keyboard=KEYBOARD)
             self.assertEqual(b"display:rw" in out, DISPLAY)
             if DISPLAY:
                 self.assertEqual(capture.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")

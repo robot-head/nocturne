@@ -26,21 +26,23 @@ the diskless, read-only and writable profiles. Only RV64 accepts more
 than one hart. The x86-64 signature covers the flat Multiboot image
 corresponding to the same grant as the ELF.
 
-`profile` checks the same parameters and three feature bits. A display
+`profile` checks the same parameters and four feature bits. A display
 requires `Display` (bit 26) and `Dma` (bit 9) even on a diskless board.
 AArch64 and x86-64 also require `Isa` (bit 2) for the user vector state.
-The grant confers no input, GPU, or filesystem permission. Both the
+The grant confers no input, GPU, or filesystem permission. Selecting
+the VirtIO keyboard requires both the display and `Input` (bit 27). Both the
 publisher and the store must cover every required bit. A single origin
 requires `NetBroker` (bit 16) and `Dma` on any board. In the
 [Lean model](../../proofs/Machine.lean), zero denotes an offline machine.
 A positive value identifies an origin. The service has a separate
 identifier, zero for the standard worker. Changing either identifier
-or the display flag invalidates an existing decision. The launcher
+or either device flag invalidates an existing decision. The launcher
 compares canonical origin strings and complete service descriptors.
 
 Byte 11 of the 32-byte `NSERIAL1` recipe contains bit 0 for the
 [guest display](../../vesperglass/terminal/), bit 1 for a broker and
-bit 2 for a compiled frame reduction.
+bit 2 for a compiled frame reduction and bit 3 for keyboard input.
+Only keyboard profiles carry the `keyboard.json` ABI manifest.
 Other bits must be clear. Only broker packages include `nic.json` and
 `origin.v1`. The latter holds up to 256 ASCII bytes with no trailing
 newline, path, credentials or explicit default port. The package root

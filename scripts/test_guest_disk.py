@@ -38,7 +38,7 @@ class Disk(unittest.TestCase):
                      ["build", "--keyboard"],
                      ["run", "--keyboard"],
                      ["run", "--capture", "screen.png", "--keyboard"],
-                     ["run", "--display", "--keyboard", "--store", self.root],
+                     ["run", "--keyboard", "--store", self.root],
                      ["run", "--display", "--capture", "screen.png"],
                      ["run", "--capture", "screen.txt"],
                      ["test", "--capture", "screen.png"],

@@ -126,7 +126,8 @@ and quiescence under the [pod assumptions](../pod/README.md).
 
 [Machine.lean](Machine.lean) models the exact VPKG capability bits used
 by the [machine checker](../astral/machine/). The theorems cover the two
-independent ceilings, volume access, display and broker DMA, origin and
+independent ceilings, volume access, display and broker DMA, keyboard
+authority and its display prerequisite, origin and
 service identity, unchanged privileges for a compiled service, SIMD, board parameters,
 equality of both task images under zero expansion and invalidation of a
 live decision on a generation change. The model assumes authenticated
@@ -139,7 +140,7 @@ Run this check from the root with the Logos environment set up as above.
 PYTHONPATH=scripts python3 -m unittest -v test_proof_closure.ExternalReplay.test_machine
 ```
 
-The test compiles a fresh module, checks all 27 named roots with
+The test compiles a fresh module, checks all 31 named roots with
 Vesper's Lean auditor, then replays the exported dependency closure with
 the external Logos kernel and checks all 42 controls.
 
