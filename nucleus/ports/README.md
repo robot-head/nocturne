@@ -20,6 +20,7 @@ Cortex-A72 and max CPU models are exercised by the local test.
 ```sh
 python3 scripts/ports.py test aarch64
 python3 scripts/ports.py build aarch64
+python3 scripts/ports.py build aarch64 --arm16
 qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -m 128M \
     -nographic -nic none -monitor none -serial stdio -kernel build/nocturne-aarch64.elf
 ```
@@ -30,6 +31,18 @@ ASID 1. Kernel text and data have separate permissions. The privileged
 stack has a guard page. Diskless images map only PL011 and GICv3 device pages. The nonsecure physical timer uses PPI 30. Synchronous entry saves
 ELR, SPSR, ESR and FAR. Only NZCV and the unprivileged register bank
 return to EL0. The serial profile enables FP/SIMD only at EL1.
+
+The optional `--arm16` build writes `build/nocturne-aarch64-16k.elf`.
+Use the same QEMU command with that file and `-cpu max`.
+The [16 KiB adapter](src/granule.ves) selects the AppleM4Hal page
+encoder, configures TG0=10 and checks it by reading TCR_EL1. It uses
+the virt board's GIC and UART. Cortex-A72 refuses the image before
+running any user code. The 4 KiB logical frame at 0x580000 is backed by
+an entire aligned `PhysFrame16K` owned by the same task. No other owner
+can use the rest of that allocation. The init task tests its last word,
+revokes it, then tests the unmapped boundary at 0x584000. EL1 sends
+VAE1IS with VA[55:12] and the low two address bits clear.
+This path has no device grants or Apple-specific registers.
 
 The init page runs at 0x400000. X10–X12 carry three arguments, X17 the
 operation. SVC 0 returns through X10. The task checks denial, donation,

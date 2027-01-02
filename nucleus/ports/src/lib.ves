@@ -6,12 +6,21 @@ use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, SLOT
 use @nocturne/engines::hal::{AArch64Armv9Hal, Port, X86_64FredHal};
 use @nocturne/block-transport::nvme::{READ_ONLY, WRITABLE};
 use @nocturne/block-transport::pci::BAR;
-use @nocturne/nucleus::{EXECUTE, Machine, PAGE_BYTES, READ, WRITE, run_initial_task};
+use @nocturne/nucleus::{
+    EXECUTE,
+    Machine,
+    PAGE_BYTES,
+    READ,
+    WRITE,
+    run_initial_16k,
+    run_initial_task,
+};
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
 use @nocturne/nucleus::mmu::PtePerms;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, NETWORK, USER_PC, UserContext, VOLUME, WINDOW};
 use self::block::{bind_pci, transfer, volume_info};
+use self::granule::{ARM16, invalidate_arm16, prepare_arm16, window_arm16};
 use self::nvme::pages;
 use sys::board::{
     architecture,
@@ -84,6 +93,9 @@ fn map_page(arm: bool, table: u64, va: u64, pa: u64, rights: u8, user: bool) -> 
 pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) -> u64
     eff [Ffi[Board]] {
     let isa = architecture();
+    if isa == ARM16 {
+        return prepare_arm16(tables, start, text_end, ro_end, guard, end);
+    }
     let arm = isa == (ARM64 :> u64);
     let base = if arm { ARM_BASE } else { X86_BASE };
     let image = if arm { ARM_IMAGE } else { X86_IMAGE };
@@ -302,7 +314,7 @@ fn enter(inout ctx.{words}: UserContext, arm: bool) -> Event eff [Ffi[Board]] {
 }
 
 fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[Board]] {
-    let arm = architecture() == (ARM64 :> u64);
+    let arm = architecture() != (X64 :> u64);
     let mut action = AGAIN;
     while action == AGAIN {
         let worker = serving(in tasks);
@@ -346,9 +358,13 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
     action
 }
 
-// Only the 4 KiB boot donation can reach a hardware PTE. The logical
+// Only the boot donation can reach a hardware PTE. The logical
 // nucleus leaf encodes a PFN and RWU rights in its common radix format.
 fn window(logical: u64) eff [Ffi[Board]] {
+    if architecture() == ARM16 {
+        window_arm16(logical);
+        return;
+    }
     let arm = architecture() == (ARM64 :> u64);
     let pfn = logical >>% 10;
     let expected = if arm { ARM_IMAGE } else { X86_IMAGE };
@@ -370,8 +386,13 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
     if input > 1 {
         return 41;
     }
+    let board = architecture();
     let result = handle Machine state regs = start(capsule_text(), worker_text()) in {
-        run_initial_task(pfn, 1)
+        if board == ARM16 {
+            run_initial_16k(pfn)
+        } else {
+            run_initial_task(pfn, 1)
+        }
     } with {
         return (status, regs) => if status == 0 {
             regs.client.exit_code
@@ -393,8 +414,12 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
             k((), sink regs)
         },
         flush(hart, va, tag, regs, k) => {
-            let arm = architecture() == (ARM64 :> u64);
-            match shootdown(arm, va, tag) {
+            let plan = if board == ARM16 {
+                invalidate_arm16(va, tag)
+            } else {
+                shootdown(board == (ARM64 :> u64), va, tag)
+            };
+            match plan {
                 Option::Some(f) => {
                     if hart != 0 || va != WINDOW || tag != ASID {
                         stop_bad_mapping();

@@ -1,0 +1,153 @@
+// QEMU virt with the M4 translation geometry. The GIC, PL011 and
+// physical timer are the virt board's devices. There is no Apple MMIO.
+use @nocturne/engines::hal::{AppleM4Hal, Port};
+use @nocturne/nucleus::{EXECUTE, READ, WRITE};
+use @nocturne/nucleus::arch::{ArchHal, Flush};
+use @nocturne/nucleus::mmu::PtePerms;
+use @nocturne/nucleus::task::{MAX_TEXT, PEER_OFFSET, SLOT_PAGES, rights};
+use @nocturne/nucleus::trap::{ASID, USER_PC, WINDOW};
+use self::sys::board::{
+    capsule_text,
+    disk_capability,
+    install,
+    keyboard,
+    network,
+    overlay_supported,
+    stop_bad_mapping,
+    worker_text,
+};
+
+pub const ARM16: u64 = 0x102;
+const PAGE: u64 = 16384;
+const IMAGE: u64 = 0x40200000;
+const KERNEL: u64 = 0x40080000;
+const UART: u64 = 0x09000000;
+const GIC: u64 = 0x08000000;
+
+fn link(base: u64, parent: u64, address: u64, next: u64, shift: u32) eff [Ffi[Board]] {
+    install(parent, (address >>% shift) & 2047, (base +% next *% PAGE) | 3);
+}
+
+fn root(base: u64, first: u64, user: u64) eff [Ffi[Board]] {
+    link(base, first, 0, first +% 1, 47);
+    link(base, first +% 1, 0, first +% 2, 36);
+    // Each L3 table spans 32 MiB. Share supervisor mappings across
+    // both ASIDs but keep each task's low addresses private.
+    link(base, first +% 2, KERNEL, 4, 25);
+    link(base, first +% 2, GIC, 5, 25);
+    link(base, first +% 2, USER_PC, user, 25);
+}
+
+fn device(address: u64) eff [Ffi[Board]] {
+    // MAIR index one, Device-nGnRE, privileged RW, PXN and UXN.
+    install(5, (address >>% 14) & 2047, address | 0x60000000000407);
+}
+
+fn leaf(pa: u64, access: u8, user: bool) -> u64 {
+    use model AppleM4Hal;
+    let arch = Port { levels: 4, tag: ASID, overlay: false };
+    arch.leaf(pa >>% 14, PtePerms { rights: access, user }, 0).unwrap_or(0)
+}
+
+fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
+    if text > MAX_TEXT {
+        return false;
+    }
+    for i in 0..SLOT_PAGES / 4 {
+        // The text, RO and private arenas are independently aligned.
+        // Zero padding may share a leaf only within a single arena.
+        let mut access = 0u8;
+        for j in 0u64..4 {
+            let part = rights(text, i *% 4 +% j);
+            if part != 0 {
+                if access != 0 && access != part {
+                    return false;
+                }
+                access = part;
+            }
+        }
+        if access != 0 {
+            let off = i *% PAGE;
+            let bits = leaf(image +% off, access, true);
+            if bits == 0 || USER_PC +% off == WINDOW {
+                return false;
+            }
+            install(table, ((USER_PC +% off) >>% 14) & 2047, bits);
+        }
+    }
+    true
+}
+
+pub fn prepare_arm16(base: u64, start: u64, text: u64, ro: u64, guard: u64, end: u64) -> u64
+    eff [Ffi[Board]] {
+    if start != KERNEL
+        || ((start | base | text | ro | guard | end) & 16383) != 0
+        || text <= start
+        || ro < text
+        || base < ro
+        || base > guard
+        || guard -% base < 12 *% PAGE
+        || guard >= end
+        || end > IMAGE
+        || disk_capability() != 0
+        || overlay_supported() != 0
+        || network(0, 0) != 0
+        || keyboard(0) != 0
+    {
+        return 1;
+    }
+    root(base, 0, 6);
+    device(UART);
+    device(GIC);
+    device(GIC +% 0xa0000);
+    device(GIC +% 0xb0000);
+    let mut va = start;
+    while va < end {
+        if va != guard {
+            let access = if va < text {
+                READ | EXECUTE
+            } else if va < ro {
+                READ
+            } else {
+                READ | WRITE
+            };
+            let bits = leaf(va, access, false);
+            if bits == 0 {
+                return 2;
+            }
+            install(4, (va >>% 14) & 2047, bits);
+        }
+        va = va +% PAGE;
+    }
+    let client = capsule_text();
+    let peer = worker_text();
+    if !task(6, IMAGE, client) {
+        return 3;
+    }
+    if peer != 0 {
+        root(base, 8, 11);
+        if client == 0 || !task(11, IMAGE +% PEER_OFFSET, peer) {
+            return 3;
+        }
+    }
+    0
+}
+
+pub fn window_arm16(logical: u64) eff [Ffi[Board]] {
+    let pa = IMAGE +% (WINDOW -% USER_PC);
+    let mut bits = 0u64;
+    if logical != 0 {
+        bits = leaf(pa, READ | WRITE, true);
+        if bits == 0 || logical != (((pa >>% 12) <<% 10) | 23) {
+            stop_bad_mapping();
+            return;
+        }
+    }
+    install(6, (WINDOW >>% 14) & 2047, bits);
+}
+
+pub fn invalidate_arm16(va: u64, tag: u16) -> Option[Flush] {
+    use model AppleM4Hal;
+    let arch = Port { levels: 4, tag, overlay: false };
+    arch.invalidation(va)
+}

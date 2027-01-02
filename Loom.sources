@@ -192,12 +192,13 @@
 {"blake3":"15fa25fa023ba6104c2da3c67a28bf024902cabbfd6f3a9e8bfa08ad37aff92d","path":"nocturne/nucleus/forge/src/lib.ves"}
 {"blake3":"34ae9f55c94491e13297120d4efc90a1c6bdc4aff51651a0c67dcedf9b4d98c5","ceiling":["Ffi[Board]"],"package":"@nocturne/ports","path":"nocturne/nucleus/ports/Loom.toml"}
 {"blake3":"caf058f54b3912c1478e0ad0e410fb1eebd3e0f5b6752f3de54f7accfb451e79","path":"nocturne/nucleus/ports/aarch64/disk.S"}
-{"blake3":"bed995b94b9156d15e7f4677269e7e372374e4357066d4823bb774bdcfe40b2a","path":"nocturne/nucleus/ports/aarch64/init.S"}
-{"blake3":"4ef942311ac7d0011470b8d2223fc21dca21543a6ad6c4b23e5b17a5125a9e81","path":"nocturne/nucleus/ports/aarch64/start.S"}
+{"blake3":"726e3c95861fe2312bb3bbb93394c3890568a6932e67990def3cb30577ed398a","path":"nocturne/nucleus/ports/aarch64/init.S"}
+{"blake3":"cfd6ed2a416ab193b779a8aa4042f48a9f1694e2437bc14c0b26eb3b260ba282","path":"nocturne/nucleus/ports/aarch64/start.S"}
 {"blake3":"a3111b6ef9432d4d29ad6488e13875a34fbef134621818e687d61e9ba2950e63","path":"nocturne/nucleus/ports/aarch64/vector.h"}
-{"blake3":"61ddfbe0fad538a923e241471d2e4cc1be8a47fcf781a16d4780c5533f4ac7e0","path":"nocturne/nucleus/ports/kernel.ld"}
+{"blake3":"33a41b7cb7031caa2542f8fa38d50e17c9b7d16f3098ca01f9f3e018c383ca2e","path":"nocturne/nucleus/ports/kernel.ld"}
 {"blake3":"a6fdb779dcdbf1506adc6b630ea4edd1ee9917f934cf7317cfade43c64529516","path":"nocturne/nucleus/ports/src/block.ves"}
-{"blake3":"cfd0bdb70d3dc4de3eb725c5ecf820871cec26cfff78dcc71532762f159a85b0","path":"nocturne/nucleus/ports/src/lib.ves"}
+{"blake3":"b82c1f4cedd2f3a67e9cee0b55e156deb61311ebf0c2ed108af6aec07e96f0a5","path":"nocturne/nucleus/ports/src/granule.ves"}
+{"blake3":"85dd8b8ae11353e8f7d82819e60ef3fd44ba70242ea1d66b926493a86d9ced32","path":"nocturne/nucleus/ports/src/lib.ves"}
 {"blake3":"4f59d691d70da90008e7f3d218e0562b21ebc7ad11d56d56bcd27da233c68cac","path":"nocturne/nucleus/ports/src/nvme.ves"}
 {"blake3":"997a455ea32c97813b083ae48e3268f4fd8c3f75a41cfaf25b13b258095a9c6b","path":"nocturne/nucleus/ports/sys/board.vsys"}
 {"blake3":"891ab9d02b11467bb4dc2c2912711441dd5ac5f6e26ac7c1c59aef48465281fe","path":"nocturne/nucleus/ports/x86_64/disk.S"}
@@ -222,7 +223,7 @@
 {"blake3":"0448d8636ba3737edc11a76db948e660c7ee7422742499b7e0547b059c420721","path":"nocturne/nucleus/src/doorbell.ves"}
 {"blake3":"b28b2fc78894d8c803f4af74f6cc6dad7e18a118f1de4c683a7f1d24c43064e5","path":"nocturne/nucleus/src/escrow.ves"}
 {"blake3":"16271bad7ae3700e07a20e1681331ad53a695a97617d5598ad51c135e7a08e15","path":"nocturne/nucleus/src/index.ves"}
-{"blake3":"9af2339beefa0a77a4bb1f6b37d9414095ea3446f5a3d2785fa8b4812871822f","path":"nocturne/nucleus/src/lib.ves"}
+{"blake3":"d494d5adc27a55f3a3417e96dc87495ee0dd0760edea69e5249a9ece69cac9d5","path":"nocturne/nucleus/src/lib.ves"}
 {"blake3":"314a093651ecd847c99ccdb8214eef406acde018ba3e7c3889209e251cd62156","path":"nocturne/nucleus/src/lineage.ves"}
 {"blake3":"e0324b51460e64c03490f3109ec5b3dfa61662046d18768035e815bcfa44a635","path":"nocturne/nucleus/src/mmu.ves"}
 {"blake3":"dae330db403e6c5456dbd6d52ec17af62864dfc7e9a4e3e25e26b963f29fed85","path":"nocturne/nucleus/src/overlay.ves"}
@@ -379,7 +380,7 @@
 {"blake3":"f650c172e91fb68529fac0434699013e7b513f1eb9810a0c83af185d47cbbb76","path":"nocturne/tests/block-bus/src/pci.ves"}
 {"blake3":"2ca3759f202ba691c71901548eb12272c5c966c28acaf6ff810c17ab40e8a4d3","path":"nocturne/tests/block/volume.c"}
 {"blake3":"794841fc560d83ca541762586b6ecc1f23a6caefdfaed658a633fbfd183defcc","ceiling":[],"package":"@nocturne/boot-check","path":"nocturne/tests/boot/Loom.toml"}
-{"blake3":"dad03275aabe6d4f0265e60afbcc1b1ef41b83217456b5e5d9f152e2a5bbcdee","path":"nocturne/tests/boot/src/lib.ves"}
+{"blake3":"d121ee1184fbefd4ae07482d4fd903cfd987a6d1bbad51af9318bd16b9ab4574","path":"nocturne/tests/boot/src/lib.ves"}
 {"blake3":"37298a278e01c0f9f55b3cdfb0f1f5ab82536c212e3a8faa2af21360a7171538","ceiling":[],"package":"@nocturne/broker-wire-check","path":"nocturne/tests/broker-wire/Loom.toml"}
 {"blake3":"0139aecd7bea3c35d5e14ad6175aa828f86c8884bc1a3dd50a2743032a8bc7ca","path":"nocturne/tests/broker-wire/src/lib.ves"}
 {"blake3":"8d3aedf52315c484ce752eaf2f0f75ea8b7a02e96d8ddba641c2d6fd7dc1634c","ceiling":[],"package":"@nocturne/cadence-check","path":"nocturne/tests/cadence/Loom.toml"}

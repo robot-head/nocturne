@@ -48,6 +48,15 @@ init:
     ldr x0, [x19]
     cmp x0, x20
     b.ne bad
+#ifdef NOCTURNE_ARM16
+    // All 16 KiB belong to the task together, including the last word.
+    ldr x0, [x19, #16376]
+    cbnz x0, bad
+    str x20, [x19, #16376]
+    ldr x0, [x19, #16376]
+    cmp x0, x20
+    b.ne bad
+#endif
     mov x10, x21
     mov x12, #0
     svc #0
@@ -91,7 +100,11 @@ protected:
     adr x11, denied
     svc #0
     cbnz x10, bad
+#ifdef NOCTURNE_ARM16
+    add x0, x19, #16384
+#else
     add x0, x19, #4096
+#endif
 other:
     ldr x1, [x0]
     b bad

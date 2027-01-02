@@ -1,4 +1,4 @@
-use @nocturne/nucleus::{Machine, run_initial_task};
+use @nocturne/nucleus::{Machine, run_initial_16k, run_initial_task};
 use @nocturne/nucleus::trap::{
     AGAIN,
     ASID,
@@ -17,11 +17,16 @@ use @nocturne/nucleus::trap::{
     user_context,
 };
 
-// Replay an exact three-hart transcript with a monotonically failing
+// Replay exact single- and three-hart transcripts with a failing
 // cursor. A missing, duplicate or reordered hardware call is observable.
-fn lifecycle() -> bool {
+fn lifecycle(wide: bool) -> bool {
+    let retired = if wide { 7u64 } else { 9u64 };
     handle Machine state step = 0u64 in {
-        run_initial_task(16, 3)
+        if wide {
+            run_initial_16k(16)
+        } else {
+            run_initial_task(16, 3)
+        }
     } with {
         return (code, step) => code == 0 && step == 10,
         resume(reply, selector, mapped, step, k) => {
@@ -31,7 +36,7 @@ fn lifecycle() -> bool {
                 k(MAP, 2)
             } else if step == 4 && reply == 0 && selector == 129 && mapped {
                 k(UNMAP, 5)
-            } else if step == 9 && reply == 0 && selector == 129 && !mapped {
+            } else if step == retired && reply == 0 && selector == 129 && !mapped {
                 k(EXIT, 10)
             } else {
                 k(EXIT, 20)
@@ -44,12 +49,24 @@ fn lifecycle() -> bool {
         },
         flush(hart, va, asid, step, k) => {
             let slot = if step == 3 { 0 } else { step -% 6 };
-            let ok = (step == 3 || (step >= 6 && step <= 8))
+            let ok = (step == 3 || (step >= 6 && step < retired))
                 && slot == hart
                 && va == WINDOW
                 && asid == ASID;
             k((), if ok { step +% 1 } else { 20 })
         },
+    }
+}
+
+fn rejected(pfn: u64) -> bool {
+    handle Machine state used = false in {
+        run_initial_16k(pfn)
+    } with {
+        return (code, used) => code == 100 && !used,
+        resume(_reply, _selector, _mapped, _used, k) => k(EXIT, true),
+        block(_desc, _used, k) => k(13, true),
+        set_leaf(_pte, _used, k) => k((), true),
+        flush(_hart, _va, _asid, _used, k) => k((), true),
     }
 }
 
@@ -119,8 +136,11 @@ pub fn main() -> u64 {
     if !traps() {
         return 1;
     }
-    if !lifecycle() {
+    if !lifecycle(false) || !lifecycle(true) {
         return 2;
+    }
+    if !rejected(0) || !rejected(17) || !rejected(18) || !rejected(19) || !rejected(0x1000000000) {
+        return 4;
     }
     if !requests() {
         return 3;

@@ -588,6 +588,54 @@ fn close_donation(sink space: CapSpace, status: u64) -> u64 {
 
 const INIT_ACTOR: u64 = 1;
 
+// A 16 KiB board donates all four aligned frames for the lifetime of
+// the task. Its syscalls still use a 4 KiB logical page at the head of
+// that allocation. The other three pages cannot circulate independently.
+// Keep the parent token until the final unmap and ASID fence.
+fn run_envelope(sink owner: PhysFrame16K) -> (u64, PhysFrame16K) eff [Machine] {
+    let result = run_initial_task(owner.pfn_16k <<% 2, 1);
+    (result, owner)
+}
+
+pub fn run_initial_16k(pfn: u64) -> u64 eff [Machine] {
+    if pfn == 0 || pfn >= 0x1000000000 || (pfn & 3) != 0 {
+        return 100;
+    }
+    let rights = READ | WRITE;
+    let mut pool = match provision_boot_pool(pfn, 4, 2, rights) {
+        Option::Some(p) => p,
+        Option::None => {
+            return 103;
+        },
+    };
+    let mut status = 120u64;
+    match allocate_16k(inout pool, rights) {
+        Option::Some(quad) => {
+            let (result, frame) = run_envelope(sink quad);
+            if result != 0 {
+                // A failed task can leave a stale translation. Seal the
+                // entire allocation and stop the board without reissuing it.
+                let PhysFrame16K { pfn_16k: _, region_id: _, rights: _ } = frame;
+                status = result;
+            } else {
+                match release_16k(inout pool, sink frame) {
+                    Option::Some(left) => {
+                        let PhysFrame16K { pfn_16k: _, region_id: _, rights: _ } = left;
+                    },
+                    Option::None => {
+                        if pool.available == 15 {
+                            status = 0;
+                        }
+                    },
+                }
+            }
+        },
+        Option::None => {},
+    }
+    let FramePool { base: _, pages: _, region_id: _, rights: _, full: _, available: _ } = pool;
+    status
+}
+
 // Run one task with one donated page, allowing repeated map/unmap cycles.
 // An ordinary data structure never stands in for the resident frame. The
 // mapped token survives the complete excursion to U-mode on the S stack.

@@ -1,5 +1,5 @@
 // QEMU virt, one PE, GICv3 and a physical EL1 timer. Enter with the MMU
-// off. The final TTBR0 uses 4 KiB granules, a 48-bit VA and ASID 1.
+// off. The final TTBR0 uses 4 or 16 KiB granules and a 48-bit VA.
 #ifdef NOCTURNE_DISPLAY
 #include "vector.h"
 #endif
@@ -27,6 +27,13 @@ _start:
     mov sp, x0
     ldr x0, =vectors
     msr vbar_el1, x0
+#ifdef NOCTURNE_ARM16
+    mrs x0, id_aa64mmfr0_el1
+    ubfx x0, x0, #20, #4      // TGran16 or TGran16+LPA2
+    sub x0, x0, #1
+    cmp x0, #1
+    b.hi stop_bad_mapping
+#endif
 #ifdef NOCTURNE_DISPLAY
     mov x0, #(3 << 20)         // FP/SIMD at EL0, SVE and SME disabled
 #else
@@ -74,9 +81,19 @@ _start:
     msr ttbr0_el1, x0
     mov x0, #0x4ff             // 0=WBWA, 1=Device-nGnRE
     msr mair_el1, x0
+#ifdef NOCTURNE_ARM16
+    ldr x0, =0x8090b510        // TG0=10, 16 KiB
+#else
     ldr x0, =0x80903510        // EPD1, T0SZ=16, inner-shareable WBWA
+#endif
     msr tcr_el1, x0
     isb
+#ifdef NOCTURNE_ARM16
+    mrs x0, tcr_el1
+    ubfx x0, x0, #14, #2
+    cmp x0, #2
+    b.ne stop_bad_mapping
+#endif
     dsb ishst
     tlbi vmalle1is
     dsb ish
@@ -124,10 +141,14 @@ zero:
 
 .globl overlay_supported
 overlay_supported:
+#ifdef NOCTURNE_ARM16
+    mov x0, #0                 // virt has no Apple SPRR
+#else
     mrs x0, S3_0_C0_C7_3        // ID_AA64MMFR3_EL1.S1POE
     ubfx x0, x0, #16, #4
     cmp x0, #1
     cset x0, eq
+#endif
     ret
 
 .globl read_overlay
@@ -143,17 +164,28 @@ write_overlay:
 
 .globl architecture
 architecture:
+#ifdef NOCTURNE_ARM16
+    mov x0, #0x102
+#else
     mov x0, #2
+#endif
     ret
 
 .globl install
 install:
     cmp x0, #12
     b.hs stop_bad_mapping
+#ifdef NOCTURNE_ARM16
+    cmp x1, #2048
+    b.hs stop_bad_mapping
+    ldr x3, =tables
+    add x3, x3, x0, lsl #14
+#else
     cmp x1, #512
     b.hs stop_bad_mapping
     ldr x3, =tables
     add x3, x3, x0, lsl #12
+#endif
     str x2, [x3, x1, lsl #3]
     ret
 
@@ -370,7 +402,12 @@ saved:
 .section .rodata,"a"
 greeting:
     .incbin NOCTURNE_SPLASH
+#ifdef NOCTURNE_ARM16
+    .ascii "Nocturne  AArch64 EL1  GICv3\n"
+    .asciz "Translation  TG0=16KiB  TTBR0=48bit\n"
+#else
     .asciz "Nocturne  AArch64 EL1  GICv3\n"
+#endif
 active: .asciz "Isolation  POR_EL0\n"
 passed: .asciz "Nucleus  donation retired\n"
 
@@ -401,7 +438,11 @@ select_space:
     cmp x0, #2
     b.hs stop_bad_mapping
     ldr x1, =tables
+#ifdef NOCTURNE_ARM16
+    add x1, x1, x0, lsl #17
+#else
     add x1, x1, x0, lsl #15
+#endif
     add x0, x0, #1
     orr x1, x1, x0, lsl #48
     dsb ishst

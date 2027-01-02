@@ -6,26 +6,27 @@ PHDRS {
     init PT_LOAD FLAGS(5);
 }
 SECTIONS {
+    granule = DEFINED(ARM16) ? 16384 : 4096;
     . = KERNEL;
     kernel_base = .;
     .text : {
         KEEP(*(.boot))
         *(.text .text.*)
     } :text
-    . = ALIGN(4096);
+    . = ALIGN(granule);
     text_end = .;
     .rodata : { *(.rodata .rodata.*) } :ro
-    . = ALIGN(4096);
+    . = ALIGN(granule);
     ro_end = .;
     .data : { *(.data .data.* .got .got.*) } :rw
     .bss (NOLOAD) : ALIGN(16) {
         bss_begin = .;
         *(.bss .bss.* COMMON)
-        . = ALIGN(4096);
+        . = ALIGN(granule);
         tables = .;
-        . += 12 * 4096;
+        . += 12 * granule;
         stack_guard = .;
-        . += 4096;
+        . += granule;
         . += 256 * 1024;
         stack_top = .;
     } :rw

@@ -27,8 +27,11 @@ board responsibilities.
 
 Run `sh scripts/test-engines.sh` for the model and trap types, and
 `sh scripts/test-nucleus.sh` for [frame loans](../tests/quads.ves) and
-the rejection cases. These are software tests. The QEMU Arm image
-continues to use the 4 KiB port.
+the rejection cases. Run `python3 scripts/ports.py test aarch64` to
+exercise [both granules in QEMU](ports/#aarch64). The optional 16 KiB
+port takes a whole aligned donation before entering its single-hart
+dispatch loop and seals it on failure. A successful exit retires
+all four constituent pages together.
 
 ## Capability derivation
 

@@ -86,7 +86,9 @@ def audit(image, arch, capsule=False, peer=False):
 
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
-         network=False, keyboard=False, firmware=False):
+         network=False, keyboard=False, firmware=False, arm16=False):
+    require(not arm16 or (arch == "aarch64" and not (disk or network or display or keyboard or firmware)),
+            "16 KiB TTBR0 requires the serial AArch64 board without devices")
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
@@ -111,6 +113,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     for name in ("start", "disk", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
+        if arm16:
+            args.append("-DNOCTURNE_ARM16")
         if firmware and name == "start":
             args.append("-DNOCTURNE_UEFI")
             if disk:
@@ -141,13 +145,14 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
         objects.append(obj)
     target = "aarch64elf" if arch == "aarch64" else "elf_x86_64"
     subprocess.run([*zig(), "ld.lld", "-m", target, "-static", "--gc-sections",
+                    *(["--defsym=ARM16=1"] if arm16 else []),
                     "--no-relax", "-z", "max-page-size=4096", f"--defsym=KERNEL={base}",
                     f"--defsym=USER_IMAGE={user}", "-T", PORTS / "kernel.ld",
                     *objects, board, "-o", image], check=True)
     return audit(image, arch, bool(text), bool(peer))
 
 
-def boot_arm(image, cpu, negative):
+def boot_arm(image, cpu, negative, *, arm16=False):
     trace = image.with_suffix(".trace")
     qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")
     result = subprocess.run([qemu, "-machine", "virt,gic-version=3", "-cpu", cpu,
@@ -156,6 +161,13 @@ def boot_arm(image, cpu, negative):
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, check=True)
     prefix = SPLASH.read_bytes() + b"Nocturne  AArch64 EL1  GICv3\n"
+    if arm16 and cpu == "cortex-a72":
+        require(result.stdout == b"!" and "from EL0" not in trace.read_text(),
+                "unsupported translation granule reached user mode")
+        print("AArch64 cortex-a72 declined TG0=16 KiB before EL0")
+        return
+    if arm16:
+        prefix += b"Translation  TG0=16KiB  TTBR0=48bit\n"
     poe = b"Isolation  POR_EL0\n"
     active = result.stdout.startswith(prefix + poe)
     if active:
@@ -176,12 +188,14 @@ def boot_arm(image, cpu, negative):
         r"with ESR 0x24/0x(\w+)\n\.\.\.with FAR 0x(\w+)", events)]
     wanted = ([(0x9200000f, 0x9000000)] if negative else
               [(0x92000007, WINDOW), (0x9200004f, 0x400000),
-               (0x9200000f if active else 0x92000007, WINDOW + PAGE)])
+               (0x9200000f if active else 0x92000007, WINDOW + (16384 if arm16 else PAGE))])
     require(faults == wanted and traps.count("Data Abort") == len(wanted),
             f"unexpected data aborts {faults!r}")
     if not negative:
         require(traps.count("IRQ") > 0 and traps.count("SVC") > 50, "missing IRQ or syscall")
     mode = "POR_EL0" if active else "separate mapping"
+    if arm16:
+        mode += ", 16 KiB"
     print(f"AArch64 {cpu} ({mode}) passed, {traps.count('IRQ')} timer IRQs, {len(faults)} expected faults")
 
 
@@ -225,15 +239,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["build", "test"])
     parser.add_argument("arch", choices=LAYOUTS)
+    parser.add_argument("--arm16", action="store_true", help="build for a 16 KiB translation granule")
     parser.add_argument("-o", type=Path)
     args = parser.parse_args()
+    if args.arm16 and (args.arch != "aarch64" or args.mode != "build"):
+        parser.error("--arm16 requires build aarch64")
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         board = compile_board(work, args.arch)
         if args.mode == "build":
-            image = args.o or ROOT / f"build/nocturne-{args.arch}.elf"
+            suffix = "-16k" if args.arm16 else ""
+            image = args.o or ROOT / f"build/nocturne-{args.arch}{suffix}.elf"
             image.parent.mkdir(exist_ok=True, parents=True)
-            bootable = link(work, args.arch, image, board, False)
+            bootable = link(work, args.arch, image, board, False, arm16=args.arm16)
             print(f"Built {bootable}")
             return
         for bad in (False, True):
@@ -242,6 +260,10 @@ def main():
             if args.arch == "aarch64":
                 for cpu in ("cortex-a72", "max"):
                     boot_arm(bootable, cpu, bad)
+                large = link(work, args.arch, image, board, bad, arm16=True)
+                boot_arm(large, "max", bad, arm16=True)
+                if not bad:
+                    boot_arm(large, "cortex-a72", bad, arm16=True)
             else:
                 for cpu in ("qemu64", "max"):
                     boot_x86(bootable, cpu, bad)
