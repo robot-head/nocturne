@@ -104,6 +104,22 @@ exercise the same command path with Nucleus descriptors. The model uses
 one outstanding command, namespace 1 and 4 KiB logical sectors. Physical
 M4 operation still needs MMIO, cache barriers and DART hardware support.
 
+## Apple GPU address translation
+
+The [UAT driver](uat/) builds the three 16 KiB table pages for one
+G16G user context in a 32 MiB window. The [Apple UAT layout](https://github.com/AsahiLinux/m1n1/blob/e7183b6424838460052e637ffd0222bee0804fd7/proxyclient/m1n1/hw/uat.py)
+pairs a private TTBR0 with a firmware TTBR1. Only the first root is
+part of the grant. ASIDs 1–63 and their monotonic epochs distinguish
+concurrent users and subsequent bindings.
+
+The [scripted adapter](../scripts/uat.py) reserves independent DART
+and UAT tables and checks both walks against the same physical backing.
+Nine control pages stay mapped. The read-only tile page appears only
+during a loan. Changing its leaf requires an ASID invalidation. Reuse
+also waits for the DART drain. Invalidation failure holds the context
+and its pages. Run `python3 scripts/test_uat.py` for isolation, access
+permissions, root preservation and interrupted retirement.
+
 ## AGX compute channel
 
 The [Apple graphics driver](apple_agx_dcp/) authenticates the AGX

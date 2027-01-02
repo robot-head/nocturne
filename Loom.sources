@@ -133,6 +133,8 @@
 {"blake3":"432f011bdd4aa6211a0073b583da1b6d34e921e4adee1a3b0089ed64d7264936","path":"nocturne/drivers/transport/src/stream.ves"}
 {"blake3":"0f65bbb797c5d8f606f8bc34971d4481fab49ce509d858e11ecaae2fddf651a5","path":"nocturne/drivers/transport/src/virtio.ves"}
 {"blake3":"a2163e84a66de2d6b3e580b6b3a3b686973a71c4169b49eb81fa3acae66df7a0","path":"nocturne/drivers/transport/stream.h"}
+{"blake3":"630427e8d935740c932e5ce61c7ef57bf963ea85b1c43dbbb377d86e8c3eeced","ceiling":[],"package":"@nocturne/uat","path":"nocturne/drivers/uat/Loom.toml"}
+{"blake3":"44de914029bf4e2d20854522993c705647264823d6e16a2533092df10c6fc0e8","path":"nocturne/drivers/uat/src/lib.ves"}
 {"blake3":"c2734d8a4e2f82824c6c60ce851950f2203f406f6b7603a5e71d5b20b78c986c","path":"nocturne/drivers/xdp/checksum.ves"}
 {"blake3":"b9e9fdecc515cfcf849b51e43878e3eee675f5322158e5ba7455ea0d3c919089","path":"nocturne/drivers/xdp/ingress.ves"}
 {"blake3":"d1724760772b5b272c33e973440208b379c0f3f79d97be6e92b8a32c3d3b7ddb","ceiling":[],"package":"@nocturne/engines","path":"nocturne/engines/Loom.toml"}
@@ -811,6 +813,8 @@
 {"blake3":"c595134c1d22cd07ef08e473d4e90368a1e649c8256ce1cd765e0ab2bff23be3","path":"nocturne/tests/tree/src/lib.ves"}
 {"blake3":"5643f2012a2bc2e4412308897860f234c3ffc142480988e68f3bf64c58796f09","ceiling":[],"package":"@nocturne/tuner-check","path":"nocturne/tests/tuner/Loom.toml"}
 {"blake3":"e5c46964058609a2d9c6b9e25ad8804e5fb9a512fa5d41d6ef9a13e7a30ee434","path":"nocturne/tests/tuner/src/lib.ves"}
+{"blake3":"70291076640437d2d83ec69567ece42ecce2c781dc42c6999fd8dd9878e41ae0","ceiling":[],"package":"@nocturne/uat-check","path":"nocturne/tests/uat/Loom.toml"}
+{"blake3":"3a50c8163f3f0d44494a24a7af79e8fedb40c146bc4341eb437c02306f1668fd","path":"nocturne/tests/uat/src/lib.ves"}
 {"blake3":"d53bd7674c3a03fbda9919dea689438b38c0b1f42f40e31ae19f71a62d5a79b1","ceiling":[],"package":"@nocturne/vault-tests","path":"nocturne/tests/vault/Loom.toml"}
 {"blake3":"ff98ed921c98607a01ef480e47d6e7011c5ae0f076aab9c8670cc9195455026f","path":"nocturne/tests/vault/src/lib.ves"}
 {"blake3":"288be35afd3c7c362901f3a65618c3a4250be9ffece6bc1fa00985aa1b630724","ceiling":[],"package":"@nocturne/vesh-query-tests","path":"nocturne/tests/vesh-query/Loom.toml"}

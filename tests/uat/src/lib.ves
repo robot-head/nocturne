@@ -1,0 +1,33 @@
+use @nocturne/uat::{PAGE, descriptor, root};
+
+fn pages(inout g: Slice[u64]) {
+    for i in 0u64..10 {
+        let _va = g.try_set(i +% 4, 0x100000 +% i *% PAGE);
+        let _pa = g.try_set(i +% 14, 0x810000000 +% i *% PAGE);
+    }
+}
+
+fn main() -> u64 {
+    let mut g = [0u64; 24];
+    g[0] = 1;
+    g[1] = 7;
+    g[2] = 2;
+    g[3] = 0x820000000;
+    pages(inout g[0..24]);
+    let tag = root(in g[0..24]);
+    g[23] = g[14];
+    let alias = root(in g[0..24]);
+    g[23] = g[3];
+    if tag == 0x2000820000001
+        && alias == 0
+        && root(in g[0..24]) == 0
+        && descriptor(0x810000000, 0) == 0xa0000810000c0b
+        && descriptor(0x810000000, 1) == 0xe0000810000c0b
+        && descriptor(0x810000000, 2) == 0
+        && descriptor(4096, 0) == 0
+    {
+        42
+    } else {
+        1
+    }
+}

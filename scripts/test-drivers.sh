@@ -21,6 +21,9 @@ replay_package tests/ans
 python3 scripts/test_ans.py
 check_package drivers/apple_agx_dcp
 replay_package tests/apple_agx_dcp
+check_package drivers/uat
+replay_package tests/uat
+python3 scripts/test_uat.py
 python3 scripts/test_apple_agx_dcp.py
 check_package drivers/nv_ad102/gpfifo
 check_package drivers/nv_ad102

@@ -1926,7 +1926,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.08039dd8a8cd484e70553ee9d53ba1ad24e508c6b83386a418053120a4926c1e",
+          "version": "0.1.0+blake3.988ac57b64890df1e92fc35d9b131cedf38d35972693906811bfdb1ba4e0d366",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3119,6 +3119,12 @@
             "features": []
           },
           "@nocturne/tuner-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/uat-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -9528,6 +9534,50 @@
             "optional": false,
             "features": [],
             "path": "../../grafts/tuner"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/uat",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/uat-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/uat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/uat"
           }
         },
         "build-sandbox": null,

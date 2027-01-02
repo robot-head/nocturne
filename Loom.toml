@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.08039dd8a8cd484e70553ee9d53ba1ad24e508c6b83386a418053120a4926c1e"
+version = "0.1.0+blake3.988ac57b64890df1e92fc35d9b131cedf38d35972693906811bfdb1ba4e0d366"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[GuestBoard]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -170,6 +170,7 @@ forbid_unsafe_ffi = false
 "@nocturne/trace-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/tree-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/tuner-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/uat-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/vault-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/vendor-phy" = { version = "=0.1.0", effects = ["Ffi[VendorPhy]"] }
 "@nocturne/vesh-check" = { version = "=0.1.0", effects = ["Alloc"] }
