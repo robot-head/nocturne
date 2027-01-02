@@ -30,6 +30,7 @@
     "GSP-RM",
     "OCI containers",
     "Linux ABI personality",
+    "malleable desktop UI",
   ),
 )
 
@@ -323,6 +324,11 @@
   "firecracker20": 95,
   "gvisor19": 96,
   "picovms26": 97,
+  "malleablesw25": 98,
+  "meridian25": 99,
+  "sculpin25": 100,
+  "maru26": 101,
+  "agentsense26": 102,
 )
 
 #let cref(..keys) = {
@@ -420,7 +426,7 @@
   width: 100%,
   fill: surface,
   stroke: 0.4pt + rule-col,
-  inset: (x: 12pt, y: 10pt),
+  inset: (x: 12pt, y: 8.5pt),
   {
     text(weight: "bold", size: 9.8pt, fill: accent, "Abstract")
     v(4pt)
@@ -431,7 +437,7 @@
       [
         Recent operating systems research has demonstrated that memory-safe systems languages can shrink a kernel's trusted computing base without sacrificing monolithic system-call performance—exemplified by the framekernel architecture of Asterinas #cref("asterinas25")—while formally verified microkernels such as seL4 #cref("sel4_09", "proofcraft26") and Verus-verified systems such as VeriSMo #cref("verismo24") and Atmosphere #cref("atmosphere25") establish machine-checked functional correctness. Yet five structural tensions persist across contemporary designs: (1) affine drop semantics permit resource leaks (`mem::forget`) that break guard-based interrupt, lock, and DMA invariants; (2) shared references cannot distinguish CPU-private memory from volatile MMIO, DMA, and CXL-coherent lines without pervasive untyped copying; (3) split-phase asynchronous I/O and `io_uring`-style shared completion rings introduce use-after-free windows across submission and reaping; (4) kernel extension frameworks face a sharp language-verifier gap between brittle static bytecode verifiers and ad-hoc runtime sandboxes #cref("rex25", "kflex24", "polymorph26"); and (5) SMT-coupled kernel proofs suffer severe quantifier instability and toolchain version rot #cref("cazamariposas26").
 
-        This manuscript presents the architecture and formal design of *Nocturne*, an operating system engineered from first principles in *Vesper* #cref("vesper26") to exercise the entirety of Vesper's type, effect, layout, region, choreography, and proof-certificate ecosystem. Nocturne introduces the *Certificate-Checked Modal Framekernel (CCMF)*: a minimal freestanding *Nucleus* (`@nocturne/nucleus`, omitting ambient `Alloc` under `capability_ceiling`) paired with zero-`@trusted` *Strata Services* (`@nocturne/services`). Four-axis modal ownership (`ModeVec`: `linear`, `pinned`, `contended`, `lifo`) statically enforces non-forgettable capabilities, LIFO interrupt guards, and volatile refinement stripping (`[M-ContendStrip]`). Hardware translation follows EMT #cref("emt25") via Vesper traits, lexically scoped named `model`s, and representation-hiding `quotient` types, backed by `@fip` functional-in-place destination `Hole[T]` updates and `@vesper/strata` scoped regions with LIFO `Watermark` rollback. Subsystems expose graded lexical effect policies (`Fuel`, `Stack`, `EscrowMem`, `ConstTime`, `Pulse`, `@realtime`, `DetFloat` with shaped `Tensor`/`KvCachePool` online policy scorers) alongside a verified `@vesper/ebpf` compatibility target. Asynchronous DMA and Oxbow-style split-journal storage #cref("oxbow26", "copier25") rely on *continuation fission* (`escrow`, `IoReap`, `k.resume` vs. `k.reap`) and stackless generators, foreign C drivers run inside Omniglot-style `.vsys` PMP/MPK envelopes #cref("omniglot25"), intra- and inter-node CXL pods adopt StarfishOS state partitioning #cref("starfishos26") via `Capsule[T]` and `@vesper/chorus` multiparty session choreographies, and all Nucleus invariants replay deterministically through `@vesper/sundance` QF_UFBV receipts, logical clocks (`Later[k, T]`), Lean 4 `HandlerCPS` extraction, Logos (`logos42`) axiom auditing, PROVERS-style architecture-split proofs across `RV64`, `AArch64` (`FEAT_POE`/Armv9), and `x86_64` (`FRED`/`CET`/`MPK`) #cref("proofcraft26", "intelfred26", "nanozone26", "ara26"), and machine-image verification. Above the kernel, Nocturne extends these exact guarantees across a complete user-space environment: *Vesh* (`@nocturne/vesh`) and *Prism* (`@nocturne/prism`), a Shill/Capsicum- and SaSh/Try/hS/RT-inspired capability-safe shell, out-of-band Chorus `Conduit` terminal protocol, and columnar SIMD coreutils suite #cref("shill14", "capsicum10", "plan9_95", "try26", "hs26", "rt26", "sash26"); *Astral* (`@nocturne/astral`), a purely functional BLAKE3 content-addressed and Keel-hardened proof-carrying system package manager with `bpf_fault`/FlacIO lazy fault-time relocation #cref("nixos10", "pkgcalc26", "nodeshield25", "keel26", "flacio25"); *VesperGlass* (`@nocturne/vesperglass`), a Nitpicker/Flatland-scale minimal-TCB choreographed desktop combining GPU-resident Vello prefix-sum compute rendering, space-leak-free modal `Later[k, T]` Xilem reactive views, and Lean-verified convergent Eg-walker/Fugue CRDT workspace state #cref("nitpicker05", "vello26", "xilem26", "rizzo26", "egwalker25", "crdtlean26"); *Lumen* (`@nocturne/lumen`), a capability-compartmentalized web browser eliminating same-site process-reuse weaknesses, `wasm2c` sandbox escapes, and agentic SSRF exfiltration through per-origin `Capsule[T]` domains, `@fip`/`Pulse` parallel layout, Unute-style Logos-audited Wasm codec sandboxes, and direct VesperGlass Vello pass-through #cref("samesite26", "unute26", "servo26", "agenticsok26"); and *Atelier* (`@nocturne/atelier`), an integrated live editor (*Folio*), interactive Sundance/Lean 4 proof infoview (*Lense*), and deterministic record-replay development environment (*Chronicle*) synthesizing `@fip` CRDT `SumTree` ropes, Hazel/OOPSLA '25 order-maintenance incremental bidirectional typing over `Hole[T]`, `ChatLSP` static hole contextualization, zero-authority Wasm plugin sandboxes, and effect-boundary time-travel debugging #cref("incbidir25", "chatlsp24", "lean4_21", "vsguard26", "rr17"). Eliminating Linux host kernels, FUSE daemons, `seccomp` helpers, and hosted Vulkan stacks, Nocturne self-hosts directly on bare-metal *Apple MacBook M4* (`apple,t8132` Armv9.2-A + `SME2`, `iBoot`/`m1n1` Mach-O handoff, 16 KiB `DART` IOMMUs, `AIC`/FIQ, `SPRR`, and `RTKit` `ANS`/`DCP`/`AGX` Vello compute) and *Intel `x86_64` workstations with NVIDIA RTX 4090 GPUs* (`AD102`, UEFI `BOOTX64.EFI`, `VT-d` Scalable Mode, 24 GiB ReBAR, `WPR2`/`FWSEC` RISC-V GSP-RM choreography, `GPFIFO` `SM_89` compute, and `NVDisplay` VBlank `escrow`), while hosting unmodified Linux toolchains (*Crucible-Linux*) and bare-metal OCI containers (*Aegis*) via dual-tier `LinuxSyscall` personality capsules and hardware Stage-2 (`EL2`/`VMX`/`H`-ext) hyper-capsules #cref("asahim1n1_26", "asahiagx26", "nvopengpu26", "firecracker20", "gvisor19", "picovms26").
+        This manuscript presents the architecture and formal design of *Nocturne*, an operating system engineered from first principles in *Vesper* #cref("vesper26") to exercise the entirety of Vesper's type, effect, layout, region, choreography, and proof-certificate ecosystem. Nocturne introduces the *Certificate-Checked Modal Framekernel (CCMF)*: a minimal freestanding *Nucleus* (`@nocturne/nucleus`, omitting ambient `Alloc` under `capability_ceiling`) paired with zero-`@trusted` *Strata Services* (`@nocturne/services`). Four-axis modal ownership (`ModeVec`: `linear`, `pinned`, `contended`, `lifo`) statically enforces non-forgettable capabilities, LIFO interrupt guards, and volatile refinement stripping (`[M-ContendStrip]`). Hardware translation follows EMT #cref("emt25") via Vesper traits, lexically scoped named `model`s, and representation-hiding `quotient` types, backed by `@fip` functional-in-place destination `Hole[T]` updates and `@vesper/strata` scoped regions with LIFO `Watermark` rollback. Subsystems expose graded lexical effect policies (`Fuel`, `Stack`, `EscrowMem`, `ConstTime`, `Pulse`, `@realtime`, `DetFloat` with shaped `Tensor`/`KvCachePool` online policy scorers) alongside a verified `@vesper/ebpf` compatibility target. Asynchronous DMA and Oxbow-style split-journal storage #cref("oxbow26", "copier25") rely on *continuation fission* (`escrow`, `IoReap`, `k.resume` vs. `k.reap`) and stackless generators, foreign C drivers run inside Omniglot-style `.vsys` PMP/MPK envelopes #cref("omniglot25"), intra- and inter-node CXL pods adopt StarfishOS state partitioning #cref("starfishos26") via `Capsule[T]` and `@vesper/chorus` multiparty session choreographies, and all Nucleus invariants replay deterministically through `@vesper/sundance` QF_UFBV receipts, logical clocks (`Later[k, T]`), Lean 4 `HandlerCPS` extraction, Logos (`logos42`) axiom auditing, PROVERS-style architecture-split proofs across `RV64`, `AArch64` (`FEAT_POE`/Armv9), and `x86_64` (`FRED`/`CET`/`MPK`) #cref("proofcraft26", "intelfred26", "nanozone26", "ara26"), and machine-image verification. Above the kernel, Nocturne extends these exact guarantees across a complete user-space environment: *Vesh* (`@nocturne/vesh`) and *Prism* (`@nocturne/prism`), a Shill/Capsicum- and SaSh/Try/hS/RT-inspired capability-safe shell, out-of-band Chorus `Conduit` terminal protocol, and columnar SIMD coreutils suite #cref("shill14", "capsicum10", "plan9_95", "try26", "hs26", "rt26", "sash26"); *Astral* (`@nocturne/astral`), a purely functional BLAKE3 content-addressed and Keel-hardened proof-carrying system package manager with `bpf_fault`/FlacIO lazy fault-time relocation #cref("nixos10", "pkgcalc26", "nodeshield25", "keel26", "flacio25"); *VesperGlass* (`@nocturne/vesperglass`), a choreographed Vello compute desktop and malleable suite (*Cartograph*, *GlassTerm*, *Lumen*, *Folio*, *Observatory*, *Keystone*, *Loupe*) uniting modal `Later[k, T]` Xilem views, Meridian/Maru lenses, and Eg-walker/Fugue CRDTs #cref("nitpicker05", "vello26", "xilem26", "rizzo26", "egwalker25", "malleablesw25", "meridian25", "maru26"); *Lumen* (`@nocturne/lumen`), a capability-compartmentalized web browser eliminating same-site process-reuse weaknesses, `wasm2c` sandbox escapes, and agentic SSRF exfiltration through per-origin `Capsule[T]` domains, `@fip`/`Pulse` parallel layout, Unute-style Logos-audited Wasm codec sandboxes, and direct VesperGlass Vello pass-through #cref("samesite26", "unute26", "servo26", "agenticsok26"); and *Atelier* (`@nocturne/atelier`), an integrated live editor (*Folio*), interactive Sundance/Lean 4 proof infoview (*Lense*), and deterministic record-replay development environment (*Chronicle*) synthesizing `@fip` CRDT `SumTree` ropes, Hazel/OOPSLA '25 order-maintenance incremental bidirectional typing over `Hole[T]`, `ChatLSP` static hole contextualization, zero-authority Wasm plugin sandboxes, and effect-boundary time-travel debugging #cref("incbidir25", "chatlsp24", "lean4_21", "vsguard26", "rr17"). Eliminating Linux host kernels, FUSE daemons, `seccomp` helpers, and hosted Vulkan stacks, Nocturne self-hosts directly on bare-metal *Apple MacBook M4* (`apple,t8132` Armv9.2-A + `SME2`, `iBoot`/`m1n1` Mach-O handoff, 16 KiB `DART` IOMMUs, `AIC`/FIQ, `SPRR`, and `RTKit` `ANS`/`DCP`/`AGX` Vello compute) and *Intel `x86_64` workstations with NVIDIA RTX 4090 GPUs* (`AD102`, UEFI `BOOTX64.EFI`, `VT-d` Scalable Mode, 24 GiB ReBAR, `WPR2`/`FWSEC` RISC-V GSP-RM choreography, `GPFIFO` `SM_89` compute, and `NVDisplay` VBlank `escrow`), while hosting unmodified Linux toolchains (*Crucible-Linux*) and bare-metal OCI containers (*Aegis*) via dual-tier `LinuxSyscall` personality capsules and hardware Stage-2 (`EL2`/`VMX`/`H`-ext) hyper-capsules #cref("asahim1n1_26", "asahiagx26", "nvopengpu26", "firecracker20", "gvisor19", "picovms26").
       ]
     }
   },
@@ -448,6 +454,7 @@
   [Target Hardware Profiles], [First-class Tri-ISA Parity: RISC-V `RV64`/`RVA23` (`Sv48`/`Sv57`, `ePMP`, `Rvv1`); Arm `AArch64` (`Armv8.9/v9.4`, `LPA2`, `FEAT_POE` `POR_EL0`, `PAC`/`BTI`/`GCS`, `SMMUv3`, `Sve2`); `x86_64` (`PML4`/`PML5`, `FRED`, `CET`, `APX`, `MPK` `PKRU`, `VT-d`/`AMD-Vi`, `Avx512`); CXL 2.0/3.0 & RoCEv2],
   [Bare-Metal Reference Hosts], [Zero-Linux Self-Hosted Targets: (1) *Apple MacBook M4* (`apple,t8132`, Armv9.2-A + `SME2`, `iBoot`/`m1n1` Mach-O `EL1h`, 16 KiB `DART`, `AIC`/FIQ, `SPRR`, `RTKit` `ANS`/`DCP`/`AGX` `G16G`) #cref("asahim1n1_26", "asahiagx26", "applem4dt26"); (2) *Intel `x86_64` + NVIDIA RTX 4090* (UEFI `BOOTX64.EFI`, `FRED`/`IDT` + `CET` + `MPK`, `VT-d` Scalable, PCIe ECAM NVMe, `AD102` 24 GiB ReBAR, `WPR2`/`FWSEC` RISC-V GSP-RM, `GPFIFO` `0xc9c0` + `NVDisplay`) #cref("nvopengpu26", "novadrm26")],
   [Linux Dev & Bare-Metal OCI], [*Aegis* (`@nocturne/aegis`) OCI v1.1 runtime (Tier-1 `LinuxSyscall` personality capsules + Tier-2 `EL2` `VHE` / `VMX` `EPT` / `RV64-H` Stage-2 hyper-capsules, `<2 ms` cold start, `<3.5 ms` `FsSemisolate` branch, capability-sliced RTX 4090 TSG & M4 `AGX` contexts) & *Crucible-Linux* ELF64 devboxes with `WaylandBridge` & `Chronicle` syscall replay #cref("asterinas25", "firecracker20", "gvisor19", "picovms26")],
+  [Desktop & Application Suite], [*VesperGlass Constellation Shell* (120 Hz Vello + `F12` `ConstTime` X-Ray + Meridian/Maru malleable lenses + `FsSemisolate` feedforward pills) hosting *Cartograph* (Explorer), *GlassTerm*, *Lumen* (Browser), *Folio* / *Atelier* (IDE), *Observatory*, *Keystone* (Vault/Store), and *Loupe* (PDF/Media) #cref("malleablesw25", "meridian25", "sculpin25", "maru26", "agentsense26")],
   [Typesetting Reproducibility], [Native Typst 0.15.1 (`typst compile --ignore-system-fonts`), bundled Libertinus Serif, DejaVu Sans Mono, New CM Math],
 )
 
@@ -556,7 +563,7 @@ Nocturne organizes the operating system into eleven concentric, capability-bound
 - *Layer 5b — Aegis Bare-Metal OCI Container & Crucible-Linux Personality Plane (`@nocturne/aegis`)*: Runs unmodified OCI v1.1 container images and interactive ELF64 Linux development toolchains (`clang`, `rustc`, `gcc`, `python3`, `cargo`, `git`) directly on bare metal without a Linux host kernel—combining Asterinas/gVisor/PicoVM-inspired zero-`@trusted` `LinuxSyscall` lexical-effect personality capsules (`<2 ms` cold start, `<3.5 ms` `FsSemisolate` CoW branching) with opt-in hardware Stage-2 hyper-capsules (`Apple M4 EL2 VHE`, `Intel VMX EPT`, `RV64 H`-ext) and capability-sliced RTX 4090 / M4 `AGX` GPU compute channels #cref("asterinas25", "firecracker20", "gvisor19", "picovms26").
 - *Layer 6 — Vesh Shell & Conduit Terminal Protocol (`@nocturne/vesh`, `@nocturne/conduit`)*: Formal EBNF command language compiled via hygienic `sugar` (zero word-splitting #cref("smoosh20", "sash26") and zero ambient authority #cref("shill14")), out-of-band `@choreography` `Conduit` terminal sessions eliminating ANSI/PTY escape-injection exploits #cref("plan9_95"), linear `JobHandle` lifecycle control with continuation-fission cancellation, transactional *Try*-style semisolates #cref("try26"), and *hS* / *PaSh* / *Fractal* speculative & distributed dataflow execution #cref("pashjit22", "hs26", "fractal26").
 - *Layer 6b — Prism Capability Coreutils & System CLI Suite (`@nocturne/prism`)*: Twenty-four Capsicum-by-construction (`capability_ceiling`) system utilities #cref("capsicum10") unified under `trait CliTool`, streaming 16-lane `tiled(16)` AoSoA relational batches (`vrel`), `Isa[P]` SIMD regex/substring scans (`vscan`), `@fip` model-branded external sorts (`vsort`), zero-copy `wire struct` decoders (`vwire`), `ConstTime` post-quantum keyrings (`vault`), and sub-100 ns linear `Trace`/ringbuf observability (`trace-span`, eliminating `ptrace` distortion #cref("uringscope26")).
-- *Layer 7 — VesperGlass Choreographed Compute Desktop (`@nocturne/vesperglass`)*: Nitpicker/Flatland minimal-TCB 2D layer compositor #cref("nitpicker05", "flatland26") with `ConstTime @== 1` X-ray trusted-path overlays #cref("qubesgui26"), `@choreography` + continuation-fission `escrow` VBlank DMA-BUF swapchains, GPU-resident *Vello* prefix-sum compute tiling #cref("vello26", "cage26"), *Xilem* + modal `Later[k, T]` space-leak-free reactive UI views #cref("xilem26", "rizzo26"), and `quotient`-backed *Eg-walker* / *Fugue* local-first CRDT workspaces #cref("egwalker25", "fugue25", "crdtlean26").
+- *Layer 7 — VesperGlass Choreographed Compute Desktop (`@nocturne/vesperglass`)*: Nitpicker/Flatland minimal-TCB 2D layer compositor #cref("nitpicker05", "flatland26") with `ConstTime @== 1` X-ray trusted-path overlays #cref("qubesgui26"), `@choreography` + continuation-fission `escrow` VBlank DMA-BUF swapchains, GPU-resident *Vello* prefix-sum compute tiling #cref("vello26", "cage26"), *Xilem* + modal `Later[k, T]` space-leak-free reactive UI views #cref("xilem26", "rizzo26"), and `quotient`-backed *Eg-walker* / *Fugue* local-first CRDT workspaces #cref("egwalker25", "fugue25", "crdtlean26"). Hosts the *Constellation* spatial-tiling shell and seven substrate-sharing desktop applications (*Cartograph* explorer, *GlassTerm*, *Lumen*, *Folio* / *Atelier*, *Observatory*, *Keystone*, and *Loupe*) built on CHI/UIST 2025–2026 malleable overview-detail lenses and feedforward capability staging #cref("malleablesw25", "meridian25", "sculpin25", "maru26", "agentsense26").
 - *Layer 8 — Lumen Capability-Compartmentalized Web Browser (`@nocturne/lumen`)*: Strict per-origin and per-iframe `Capsule[T]` + Flatland `ViewCap` isolation closing same-site process-reuse weaknesses #cref("siteiso19", "samesite26"), `SlotArena` + `@fip` DOM/layout reflow with `Pulse` + `Isa[P]` SIMD style cascades streaming directly into VesperGlass *Vello* queues #cref("servo26", "vello26"), *Unute*-inspired Logos-verified Wasm/codec `.vsys` compartments #cref("rlbox20", "unute26"), `@choreography`-gated `NetworkBroker` (`ML-KEM`/`ML-DSA`), and contextual capability guards against agentic prompt-injection exfiltration #cref("ladybird26", "agenticsok26").
 - *Layer 9 — Atelier Editor & Verified Development Environment (`@nocturne/atelier`)*: 120 Hz GPU-rendered *Folio* code editor over `@fip` + *Eg-walker* `SumTree` ropes, *Hazel*-style total marked-AST incremental bidirectional typing via order maintenance #cref("incbidir25", "hazel24"), `ChatLSP` static `Hole[T]`-contextualized local `KvCachePool` synthesis #cref("chatlsp24"), live *Lean 4* / *Sundance* / *Logos* proof & RV64 disassembly infoview #cref("lean4_21"), zero-authority Wasm plugin CBOM sandboxes closing IDE extension attacks #cref("vsguard26"), and *rr*-inspired deterministic lexical-effect time-travel debugging #cref("rr17").
 
@@ -2587,6 +2594,91 @@ Nocturne drives both bare-metal graphics and compute pipelines entirely from unp
 
 #raw("module nocturne::vesperglass::bare_metal_gpu;\n\n// Wire header for NVIDIA Ada Lovelace (`AD102` RTX 4090) RISC-V GSP-RM RPC rings.\npub wire struct NvGspRpcHdrWire {\n    magic_v3: u32le,       // Verified GSP-RM v3 message signature\n    rpc_function: u32le,   // AllocRoot, AllocChannelGpfifo, DispModeSet, etc.\n    seq_no: u64le,\n    length_bytes: u32le,\n    status_code: u32le,\n}\n\n// 8-byte GPFIFO entry targeting `ADA_COMPUTE_A` (0xc9c0) & `ADA_DMA_COPY_A` (0xc8b5).\npub wire struct AdaGpfifoEntryWire {\n    pb_gpu_va_lo: u32le,     // Pushbuffer IOVA [31:2] + fetch flags\n    pb_gpu_va_hi_len: u32le, // Pushbuffer IOVA [48:32] + word count + sync bit\n}\n\n// Linear 256 MiB Write-Protected Region 2 (WPR2) GDDR6X carveout locked via FWSEC.\npub linear struct Wpr2Carveout {\n    pub vram_phys_base: u64,\n    pub size_bytes: u64,\n    pub acr_locked: bool,\n}\n\npub linear effect GpuComputeKick {\n    fn kick_vello_tiles(engine_cls: u16, doorbell_tok: u32, escrow tile_iova: u64) -> u64;\n}\n\n// Choreographed RPC between user-space VesperGlass micro-driver and RTX 4090 GSP-RM.\n@choreography(roles = [HostGpuDriver, Ad102GspRm])\npub fn alloc_ad102_compute_channel(\n    HostGpuDriver.req: NvGspRpcHdrWire,\n    Ad102GspRm.channel_id: u32,\n) -> HostGpuDriver.u32 {\n    comm HostGpuDriver.req -> Ad102GspRm;\n    let Ad102GspRm.doorbell_tok: u32 = Ad102GspRm.provision_usermode_gpfifo(channel_id);\n    comm Ad102GspRm.doorbell_tok -> HostGpuDriver\n}\n\n// Unified continuation-fission Vello compute dispatch for RTX 4090 (`0xC9C0` semaphore)\n// and Apple M4 (`AGX` G16G `0xA616` unified-memory RTKit event-stamp ring):\n// Prevents freeing VelloPathTile memory until GPU hardware signals stamp completion!\npub fn submit_bare_metal_vello_pass(\n    is_ad102_rtx4090: bool,\n    doorbell_tok: u32,\n    tile_batch_iova: u64,\n    fence_signaled: bool,\n    encode_pass: fn(u16, u32, u64) -> u64 eff [GpuComputeKick],\n) -> u64 eff [IoReap @<= 1, EscrowMem @<= 65536] {\n    let engine_cls: u16 = if is_ad102_rtx4090 { 0xC9C0_u16 } else { 0xA616_u16 };\n    handle GpuComputeKick in {\n        encode_pass(engine_cls, doorbell_tok, tile_batch_iova)\n    } with {\n        return completed_stamp => completed_stamp,\n        kick_vello_tiles(_cls, _db, k) => {\n            if fence_signaled {\n                k.resume(1_u64)\n            } else {\n                // GSP RC / AGX stamp abort + VT-d QI or AGX-DART flush precede k.reap()!\n                k.reap();\n                0_u64\n            }\n        },\n    }\n}", block: true, lang: "vesper")
 
+
+
+=== 10.5 The VesperGlass Desktop Shell and Malleable Application Suite <ch-10-5>
+
+Conventional desktop environments—Windows Explorer, macOS Aqua, and Linux GNOME/KDE—inherit a 1984 Xerox PARC WIMP metaphor whose structural assumptions clash with both least-privilege security and contemporary human-computer interaction research. Over the last two years (2025–2026), peer-reviewed HCI scholarship at ACM CHI and UIST has converged on four post-WIMP breakthroughs:
+1. *Shared Substrates Over Application Silos*: Litt, Horowitz, van Hardenberg, and Matthews (*Malleable Software*, 2025) demonstrated that monolithic "avocado-slicer" apps destroy user agency by trapping state in private formats, arguing instead for *shared local-first data substrates* where lightweight tools compose over live documents #cref("malleablesw25").
+2. *Parameterized Overview-Detail Malleability & Persistent IA*: Min, Chen, Cao, and Xia (*Malleable Overview-Detail Interfaces*, CHI '25; *Meridian*, UIST '25) proved that users routinely need to reshape *Content* attributes, *Detail* granularity, and *Layout* geometry on the fly without developer rewrites #cref("meridian25"). Complementing this, Cao, Jiang, and Xia (CHI '25) and Kim et al. (*Maru*, UIST '26) showed that generative or bespoke micro-UIs fail when ephemeral or schema-less, remaining usable only when anchored to an evolving *task-driven data schema* and an explicit *Information Architecture (IA)* contract preserving layout persistence #cref("maru26").
+3. *Bidirectional Direct-Manipulation Data Sculpting*: Horowitz, Hayatpur, Xia, and Heer (*Sculpin*, UIST '25) showed that bridging direct manipulation on concrete records with live programmatic transformations eliminates the gulf between GUI browsing and query authoring #cref("sculpin25").
+4. *Non-Disruptive Feedforward & Calibrated Multi-Agent Trust*: Pu et al. (CHI '25) found that proactive inline AI suggestions disrupt flow unless gated by low-friction peripheral cues, while Pareek et al. (CHI '26) established that multi-agent interfaces achieve *calibrated trust* only when process visibility exposes scoped authority and verifiable evidence without cognitive overload #cref("agentsense26").
+
+While legacy OSes must emulate these ideas inside isolated browser tabs, Nocturne's typed `TiledSeq` streams, `WorkspaceDoc` CRDT quotients, `Flatland` `ViewCap` DAGs, and `Oxbow` `FsSemisolate` transactions realize all four principles *natively at the operating-system level*.
+
+==== Desktop Shell Chrome: Constellations, Direct-Manipulation Powerbox, and Feedforward Rail
+
+VesperGlass replaces overlapping floating-window clutter and modal permission popups with the *Constellation Shell* (`@nocturne/vesperglass::shell`), rendered at a deterministic 120 Hz (`8.33 ms` `@realtime` period) over bare-metal *Vello* compute queues (§10.4):
+- *Top Aegis Provenance Bar (28 px, Zero-Alloc)*: Displays (left) workspace *Constellations* (`Ctrl+1..9`, grouping windows by task lineage rather than app binary) and the focused surface's live *Capability Wallet Pill* (`[cwd:project:rw | net:1-origin | gpu:AD102-TSG2]`); (center) the `Super+K` *Omni-Palette* (`eff [Fuel @<= 2048]`, `<2 ms` type-directed launcher unifying `Vesh` pipelines, `Cartograph` queries, `Lumen` origins, and `Maru` lens switches); and (right) the *Semisolate Feedforward Tray*, 120 Hz silicon sparkline, and `F12` *X-Ray Lock* badge.
+- *Elastic Spatial Tiling (`MasonTile`) & Overview Zoom*: Panes tile deterministically in keyboard-navigable columns (`Super+H/J/K/L`) separated by 4 px provenance-tinted gutters, or zoom out smoothly (`Super+Tab`) into a *Meridian* spatial overview map clustered by shared `DirCap` and CRDT document dependencies #cref("meridian25").
+- *Permissionless-Popup Security & `F12` X-Ray Halos*: Nocturne has *zero* "Allow App X to access Y?" fatigue dialogs. Authority flows strictly via physical *Direct-Manipulation Powerbox* gestures: dragging a directory from *Cartograph* onto *GlassTerm* or *Lumen* mints an attenuated `DirCap` chip inline, while holding hardware-routed `F12` dims untrusted content and paints `ConstTime @== 1` X-Ray security halos (*Cyan* = verified native Vesper, *Amber* = `Aegis`/`Crucible-Linux` ELF64 capsule, *Violet* = cross-origin `Lumen` web capsule, *Emerald* = `ConstTime` `Keystone` secret). Background automations and AI assistants never mutate live files or pop over active typing; they run inside `Oxbow` `FsSemisolate` sandboxes and post a peripheral `StagedFeedforwardPill` previewing exact file diffs and capability deltas for one-chord `F12 + Ctrl+Enter` commit or instant rewind #cref("agentsense26").
+
+==== Co-Designed First-Party Application Suite
+
+Rather than bundling disconnected utilities, VesperGlass ships seven capability-minimal applications that mount interchangeable *Meridian* / *Maru* lenses (`MeridianLensSpec`) onto shared zero-copy `Conduit`, `Oxbow`, and `WorkspaceDoc` substrates:
+
+#std-table(
+  (1.05fr, 1.35fr, 1.5fr, 1.9fr),
+  (left, left, left, left),
+  [*Application*], [*Role & Replaces*], [*2025–2026 HCI Grounding*], [*Nocturne Substrate & Capability Architecture*],
+  [*Cartograph* \ (`@nocturne/cartograph`)],
+  [Semantic & Provenance File Explorer (`Finder`, `Nautilus`)],
+  [*Meridian* ODI #cref("meridian25") + *Sculpin* live data sculpting #cref("sculpin25")],
+  [Tri-mode Miller columns, 16-lane `Prism` `TiledSeq` grid & CoW lineage graph; visual filters emit `vrel` pipes; `Oxbow` epoch time-slider & `FsSemisolate` batch-rename preview],
+
+  [*GlassTerm* \ (`@nocturne/conduit`)],
+  [Bi-Directional Block & Visual Terminal (`pty`, `iTerm2`)],
+  [*Sculpin* bidirectional GUI-CLI #cref("sculpin25") + *Malleable Software* #cref("malleablesw25")],
+  [Out-of-band `Conduit` cards (`Ctrl+G` 131k-row sortable grids, `Ctrl+P` `TIL1` vector plots, `F8` `DIAG1` error jump); plot brushing synthesizes `|> vrel` stages; `<3.5 ms` container branch tabs],
+
+  [*Lumen* \ (`@nocturne/lumen`)],
+  [Spatial-Origin & Malleable Web Browser (`Chromium`)],
+  [*Meridian* reader lenses #cref("meridian25") + CHI '26 calibrated agent trust #cref("agentsense26")],
+  [Vertical `(scheme, host, port)` `Capsule` tree with live RAM/`Fuel` meters; zero-JS table/article extraction into `WorkspaceDoc` CRDTs; *Feedforward Rail* + `ContextualActionGrant`],
+
+  [*Folio* & *Atelier* \ (`@nocturne/atelier`)],
+  [Live Code, Manuscript & Proof Studio (`VS Code`, `Notion`)],
+  [CHI '25 non-disruptive AI support #cref("agentsense26") + *Malleable Software* #cref("malleablesw25")],
+  [120 Hz `@fip` `SumTree` CRDT buffers; calm margin modal lifelines expanding `Lense` QF_UFBV/`logos42` goals & `Hole[T]` completions on demand; live transcluded `GlassTerm` plots],
+
+  [*Observatory* \ (`@nocturne/observatory`)],
+  [Capability, Silicon & Container Telemetry (`Activity Monitor`)],
+  [*Meridian* semantic zoom from cluster to span #cref("meridian25")],
+  [`@realtime` `Later[k, TaskTile]` sunburst of 64-slot Nucleus CDTs, `IoReap` DMA rings, M4 `AGX`/`SME2` & RTX 4090 `AD102` `TSG` utilization, and one-click `Aegis` container rollback],
+
+  [*Keystone* \ (`@nocturne/keystone`)],
+  [X-Ray Vault, Astral Store & Policy Deck (`Settings`, `Keychain`)],
+  [*Maru* persistent IA #cref("maru26") + CHI '26 capability transparency #cref("agentsense26")],
+  [`ConstTime @== 1` X-Ray passkey & `ML-KEM`/`ML-DSA` keyring (`TelemetryAttr::Redacted`); visual A/B boot-generation timeline with *NodeShield* CBOM diffs & `logos42` proof seals],
+
+  [*Loupe* \ (`@nocturne/loupe`)],
+  [Zero-Copy PDF, Media & Vector Canvas (`Preview`, `Figma` viewer)],
+  [*Malleable Software* shared annotation layer #cref("malleablesw25")],
+  [`capability_ceiling = ["Isa"]`; renders PDFs and Unute/Logos Wasm-decoded `NDF1` AV1/WebP frames via verified `NVG1` (`4 MiB` image / `65,536` glyph budgets) with CRDT ink pins],
+)
+
+- *Cross-Application Transclusion Without Serialization (`Cartograph <-> GlassTerm <-> Folio <-> Lumen`)*: Because every application renders `ViewCap` / `ViewHolderCap` subtrees over shared `RegionSlice` and `WorkspaceDoc` quotients rather than private heap objects, a developer can run `vscan "timeout" |>> vrel --group=@service` in *GlassTerm*, press `Ctrl+P` to project its `TIL1` latency envelope plot, and drag that live plot card directly into a *Folio* incident postmortem or alongside a *Lumen* RFC tab—transcluding the live `ViewHolderCap` at 120 Hz without copying bytes or granting *Folio* ambient filesystem permissions!
+- *Schema-Preserving Bespoke Micro-UIs (`Maru` + `Hole[T]`)*: Whenever a user customizes an application layout or invokes local `KvCachePool` synthesis (`Super+M` *"Reshape View"*) to turn a *Cartograph* directory + *Aegis* container test suite into a custom release dashboard, VesperGlass constrains the generated *Xilem* view tree against `MeridianLensSpec.maru_ia_schema_hash` #cref("maru26") and Vesper's `[K-Adt]` linearity rules—guaranteeing at compile/check time that custom views never hide required security badges, drop linear `JobHandle` controls, or lose state across reactive `Later[k, UiFrameState]` ticks.
+
+#infer-rule(
+  "N-Glass-MeridianLens",
+  (
+    $Gamma tack S : "TiledSeq"[R] union "WorkspaceDoc" quad L : "MeridianLensSpec"("ia_hash")$,
+    $"RespectsQuotient"(L) = "True" quad "CapCeiling"("LensRender") subset.eq ["Isa", "Realtime"]$,
+  ),
+  $"MountLens"(S, L) : "ViewCap" "@" "linear" quad ("reshapes Content/Detail/Layout in 0 copies across all 7 desktop apps")$,
+)
+
+#infer-rule(
+  "N-Glass-SemisolateFeedforward",
+  (
+    $Gamma ; Delta tack A_"agent" : "Patch" "@" ["FsSemisolate"("epoch"_1)] quad P = "StagedFeedforwardPill"(A_"agent") "@" "linear"$,
+  ),
+  $"Resolve"(P, "Option::None") ~> "rewind"("epoch"_0) quad and quad "Resolve"(P, "Some"("UserPasteIntent")) ~> "commit"("epoch"_1)$,
+)
+
+#raw("module nocturne::vesperglass::desktop_shell;\n\n// Meridian (CHI '25 / UIST '25) 3-axis malleable overview-detail specification\n// anchored to a Maru (UIST '26) persistent Information Architecture schema digest!\npub copy enum DetailPlacement: u8 {\n    InlinePeek  = 0_u8,\n    SplitRight  = 1_u8,\n    SplitBottom = 2_u8,\n    CanvasFocus = 3_u8,\n}\n\npub copy enum OverviewLayout: u8 {\n    MillerColumns = 0_u8,\n    AoSoAGrid     = 1_u8,\n    SpatialGraph  = 2_u8,\n    VectorPlot    = 3_u8,\n}\n\npub copy struct MeridianLensSpec {\n    pub maru_ia_schema_hash: u64, // Persistent IA contract preserving widget alignment\n    pub projected_hot_mask: u16,  // Bitmask of active 16-lane `TiledSeq` hot columns\n    pub overview_mode: OverviewLayout,\n    pub detail_mode: DetailPlacement,\n}\n\n// Calibrated feedforward action pill (Pareek et al. CHI '26 + Pu et al. CHI '25):\n// Background tasks/agents stage inside `FsSemisolate` without stealing focus;\n// committing requires inspecting provenance & capability delta!\npub linear struct StagedFeedforwardPill {\n    pub task_label_hash: u64,\n    pub changed_files_count: u32,\n    pub required_cap_mask: u32,\n    pub semisolate: FsSemisolate,\n}\n\n// Cartograph Explorer + Sculpin (UIST '25) direct-manipulation filter gesture:\n// Dragging or brushing a column threshold reshapes the live Meridian lens AND\n// synthesizes a deterministic Prism `vrel` pipeline step for GlassTerm!\npub copy struct SculptedFilterOp {\n    pub column_slot: u8,\n    pub min_threshold: u64,\n    pub sort_descending: bool,\n}\n\npub fn reshape_lens_without_copy(\n    in current: MeridianLensSpec,\n    new_overview: OverviewLayout,\n    new_detail: DetailPlacement,\n    toggle_col_bit: u16,\n) -> MeridianLensSpec eff [] {\n    MeridianLensSpec {\n        maru_ia_schema_hash: current.maru_ia_schema_hash,\n        projected_hot_mask: current.projected_hot_mask ^ toggle_col_bit,\n        overview_mode: new_overview,\n        detail_mode: new_detail,\n    }\n}\n\n// Commits or discards a staged desktop/agent semisolate action only upon explicit\n// hardware-attested `UserPasteIntent` confirmation from the F12 X-Ray trusted path.\n@must_inspect\npub fn resolve_feedforward_pill[r: Region](\n    sink pill: StagedFeedforwardPill,\n    sink wm: Watermark[r],\n    sink user_confirm: Option[UserPasteIntent],\n) -> u64 eff [r: Region @ <= 1] {\n    let StagedFeedforwardPill {\n        task_label_hash: _,\n        changed_files_count: _,\n        required_cap_mask: _,\n        semisolate,\n    } = pill;\n    let FsSemisolate { parent_tx_epoch, staging_tx_epoch } = semisolate;\n    match user_confirm {\n        Option::Some(intent) => {\n            let UserPasteIntent { source_domain: _, target_domain: _ } = intent;\n            r.commit(sink wm);\n            staging_tx_epoch\n        },\n        Option::None => {\n            r.rewind(sink wm);\n            parent_tx_epoch\n        },\n    }\n}", block: true, lang: "vesper")
+
 == 11. Lumen: Capability-Compartmentalized and Verified Web Browser <ch-11>
 #chapter-deck[Eliminating same-site process-reuse weaknesses, IPC serialization overhead, wasm2c sandbox escapes, and agentic SSRF exfiltration through per-origin Capsules, `@fip`/`Pulse` parallel layout, Logos-verified Wasm codec compartments, and VesperGlass Vello pass-through.]
 
@@ -4073,4 +4165,49 @@ A rigorous systems architecture must state its trust boundaries, operational tra
   "arXiv:2612.16603v2 [cs.DC]",
   "2026",
   "https://arxiv.org/abs/2612.16603",
+)
+
+#bib-item(
+  "malleablesw25",
+  "Geoffrey Litt, Joshua Horowitz, Peter van Hardenberg, and Todd Matthews",
+  "Malleable Software: Restoring User Agency in a World of Locked-Down Apps",
+  "Ink & Switch Technical Monograph",
+  "2025",
+  "https://www.inkandswitch.com/essay/malleable-software/",
+)
+
+#bib-item(
+  "meridian25",
+  "Bryan Min, Allen Chen, Yining Cao, and Haijun Xia",
+  "Malleable Overview-Detail Interfaces and Meridian: A Design Framework for Malleable Overview-Detail Interfaces",
+  "Proceedings of the 2025 CHI Conference on Human Factors in Computing Systems (CHI '25) & 38th Annual ACM Symposium on User Interface Software and Technology (UIST '25)",
+  "2025",
+  "https://doi.org/10.1145/3746059.3747654",
+)
+
+#bib-item(
+  "sculpin25",
+  "Joshua Horowitz, Devamardeep Hayatpur, Haijun Xia, and Jeffrey Heer",
+  "Sculpin: Direct-Manipulation Transformation of JSON",
+  "Proceedings of the 38th Annual ACM Symposium on User Interface Software and Technology (UIST '25)",
+  "2025",
+  "https://doi.org/10.1145/3746059.3747651",
+)
+
+#bib-item(
+  "maru26",
+  "Eunhye Kim, DaEun Choi, Bryan Min, Hyunjung Yi, Yue Jiang, and Juho Kim (with Yining Cao, Peiling Jiang, and Haijun Xia)",
+  "Maru: Information Architecture as a Shared Language for Generating Aligned and Persistent User Interfaces (and Evolving Task-Driven Data Schemas)",
+  "Proceedings of the 39th Annual ACM Symposium on User Interface Software and Technology (UIST '26, Art. 36) & ACM CHI '25",
+  "2026",
+  "https://dblp.org/db/conf/uist/uist2026",
+)
+
+#bib-item(
+  "agentsense26",
+  "Saumya Pareek, Jarod Govers, Naja Kathrine Kollerup Als, Emily Wong, Eduardo Velloso, and Jorge Gonçalves (with Kevin Pu et al.)",
+  "Sensemaking in Multi-Agent LLM Interfaces: How Users Interpret Transparency and Trustworthiness Cues (and Proactive AI Disruption Trade-Offs)",
+  "Proceedings of the 2026 CHI Conference on Human Factors in Computing Systems (CHI '26, Art. 913) & ACM CHI '25",
+  "2026",
+  "https://doi.org/10.1145/3772318.3791157",
 )

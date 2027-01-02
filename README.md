@@ -6,7 +6,7 @@ Experimental implementation and December 2026 architecture monograph. See the [i
 
 - **[Read the manuscript website](https://robot-head.github.io/nocturne/)**
 - **[Download the latest QEMU boot images](https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml)**
-- **[Compiled PDF](nocturne.pdf)** — 77 pages, 15 chapters, 97 reference entries
+- **[Compiled PDF](nocturne.pdf)** — 81 pages, 15 chapters, 102 reference entries
 - **[Buildable Typst source](nocturne-vesper-os-manuscript.typ)**
 - **[Revised supplied text](nocturne_vesper_os_manuscript_typ_v2.txt)** — byte-for-byte preserved
 - **[Original supplied text](nocturne_vesper_os_manuscript_typ.txt)** — byte-for-byte preserved
