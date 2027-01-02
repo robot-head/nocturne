@@ -10,6 +10,7 @@ import unittest
 from astral_firmware import ADA, Bundle, Window
 from astral_store import Store
 from nv_ad102 import Channel, engine, prepare, words
+import nv_model
 from test_identity import invoke
 from test_pcie import BASE, Port
 
@@ -189,6 +190,56 @@ class Session(unittest.TestCase):
         channel = Channel(board, WINDOW, HANDLES, ARENA, FRAME)
         channel.start(self.bundle)
         return board, channel
+
+    def test_driver_model(self):
+        work = []
+        board = nv_model.Board(5, 9, 17, consume_tile=work.append)
+        channel = board.channel
+        channel.start(self.bundle)
+        self.addCleanup(channel.close)
+        self.assertTrue(board.pcie.remapped)
+        self.assertEqual(board.bound, 3)
+        for cid in range(1, 258):
+            data = bytes([cid & 255])*16
+            self.assertEqual(channel.submit(data, cid), cid)
+            self.assertEqual(work.pop(), data.ljust(4096, b"\0"))
+            self.assertFalse(any(board.vram[0x32000:0x33000]))
+            self.assertIsNone(board.live)
+        self.assertEqual(board.tail, 2)
+        self.assertTrue(channel.close())
+        self.assertTrue(board.stopped)
+        self.assertFalse(board.pcie.remapped)
+        self.assertFalse(any(board.vram))
+
+    def test_model_corrupt_fifo(self):
+        class Broken(nv_model.Board):
+            def post(self, loan, push, first, entries, tail):
+                entries = bytes([entries[0] ^ 1]) + entries[1:]
+                super().post(loan, push, first, entries, tail)
+
+        work = []
+        board = Broken(5, 9, 18, consume_tile=work.append)
+        channel = board.channel
+        channel.start(self.bundle)
+        with self.assertRaises(OSError):
+            channel.submit(bytes(16), 9)
+        self.assertFalse(work)
+        self.assertTrue(board.stopped)
+        self.assertFalse(board.pcie.remapped)
+        self.assertIsNone(channel.loan)
+        self.assertFalse(channel.online)
+
+    def test_model_compute_fault(self):
+        def fail(raw):
+            raise OSError("tile failed")
+        board = nv_model.Board(6, 7, 9, consume_tile=fail)
+        channel = board.channel
+        channel.start(self.bundle)
+        with self.assertRaisesRegex(OSError, "tile failed"):
+            channel.submit(b"T"*4096, 1)
+        self.assertTrue(board.stopped)
+        self.assertFalse(board.pcie.remapped)
+        self.assertFalse(any(board.vram))
 
     def test_bind(self):
         board, channel = self.open()

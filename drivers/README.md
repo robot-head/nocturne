@@ -177,8 +177,7 @@ checks the messages and reads back the latched pixels. It walks the
 Frame and TX pages permit device reads. The RX page accepts device
 writes. The two shared ring pages carry both head and tail updates.
 An old frame stays mapped until the VBlank and its own stream flush.
-The adapter
-copies VesperGlass RGBA into display-owned, stride-padded 16 KiB
+The adapter copies VesperGlass RGBA into display-owned, stride-padded 16 KiB
 pages. Its clock advances at the requested deadline. See the
 [capture command](../vesperglass/#apple-display-model) and
 [tests](../scripts/test_glass_dcp.py). This profile assumes ring
@@ -220,6 +219,13 @@ python3 scripts/test_astral_firmware.py
    matching domain drain releases the loan. Failed or malformed
    completions require both reset and drain. Missing evidence keeps
    the tile pinned. Close is terminal, including after recovery.
+
+The [scripted AD102 peer](../scripts/nv_model.py) models a single
+group with 1 MiB of private VRAM. It walks the firmware tables,
+checks allocation requests and reconstructs the expected push buffer
+and GPFIFO entries before passing a tile to its assigned consumer.
+The peer clears the staging page on every drain and the whole private
+allocation on reset. It has no access to physical PCI devices.
 
 The tests use independently encoded packets and a scripted board with
 synthetic firmware. They cover ring wrap, stale replies, aliasing,
