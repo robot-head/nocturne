@@ -42,6 +42,9 @@ const POD_SESSION: Str = "roles PodClient, PodRouter, RegionOwner;\nPodClient ->
 pub const HISTORY: u64 = 5;
 const HISTORY_SESSION: Str = "roles LocalLog, HistoryRelay, PeerLog;\nLocalLog -> HistoryRelay: HistoryOffer(u64);\nHistoryRelay -> PeerLog: HistoryOffer(u64);\nPeerLog -> HistoryRelay: MergedHistory(u64);\nHistoryRelay -> LocalLog: MergedHistory(u64);\n";
 
+pub const RTKIT: u64 = 6;
+const RTKIT_SESSION: Str = "roles NucleusHost, AscMailbox, AnsRtKit;\nNucleusHost -> AscMailbox: BootPower(u64);\nAscMailbox -> AnsRtKit: BootPower(u64);\nAnsRtKit -> AscMailbox: ReadyMask(u64);\nAscMailbox -> NucleusHost: ReadyMask(u64);\n";
+
 fn protocol(profile: u64) -> Str {
     if profile == SHELL {
         SHELL_SESSION
@@ -53,6 +56,8 @@ fn protocol(profile: u64) -> Str {
                 ORIGIN_SESSION
             } else if profile == POD {
                 POD_SESSION
+            } else if profile == RTKIT {
+                RTKIT_SESSION
             } else {
                 HISTORY_SESSION
             }
@@ -78,6 +83,8 @@ impl RoleName for Term {
                     "OriginCapsule"
                 } else if self.profile == POD {
                     "PodClient"
+                } else if self.profile == RTKIT {
+                    "NucleusHost"
                 } else {
                     "LocalLog"
                 }
@@ -98,6 +105,8 @@ impl RoleName for Host {
                     "NetworkBroker"
                 } else if self.profile == POD {
                     "PodRouter"
+                } else if self.profile == RTKIT {
+                    "AscMailbox"
                 } else {
                     "HistoryRelay"
                 }
@@ -118,6 +127,8 @@ impl RoleName for Worker {
                     "Transport"
                 } else if self.profile == POD {
                     "RegionOwner"
+                } else if self.profile == RTKIT {
+                    "AnsRtKit"
                 } else {
                     "PeerLog"
                 }
@@ -138,6 +149,8 @@ impl Label for Control {
                     "HttpRequest"
                 } else if self.profile == POD {
                     "RegionTransfer"
+                } else if self.profile == RTKIT {
+                    "BootPower"
                 } else {
                     "HistoryOffer"
                 }
@@ -162,6 +175,8 @@ impl Label for Receipt {
                     "HttpResponse"
                 } else if self.profile == POD {
                     "PodAck"
+                } else if self.profile == RTKIT {
+                    "ReadyMask"
                 } else {
                     "MergedHistory"
                 }
@@ -195,7 +210,7 @@ impl Codec[u64] for Receipt {
 }
 
 pub fn explore(profile: u64) -> u64 {
-    if profile < SHELL || profile > HISTORY {
+    if profile < SHELL || profile > RTKIT {
         return 0;
     }
     let spec = protocol(profile);
@@ -211,7 +226,7 @@ pub fn explore(profile: u64) -> u64 {
 }
 
 pub fn complete(profile: u64, channel: u64, request: u64, expected: u64, reply_word: u64) -> u64 {
-    if profile < SHELL || profile > HISTORY || channel == 0 || request == 0 || reply_word == 0 {
+    if profile < SHELL || profile > RTKIT || channel == 0 || request == 0 || reply_word == 0 {
         return 0;
     }
     let producer = Term { profile };

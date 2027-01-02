@@ -4,6 +4,38 @@ Run `sh scripts/test-drivers.sh` with `VESPER` set to the compiler path.
 This package has an empty capability ceiling. A board supplies ordered
 access to device memory. Wire routines receive already-bounded byte slices.
 
+## Apple coprocessor mailbox
+
+The [RTKit driver](rtkit/) supports the ASC power and endpoint exchange
+for protocol versions 11–12. The [hosted adapter](../scripts/rtkit.py)
+accepts an independently observed [t8132 firmware bundle](../astral/#coprocessor-firmware).
+`Mailbox.start_ans` checks the measurements before returning the wake
+message. A board sends that message and calls `pump` to negotiate a
+session. Chorus projects the request and receipt through NucleusHost,
+AscMailbox and AnsRtKit. The driver separately checks each intermediate
+message and keeps the epoch across shutdown and recovery.
+
+The two physical 64-bit lanes follow the
+[m1n1 RTKit layout](https://github.com/AsahiLinux/m1n1/blob/e7183b6424838460052e637ffd0222bee0804fd7/src/rtkit.c).
+The manuscript's eight-byte `RtKitMsgWire` carries the compact readiness
+receipt inside Nocturne. Its fields hold the started system mask, AP
+power acknowledgement and protocol version, optional application
+endpoint, and zero padding. An endpoint number of zero requests only
+system endpoints. An application endpoint must be advertised by the ASC.
+
+CrashLog, Syslog and IOReport each have a separate 1 MiB scratch
+aperture. Requests count 4 KiB units. The adapter must install zeroed
+16 KiB DART mappings before sending an address. A second CrashLog buffer
+request, bad endpoint, malformed setup or timeout blocks this session
+until reset. A successful stop waits for both power acknowledgements.
+Both paths require a matching DART invalidation before reuse.
+
+Run `python3 scripts/test_rtkit.py` after `sh scripts/vesper-source.sh`.
+The tests use scripted devices. Physical mailbox interrupts, DART map
+and reset confirmations still require a board adapter and hardware.
+
+## Block transport
+
 The [block transport](transport/) depends on no kernel package. The
 NVMe encoder sees only a command ID, IOVA, byte length and direction.
 The [host adapter](src/lib.ves) and the [RV64 adapter](../nucleus/rv64/src/nvme.ves)

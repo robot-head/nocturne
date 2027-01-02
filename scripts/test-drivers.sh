@@ -9,6 +9,10 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package nucleus/display
 replay_package tests/display
 check_package drivers/transport
+check_package drivers/rtkit
+replay_package tests/rtkit
+sh scripts/vesper-source.sh
+python3 scripts/test_rtkit.py
 replay_package tests/block-bus
 check_package tests/nvme-bus
 native_package tests/nvme-bus

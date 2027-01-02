@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.3f669d98b7017f6584e130b0cc152d023bc071e7bd7d6e6d43c85637480e1134"
+version = "0.1.0+blake3.57d91a556de866eb7248fa02f4f0db3218ee31d9127025d26393bfe844c43ff4"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -132,6 +132,7 @@ forbid_unsafe_ffi = false
 "@nocturne/reversed-overlay-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/rope-metrics-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Isa", "Pulse"] }
 "@nocturne/rope-nodes-check" = { version = "=0.1.0", effects = ["Alloc"] }
+"@nocturne/rtkit-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/rv64" = { version = "=0.1.0", effects = ["Ffi[Virt]"] }
 "@nocturne/sandbox-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/scan-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Isa", "Pulse"] }

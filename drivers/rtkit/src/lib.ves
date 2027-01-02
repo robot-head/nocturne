@@ -1,0 +1,368 @@
+// §6.4. The ASC transports two 64-bit lanes. Keep the full 52-bit
+// management payload and the separate endpoint until the handshake ends.
+pub wire struct AscWire {
+    pub payload: u64le,
+    pub endpoint: u64le,
+}
+
+// Compact host receipt. The upper byte of msg_type_flags identifies the
+// management message, the low byte is the negotiated RTKit version.
+pub wire struct RtKitMsgWire {
+    pub payload_lo: u32le,
+    pub msg_type_flags: u16le,
+    pub endpoint: u8,
+    pub const tag_pad: u8 = 0,
+}
+
+pub const SEND: u64 = 1;
+pub const WAIT: u64 = 2;
+pub const MAP: u64 = 3;
+pub const READY: u64 = 4;
+pub const APPLICATION: u64 = 5;
+pub const INVALIDATE: u64 = 6;
+pub const RETIRED: u64 = 7;
+pub const REJECT: u64 = 8;
+
+pub const RX: u64 = 1;
+pub const NEXT: u64 = 2;
+pub const MAPPED: u64 = 3;
+pub const STOP: u64 = 4;
+pub const TIMEOUT: u64 = 5;
+pub const RESET_DONE: u64 = 6;
+pub const FENCE_DONE: u64 = 7;
+
+const HELLO: u64 = 1;
+const DISCOVER: u64 = 2;
+const STARTING: u64 = 3;
+const POWER: u64 = 4;
+const LIVE: u64 = 5;
+const STOP_AP: u64 = 6;
+const STOP_IOP: u64 = 7;
+const DRAINED: u64 = 8;
+const FAILED: u64 = 9;
+const CLOSED: u64 = 10;
+const DONE: u64 = 0x8000000000000;
+const SCRATCH: u64 = 1048576;
+const SYSTEM: u64 = 0x16;
+
+// The 32-word driver state stays private. Word 0 is the phase, 1..4
+// carry epoch, DART stream, scratch base and optional app endpoint.
+// 5..7 hold version, seen banks and started endpoints. 8..15 are
+// advertised banks. 16..26 track pending starts, allocations and acks.
+fn word(in state: Slice[u64], i: u64) -> u64 {
+    state.try_get(i).unwrap_or(0)
+}
+
+fn set(inout state: Slice[u64], i: u64, v: u64) {
+    let _ok = state.try_set(i, v);
+}
+
+fn fault(inout state: Slice[u64]) -> u64 {
+    set(inout state, 0, FAILED);
+    0
+}
+
+fn emit(inout reply: Slice[u8], result: u64, low: u64, high: u64) -> u64 {
+    let _a = reply.try_write_u64_le(0, low);
+    let _b = reply.try_write_u64_le(8, high);
+    result
+}
+
+fn frame(tag: u64, value: u64) -> u64 {
+    (tag <<% 52) | value
+}
+
+fn bit(n: u64) -> u64 {
+    1u64 <<% (n as% u32)
+}
+
+fn power(inout reply: Slice[u8], tag: u64, value: u64) -> u64 {
+    emit(inout reply, SEND, frame(tag, value), 0)
+}
+
+pub fn begin(inout state: Slice[u64], in grant: Slice[u64], inout reply: Slice[u8]) -> u64 {
+    let epoch = word(in grant, 0);
+    let stream = word(in grant, 1);
+    let base = word(in grant, 2);
+    let bytes = word(in grant, 3);
+    let ep = word(in grant, 4);
+    let phase = word(in state, 0);
+    if state.len() != 32
+        || grant.len() != 5
+        || reply.len() != 16
+        || (phase != 0 && phase != CLOSED)
+        || epoch <= word(in state, 1)
+        || stream > 255
+        || base < 16384
+        || (base & 16383) != 0
+        || bytes != 3 *% SCRATCH
+        || base > 0x1000000000 -% bytes
+        || (ep != 0 && ep < 32)
+        || ep > 255
+    {
+        return REJECT;
+    }
+    for i in 0u64..32 {
+        set(inout state, i, 0);
+    }
+    set(inout state, 0, HELLO);
+    set(inout state, 1, epoch);
+    set(inout state, 2, stream);
+    set(inout state, 3, base);
+    set(inout state, 4, ep);
+    power(inout reply, 6, 0x220)
+}
+
+fn discover(inout state: Slice[u64], data: u64, inout reply: Slice[u8]) -> u64 {
+    let bank = (data >>% 32) & 7;
+    let seen = word(in state, 6);
+    let mask = data & 0xffffffff;
+    if (data & ~(DONE | 0x7ffffffffu64)) != 0 || (seen & bit(bank)) != 0 {
+        return fault(inout state);
+    }
+    let banks = seen | bit(bank);
+    set(inout state, 6, banks);
+    set(inout state, 8 +% bank, mask);
+    if (data & DONE) == 0 {
+        return power(inout reply, 8, (bank <<% 32) | 1);
+    }
+    let app = word(in state, 4);
+    let endpoints = word(in state, 8);
+    if (banks & 1) == 0 || (app != 0 && (word(in state, 8 +% (app >>% 5)) & bit(app & 31)) == 0) {
+        return fault(inout state);
+    }
+    set(inout state, 0, STARTING);
+    set(inout state, 7, 1);
+    set(inout state, 16, endpoints & SYSTEM);
+    power(inout reply, 8, (bank <<% 32) | DONE)
+}
+
+fn issue(inout state: Slice[u64], inout reply: Slice[u8]) -> u64 {
+    let pending = word(in state, 16);
+    if pending != 0 {
+        let ep = if (pending & 2) != 0 {
+            1u64
+        } else if (pending & 4) != 0 {
+            2u64
+        } else {
+            4u64
+        };
+        set(inout state, 16, pending & ~bit(ep));
+        let started = word(in state, 7) | bit(ep);
+        set(inout state, 7, started);
+        return power(inout reply, 5, (ep <<% 32) | 2);
+    }
+    if word(in state, 25) == 0 {
+        return WAIT;
+    }
+    set(inout state, 0, POWER);
+    power(inout reply, 11, 0x20)
+}
+
+fn ready(inout state: Slice[u64], inout reply: Slice[u8]) -> u64 {
+    let ep = word(in state, 4);
+    let low = word(in state, 7) | ((0xb00 | word(in state, 5)) <<% 32) | (ep <<% 48);
+    set(inout state, 0, LIVE);
+    emit(inout reply, READY, low, word(in state, 1))
+}
+
+fn invalidate(inout state: Slice[u64], inout reply: Slice[u8]) -> u64 {
+    set(inout state, 0, DRAINED);
+    emit(inout reply, INVALIDATE, word(in state, 2), word(in state, 3))
+}
+
+fn management(inout state: Slice[u64], value: u64, inout reply: Slice[u8]) -> u64 {
+    let phase = word(in state, 0);
+    let tag = value >>% 52;
+    let data = value & 0xfffffffffffff;
+    if phase == HELLO && tag == 1 {
+        let low = data & 65535;
+        let high = data >>% 16;
+        if high > 65535 || low > high || low > 12 || high < 11 {
+            return fault(inout state);
+        }
+        let ver = if high > 12 { 12u64 } else { high };
+        set(inout state, 5, ver);
+        set(inout state, 0, DISCOVER);
+        return power(inout reply, 2, (ver <<% 16) | ver);
+    }
+    if phase == DISCOVER && tag == 8 {
+        return discover(inout state, data, inout reply);
+    }
+    if phase == STARTING && value == frame(7, 0x20) && word(in state, 25) == 0 {
+        set(inout state, 25, 1);
+        return issue(inout state, inout reply);
+    }
+    if phase == POWER && value == frame(11, 0x20) && word(in state, 26) == 0 {
+        let app = word(in state, 4);
+        if app == 0 {
+            return ready(inout state, inout reply);
+        }
+        set(inout state, 26, 1);
+        return power(inout reply, 5, (app <<% 32) | 2);
+    }
+    if phase == STOP_AP && value == frame(11, 0x10) {
+        set(inout state, 0, STOP_IOP);
+        return power(inout reply, 6, 0x10);
+    }
+    if phase == STOP_IOP && value == frame(7, 0x10) {
+        return invalidate(inout state, inout reply);
+    }
+    fault(inout state)
+}
+
+fn valid_log(in state: Slice[u64]) -> bool {
+    let bytes = word(in state, 18);
+    let count = word(in state, 19);
+    let stride = word(in state, 21);
+    bytes == 0 || count == 0 || count *% stride <= bytes
+}
+
+fn system(inout state: Slice[u64], ep: u64, value: u64, inout reply: Slice[u8]) -> u64 {
+    if ep > 4 || (word(in state, 7) & bit(ep)) == 0 {
+        return fault(inout state);
+    }
+    let tag = value >>% 52;
+    let data = value & 0xfffffffffffff;
+    if tag == 1 {
+        // Size is counted in 4 KiB units. Reject firmware-supplied
+        // addresses. Allocate only from the endpoint's dedicated MiB.
+        let count = data >>% 44;
+        if count == 0 || (data & 0xfffffffffff) != 0 || word(in state, 16 +% ep) != 0 {
+            return fault(inout state);
+        }
+        let index = if ep == 4 { 2u64 } else { ep -% 1 };
+        let addr = word(in state, 3) +% index *% SCRATCH;
+        set(inout state, 22, ep);
+        set(inout state, 23, count <<% 12);
+        set(inout state, 24, addr);
+        return emit(inout reply, MAP, addr, ((count +% 3) & ~3u64) <<% 12);
+    }
+    if ep == 2 && tag == 8 && word(in state, 19) == 0 {
+        let count = data & 65535;
+        let size = (data >>% 24) & 65535;
+        if count == 0 || size == 0 {
+            return fault(inout state);
+        }
+        set(inout state, 19, count);
+        set(inout state, 21, size +% 32);
+        if !valid_log(in state) {
+            return fault(inout state);
+        }
+        return WAIT;
+    }
+    if ep == 2 && tag == 5 && word(in state, 18) != 0 && (data & 255) < word(in state, 19) {
+        return emit(inout reply, SEND, value, ep);
+    }
+    if ep == 4 && (tag == 8 || tag == 12) && word(in state, 20) != 0 {
+        return emit(inout reply, SEND, value, ep);
+    }
+    fault(inout state)
+}
+
+fn mapped(inout state: Slice[u64], address: u64, span: u64, inout reply: Slice[u8]) -> u64 {
+    let ep = word(in state, 22);
+    let bytes = word(in state, 23);
+    let ptr = word(in state, 24);
+    if ep == 0 || address != ptr || span != ((bytes +% 16383) & ~16383u64) {
+        return REJECT;
+    }
+    set(inout state, 16 +% ep, bytes);
+    set(inout state, 22, 0);
+    if !valid_log(in state) {
+        return fault(inout state);
+    }
+    emit(inout reply, SEND, frame(1, ((bytes >>% 12) <<% 44) | ptr), ep)
+}
+
+// Only the board adapter may supply MAPPED, RESET_DONE and FENCE_DONE.
+// Rejected host events leave the session untouched. Unexpected device
+// messages require a reset and DART invalidation before storage reuse.
+pub fn step(
+    inout state: Slice[u64],
+    epoch: u64,
+    event: u64,
+    in packet: Slice[u8],
+    inout reply: Slice[u8],
+) -> u64 {
+    let phase = word(in state, 0);
+    if state.len() != 32
+        || packet.len() != 16
+        || reply.len() != 16
+        || epoch != word(in state, 1)
+        || phase == 0
+        || phase == CLOSED
+    {
+        return REJECT;
+    }
+    let low = packet.try_read_u64_le(0).unwrap_or(0);
+    let high = packet.try_read_u64_le(8).unwrap_or(0);
+    if phase == DRAINED {
+        if event != FENCE_DONE || low != word(in state, 2) || high != word(in state, 3) {
+            return REJECT;
+        }
+        set(inout state, 0, CLOSED);
+        return emit(inout reply, RETIRED, high, 3 *% SCRATCH);
+    }
+    if phase == FAILED {
+        if event != RESET_DONE || low != word(in state, 2) || high != word(in state, 3) {
+            return REJECT;
+        }
+        return invalidate(inout state, inout reply);
+    }
+    if event == TIMEOUT {
+        return fault(inout state);
+    }
+    if word(in state, 22) != 0 {
+        if event == MAPPED {
+            return mapped(inout state, low, high, inout reply);
+        }
+        return REJECT;
+    }
+    if event == NEXT {
+        if phase == STARTING {
+            return issue(inout state, inout reply);
+        }
+        if phase == POWER && word(in state, 26) == 1 {
+            return ready(inout state, inout reply);
+        }
+        return WAIT;
+    }
+    if event == STOP && phase == LIVE {
+        set(inout state, 0, STOP_AP);
+        return power(inout reply, 11, 0x10);
+    }
+    if event != RX {
+        return REJECT;
+    }
+    let Result::Ok(msg) = packet.view_wire_checked[AscWire]() else {
+        return fault(inout state);
+    };
+    if msg.endpoint == 0 {
+        return management(inout state, msg.payload, inout reply);
+    }
+    if phase == LIVE && msg.endpoint == word(in state, 4) {
+        return emit(inout reply, APPLICATION, msg.payload, msg.endpoint);
+    }
+    if phase < STARTING || phase > LIVE {
+        return fault(inout state);
+    }
+    system(inout state, msg.endpoint, msg.payload, inout reply)
+}
+
+pub fn receipt(in packet: Slice[u8]) -> u64 {
+    if packet.len() != 8 {
+        return 0;
+    }
+    let Result::Ok(msg) = packet.view_wire_checked[RtKitMsgWire]() else {
+        return 0;
+    };
+    if (msg.msg_type_flags != 0xb0b && msg.msg_type_flags != 0xb0c)
+        || (msg.endpoint != 0 && msg.endpoint < 32)
+        || (msg.payload_lo & 1) == 0
+        || ((msg.payload_lo :> u64) & ~(SYSTEM | 1)) != 0
+    {
+        return 0;
+    }
+    packet.try_read_u64_le(0).unwrap_or(0)
+}

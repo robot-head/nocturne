@@ -11,6 +11,7 @@ from astral_manifest import load
 from astral_store import Store
 from castore import Archive, encode
 from castore_hash import digest
+from rtkit import Kind, Mailbox
 from test_identity import invoke
 
 
@@ -76,9 +77,12 @@ class Firmware(unittest.TestCase):
             fw = Bundle(store, root, "t8132")
             self.assertEqual(fw.package.tree.index.entries[b"firmware/ans.nfw"].size, 64)
             self.assertEqual(len(fw.package.tree.index.entries), 6)
+            mailbox = Mailbox()
+            self.assertEqual(mailbox.start_ans(fw, self.src_fd, 1, 0x400000).kind, Kind.SEND)
+            self.assertEqual(mailbox.stream, 0)
             (self.src/"ans.bin").write_bytes(bytes(16384))
             with self.assertRaises(ValueError):
-                fw.attest(self.src_fd)
+                Mailbox().start_ans(fw, self.src_fd, 1, 0x400000)
 
     @property
     def src_fd(self):

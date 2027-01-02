@@ -1,0 +1,51 @@
+use @nocturne/rtkit::{
+    FENCE_DONE,
+    INVALIDATE,
+    NEXT,
+    READY,
+    REJECT,
+    RESET_DONE,
+    RETIRED,
+    RX,
+    SEND,
+    TIMEOUT,
+    WAIT,
+    begin,
+    receipt,
+    step,
+};
+
+fn send(inout state: Slice[u64], op: u64, low: u64, high: u64, inout reply: Slice[u8]) -> u64 {
+    let mut packet = [0u8; 16];
+    for i in 0u64..8 {
+        let shift = (i *% 8) as% u32;
+        packet[i] = (low >>% shift) as% u8;
+        packet[(i +% 8) & 15] = (high >>% shift) as% u8;
+    }
+    step(inout state, 7, op, in packet[0..16], inout reply)
+}
+
+fn main() -> u64 {
+    let grant = [7u64, 0, 0x400000, 0x300000, 0];
+    let mut state = [0u64; 32];
+    let mut reply = [0u8; 16];
+    if begin(inout state [0..32], in grant[0..5], inout reply[0..16]) != SEND
+        || send(inout state [0..32], RX, 0x100000000c000b, 0, inout reply[0..16]) != SEND
+        || send(inout state [0..32], RX, 0x88000000000001, 0, inout reply[0..16]) != SEND
+        || send(inout state [0..32], NEXT, 0, 0, inout reply[0..16]) != WAIT
+        || send(inout state [0..32], RX, 0x70000000000020, 0, inout reply[0..16]) != SEND
+        || send(inout state [0..32], RX, 0xb0000000000020, 0, inout reply[0..16]) != READY
+        || receipt(in reply[0..8]) != 0xb0c00000001
+    {
+        return 1;
+    }
+    if send(inout state [0..32], TIMEOUT, 0, 0, inout reply[0..16]) != 0
+        || send(inout state [0..32], FENCE_DONE, 0, 0x400000, inout reply[0..16]) != REJECT
+        || send(inout state [0..32], RESET_DONE, 0, 0x400000, inout reply[0..16]) != INVALIDATE
+        || send(inout state [0..32], FENCE_DONE, 0, 0x400000, inout reply[0..16]) != RETIRED
+        || begin(inout state [0..32], in grant[0..5], inout reply[0..16]) != REJECT
+    {
+        return 2;
+    }
+    42
+}

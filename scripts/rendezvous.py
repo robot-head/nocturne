@@ -10,6 +10,7 @@ class Protocol(IntEnum):
     ORIGIN = 3
     POD = 4
     HISTORY = 5
+    RTKIT = 6
 
 
 @lru_cache(maxsize=1)

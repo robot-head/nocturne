@@ -1738,7 +1738,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.3f669d98b7017f6584e130b0cc152d023bc071e7bd7d6e6d43c85637480e1134",
+          "version": "0.1.0+blake3.57d91a556de866eb7248fa02f4f0db3218ee31d9127025d26393bfe844c43ff4",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2659,6 +2659,12 @@
             "effects": [
               "Alloc"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/rtkit-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -7744,6 +7750,50 @@
             "optional": false,
             "features": [],
             "path": "../nodes"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/rtkit",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/rtkit-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/rtkit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/rtkit"
           }
         },
         "build-sandbox": null,
