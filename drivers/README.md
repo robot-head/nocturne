@@ -20,8 +20,12 @@ The two physical 64-bit lanes follow the
 The manuscript's eight-byte `RtKitMsgWire` carries the compact readiness
 receipt inside Nocturne. Its fields hold the started system mask, AP
 power acknowledgement and protocol version, optional application
-endpoint, and zero padding. An endpoint number of zero requests only
-system endpoints. An application endpoint must be advertised by the ASC.
+endpoint and its companion, if any. An endpoint number of zero requests
+only system endpoints. AGX uses the pair `0x20` and `0x21`. DCP pairs
+`0x20` with `0x23` for disp0 or `0x37` for IOMFB. The driver checks
+that the ASC advertised both endpoints, orders their startup and binds
+the pair into the readiness receipt. A message on an ungranted
+application endpoint forces reset.
 
 CrashLog, Syslog and IOReport each have a separate 1 MiB scratch
 aperture. Requests count 4 KiB units. The adapter must install zeroed

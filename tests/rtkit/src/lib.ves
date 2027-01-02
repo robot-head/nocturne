@@ -1,4 +1,5 @@
 use @nocturne/rtkit::{
+    APPLICATION,
     FENCE_DONE,
     INVALIDATE,
     NEXT,
@@ -25,7 +26,29 @@ fn send(inout state: Slice[u64], op: u64, low: u64, high: u64, inout reply: Slic
     step(inout state, 7, op, in packet[0..16], inout reply)
 }
 
+fn paired() -> bool {
+    let grant = [7u64, 3, 0x400000, 0x300000, 0x20, 0x21];
+    let mut state = [0u64; 32];
+    let mut reply = [0u8; 16];
+    begin(inout state [0..32], in grant[0..6], inout reply[0..16]) == SEND
+        && send(inout state [0..32], RX, 0x100000000c000b, 0, inout reply[0..16]) == SEND
+        && send(inout state [0..32], RX, 0x80000000000001, 0, inout reply[0..16]) == SEND
+        && send(inout state [0..32], RX, 0x88000100000003, 0, inout reply[0..16]) == SEND
+        && send(inout state [0..32], RX, 0x70000000000020, 0, inout reply[0..16]) == SEND
+        && send(inout state [0..32], RX, 0xb0000000000020, 0, inout reply[0..16]) == SEND
+        && reply[4] == 0x20
+        && send(inout state [0..32], NEXT, 0, 0, inout reply[0..16]) == SEND
+        && reply[4] == 0x21
+        && send(inout state [0..32], NEXT, 0, 0, inout reply[0..16]) == READY
+        && receipt(in reply[0..8]) == 0x21200b0c00000001
+        && send(inout state [0..32], RX, 0x42000000000000, 0x20, inout reply[0..16]) == APPLICATION
+        && send(inout state [0..32], RX, 0, 0x23, inout reply[0..16]) == 0
+}
+
 fn main() -> u64 {
+    if !paired() {
+        return 3;
+    }
     let grant = [7u64, 0, 0x400000, 0x300000, 0];
     let mut state = [0u64; 32];
     let mut reply = [0u8; 16];

@@ -61,15 +61,19 @@ class Mailbox:
     def __init__(self):
         self._state = bytearray(32*8)
         self.epoch = self.stream = self.base = self.ready = 0
+        self.endpoints = 0
         self._drain = None
 
-    def start(self, epoch, stream, base, endpoint=0):
+    def start(self, epoch, stream, base, endpoint=0, *, companion=None):
         grant = pack("<5Q", word(epoch), word(stream), word(base), REGION, word(endpoint))
+        if companion is not None:
+            grant += pack("<Q", word(companion))
         output = bytearray(ASC.size)
         result = Kind(engine().call("begin", self._state, grant, output))
         if result != Kind.SEND or ASC.unpack(output) != (WAKE, 0):
             raise ValueError("invalid RTKit grant or outstanding session")
         self.epoch, self.stream, self.base, self.ready = epoch, stream, base, 0
+        self.endpoints = endpoint | ((companion or 0) << 8)
         return Action(result, WAKE, 0)
 
     def start_ans(self, bundle, handoff, epoch, base, endpoint=0):
@@ -108,7 +112,7 @@ class Mailbox:
             self._drain = None
         if kind == Kind.READY:
             seal = engine().call("receipt", bytes(output[:8]))
-            if not seal or seal != a or b != epoch:
+            if not seal or seal != a or b != epoch or (seal >> 48) != self.endpoints:
                 raise ValueError("bad RTKit power receipt")
             self.ready = rendezvous.complete(rendezvous.Protocol.RTKIT, epoch, WAKE, WAKE, seal)
         if kind == Kind.RESET or (event == Event.STOP and kind == Kind.SEND):

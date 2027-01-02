@@ -150,6 +150,27 @@ class Handshake(unittest.TestCase):
             self.assertEqual(self.box.recover(board).kind, Kind.RETIRED)
             self.assertFalse(board.views)
 
+    def test_companion(self):
+        for ep in (0x21, 0x23, 0x37):
+            box = Mailbox()
+            box.start(9, 3, BASE, 32, companion=ep)
+            mask = 1 | (1 << (ep-32))
+            board = Board([(HELLO, 0), (msg(8, 1), 0), (msg(8, DONE | 1 << 32 | mask), 0),
+                           (ON, 0), (AP, 0), (0x1234, ep), (0x9876, 32), (1, 35 if ep == 33 else 33)])
+            self.assertEqual(box.pump(board), Action(Kind.READY, ep << 56 | 32 << 48 | 0xb0c << 32 | 1, 9))
+            self.assertEqual(board.sent[-2:], [(msg(5, i << 32 | 2), 0) for i in (32, ep)])
+            self.assertEqual(box.pump(board), Action(Kind.APPLICATION, 0x1234, ep))
+            self.assertEqual(box.pump(board), Action(Kind.APPLICATION, 0x9876, 32))
+            self.assertEqual(box.pump(board).kind, Kind.RESET)
+        for mask in (1, 2, 4):
+            box = Mailbox()
+            box.start(9, 3, BASE, 32, companion=33)
+            board = Board([(HELLO, 0), (msg(8, 1), 0), (msg(8, DONE | 1 << 32 | mask), 0)])
+            self.assertEqual(box.pump(board).kind, Kind.RESET)
+        for a, b in ((0, 35), (32, 0), (32, 32), (33, 32), (32, 256)):
+            with self.assertRaises(ValueError):
+                Mailbox().start(9, 3, BASE, a, companion=b)
+
     def test_receipt(self):
         value = pack("<IHBB", 0x17, 0xb0c, 32, 0)
         self.assertEqual(engine().call("receipt", value), int.from_bytes(value, "little"))

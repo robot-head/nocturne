@@ -11,7 +11,7 @@ pub wire struct RtKitMsgWire {
     pub payload_lo: u32le,
     pub msg_type_flags: u16le,
     pub endpoint: u8,
-    pub const tag_pad: u8 = 0,
+    pub companion: u8,
 }
 
 pub const SEND: u64 = 1;
@@ -49,6 +49,7 @@ const SYSTEM: u64 = 0x16;
 // carry epoch, DART stream, scratch base and optional app endpoint.
 // 5..7 hold version, seen banks and started endpoints. 8..15 are
 // advertised banks. 16..26 track pending starts, allocations and acks.
+// 27 is the optional second application endpoint.
 fn word(in state: Slice[u64], i: u64) -> u64 {
     state.try_get(i).unwrap_or(0)
 }
@@ -80,15 +81,22 @@ fn power(inout reply: Slice[u8], tag: u64, value: u64) -> u64 {
     emit(inout reply, SEND, frame(tag, value), 0)
 }
 
+// The firmware and doorbell endpoints of AGX are a pair. DCP starts
+// its system service alongside either disp0 or the framebuffer endpoint.
+fn pair(first: u64, second: u64) -> bool {
+    first == 0x20 && (second == 0x21 || second == 0x23 || second == 0x37)
+}
+
 pub fn begin(inout state: Slice[u64], in grant: Slice[u64], inout reply: Slice[u8]) -> u64 {
     let epoch = word(in grant, 0);
     let stream = word(in grant, 1);
     let base = word(in grant, 2);
     let bytes = word(in grant, 3);
     let ep = word(in grant, 4);
+    let second = word(in grant, 5);
     let phase = word(in state, 0);
     if state.len() != 32
-        || grant.len() != 5
+        || (grant.len() != 5 && (grant.len() != 6 || !pair(ep, second)))
         || reply.len() != 16
         || (phase != 0 && phase != CLOSED)
         || epoch <= word(in state, 1)
@@ -110,7 +118,12 @@ pub fn begin(inout state: Slice[u64], in grant: Slice[u64], inout reply: Slice[u
     set(inout state, 2, stream);
     set(inout state, 3, base);
     set(inout state, 4, ep);
+    set(inout state, 27, second);
     power(inout reply, 6, 0x220)
+}
+
+fn advertised(in state: Slice[u64], app: u64) -> bool {
+    app == 0 || (word(in state, 8 +% (app >>% 5)) & bit(app & 31)) != 0
 }
 
 fn discover(inout state: Slice[u64], data: u64, inout reply: Slice[u8]) -> u64 {
@@ -128,7 +141,7 @@ fn discover(inout state: Slice[u64], data: u64, inout reply: Slice[u8]) -> u64 {
     }
     let app = word(in state, 4);
     let endpoints = word(in state, 8);
-    if (banks & 1) == 0 || (app != 0 && (word(in state, 8 +% (app >>% 5)) & bit(app & 31)) == 0) {
+    if (banks & 1) == 0 || !advertised(in state, app) || !advertised(in state, word(in state, 27)) {
         return fault(inout state);
     }
     set(inout state, 0, STARTING);
@@ -160,7 +173,7 @@ fn issue(inout state: Slice[u64], inout reply: Slice[u8]) -> u64 {
 }
 
 fn ready(inout state: Slice[u64], inout reply: Slice[u8]) -> u64 {
-    let ep = word(in state, 4);
+    let ep = word(in state, 4) | (word(in state, 27) <<% 8);
     let low = word(in state, 7) | ((0xb00 | word(in state, 5)) <<% 32) | (ep <<% 48);
     set(inout state, 0, LIVE);
     emit(inout reply, READY, low, word(in state, 1))
@@ -323,7 +336,12 @@ pub fn step(
         if phase == STARTING {
             return issue(inout state, inout reply);
         }
-        if phase == POWER && word(in state, 26) == 1 {
+        if phase == POWER && word(in state, 26) > 0 {
+            let second = word(in state, 27);
+            if second != 0 && word(in state, 26) == 1 {
+                set(inout state, 26, 2);
+                return power(inout reply, 5, (second <<% 32) | 2);
+            }
             return ready(inout state, inout reply);
         }
         return WAIT;
@@ -341,7 +359,7 @@ pub fn step(
     if msg.endpoint == 0 {
         return management(inout state, msg.payload, inout reply);
     }
-    if phase == LIVE && msg.endpoint == word(in state, 4) {
+    if phase == LIVE && (msg.endpoint == word(in state, 4) || msg.endpoint == word(in state, 27)) {
         return emit(inout reply, APPLICATION, msg.payload, msg.endpoint);
     }
     if phase < STARTING || phase > LIVE {
@@ -359,6 +377,7 @@ pub fn receipt(in packet: Slice[u8]) -> u64 {
     };
     if (msg.msg_type_flags != 0xb0b && msg.msg_type_flags != 0xb0c)
         || (msg.endpoint != 0 && msg.endpoint < 32)
+        || (msg.companion != 0 && !pair(msg.endpoint :> u64, msg.companion :> u64))
         || (msg.payload_lo & 1) == 0
         || ((msg.payload_lo :> u64) & ~(SYSTEM | 1)) != 0
     {
