@@ -104,6 +104,19 @@ base. The [DMA replay](../tests/dma/src/lib.ves) covers all sixteen
 pages of the highest addressable window including the final byte.
 The source certificates check fixed-width expressions under their preconditions.
 Call sites, compound transitions and platform code need separate evidence.
+[Dma.lean](Dma.lean) proves the exact byte interval admitted by the
+subtraction checks and bounds both translation results. It covers all
+legal queue bases and distinct frame numbers. The second half projects
+the ring onto one published loan. A return requires its command completion
+or a matching queue stop and drain, then revocation and the exact IOTLB
+fence in that order. Cancellation alone leaves all three gates unchanged.
+A cancellation at any point before return forces reaping. Three example
+traces exercise normal completion, late cancellation and shutdown.
+The model assumes authentic events, a fresh queue epoch and the caller's
+phase and identity checks. It does not model device timing or prove the
+Vesper-to-machine translation. Run the external check with
+`python3 scripts/test_proof_closure.py ExternalReplay.test_dma`.
+
 The [doorbell test](../scripts/test_doorbell.py) binds the strong-update
 signature to the production body and checks invalid exits and discarded
 results. The [control-plane proof](Reconcile.lean) covers productive ticks

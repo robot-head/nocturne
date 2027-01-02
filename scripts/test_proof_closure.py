@@ -29,6 +29,20 @@ class ExternalReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _setup(source, tool, lean, dict(data, **{key: other}))
 
+    def test_dma(self):
+        roots = tuple("Dma."+name for name in (
+            "alignment", "inWindow", "disjoint", "unique", "decode", "encode", "exactRange",
+            "lastByte", "frameBounds", "nonalias", "positiveRange", "skip", "record", "noneYet",
+            "evidence", "barrier", "exactFence", "exactDrain", "exactFinish", "once", "timeout",
+            "cancelAlone", "noReplay", "sticky", "mustReap", "normal", "lateCancel", "shutdown",
+        ))
+        proof = certify("Dma", roots, large=True)
+        self.assertEqual(proof.audit.theorems, tuple(sorted(roots)))
+        self.assertEqual(proof.closure.roots, roots)
+        self.assertGreater(proof.closure.checked, len(roots))
+        self.assertEqual(proof.closure.controls, 42)
+        self.assertNotIn("sorryAx", proof.audit.axioms)
+
     def test_mapping(self):
         roots = tuple("Mapping."+name for name in (
             "placePerm", "placeSorted", "collectPerm", "collectSorted", "canonicalPerm",
