@@ -12,6 +12,9 @@ check_package drivers/transport
 check_package drivers/rtkit
 replay_package tests/rtkit
 sh scripts/vesper-source.sh
+check_package drivers/dart
+replay_package tests/dart
+python3 scripts/test_dart.py
 python3 scripts/test_rtkit.py
 check_package drivers/ans
 replay_package tests/ans

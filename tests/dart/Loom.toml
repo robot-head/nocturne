@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/dart-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/dart" = { version = "^0.1", path = "../../drivers/dart" }

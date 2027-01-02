@@ -4,6 +4,28 @@ Run `sh scripts/test-drivers.sh` with `VESPER` set to the compiler path.
 This package has an empty capability ceiling. A board supplies ordered
 access to device memory. Wire routines receive already-bounded byte slices.
 
+## Apple DART
+
+[The T8110 driver](dart/) admits one cold stream per grant. It probes
+the granule, address widths, stream count and protection state before
+building 16 KiB page tables. The [register layout](https://github.com/torvalds/linux/blob/v6.19/drivers/iommu/apple-dart.c)
+and [DART2 leaf format](https://github.com/torvalds/linux/blob/v6.19/drivers/iommu/io-pgtable-dart.c)
+support an extra root page above 36 VA bits. Each grant reserves one
+exclusive physical pool and up to four consecutive leaf tables in a
+single 64 GiB window. The physical offset of each DMA page is fixed.
+No other page in that pool is made accessible by a loan.
+
+Maps and drains both flush the stream. A device can use a receipt only
+after the matching flush completes with the expected root and permissions.
+An invalidation timeout, configuration change or fault leaves the stream
+disabled and the grant reserved. Callers quiesce their device before a
+drain. Closing a stream requires returning every lease.
+
+Run `python3 scripts/test_dart.py` for the [scripted register bank](../scripts/dart.py).
+It records the ordering of barriers and walks the generated page tables
+for transfers. Physical cache maintenance, MMIO and fault interrupts
+still require board testing.
+
 ## Apple coprocessor mailbox
 
 The [RTKit driver](rtkit/) supports the ASC power and endpoint exchange

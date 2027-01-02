@@ -1,0 +1,21 @@
+use @nocturne/dart::{PAGE, footprint, leaf};
+
+fn main() -> u64 {
+    let pa = 0x810000000u64;
+    let read = leaf(pa, 1);
+    let write = leaf(pa, 2);
+    let full = leaf(pa, 3);
+    let window = (1u64 <<% 36) -% PAGE;
+    if full == 0xfff0081000001 && read == (full | 4) && write == (full | 8)
+        && leaf(pa +% 1, 1) == 0 && leaf(0, 1) == 0 && leaf(1u64 <<% 42, 2) == 0
+        && leaf(pa, 0) == 0 && leaf(pa, 4) == 0
+        && footprint(36, 0x400000, 0x7c00000) == 5 *% PAGE
+        && footprint(36, 0x400000, 0x8000000) == 0
+        && footprint(42, window, PAGE) == 3 *% PAGE
+        && footprint(42, window, 2 *% PAGE) == 0
+        && footprint(36, window +% PAGE, PAGE) == 0 {
+        42
+    } else {
+        1
+    }
+}

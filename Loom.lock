@@ -1640,6 +1640,50 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/dart",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/dart-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/dart": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/dart"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/digest",
           "version": "0.1.0",
           "edition": "2026",
@@ -1882,7 +1926,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.ee51f8512b7aa3f0d975f46ff4f916d38721b6022513a9a4aaf37012fa05d5fe",
+          "version": "0.1.0+blake3.d53e5167dd827684ce969bf404251c9a358eb076cc398fb942986e8c11ba1dab",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2115,6 +2159,12 @@
             "features": []
           },
           "@nocturne/coprocessor-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/dart-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
