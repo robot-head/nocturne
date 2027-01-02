@@ -6,7 +6,8 @@ xdg-shell toplevel, scale one, and shared memory with ARGB8888 or
 XRGB8888 pixels. A connection starts with 1024 zero words. Objects
 have connection-local IDs 1–127. The handler processes at most 4096
 messages of at most 4096 bytes. Unsupported methods end the session.
-No Wayland clipboard, input seat, GPU handle or network is advertised.
+Captures and ordinary windows advertise no seat. No profile grants
+a connection to the host display, GPU or network.
 
 The handler returns one operation per message. The caller executes
 the operation before submitting another message and terminates on any
@@ -17,13 +18,15 @@ error. The first reply word is the request object.
 | 0 | Terminate the connection | None |
 | 1 | Accepted without an event | None |
 | 2 | Complete a display sync and delete its callback | Callback ID |
-| 3 | Advertise compositor v4, shm v1, xdg_wm_base v1 | Registry ID |
+| 3 | Advertise compositor v4, shm v1, xdg_wm_base v2 and any granted input interfaces | Registry ID |
 | 4 | Advertise ARGB8888 and XRGB8888 | Shared memory object ID |
 | 5 | Import one regular file descriptor | Pool ID and byte size |
 | 6 | Duplicate a pool lease for a buffer | Buffer ID |
 | 7 | Close any resource and delete its ID | None |
 | 8 | Configure the toplevel and xdg_surface | xdg_surface ID and toplevel ID |
 | 9 | Present and release the attached buffer | Buffer, offset, width, height, stride, format, toplevel and optional callback |
+| 10 | Advertise keyboard and pointer capabilities, and a name since v2 | Seat ID and version |
+| 11 | Send the XKB keymap and disable client repeats since v4 | Keyboard ID and version |
 
 The [surface validator](src/lib.ves) checks a 32-byte
 `WaylandFlatlandSurfaceWire` followed by exactly one tightly packed
@@ -38,11 +41,12 @@ and frame tests. The Vesper replay is part of `scripts/test-aegis.sh`.
 
 ## Guest transport
 
-Only [an explicit capture request](../#capture-a-linux-wayland-window)
+Only [an explicit display request](../#capture-a-linux-wayland-window)
 links [the transport](../data/wayland.zig) and the Vesper decoder
 into the guest. PID 1 creates a private socket pair and retains a
 separate output memfd. The server runs under UID 65533 in an empty
-root, with no console, project descriptors or new privileges. The app
+root containing at most a read-only keymap. It has no console, project
+descriptors or new privileges. The app
 gets only its standard streams and the socket. The server receives
 ordered `SCM_RIGHTS` leases, checks the regular file and pool bounds
 and uses positional reads to reject a short buffer. It never maps
@@ -85,3 +89,37 @@ the packet and the surface ID, then replies with two little-endian
 The second is a millisecond timestamp for the Wayland frame callback.
 The bridge releases the buffer after the reply. It recycles the
 callback ID before processing the next request.
+
+## Focused input
+
+The [live desktop](../../vesperglass/#presenting-a-linux-window) can
+explicitly enable a separate bridge build with `--linux-input`.
+It sets connection word 8 before the registry request, adding
+`wl_seat` v6 and `wl_data_device_manager` v3. Clients can bind a data
+device but receive no selection. Guest cursor requests leave the
+compositor pointer intact.
+
+The private port accepts a 16-byte little-endian `SeatWire` containing
+four 32-bit words. The first two are a command and a millisecond clock.
+Input commands never acknowledge a frame.
+
+| Command | Third word | Fourth word |
+|---|---|---|
+| 2 | Focus, 0 or 1 | 0 |
+| 3 | Surface x | Surface y |
+| 4 | Left button, 272 | Released (0) or pressed (1) |
+| 5 | Vertical axis, 0 | Signed distance, −100 to 100 excluding 0 |
+| 6 | Linux key code | Shift (bit 0) and Control (bit 2) |
+| 7 | Pointer leave, 0 | 0 |
+
+The [host seat](../../scripts/wayland_seat.py) coalesces adjacent
+motions and drops queued events on focus loss or overflow. The guest
+checks connection ownership, committed dimensions and focus before
+dispatch. Leave releases a held button. A keystroke sends the modifiers,
+press and release, then clears the modifiers.
+
+For an unmodified client test, set `AEGIS_WEV` to a matching Debian 13
+sysroot containing wev 1.0.0, libxkbcommon0 and the Wayland libraries.
+Run the command above with that variable and without `AEGIS_STAGE2`.
+The test checks the keymap, focus, text, pointer, wheel and shutdown
+through the client's own event log.

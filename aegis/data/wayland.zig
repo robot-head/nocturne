@@ -2,9 +2,11 @@
 //! server runs in a separate process, with no terminal or workspace.
 const std = @import("std");
 const os = std.os.linux;
+const interactive = @hasDecl(@import("root"), "wayland_seat");
 const Region = extern struct { length: usize, capacity: usize, bytes: *anyopaque };
 const View = extern struct { source: *Region, start: usize, length: usize };
 extern fn vesper_wayland_step(words: *View, packet: *View, result: *View) u64;
+extern fn vesper_wayland_input(words: *View, packet: *View, result: *View) u64;
 
 fn view(region: *Region, data: anytype, n: usize) View {
     region.* = .{ .length = n, .capacity = n, .bytes = @ptrCast(data) };
@@ -123,21 +125,141 @@ fn present(fd: i32, output: i32, args: [9]u64) !void {
     }
 }
 
-// A complete frame is one credit. The server cannot present a second
-// buffer or send a frame callback before the first frame is accepted.
-fn advance(output: i32) !?u32 {
-    var data: [8]u8 = undefined;
+fn keymap(socket: i32, keyboard: u32) !void {
+    // This file comes from PID 1's private bridge root. It is the only
+    // descriptor sent back to a client and is opened read-only.
+    const map: i32 = @intCast(try count(os.open("keymap", .{ .CLOEXEC = true, .NOFOLLOW = true }, 0)));
+    defer _ = os.close(map);
+    var meta: os.Stat = undefined;
+    _ = try count(os.fstat(map, &meta));
+    if (!os.S.ISREG(meta.mode) or meta.size < 1 or meta.size > 16384) return error.Keymap;
+    const rights = [_]u32{ 20, 0, os.SOL.SOCKET, 1, @intCast(map), 0 };
+    const message = [_]u32{ keyboard, 16 << 16, 1, @intCast(meta.size) };
+    const data = std.mem.asBytes(&message);
+    const iov = [_]std.posix.iovec_const{.{ .base = data, .len = data.len }};
+    const msg = os.msghdr_const{
+        .name = null,
+        .namelen = 0,
+        .iov = &iov,
+        .iovlen = 1,
+        .control = &rights,
+        .controllen = @sizeOf(@TypeOf(rights)),
+        .flags = 0,
+    };
+    const n = try count(os.sendmsg(socket, &msg, os.MSG.NOSIGNAL));
+    if (n == 0) return error.Closed;
+    try write(socket, data[n..]);
+}
+
+fn readFull(output: i32, data: []u8) !void {
     var at: usize = 0;
     while (at < data.len) {
         const n = try count(os.read(output, data[at..].ptr, data.len - at));
         if (n == 0) return error.Closed;
         at += n;
     }
-    return switch (word(&data)) {
-        0 => null,
-        1 => word(data[4..]),
-        else => error.Command,
+}
+
+fn sendInput(socket: i32, state: *View, data: *[16]u8) !void {
+    var req: Region = undefined;
+    var dst: Region = undefined;
+    var args = [_]u64{0} ** 9;
+    var packet = view(&req, data, data.len);
+    var reply = view(&dst, &args, args.len);
+    const action = vesper_wayland_input(state, &packet, &reply);
+    if (action == 0) return error.Command;
+    if (action == 1) return;
+    const surface: u32 = @intCast(args[0]);
+    const keyboard: u32 = @intCast(args[1]);
+    const pointer: u32 = @intCast(args[2]);
+    const serial: u32 = @intCast(args[3]);
+    const time: u32 = @intCast(args[4]);
+    const a: u32 = @intCast(args[5]);
+    const b: u32 = @intCast(args[6]);
+    const flags = args[8];
+    var flush = false;
+    switch (action) {
+        2, 7 => {
+            if (a == 0 and flags & 2 != 0) {
+                if (flags & 8 != 0) try event(socket, pointer, 3, &.{ serial, time, 272, 0 });
+                try event(socket, pointer, 1, &.{ serial, surface });
+                flush = true;
+            }
+            if (action == 2 and keyboard != 0) {
+                if (a == 1 and flags & 1 == 0) {
+                    try event(socket, keyboard, 1, &.{ serial, surface, 0 });
+                    try event(socket, keyboard, 4, &.{ serial, 0, 0, 0, 0 });
+                } else if (a == 0 and flags & 1 != 0) {
+                    try event(socket, keyboard, 2, &.{ serial, surface });
+                }
+            }
+        },
+        3 => {
+            if (flags & 2 == 0) {
+                try event(socket, pointer, 0, &.{ serial, surface, a << 8, b << 8 });
+            } else {
+                try event(socket, pointer, 2, &.{ time, a << 8, b << 8 });
+            }
+            flush = true;
+        },
+        4 => {
+            try event(socket, pointer, 3, &.{ serial, time, a, b });
+            flush = true;
+        },
+        5 => {
+            try event(socket, pointer, 4, &.{ time, a, b << 8 });
+            flush = true;
+        },
+        6 => {
+            if (b != 0) try event(socket, keyboard, 4, &.{ serial, b, 0, 0, 0 });
+            try event(socket, keyboard, 3, &.{ serial, time, a, 1 });
+            try event(socket, keyboard, 3, &.{ serial, time, a, 0 });
+            if (b != 0) try event(socket, keyboard, 4, &.{ serial, 0, 0, 0, 0 });
+        },
+        else => return error.Command,
+    }
+    if (flush and args[7] >= 5) try event(socket, pointer, 5, &.{});
+}
+
+// A complete frame is one credit. Input never releases a pending buffer.
+fn advance(socket: i32, output: i32, state: *View, waiting: bool) !?u32 {
+    while (true) {
+        var data: [16]u8 = undefined;
+        try readFull(output, data[0..8]);
+        switch (word(&data)) {
+            0 => return null,
+            1 => if (waiting) return word(data[4..]) else return error.Unexpected,
+            else => {
+                if (!interactive) return error.Command;
+                try readFull(output, data[8..]);
+                try sendInput(socket, state, &data);
+                if (!waiting) return 0;
+            },
+        }
+    }
+}
+
+fn inputReady(socket: i32, output: i32) !bool {
+    var fds = [_]os.pollfd{
+        .{ .fd = socket, .events = os.POLL.IN, .revents = 0 },
+        .{ .fd = output, .events = os.POLL.IN, .revents = 0 },
     };
+    _ = try count(os.poll(&fds, fds.len, -1));
+    return fds[1].revents != 0;
+}
+
+fn closeWindow(socket: i32, top: u32) !void {
+    try event(socket, top, 1, &.{});
+    // A client may flush wl_buffer.destroy while dispatching release.
+    // Closing with unread requests resets a UNIX stream before the peer
+    // gets the close event. Drain only the bounded teardown traffic.
+    var fds = [_]os.pollfd{.{ .fd = socket, .events = os.POLL.IN, .revents = 0 }};
+    var data: [4096]u8 = undefined;
+    for (0..16) |_| {
+        if (try count(os.poll(&fds, 1, 1000)) == 0) return error.Teardown;
+        if (try count(os.read(socket, &data, data.len)) == 0) return;
+    }
+    return error.Teardown;
 }
 
 pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
@@ -151,7 +273,16 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
     var c: Region = undefined;
     var state = view(&a, &words, words.len);
     var result = view(&c, &args, args.len);
+    if (interactive) words[8] = 1;
+    var top: u32 = 0;
     while (true) {
+        if (interactive and top != 0 and try inputReady(socket, output)) {
+            if (try advance(socket, output, &state, false) == null) {
+                try closeWindow(socket, top);
+                return;
+            }
+            continue;
+        }
         try stream.receive(packet[0..8]);
         const size = word(packet[4..]) >> 16;
         if (size < 8 or size > packet.len or size % 4 != 0) return error.Size;
@@ -169,7 +300,11 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
             3 => {
                 try advertise(socket, arg, 1, "wl_compositor", 4);
                 try advertise(socket, arg, 2, "wl_shm", 1);
-                try advertise(socket, arg, 3, "xdg_wm_base", 1);
+                try advertise(socket, arg, 3, "xdg_wm_base", 2);
+                if (interactive) {
+                    try advertise(socket, arg, 4, "wl_seat", 6);
+                    try advertise(socket, arg, 5, "wl_data_device_manager", 3);
+                }
             },
             4 => {
                 try event(socket, arg, 0, &.{0});
@@ -193,7 +328,8 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
                     try write(output, std.mem.asBytes(&len));
                 }
                 try present(handles[arg], output, args);
-                const tick = if (streaming) try advance(output) else null;
+                top = @intCast(args[7]);
+                const tick = if (streaming) try advance(socket, output, &state, true) else null;
                 try event(socket, arg, 0, &.{});
                 if (tick) |time| {
                     const callback: u32 = @intCast(args[8]);
@@ -203,8 +339,16 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
                     }
                     continue;
                 }
-                try event(socket, @intCast(args[7]), 1, &.{});
+                try closeWindow(socket, top);
                 return;
+            },
+            10 => {
+                try event(socket, arg, 0, &.{3});
+                if (args[2] >= 2) try event(socket, arg, 1, &.{ 9, 0x74636f4e, 0x656e7275, 0 });
+            },
+            11 => {
+                try keymap(socket, arg);
+                if (args[2] >= 4) try event(socket, arg, 5, &.{ 0, 0 });
             },
             else => return error.Request,
         }

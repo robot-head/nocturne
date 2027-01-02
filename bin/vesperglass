@@ -31,6 +31,8 @@ def main():
     cli.add_argument("--linux-arg", action="append", default=[], metavar="ARG",
                      help="pass one argument to the Linux client (repeatable)")
     cli.add_argument("--linux-frame", type=int, metavar="N", help="select frame 1 to 240 with --capture")
+    cli.add_argument("--linux-input", action="store_true",
+                     help="forward focused pointer and US key presses to the live Linux window")
     cli.add_argument("--lens-state", type=Path, metavar="FILE",
                      help="load and save schema-specific view settings in this file")
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
@@ -52,6 +54,8 @@ def main():
     lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
     lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
+    if args.linux_input and (not args.linux_window or args.capture):
+        cli.error("--linux-input requires a live --linux-window")
     if (args.linux_arg or args.app == "linux" or args.linux_frame is not None) and not args.linux_window:
         cli.error("--app linux, --linux-arg and --linux-frame require --linux-window")
     if args.linux_frame is not None and (not args.capture or not 1 <= args.linux_frame <= 240):

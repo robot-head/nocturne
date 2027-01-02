@@ -182,6 +182,9 @@ pub fn main() void {
     _ = checked(os.tcsetattr(1, .NOW, &tty), "raw");
     readonly("/rootfs", "/rootfs", nodev);
     readonly("/devices", "/rootfs/dev", 0);
+    if (gui) {
+        _ = checked(os.mount("tmpfs", "/rootfs/dev/shm", "tmpfs", nosuid | nodev | 8, @intFromPtr("size=16m,mode=1777")), "shm");
+    }
     const project = workspace.attach() catch stop("workspace");
     _ = checked(os.mount("tmpfs", "/rootfs/tmp", "tmpfs", nosuid | nodev, @intFromPtr("size=16m,mode=1777")), "tmpfs");
     const io = [3]i32{

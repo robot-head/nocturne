@@ -1,5 +1,6 @@
 """Wayland presentation credit, pause, trusted path and close."""
 from time import monotonic
+from struct import iter_unpack
 import unittest
 from unittest.mock import patch
 
@@ -19,8 +20,9 @@ def run(app, port):
 
 
 class Window(unittest.TestCase):
-    def start(self):
+    def start(self, *, interactive=False):
         args = options()
+        args.linux_input = interactive
         args.linux_window = "project", "store", "kernel", "/bin/weston-simple-shm"
         self.enterContext(patch.object(LinuxWindow, "_run", run))
         self.desk = self.enterContext(Desktop(args, 1180, 720))
@@ -87,6 +89,61 @@ class Window(unittest.TestCase):
         app.poll(wait=True)
         self.assertFalse(app.active)
         self.assertIsNone(self.port.pending)
+
+    def test_input_routing(self):
+        self.start(interactive=True)
+        d, app = self.desk, self.app
+
+        def actions():
+            chunk, close = app.seat.take()
+            self.assertFalse(close)
+            return [(kind, a, b) for kind, _, a, b in iter_unpack("<4I", chunk)]
+
+        d.key("a")
+        self.assertEqual(actions(), [])
+        d.scene()
+        d.linux_presented(d.linux_frame)
+        self.assertEqual(actions(), [(2, 1, 0)])
+        d.key("a", shift=True)
+        d.key("c", ctrl=True, shift=True)
+        d.key("v", ctrl=True, shift=True)
+        d.key("f1")
+        self.assertEqual(actions(), [(6, 30, 1)])
+        d.key("b")
+        d.key("f12")
+        d.key("x")
+        self.assertEqual(actions(), [(2, 0, 0)])
+        d.key("escape")
+        self.assertEqual(actions(), [(2, 1, 0)])
+        r = app.paper
+        d.pointer("move", r.x+1, r.y+1)
+        d.pointer("down", r.x+r.w-1, r.y)
+        d.pointer("up", r.x+r.w-1, r.y)
+        self.assertEqual(actions(), [(3, 127, 0), (4, 272, 1), (3, 127, 0), (4, 272, 0)])
+        d.pointer("move", r.x-1, r.y)
+        self.assertEqual(actions(), [(7, 0, 0)])
+        d.host_active = False
+        d.sync_linux()
+        d.key("g")
+        self.assertEqual(actions(), [(2, 0, 0)])
+        d.host_active = True
+        d.key("f")
+        d.key("tab", ctrl=True)
+        self.assertEqual(actions(), [(2, 0, 0)])
+
+    def test_bounded_queue(self):
+        from wayland_seat import Seat, keymap
+        self.assertNotIn(b"include", keymap())
+        self.assertTrue(keymap().endswith(b"\0"))
+        seat = Seat()
+        seat.focus(True)
+        for _ in range(77):
+            seat.key("a")
+        self.assertFalse(seat.focused)
+        events, closed = seat.take()
+        self.assertFalse(closed)
+        self.assertEqual(len(events), 16)
+        self.assertEqual(events[0], 2)
 
     def test_timeout(self):
         port = Port()

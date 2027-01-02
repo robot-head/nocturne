@@ -55,6 +55,7 @@ class Desktop:
         self.preferences = Preferences(getattr(args, "lens_state", None))
         self.review_frame = self.visible_review = None
         self.linux_frame = None
+        self.host_active = True
         self.apps = {}
         self._minute = None
         with ExitStack() as stack:
@@ -108,7 +109,8 @@ class Desktop:
             if getattr(args, "linux_window", None):
                 from glass_linux import LinuxWindow
                 capture = (getattr(args, "linux_frame", None) or 1) if getattr(args, "capture", None) else None
-                guest = LinuxWindow(args.linux_window, getattr(args, "linux_arg", ()), capture=capture)
+                guest = LinuxWindow(args.linux_window, getattr(args, "linux_arg", ()), capture=capture,
+                                    interactive=getattr(args, "linux_input", False))
                 stack.callback(guest.close)
                 self.apps[LINUX] = guest
                 self.show(LINUX)
@@ -175,7 +177,14 @@ class Desktop:
         self.desk.windows[owner].lens = getattr(self.apps[owner], "lens", None)
         self.changed(owner)
 
+    def sync_linux(self):
+        if LINUX in self.apps:
+            self.apps[LINUX].focus(self.host_active and self.desk.front == LINUX
+                                   and not self.desk.seat.xray and not self.shell.panel
+                                   and LINUX not in self._held)
+
     def changed(self, owner=None):
+        self.sync_linux()
         if self.desk.front != CARTOGRAPH or self.drag is None:
             self.apps[CARTOGRAPH].brush = None
         self.pending = True
@@ -284,6 +293,7 @@ class Desktop:
         if (ticket is not None and LINUX in self.desk.visible() and LINUX not in self._held
                 and not self.desk.seat.xray):
             self.apps[LINUX].presented(ticket)
+            self.sync_linux()
 
     def _apply_edit(self, focus, page):
         panel = self.inspector
@@ -447,6 +457,10 @@ class Desktop:
             self.hint("Super+K  Find   Super+Tab  Overview   Ctrl+1–9  Spaces   F12  X-Ray   Ctrl+Q  Quit")
             return
         if desk.front:
+            if desk.front == LINUX:
+                self.sync_linux()
+                if alt:
+                    return
             if key == "f11":
                 desk.maximize(desk.front)
                 self.changed()
@@ -534,6 +548,7 @@ class Desktop:
             return
         k = hit.owner
         d.focus(k)
+        self.sync_linux()
         r = d.bounds(k)
         if k in self._held and y >= r.y+HEADER:
             return
@@ -571,6 +586,9 @@ class Desktop:
         old = self._hover()
         x, y = max(0, min(d.width-1, x)), max(0, min(d.height-1, y))
         self.mouse = x, y
+        if phase == "move" and not self.drag and d.front == LINUX:
+            self.sync_linux()
+            self.apps[LINUX].pointer(phase, x, y)
         if phase == "down":
             self.drag = None
             self.apps[CARTOGRAPH].brush = None

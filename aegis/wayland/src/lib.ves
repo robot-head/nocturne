@@ -1,6 +1,6 @@
 // §12.5. Clients supply a surface, never its parent or provenance.
 use @nocturne/vesperglass::{Rect, abandon, detach, donate, hit, link, open, pair, root, withdraw};
-use self::protocol::process;
+use self::protocol::{deliver, process};
 
 pub wire struct WaylandFlatlandSurfaceWire {
     wl_surface_id: u32le,
@@ -89,4 +89,8 @@ pub fn mount(in header: Slice[u8], pixels: u64, session: u64) -> u64 {
 
 pub fn step(inout words: Slice[u64], in msg: Slice[u8], inout reply: Slice[u64]) -> u64 {
     process(inout words, in msg, inout reply)
+}
+
+pub fn input(inout words: Slice[u64], in msg: Slice[u8], inout reply: Slice[u64]) -> u64 {
+    deliver(inout words, in msg, inout reply)
 }

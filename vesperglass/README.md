@@ -167,8 +167,24 @@ VesperGlass acknowledges a visible frame only after scanout. A
 discarded resize frame, a hidden window or a failed scanout cannot
 release a buffer. Closing the window stops the guest. The process
 CPU limits, 300-second session deadline and Wayland request limit
-also apply while using the desktop. This direct QEMU display path
-has no input seat, host clipboard, network or GPU grant.
+also apply while using the desktop. This direct QEMU path grants
+display only by default.
+
+For a live client that needs a keyboard and pointer, opt in at launch.
+
+~~~sh
+bin/vesperglass --linux-input --linux-window demo/project demo/gui-store \
+  demo/bzImage /usr/bin/wev
+~~~
+
+The [seat](../aegis/wayland/#focused-input) starts after the first
+successful scanout. It forwards discrete US key presses with Shift or
+Control, pointer movement, left clicks and vertical scrolling over
+the image. Desktop shortcuts stay local. Use Ctrl+Space to pause and
+Ctrl+Right to step while paused. The footer buttons control zoom and
+playback. Pause, focus loss, shell panels and X-Ray suspend input and
+discard queued events. Captures reject `--linux-input`. The guest has
+no host clipboard, network or GPU grant.
 
 ### Opening a Linux compiler error in Folio
 

@@ -395,9 +395,11 @@ use a client that requests frame callbacks. See the
 [kernel requirements](wayland/#streaming-in-direct-qemu). Stage 2
 supports the default first-frame capture over the guest console.
 
-This [WaylandBridge](wayland/) profile supports one window.
-It provides no input seat, clipboard, host display connection,
-GPU or DMA access. For this profile UID 65533 is reserved and the
+This [WaylandBridge](wayland/) profile supports one window. A private
+16 MiB tmpfs at `/dev/shm` supports POSIX shared memory. Captures
+provide no input seat, clipboard, host display connection, GPU or DMA
+access. A [live desktop](../vesperglass/#presenting-a-linux-window)
+can grant focused input. For this profile UID 65533 is reserved and the
 per-file limit is 4 MiB. Each console stream still has a 1 MiB limit.
 Capture raises the default host timeout to 300 seconds. Large frames
 can still time out over a slow emulated serial port. On RV64 stage 2,

@@ -67,11 +67,16 @@ class LinuxWindow:
     label, domain, icon = "Linux devbox", "@nocturne/aegis", "linux"
     provenance = trusted_edge = accent = "f4ac51"
 
-    def __init__(self, spec, args=(), *, capture=None):
+    def __init__(self, spec, args=(), *, capture=None, interactive=False):
+        if capture is not None and interactive:
+            raise ValueError("input requires a live Linux window")
         project, store, kernel, entry = spec
         self.project, self.store, self.kernel = map(Path, (project, store, kernel))
         self.argv = [entry, *args]
         self.capture = capture
+        self.interactive = interactive
+        self.seat = self.paper = None
+        self.shown = self.inside = False
         self.rev = 0
         self.frame = self.packet = self.future = self.port = None
         self.paused = self.step = self.original = False
@@ -86,12 +91,17 @@ class LinuxWindow:
             self.root = box.image.root.hex()[:12]
             accept = (frame_limit(self.capture, wayland=True, stage2=False)
                       if self.capture is not None else port.present)
-            return box.execute(self.argv, checkpoint=port.checkpoint, on_frame=accept)
+            return box.execute(self.argv, checkpoint=port.checkpoint, on_frame=accept, seat=self.seat)
 
     def open(self):
         if self.future is not None:
             return
         self.port = Port()
+        if self.interactive:
+            from wayland_seat import Seat
+            self.seat = Seat()
+        self.shown = self.inside = False
+        self.paper = None
         self.state, self.arch, self.root = "Starting", "", ""
         self.frame = self.packet = None
         self.paused = self.step = False
@@ -101,6 +111,9 @@ class LinuxWindow:
             self.poll(wait=True)
 
     def stop(self):
+        if self.seat:
+            self.seat.focus(False)
+            self.seat.stop()
         if self.port is not None:
             self.port.stop()
 
@@ -155,18 +168,28 @@ class LinuxWindow:
 
     def presented(self, ticket):
         if ticket is not None and ticket is self.ticket():
+            self.shown = True
             self.port.release(ticket)
             self.step = False
 
     @property
     def note(self):
-        return f"{self.arch}  /  Wayland" if self.arch else "Wayland"
+        mode = "Input on" if self.interactive else "Wayland"
+        return f"{self.arch}  /  {mode}" if self.arch else mode
 
     def badge(self):
         return f"Linux   {self.arch}   {self.root}"
 
     def offer_label(self):
-        return "Display only   ·   No clipboard, network or GPU"
+        mode = "Focused input" if self.interactive else "Display only"
+        return mode+"   ·   No clipboard, network or GPU"
+
+    def focus(self, active):
+        if self.seat:
+            grant = active and self.shown and self.active and not self.paused
+            if not grant:
+                self.inside = False
+            self.seat.focus(grant)
 
     def version(self):
         return self.rev
@@ -178,8 +201,17 @@ class LinuxWindow:
         pass
 
     def key(self, key, ctrl=False, shift=False):
+        if self.seat and self.active:
+            if ctrl and key in (" ", "space", "right"):
+                self._control(key)
+            else:
+                self.seat.key(key, ctrl, shift)
+            return
         if ctrl or shift:
             return
+        self._control(key)
+
+    def _control(self, key):
         if key in (" ", "space") and self.active:
             self.paused, self.step = not self.paused, False
         elif key == "right" and self.paused:
@@ -193,14 +225,29 @@ class LinuxWindow:
         self.rev += 1
 
     def scroll(self, amount):
-        if amount:
+        if self.seat:
+            if self.inside:
+                self.seat.scroll(amount)
+        elif amount:
             self.key("1" if amount > 0 else "0")
 
     def pointer(self, phase, x, y, **_):
+        if self.seat and self.paper and self.frame:
+            r = self.paper
+            if r.has(x, y):
+                view = self.frame.surface
+                self.seat.motion((x-r.x)*view.width//r.w, (y-r.y)*view.height//r.h)
+                self.inside = True
+                if phase in ("down", "up"):
+                    self.seat.button(phase == "down")
+                return
+            if self.inside:
+                self.seat.leave()
+                self.inside = False
         if phase == "down":
             for key, box in self.buttons.items():
                 if box.has(x, y):
-                    self.key(key)
+                    self._control(key)
                     return
 
     def paint(self, scene, r, focus, clock):
@@ -215,6 +262,7 @@ class LinuxWindow:
                 scale = min(scale, 1)
             tw, th = max(1, round(view.width*scale)), max(1, round(view.height*scale))
             left, top = x+(w-tw)//2, y+(h-40-th)//2
+            self.paper = Rect(left, top, tw, th)
             scene.rect(left-1, top-1, tw+2, th+2, ui.RULE)
             scene.image(left, top, self.packet, width=tw, height=th)
         else:

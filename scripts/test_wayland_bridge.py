@@ -90,6 +90,51 @@ class Wire(unittest.TestCase):
         self.call(6, 3, u32(11))
         self.call(6, 3, u32(12), 0)
 
+    def test_seat(self):
+        def input_event(tag, a, b, expected):
+            packet = u32(tag, 333, a, b)
+            self.assertEqual(engine().call("input", self.words, packet, self.reply), expected)
+            return struct.unpack("<9Q", self.reply)
+
+        self.init()
+        bind = u32(4)+string(b"wl_seat")+u32(6, 11)
+        self.call(2, 0, bind, 0)
+        input_event(2, 1, 0, 0)
+        struct.pack_into("<Q", self.words, 8*8, 1)
+        self.call(2, 0, u32(4)+string(b"wl_seat")+u32(7, 11), 0)
+        self.assertEqual(self.call(2, 0, bind, 10)[:3], (2, 11, 6))
+        self.call(11, 0, u32(12))
+        self.call(11, 1, u32(13), 11)
+        self.call(11, 1, u32(14), 0)
+        self.call(11, 2, u32(14), 0)
+        self.call(12, 0, u32(3, 6, 0, 0), 0)
+        self.call(2, 0, u32(5)+string(b"wl_data_device_manager")+u32(3, 14))
+        self.call(14, 1, u32(15, 13), 0)
+        self.call(14, 1, u32(15, 11))
+        self.call(15, 1, u32(0, 1), 0)
+        input_event(2, 1, 0, 0)
+        self.call(9, 0, u32(10, 0, 16, 32, 64, 1), 6)
+        self.call(6, 1, u32(10, 0, 0))
+        self.call(6, 6, expect=9)
+        input_event(6, 30, 0, 1)
+        self.assertEqual(input_event(2, 1, 0, 2)[:3], (6, 13, 12))
+        for tag, x, y in ((2, 2, 0), (6, 0, 0), (6, 30, 2), (5, 0, 101), (4, 12, 1)):
+            input_event(tag, x, y, 0)
+        input_event(6, 30, 5, 6)
+        input_event(4, 272, 1, 1)
+        input_event(3, 16, 0, 1)
+        input_event(3, 15, 32, 1)
+        self.assertEqual(input_event(3, 15, 31, 3)[4:8], (333, 15, 31, 6))
+        input_event(4, 272, 1, 4)
+        input_event(4, 272, 1, 1)
+        input_event(5, 0, 0xffffffff, 5)
+        self.assertEqual(input_event(7, 0, 0, 7)[8], 15)
+        input_event(2, 0, 0, 2)
+        input_event(6, 30, 0, 1)
+        for obj, opcode in ((12, 1), (13, 0), (15, 2), (11, 3)):
+            self.call(obj, opcode, expect=7)
+        self.assertEqual(input_event(2, 1, 0, 2)[1:3], (0, 0))
+
     def test_frame(self):
         def frame(pixel, fmt=ARGB, **kw):
             fields = dict(obj=3, w=1, h=1, fmt=fmt, iova=0, tint=0, pad=0)

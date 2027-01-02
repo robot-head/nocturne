@@ -93,7 +93,12 @@ class Host:
                     d.resize(width, height)
             elif event == 3:
                 self.repaint()
+            elif event == 12:
+                d.host_active = True
+                d.sync_linux()
             elif event == 13:
+                d.host_active = False
+                d.sync_linux()
                 self.keys = 0
                 d.drag = None
                 if d.shell.panel:

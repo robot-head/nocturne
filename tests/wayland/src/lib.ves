@@ -1,4 +1,4 @@
-use @nocturne/wayland::{TINT, mount, step};
+use @nocturne/wayland::{TINT, input, mount, step};
 
 pub fn main() -> u64 {
     let mut packet = [0u8; 32];
@@ -46,6 +46,25 @@ pub fn main() -> u64 {
     req[8] = 128;
     if step(inout objects[0..1024], in req[0..12], inout reply[0..9]) != 0 {
         return 5;
+    }
+    let mut event = [0u8; 16];
+    event[0] = 2;
+    event[8] = 1;
+    if input(inout objects[0..1024], in event[0..16], inout reply[0..9]) != 0 {
+        return 6;
+    }
+    objects[8] = 1;
+    if input(inout objects[0..1024], in event[0..16], inout reply[0..9]) != 0 {
+        return 7;
+    }
+    objects[6] = 1;
+    if input(inout objects[0..1024], in event[0..16], inout reply[0..9]) != 2 {
+        return 8;
+    }
+    event[0] = 6;
+    event[8] = 30;
+    if input(inout objects[0..1024], in event[0..16], inout reply[0..9]) != 1 {
+        return 9;
     }
     42
 }

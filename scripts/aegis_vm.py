@@ -53,7 +53,9 @@ class Newc:
         return self.data
 
 
-def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None, wayland=False):
+def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None, wayland=False,
+           interactive=False):
+    check(wayland or not interactive, "input requires Wayland")
     check(image.tier == 2 and len(stdin) <= MAX_IO)
     image.pkg.manifest.verify_files(image.pkg.tree, checkpoint)
     fs = Newc()
@@ -67,6 +69,10 @@ def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None
     fs.add(b"control", FILE, control)
     if wayland:
         fs.add(b"bridge", stat.S_IFDIR | 0o555)
+        fs.add(b"devices/shm")
+    if interactive:
+        from wayland_seat import keymap
+        fs.add(b"bridge/keymap", stat.S_IFREG | 0o444, keymap())
     fs.add(b"rootfs")
     for key in (b"dev", b"tmp"):
         if key not in image.entries:
@@ -129,8 +135,9 @@ def parse(serial, *, wayland=False):
                   bytes(data[12+out:12+out+err]), project, surface)
 
 
-def build_init(arch, directory, checkpoint, *, wayland=False, streaming=False):
+def build_init(arch, directory, checkpoint, *, wayland=False, streaming=False, interactive=False):
     check(wayland or not streaming, "display port requires Wayland")
+    check(streaming or not interactive, "input requires a live display port")
     path = directory/"init"
     files = [ROOT/"aegis/data/init.zig"]
     if wayland:
@@ -141,7 +148,7 @@ def build_init(arch, directory, checkpoint, *, wayland=False, streaming=False):
         obj = compile_object(ROOT/"aegis/wayland", directory, "wayland", EXPORTS,
                              triple=target, quiet=True)
         checkpoint()
-        main = "stream.zig" if streaming else "gui.zig"
+        main = "seat.zig" if interactive else "stream.zig" if streaming else "gui.zig"
         files = [ROOT/"aegis/data"/main, obj]
     cmd = [*zig(), "build-exe", *files, "-target",
            TARGET[arch][0]+"-linux-musl", "-O", "ReleaseSmall", "-fstrip",
@@ -195,7 +202,13 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=Fals
                 remaining = deadline-monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Linux guest timed out")
-                for key, _ in poll.select(min(0.05, remaining)):
+                interval = 0.05
+                if display is not None and stream.seat is not None:
+                    block = stream.controls()
+                    if block:
+                        host.sendall(block)
+                    interval = 0.01
+                for key, _ in poll.select(min(interval, remaining)):
                     block = os.read(key.fd, 65536)
                     if not block:
                         poll.unregister(key.fd)
@@ -229,9 +242,10 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=Fals
 
 
 def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=None, project=None,
-        checkpoint=lambda: None, stage2=False, wayland=False, on_frame=None):
+        checkpoint=lambda: None, stage2=False, wayland=False, on_frame=None, seat=None):
     check(image.tier == 2, "expected a Tier 2 image")
     check(on_frame is None or (wayland and not stage2), "live display requires direct QEMU and Wayland")
+    check(seat is None or on_frame is not None, "seat requires a live display")
     if timeout is None:
         timeout = 300 if wayland or (stage2 and image.arch == "x86_64") else 45
     check(0 < timeout <= 300, "invalid guest timeout")
@@ -240,11 +254,12 @@ def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=None, project=
     with TemporaryDirectory(prefix="aegis-") as tmp:
         work = Path(tmp)
         checkpoint()
-        init = build_init(image.arch, work, checkpoint, wayland=wayland, streaming=on_frame is not None)
+        init = build_init(image.arch, work, checkpoint, wayland=wayland,
+                          streaming=on_frame is not None, interactive=seat is not None)
         boot = kernel if isinstance(kernel, bytes) else local(None, kernel, 128 << 20)
         (work/"kernel").write_bytes(boot)
         disk = initrd(image, init, control, stdin, project=project, checkpoint=checkpoint,
-                      wayland=wayland)
+                      wayland=wayland, interactive=seat is not None)
         check(2*len(disk) <= image.memory << 20, "initramfs exceeds memory budget")
         (work/"initrd").write_bytes(disk)
         checkpoint()
@@ -267,7 +282,7 @@ def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=None, project=
                 host, peer = socket.socketpair()
                 with host, peer:
                     host.settimeout(2)
-                    result = capture(cmd, timeout, checkpoint, display=(host, peer, Stream(on_frame)))
+                    result = capture(cmd, timeout, checkpoint, display=(host, peer, Stream(on_frame, seat)))
         check((result.project is not None) == (project is not None and result.status == 0),
               "missing or unsolicited workspace")
         return result

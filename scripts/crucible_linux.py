@@ -86,13 +86,13 @@ class Devbox:
         return cls(image, boot, stage2, wayland)
 
     def execute(self, argv, *, stdin=b"", timeout=None, project=None, commit=False,
-                checkpoint=lambda: None, present=None, on_frame=None):
+                checkpoint=lambda: None, present=None, on_frame=None, seat=None):
         check(argv and argv[0], "supply a guest command after --")
         check(not commit or project is not None)
         check(present is None or self.wayland, "Wayland output requires a display grant")
         result = run(self.image, self.kernel, argv[1:], entry=argv[0], stdin=stdin,
                      timeout=timeout, project=project, checkpoint=checkpoint,
-                     stage2=self.stage2, wayland=self.wayland, on_frame=on_frame)
+                     stage2=self.stage2, wayland=self.wayland, on_frame=on_frame, seat=seat)
         checkpoint()
         if result.status == 0 and present is not None:
             present(result.surface)

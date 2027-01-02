@@ -11,6 +11,7 @@ ARGB = 0x34325241
 XRGB = 0x34325258
 MAX_FRAME = 4 << 20
 EXPORTS = {"step": ("word_buffer", "bytes", "word_buffer"),
+           "input": ("word_buffer", "bytes", "word_buffer"),
            "mount": ("bytes", "u64", "u64")}
 
 
@@ -88,11 +89,12 @@ def write_png(path, surface):
 
 class Stream:
     """One presentation at a time over a private VirtIO serial port."""
-    def __init__(self, present):
+    def __init__(self, present, seat=None):
         from time import monotonic_ns
         self.time = monotonic_ns
         self.started = self.time()
         self.present = present
+        self.seat = seat
         self.buffer = bytearray()
         self.last = None
         self.count = 0
@@ -125,6 +127,12 @@ class Stream:
         check(self.closed and self.last is not None and not self.buffer,
               "incomplete Wayland stream")
         return self.last
+
+    def controls(self):
+        if self.seat is None or self.closed or self.last is None or self.buffer:
+            return b""
+        events, self.closed = self.seat.take()
+        return events+bytes(8) if self.closed else events
 
 
 def frame_limit(number, *, wayland, stage2):
