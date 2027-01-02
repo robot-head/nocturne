@@ -1,7 +1,7 @@
 // The client and service use different values. Verify initial state,
 // both halves of a vector, the last SIMD register, and rounding mode
 // after several preemptions, calls and fault upcalls.
-#ifdef DISPLAY_PROBE
+#if defined(DISPLAY_PROBE) || defined(REFLECT_PROBE)
 .text
 #ifdef __aarch64__
 .arch armv8-a+simd

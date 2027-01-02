@@ -625,4 +625,36 @@ select_space:
     jmp stop_bad_mapping
 #endif
 
+// Never copy a user-supplied FXRSTOR image. The peer is stopped, so
+// the second user_vectors slot contains its complete architectural
+// state. Only that slot and four private kernel banks participate.
+.globl peer_context
+peer_context:
+#ifdef NOCTURNE_REFLECT
+    movq %rdi, %rdx
+    shrq $2, %rdi
+    andq $3, %rdi
+    shlq $9, %rdi
+    leaq peer_vectors(%rdi), %rdi
+    leaq user_vectors+512(%rip), %rsi
+    movl $64, %ecx
+    cld
+    rep movsq
+    testl $16, %edx
+    jnz 1f                    // child inherits the current image
+    andq $3, %rdx
+    shlq $9, %rdx
+    leaq peer_vectors(%rdx), %rsi
+    leaq user_vectors+512(%rip), %rdi
+    movl $64, %ecx
+    rep movsq
+1:  ret
+.pushsection .bss,"aw",@nobits
+.balign 16
+peer_vectors: .space 4*512
+.popsection
+#else
+    jmp stop_bad_mapping
+#endif
+
 #include "../tile-off.h"

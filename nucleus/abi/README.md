@@ -40,6 +40,12 @@ SYSCALL on x86-64. The third accepts exactly the client and service slots in
 a paired image. All three assembly adapters must be linked with the new
 manifests. Mixing the old stubs with the new kernel is incompatible.
 
+The two ports also import `peer_context` under `Board`. It selects
+private FP saves and Arm thread pointers when changing the reflected
+thread. The other profiles stop on this call. RV64 uses the integer
+bank, including `tp`, with FP and vector instructions disabled. Rebuild
+the board and its matching stubs together when using this ABI.
+
 The Arm and x86 board manifest also includes the block grant, ordered
 register and queue access, timebase, reset, PCI configuration read and
 BAR binding imports. The `vtd_window` import opens or revokes a DMA

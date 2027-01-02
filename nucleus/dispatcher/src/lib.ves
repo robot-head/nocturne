@@ -20,6 +20,7 @@ use @nocturne/nucleus::trap::{
 pub const MESSAGE: u64 = 0x8000000000000000;
 pub const BUDGET: u64 = 128;
 pub const PEER_LEAF: u64 = 15;
+pub const PEER_CONTEXT: u64 = 16;
 const DENIED: u64 = 13;
 const PIPE: u64 = 32;
 const EXPIRED: u64 = 110;
@@ -30,6 +31,7 @@ pub struct Tasks {
     text: u64,
     peer_text: u64,
     reflected: bool,
+    banks: Banks,
     worker: bool,
     live: bool,
     waiting: bool,
@@ -40,6 +42,15 @@ pub struct Tasks {
     switches: u64,
     preemptions: u64,
     calls: u64,
+}
+
+// One fixed address space, four resumable contexts. A bank is filled
+// only from a stopped peer and is never mapped into either user space.
+struct Banks {
+    words: [u64; 256],
+    live: u64,
+    current: u64,
+    changed: bool,
 }
 
 pub fn start(text: u64, peer_text: u64) -> Tasks {
@@ -59,6 +70,7 @@ pub fn start_with_reflection(text: u64, peer_text: u64, entry: u64) -> Tasks {
         text,
         peer_text,
         reflected: entry != 0,
+        banks: Banks { words: [0u64; 256], live: 1, current: 0, changed: false },
         worker: false,
         live: peer_text != 0 && peer_text <= MAX_TEXT && text != 0 && text <= MAX_TEXT,
         waiting: false,
@@ -287,11 +299,74 @@ fn resume_peer(
     state.switches = state.switches +| 1;
 }
 
+// A supervisor can copy the current continuation to an unused bank
+// (10), switch (11), or retire the old bank and switch (12). It cannot
+// supply a PC, flags, page-table root or extended register image. One
+// selection per reflected trap keeps the general and FP banks in sync.
+fn select_peer(
+    inout banks: Banks,
+    inout words: [u64; 36],
+    isa: u8,
+    op: u64,
+    value: u64,
+) -> Option[u64] {
+    let fresh = op == 10;
+    let next = if fresh { value >>% 48 } else { value };
+    let prev = banks.current;
+    if banks.changed || next >= 4 || prev == next {
+        return Option::None;
+    }
+    let target = 1u64 <<% (next as% u32);
+    if ((banks.live & target) != 0) == fresh {
+        return Option::None;
+    }
+    let sp = value & 0xffffff;
+    let tls = (value >>% 24) & 0xffffff;
+    if fresh
+        && ((sp & 15) != 0
+            || sp <= 0x520000
+            || sp > STACK_TOP
+            || (sp > 0x580000 && sp <= 0x5a0000)
+            || tls > STACK_TOP)
+    {
+        return Option::None;
+    }
+    for i in 0..36 {
+        let from = prev *% 64 +% i;
+        let to = next *% 64 +% i;
+        banks.words[from & 255] = if op == 12 { 0u64 } else { words[i] };
+        if !fresh {
+            words[i] = banks.words[to & 255];
+            banks.words[to & 255] = 0;
+        }
+    }
+    let mut command = (prev <<% 2) | next;
+    if fresh {
+        words[2] = sp;
+        if tls != 0 {
+            if isa == X64 {
+                words[15] = tls -% 1;
+            } else if isa == RV64 {
+                words[4] = tls -% 1;
+            }
+        }
+        command = command | 16 | (tls <<% 8);
+    }
+    if op == 12 {
+        banks.live = banks.live & ~(1u64 <<% (prev as% u32));
+    }
+    banks.live = banks.live | target;
+    banks.current = next;
+    banks.changed = true;
+    Option::Some(command)
+}
+
 // A reflected trap never reaches the native operation decoder. Timers
 // interrupt the same task until its slice expires. A fault or timeout
 // permanently closes the peer and unblocks its supervisor.
 fn reflect(
     inout state.{
+        banks,
         calls,
         client,
         live,
@@ -316,6 +391,25 @@ fn reflect(
             return action;
         }
         if action == CHANNEL {
+            let op = state.client.words[10];
+            if state.live && state.calls != 0 && op >= 10 && op <= 12 {
+                let Option::Some(command) = select_peer(
+                    inout state.banks,
+                    inout state.service.words,
+                    event.isa,
+                    op,
+                    state.client.words[11],
+                ) else {
+                    state.client.words[10] = DENIED;
+                    return AGAIN;
+                };
+                if event.isa == RV64 {
+                    state.client.words[10] = 0;
+                    return AGAIN;
+                }
+                state.client.words[10] = command;
+                return PEER_CONTEXT;
+            }
             if state.live
                 && state.calls != 0
                 && state.client.words[10] == 9
@@ -352,6 +446,7 @@ fn reflect(
         return AGAIN;
     }
     state.service.words[32] = next;
+    state.banks.changed = false;
     state.calls = state.calls +| 1;
     state.client.words[10] = MESSAGE | state.calls;
     state.pending = false;

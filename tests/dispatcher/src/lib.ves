@@ -259,6 +259,74 @@ fn loans() -> bool {
     call(inout t, 5, 9, 0x580003) == AGAIN && t.client.words[10] == 13 && !serving(in t)
 }
 
+fn banks() -> bool {
+    let mut t = start_with_reflection(4096, 4096, USER_PC);
+    let spec = (0x520001u64 <<% 24) | 0x5e0000;
+    if call(inout t, 5, 10, (1u64 <<% 48) | spec) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 5, 0x5ff000) != AGAIN
+        || !serving(in t)
+    {
+        return false;
+    }
+    t.service.words[4] = 123;
+    t.service.words[9] = 987;
+    if deliver(inout t, CALL) != AGAIN || serving(in t) {
+        return false;
+    }
+    let bad = [
+        spec,
+        1u64 <<% 48,
+        (4u64 <<% 48) | spec,
+        (1u64 <<% 48) | 0x580100,
+        (1u64 <<% 48) | (0x600001u64 <<% 24) | 0x5f0000,
+    ];
+    for j in 0..5 {
+        if call(inout t, 5, 10, bad[j]) != AGAIN || t.client.words[10] != 13 {
+            return false;
+        }
+    }
+    for i in 1u64..4 {
+        if call(inout t, 5, 11, i) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 10, (i <<% 48) | spec) != AGAIN
+            || t.client.words[10] != 0
+            || t.service.words[4] != 0x520000
+            || t.service.words[2] != 0x5e0000
+            || t.service.words[9] != 986 +% i
+            || call(inout t, 5, 11, 0) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 5, 0) != AGAIN
+            || !serving(in t)
+        {
+            return false;
+        }
+        t.service.words[9] = 987 +% i;
+        if deliver(inout t, CALL) != AGAIN || serving(in t) {
+            return false;
+        }
+    }
+    for i in 0u64..3 {
+        let next = 2 -% i;
+        if call(inout t, 5, 10, (next <<% 48) | spec) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 12, next) != AGAIN
+            || t.client.words[10] != 0
+            || t.service.words[9] != 987 +% next
+            || call(inout t, 5, 5, next) != AGAIN
+            || !serving(in t)
+            || t.service.words[10] != next
+            || deliver(inout t, CALL) != AGAIN
+            || serving(in t)
+            || call(inout t, 5, 11, next +% 1) != AGAIN
+            || t.client.words[10] != 13
+        {
+            return false;
+        }
+    }
+    t.service.words[2] == 0x5ff000 && t.service.words[4] == 123
+}
+
 fn main() -> u64 {
     if broker()
         && live()
@@ -269,6 +337,7 @@ fn main() -> u64 {
         && reflection(X64)
         && reflected_timeout()
         && loans()
+        && banks()
     {
         42
     } else {

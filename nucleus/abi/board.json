@@ -148,6 +148,7 @@
         "overlay_supported",
         "pci_bind",
         "pci_config",
+        "peer_context",
         "poll_byte",
         "put_byte",
         "queue_address",

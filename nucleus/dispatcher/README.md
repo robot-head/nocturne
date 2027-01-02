@@ -67,11 +67,32 @@ or populate the frame before making it visible. The adapter removes
 the old mapping and invalidates translations for address space 2 before
 installing a new NX leaf. The client cannot choose a physical address.
 
+There are four possible register banks within that **one** address
+space. Bank 0 starts live. After a trap, the supervisor may make one
+selection before resuming the peer. All selections run while the peer
+is stopped. They preserve its program counter and flags.
+
+| Method | Value | Effect |
+| --- | --- | --- |
+| 10 | `bank << 48 \| tls << 24 \| sp` | Copy the current continuation to a vacant bank, set the stack and select it |
+| 11 | Live bank index | Park the current continuation and restore another |
+| 12 | Live bank index | Retire the current continuation and restore another |
+
+Bank indices run from 0 through 3. The stack must be 16-byte aligned
+with space immediately below it in a writable region of the user
+layout. The supervisor checks page permissions. A zero TLS field
+inherits the existing pointer. Otherwise the field encodes the
+pointer plus one, with the pointer below 0x600000. Arm saves TPIDR_EL0
+and FP/SIMD, x86 saves FS and FXSAVE64 state, and RV64 preserves
+`tp` in the integer bank. Each port retains sole access to its FP
+images. A copy inherits the source bank's current FP state.
+
 No native syscall decoder sees the peer's call. An invalid return PC or
 fault closes the endpoint with 32. A slice lasting 128 timer ticks closes
 it with 110. The [board probe](../../tests/paired/reflect.c) checks the
-initial stack, register access, negative result, alias direction and
-terminal fault on RV64, x86-64 and both Arm page sizes.
+initial stack, register access, negative result, alias direction, bank
+switches, retirement, thread state and terminal fault on RV64, x86-64
+and both Arm page sizes.
 
 ## On the boards
 

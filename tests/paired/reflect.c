@@ -38,6 +38,7 @@ _Noreturn void task(void) {
     CHECK(invoke(1, 0, 3, 0) == 13);
     CHECK(invoke(5, 7, 0, 0) == 13);
     CHECK(invoke(5, 9, 0x540003, 0) == 13);
+    CHECK(invoke(5, 11, 1, 0) == 13);
     CELL(0x7ffff0) = TOKEN;
     CHECK(CELL(0x600000) != 0);
 #ifdef __aarch64__
@@ -62,7 +63,28 @@ _Noreturn void task(void) {
     CHECK(invoke(5, 6, HELD - 13, 0) == (HELD | 2));
     CHECK(invoke(5, 7, ARG, 0) == 42);
     CHECK(invoke(5, 9, 0x540003, 0) == 0);
-    CHECK(invoke(5, 5, 21, 0) == (HELD | 3) && CELL(0x740000) == 73);
+    // Copy to bank 3 with a new SP and TLS, switch both directions,
+    // then retire the child. Bank 1 has never been initialized.
+    CELL(0x720018) = 0x520018;
+    const uint64_t child = (UINT64_C(3) << 48) | (UINT64_C(0x520019) << 24) | 0x5e0000;
+    CHECK(invoke(5, 11, 1, 0) == 13);
+    CHECK(invoke(5, 10, child + 8, 0) == 13);
+    CHECK(invoke(5, 10, child, 0) == 0);
+    CHECK(invoke(5, 7, 2, 0) == 0x5e0000);
+    CHECK(invoke(5, 11, 0, 0) == 13);
+    CHECK(invoke(5, 5, 0, 0) == (HELD | 3));
+    CHECK(invoke(5, 7, ARG, 0) == 85);
+    CHECK(invoke(5, 11, 0, 0) == 0);
+    CHECK(invoke(5, 5, 21, 0) == (HELD | 4) && CELL(0x740000) == 73);
+    CHECK(invoke(5, 7, ARG, 0) == 1);
+    CHECK(invoke(5, 10, child, 0) == 13);
+    CHECK(invoke(5, 11, 3, 0) == 0);
+    CHECK(invoke(5, 5, 23, 0) == (HELD | 5));
+    CHECK(invoke(5, 7, ARG, 0) == 86);
+    CHECK(invoke(5, 12, 0, 0) == 0);
+#ifdef __aarch64__
+    CHECK(read_tls() == 99);
+#endif
     CHECK(invoke(5, 9, 0x540000, 0) == 0);
     // The final call returns to a peer that touches the supervisor alias.
     CHECK(invoke(5, 5, 19, 0) == 32);
@@ -72,7 +94,7 @@ _Noreturn void task(void) {
 }
 #else
 static const volatile uint64_t expected = TOKEN;
-static uint64_t request(uint64_t value) {
+static inline __attribute__((always_inline)) uint64_t request(uint64_t value) {
 #ifdef __x86_64__
     uint64_t reply;
     __asm__ volatile ("syscall" : "=a"(reply) : "a"(4), "D"(value) : "rcx", "r11", "memory");
@@ -90,25 +112,47 @@ static uint64_t request(uint64_t value) {
 #endif
 }
 
-_Noreturn void task(void) {
-    CELL(0x520010) = CELL(0x5ffff0);
-    if (expected != CELL(0x520010)) (void)request(0);
-#ifdef __aarch64__
-    if (read_tls() != 0) (void)request(0);
-    set_tls(42);
+#ifdef __riscv
+static void vector_write(uint64_t value) { (void)value; }
+static int vector_read(uint64_t value) { (void)value; return 1; }
+#else
+extern void vector_write(uint64_t value);
+extern int vector_read(uint64_t value);
 #endif
-    if (request(CELL(0x520010)) != (uint64_t)-13) (void)request(0);
+
+static uint64_t tls_cookie(void) {
     uint64_t value;
 #ifdef __x86_64__
     __asm__ volatile ("movq %%fs:0, %0" : "=r"(value) :: "memory");
 #elif defined(__aarch64__)
     value = read_tls();
 #else
-    value = CELL(0x520010);
+    __asm__ volatile ("mv %0, tp" : "=r"(value));
 #endif
-    if (CELL(0x540000) == expected && request(value) == 21) {
+    return value;
+}
+
+_Noreturn void task(void) {
+    CELL(0x520010) = CELL(0x5ffff0);
+    if (expected != CELL(0x520010)) (void)request(0);
+#ifdef __aarch64__
+    if (read_tls() != 0) (void)request(0);
+    set_tls(42);
+#elif defined(__riscv)
+    __asm__ volatile ("li tp, 42");
+#endif
+    if (request(CELL(0x520010)) != (uint64_t)-13) (void)request(0);
+    if (CELL(0x540000) != expected) (void)request(0);
+    vector_write(1);
+    uint64_t reply = request(tls_cookie());
+    if (reply == 0) {
+        if (!vector_read(1) || tls_cookie() != 0x520018) (void)request(0);
+        vector_write(2);
+        if (request(85) != 23 || !vector_read(2) || tls_cookie() != 0x520018) (void)request(0);
+        (void)request(86);
+    } else if (reply == 21 && tls_cookie() == 42 && vector_read(1)) {
         CELL(0x540000) = 73;
-        if (request(1) != 19) (void)request(0);
+        if (request(1) != 19 || tls_cookie() != 42 || !vector_read(1)) (void)request(0);
 #ifdef UNMAP
         (void)request(CELL(0x540000));
 #else

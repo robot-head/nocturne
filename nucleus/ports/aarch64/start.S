@@ -519,6 +519,50 @@ select_space:
     b stop_bad_mapping
 #endif
 
+// Four kernel-only snapshots of the peer's Q0..Q31, FPCR, FPSR and
+// TPIDR_EL0. Inherit the parent's image on a copy, changing just the
+// thread pointer if a nonzero (pointer + 1) is supplied.
+.globl peer_context
+peer_context:
+#ifdef NOCTURNE_REFLECT
+    ldr x1, =peer_vectors
+    ldr x2, =user_vectors + 1024
+    ldr x3, =thread_pointers + 8
+    mov x4, #544
+    ubfx x5, x0, #2, #2
+    madd x5, x5, x4, x1
+    mov x6, x2
+    mov x7, #33
+1:  ldp x8, x9, [x6], #16
+    stp x8, x9, [x5], #16
+    subs x7, x7, #1
+    b.ne 1b
+    ldr x8, [x3]
+    str x8, [x5]
+    tbz x0, #4, 2f
+    lsr x8, x0, #8
+    cbz x8, 4f
+    sub x8, x8, #1
+    str x8, [x3]
+    ret
+2:  and x5, x0, #3
+    madd x5, x5, x4, x1
+    mov x7, #33
+3:  ldp x8, x9, [x5], #16
+    stp x8, x9, [x2], #16
+    subs x7, x7, #1
+    b.ne 3b
+    ldr x8, [x5]
+    str x8, [x3]
+4:  ret
+.pushsection .bss,"aw",%nobits
+.balign 16
+peer_vectors: .space 4*544
+.popsection
+#else
+    b stop_bad_mapping
+#endif
+
 #ifdef NOCTURNE_ARM16
 #include "tile.S"
 #else

@@ -1,4 +1,4 @@
-use @nocturne/dispatcher::{PEER_LEAF, Tasks, serving, start_with_reflection, step};
+use @nocturne/dispatcher::{PEER_CONTEXT, PEER_LEAF, Tasks, serving, start_with_reflection, step};
 use @nocturne/nucleus::task::{
     DATA_WINDOW,
     MAX_TEXT,
@@ -40,6 +40,7 @@ use sys::board::{
     keyboard,
     network,
     overlay_supported,
+    peer_context,
     poll_byte,
     put_byte,
     read_overlay,
@@ -388,7 +389,11 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });
         }
-        if action == PEER_LEAF {
+        if action == PEER_CONTEXT {
+            peer_context(tasks.client.words[10]);
+            tasks.client.words[10] = 0;
+            action = AGAIN;
+        } else if action == PEER_LEAF {
             tasks.client.words[10] = peer_page(arm, tasks.client.words[11]);
             action = AGAIN;
         } else if action == CONSOLE {

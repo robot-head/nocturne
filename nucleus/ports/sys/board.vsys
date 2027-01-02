@@ -20,6 +20,8 @@ fn capsule_text() -> u64;
 fn worker_text() -> u64;
 fn reflection_entry() -> u64;
 fn select_space(slot: u64);
+// Snapshot or replace the stopped peer's FP and Arm TLS state only.
+fn peer_context(command: u64);
 
 // Optional VirtIO or NVMe transport. PCI config is restricted to 00:05.0.
 fn disk_capability() -> u64;

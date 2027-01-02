@@ -15,8 +15,8 @@ def reflection(work, arch, loader, boot, unmap=False):
     path.mkdir(exist_ok=True)
     fixture = [ROOT/"tests/paired/reflect.c"]
     _, text = capsule(path, arch, None, loader, fixture, name="user", defines=["-DCLIENT"])
-    _, peer = capsule(path, arch, None, loader, fixture, name="worker",
-                      defines=["-DUNMAP"] if unmap else [])
+    _, peer = capsule(path, arch, None, loader, [*fixture, ROOT/"tests/paired/vector.S"],
+                      name="worker", defines=["-DREFLECT_PROBE"] + (["-DUNMAP"] if unmap else []))
     init = pair(path)
     if arch == "riscv64":
         shutil.copyfile(work/"rv64.o", path/"rv64.o")
