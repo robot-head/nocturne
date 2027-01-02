@@ -12,6 +12,7 @@ use @nocturne/vesh-query::{
     STRING,
     Token,
     WORD,
+    decimal,
     is_word,
     reduction,
     token,
@@ -36,6 +37,7 @@ use self::disk::{
 };
 use self::editor::edit;
 use self::network::{fetch, origin};
+use self::reader::read;
 use self::results::{publish, report};
 use self::search::find;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
@@ -363,6 +365,37 @@ fn storage(
     }
 }
 
+fn browse(in s: State, in raw: Slice[u8], n: u64, op: Token, arg: Token) eff [Ffi[InitialTask]] {
+    let remote = n >= 2 && op.kind == STRING;
+    let size = if remote { 2u64 } else { 1u64 };
+    let page = if n == size {
+        1u64
+    } else if n == size +% 1 {
+        decimal(in raw, if remote { arg } else { op }).unwrap_or(0)
+    } else {
+        0u64
+    };
+    if page == 0 || page > 256 {
+        say(in "usage: lumen [\"URL\"] [PAGE]\n");
+    } else if !s.mapped {
+        say(in "frame unavailable\n");
+    } else if remote && !s.broker {
+        say(in "network unavailable\n");
+    } else {
+        let mut url = [0u8; 160];
+        let bytes = if remote {
+            decode(in raw, op, inout url[0..160])
+        } else {
+            0u64
+        };
+        if remote && bytes == 0 {
+            say(in "usage: lumen [\"URL\"] [PAGE]\n");
+            return;
+        }
+        read(s.selector, s.length, s.display, page, in url[0..bytes]);
+    }
+}
+
 fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8], cr: bool) -> bool
     eff [Ffi[InitialTask]] {
     let mut records: [u8; 192] = [0; 192];
@@ -378,6 +411,8 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8], cr: bool) -> bo
         say(in "syntax error\n");
     } else if n == 1 && is_word(in raw, cmd, in "exit") {
         return false;
+    } else if is_word(in raw, cmd, in "lumen") {
+        browse(in s, in raw, n, op, value);
     } else if n == 1 && is_word(in raw, cmd, in "folio") {
         if s.mapped {
             s.length = edit(s.length, s.display, cr);
@@ -385,12 +420,13 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8], cr: bool) -> bo
             say(in "frame unavailable\n");
         }
     } else if n == 1 && is_word(in raw, cmd, in "help") {
+        say(in "lumen [PAGE]  read HTML from the frame\n");
         say(in "folio  edit the current frame   Ctrl-O apply   Ctrl-C discard\n");
         say(
             in "prism sysinfo | ps-cap | pulse-top | service | vscan PATTERN | lsd [DIR]\nvscan PATTERN |> vsort --reverse   vscan PATTERN |>> vrel --count\nvrel [--field=@offset --ge=N] [--count] [--sum=line]  fields: offset length line\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
         if s.broker {
-            say(in "prism net-cap | fetch URL\n");
+            say(in "prism net-cap | fetch URL\nlumen \"URL\" [PAGE]  read through the broker\n");
         }
         if s.display {
             say(in "vscan PATTERN |>> conduit --grid   vscan PATTERN |>> conduit --plot\n");

@@ -55,6 +55,17 @@ the view owns the cursor, the display ignores serial echoes and rejects
 other data panels. Closing clears the view before the prompt returns.
 Serial output still includes typed text and line excerpts.
 
+## Lumen
+
+The [guest reader](../../services/vesh/console/#read-a-document-in-lumen)
+borrows a [validated NLR1 page](../../lumen/view/src/panel.ves) on the
+presentation endpoint. A 24-byte header precedes an optional origin
+and up to 16 text rows. The first task supplies the label. The worker
+supplies printable cells, a line delimiter and one of six semantic roles.
+The [renderer](src/reader.ves) draws within the existing client area.
+The document cannot change the origin line, footer or keyboard route.
+The panel is ordinary application output and has no trusted input path.
+
 ## Scan results
 
 After `frame put "evening star"`, run `vscan e |>> conduit --grid` or

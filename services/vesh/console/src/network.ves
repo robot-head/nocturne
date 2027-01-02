@@ -32,24 +32,35 @@ fn failed(reply: u64) eff [Ffi[InitialTask]] {
     }
 }
 
-pub fn origin(grant: u64) eff [Ffi[InitialTask]] {
+pub fn source(grant: u64, inout label: Slice[u8]) -> u64 eff [Ffi[InitialTask]] {
     let empty = [0u8; 1];
     let reply = request(grant, 1, in empty[0..0]);
     let n = reply >>% 48;
-    if n == 0 || n > 256 || reply != (257u64 | (n <<% 16) | (n <<% 48)) {
+    if n == 0 || n > 256 || n > label.len() || reply != (257u64 | (n <<% 16) | (n <<% 48)) {
         failed(reply);
-        return;
+        return 0;
     }
-    say(in "net:broker  GET ");
     let mut word = 0u64;
     for i in 0..n {
         if i % 8 == 0 {
             word = invoke(3, grant, 9, i / 8);
         }
-        visible_byte(word & 255, false);
+        let _ok = label.try_set(i, wrapping_u8(word));
         word = word >>% 8;
     }
-    put(10);
+    n
+}
+
+pub fn origin(grant: u64) eff [Ffi[InitialTask]] {
+    let mut name = [0u8; 256];
+    let n = source(grant, inout name[0..256]);
+    if n > 0 {
+        say(in "net:broker  GET ");
+        for i in 0..n {
+            visible_byte(name[i % 256] :> u64, false);
+        }
+        put(10);
+    }
 }
 
 fn commit(in page: Slice[u64], total: u64) eff [Ffi[InitialTask]] {
@@ -84,6 +95,21 @@ pub fn fetch(grant: u64, old: u64, in url: Slice[u8]) -> u64 eff [Ffi[InitialTas
         return old;
     }
     let mut page = [0u64; 512];
+    let n = download(grant, in url, inout page[0..512]);
+    if n > 4096 {
+        return old;
+    }
+    commit(in page[0..512], n);
+    n
+}
+
+// Borrow a staging buffer only. The reader can fetch a document without
+// replacing the mapped note or copying it into a disk-backed frame.
+pub fn download(grant: u64, in url: Slice[u8], inout page: Slice[u64]) -> u64
+    eff [Ffi[InitialTask]] {
+    if page.len() != 512 || url.is_empty() || url.len() > 160 {
+        return u64::MAX;
+    }
     let mut at = 0u64;
     let mut total = 0u64;
     for chunk in 0..4 {
@@ -108,18 +134,17 @@ pub fn fetch(grant: u64, old: u64, in url: Slice[u8]) -> u64 eff [Ffi[InitialTas
             || (count < 1024 && at +% count != total)
         {
             failed(reply);
-            return old;
+            return u64::MAX;
         }
         if !copy_reply(grant, at, count, inout page[0..512]) {
             failed(0);
-            return old;
+            return u64::MAX;
         }
         at = at +% count;
         if at == total {
-            commit(in page[0..512], total);
             return total;
         }
     }
     say(in "incomplete response\n");
-    old
+    u64::MAX
 }

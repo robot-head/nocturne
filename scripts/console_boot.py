@@ -247,7 +247,17 @@ def session_test(arch, image, harts):
             and editor.count(b"frame show\naXb\\x0a\\xf0\\x9f\\x8c\\x94\n") == 2
             and b"Folio  line=2 col=2 bytes=8 undo=0 redo=0\n\\xf0\\x9f\\x8c\\x94<|>\nunwanted" in editor
             and b"folio\nframe unavailable\n" in editor, f"{arch} Folio frame transaction failed")
-    print(f"{arch} {len(rows)} serial actions, {replies} worker replies, completion, Folio and retirement passed")
+    doc = b"<h1>Night</h1><p>Read <i>me</i>!</p>"
+    reader = boot(arch, image, harts, b'frame put "'+doc+b'"\nlu\t\nlumen 2\nlumen 0\n'
+                  b'lumen "https://nocturne.invalid/"\nframe show\nframe unmap\nlumen\nframe map\n'
+                  b'frame put "<b>unclosed"\nlumen\nvscan b\n')
+    require(b"vesh> lumen\nLumen  frame  page=1/1\n| # Night\n| Read me!\n" in reader
+            and b"Lumen  last page=1\n" in reader and b"usage: lumen " in reader
+            and b"network unavailable\n" in reader and b"frame show\n"+doc+b"\n" in reader
+            and b"lumen\nframe unavailable\n" in reader
+            and b"Lumen  unsupported document\nvesh> vscan b\nmatches=1 1\n" in reader,
+            f"{arch} Lumen frame, failure or scanner recovery failed")
+    print(f"{arch} {len(rows)} serial actions, {replies} worker replies, completion, Folio, Lumen and retirement passed")
     return output
 
 

@@ -14,6 +14,11 @@ from guest_network import Link, connect, grant, requested
 from lumen_network import Broker
 from lumen_origin import Authority, Denied
 
+ARTICLE = (b"<html><head><title>Evening &amp; star</title></head><body>"
+           b"<h1>Over the valley</h1><p>Two <b>stars</b>.</p>"
+           b"<img src='/never' alt='Horizon'><script>fetch('/never')</script>"
+           b"<iframe src='/never'>Do not follow</iframe></body></html>")
+
 
 @contextmanager
 def fixture():
@@ -28,11 +33,13 @@ def fixture():
                 data = bytes(range(256))*16
             elif self.path == "/empty":
                 data = b""
+            elif self.path == "/reader":
+                data = ARTICLE
             else:
                 data = b"evening star"
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Type", "text/html" if self.path == "/reader" else "application/octet-stream")
             self.end_headers()
             self.wfile.write(data)
 

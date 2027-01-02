@@ -188,6 +188,39 @@ load succeeded. Saving requires a separate `oxbow save FILE` command
 and a [writable volume](#editing-an-oxbow-volume). Exiting discards
 unsaved frame contents.
 
+## Read a document in Lumen
+
+The guest reader runs on both serial and graphical builds. Try a short
+document, then edit it with [Folio](#edit-a-frame-in-folio).
+
+~~~text
+frame put "<h1>Evening</h1><p>One note, two views.</p>"
+lumen
+frame show
+~~~
+
+Run `lumen 2` for page two of a longer note. To open a file, first use
+`oxbow load FILE` and check that it loaded. A document must fit a
+4 KiB frame and satisfy the [strict HTML profile](../../../lumen/#reading-small-documents).
+The reader leaves the source intact. Serial lines start with `| `. The
+graphical view labels the text as untrusted. Neither view runs scripts,
+opens links or requests embedded resources.
+
+With a [broker grant](#one-origin-per-guest), `lumen "URL"` issues
+one GET and uses a temporary buffer. Quote the URL. For example,
+`lumen "http://127.0.0.1:8000/" 2` requests page two with a **fresh GET**
+under a matching loopback grant. For stable pagination, load the
+document once with `prism fetch "URL"` and use `lumen` on the frame.
+Only the direct URL form displays a broker origin.
+
+The console sends one document over the [worker endpoint](../../../lumen/reader/src/endpoint.ves)
+in seven-byte chunks. The worker has no frame, disk, keyboard, display or
+network grants. It returns [bounded lines](../../../lumen/view/) with
+semantic roles. The console checks the whole response before printing.
+The panel source comes from the console, independently of the worker.
+This single-worker profile shares the endpoint with Prism and optional
+compiled reductions. It has one broker origin per boot.
+
 ## Running a compiled pipeline
 
 Bind one [Vesh service](../stream/) when building or launching an image.
@@ -350,7 +383,7 @@ The [broker](../../../scripts/guest_network.py) owns the upstream
 connection and enforces the origin. The guest has a private Ethernet
 peer with no route to a host interface, general DNS or raw socket API.
 A GET returns at most 4096 bytes in up to four validated replies. The
-shell commits the new frame only after complete delivery. An empty body
+`prism fetch` command commits the new frame only after complete delivery. An empty body
 clears the frame. A denial or excess length preserves its old contents.
 `frame show` escapes control bytes, non-ASCII bytes and backslashes.
 With an explicitly writable volume, `oxbow save FILE` writes the bytes

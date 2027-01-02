@@ -134,6 +134,9 @@ complete `@offset`. Press Enter to run the query.
 To try [Folio](services/vesh/console/#edit-a-frame-in-folio), enter
 `folio`, type some text and press **Ctrl-O**. Use `frame show` to see
 the result. **Ctrl-C** discards a draft. Both operations leave disks untouched.
+To try [Lumen](services/vesh/console/#read-a-document-in-lumen), enter
+`frame put "<h1>Evening</h1><p>Hello, Nocturne.</p>"`, then `lumen`.
+The guest worker formats the document. Use `frame show` to read the source.
 Set `NOCTURNE_HEADLESS=1` to suppress the display window.
 The default launchers attach neither a disk nor a network interface.
 

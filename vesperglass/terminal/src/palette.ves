@@ -1,0 +1,7 @@
+// Shared terminal and document colors.
+pub const INK: u64 = 0x0a111b;
+pub const RAIL: u64 = 0x111821;
+pub const WHITE: u64 = 0xeaf0f6;
+pub const TEAL: u64 = 0x40d7dc;
+pub const MUTE: u64 = 0x91a5b8;
+pub const EDGE: u64 = 0x273847;

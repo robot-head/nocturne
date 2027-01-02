@@ -5,6 +5,7 @@ edition = "2026"
 capability_ceiling = []
 
 [dependencies]
+"@nocturne/lumen-view" = { version = "^0.1", path = "../../lumen/view" }
 "@nocturne/folio-page" = { version = "^0.1", path = "../../folio/page" }
 "@nocturne/conduit" = { version = "^0.1", path = "../../services/conduit" }
 "@nocturne/glass-raster" = { version = "^0.1", path = "../raster" }

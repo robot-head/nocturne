@@ -1,0 +1,132 @@
+// A bounded transaction. Input and result bytes stay private to the
+// receiver. Wipe the live buffers before reuse, rejection or release.
+use @nocturne/lumen-view::{LIMIT, PAGE};
+use @nocturne/lumen-view::link::{
+    BYTES,
+    CELLS,
+    DOCUMENT,
+    INVALID,
+    KIND,
+    LAYOUT,
+    NEXT,
+    RECEIVED,
+    REJECT,
+    SUMMARY,
+};
+use self::layout;
+
+pub struct Reader {
+    source: [u8; 4096],
+    text: [u8; 1376],
+    open: bool,
+    size: u64,
+    used: u64,
+    available: u64,
+    next: u64,
+}
+
+pub fn empty() -> Reader {
+    Reader {
+        source: [0; 4096],
+        text: [0; 1376],
+        open: false,
+        size: 0,
+        used: 0,
+        available: 0,
+        next: 0,
+    }
+}
+
+pub fn reading(in reader: Reader) -> bool {
+    reader.open
+}
+
+fn clear(inout data: Slice[u8]) {
+    for i in 0..data.len() {
+        let _erased = data.try_set(i, 0);
+    }
+}
+
+fn close(inout reader: Reader, reply: u64) -> u64 {
+    let n = reader.used;
+    clear(inout reader.source[0..n]);
+    clear(inout reader.text[0..PAGE]);
+    reader.open = false;
+    reader.size = 0;
+    reader.used = 0;
+    reader.available = 0;
+    reader.next = 0;
+    reply
+}
+
+fn add(inout reader: Reader, payload: u64) -> u64 {
+    let mut rest = payload;
+    for _j in 0..7 {
+        let i = reader.used;
+        if i < reader.size {
+            reader.source[i % 4096] = wrapping_u8(rest);
+            reader.used = i +% 1;
+            rest = rest >>% 8;
+        }
+    }
+    if rest != 0 {
+        return close(inout reader, REJECT);
+    }
+    RECEIVED | reader.used
+}
+
+fn send(inout reader: Reader) -> u64 {
+    let mut word = CELLS;
+    for j in 0..7 {
+        if reader.next < reader.available {
+            let at = reader.next;
+            let b = reader.text[at % 1376] :> u64;
+            word = word | (b <<% (8 *% j));
+            reader.next = reader.next +% 1;
+        }
+    }
+    if reader.next == reader.available {
+        return close(inout reader, word);
+    }
+    word
+}
+
+pub fn turn(inout reader: Reader, word: u64) -> u64 {
+    let op = word & KIND;
+    let payload = word ^ op;
+    if op == DOCUMENT {
+        let _discarded = close(inout reader, 0);
+        if payload <= 4096 {
+            reader.open = true;
+            reader.size = payload;
+            return RECEIVED;
+        }
+        return REJECT;
+    }
+    if !reader.open {
+        return REJECT;
+    }
+    if reader.available != 0 {
+        if op == NEXT && payload == reader.next {
+            return send(inout reader);
+        }
+    } else if reader.used < reader.size {
+        if op == BYTES {
+            return add(inout reader, payload);
+        }
+    } else if op == LAYOUT && payload > 0 && payload <= LIMIT {
+        let size = reader.size;
+        let result = layout(in reader.source[0..size], payload, inout reader.text[0..PAGE]);
+        clear(inout reader.source[0..size]);
+        reader.used = 0;
+        if result == 0 {
+            return close(inout reader, INVALID);
+        }
+        reader.available = result & 65535;
+        if reader.available == 0 {
+            return close(inout reader, SUMMARY | result);
+        }
+        return SUMMARY | result;
+    }
+    close(inout reader, REJECT)
+}

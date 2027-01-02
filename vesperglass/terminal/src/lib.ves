@@ -1,8 +1,11 @@
+use self::palette::{EDGE, INK, MUTE, RAIL, TEAL, WHITE};
 // A fixed, directly visible console for the single-surface boot profile.
 // Each word holds two XRGB8888 pixels. All text origins are even.
 use @nocturne/glass-raster::{digits, glyph, line, rect};
 use @nocturne/folio-page::view::{HEADER, closing, inspect};
+use @nocturne/lumen-view::panel::{MAGIC, inspect as inspect_reader};
 use self::editor::paint;
+use self::reader::document;
 use self::results::{accept, cell, field};
 
 const WORDS: u64 = 262144;
@@ -12,12 +15,6 @@ const CELLS: u64 = 2400;
 const TOP: u64 = 56;
 const LEFT: u64 = 12;
 const ATLAS: u64 = 14320;
-const INK: u64 = 0x0a111b;
-const RAIL: u64 = 0x111821;
-const WHITE: u64 = 0xeaf0f6;
-const TEAL: u64 = 0x40d7dc;
-const MUTE: u64 = 0x91a5b8;
-const EDGE: u64 = 0x273847;
 const GREEN: u64 = 0x80dcad;
 const FULL: u64 = 4096;
 const DRAFT: u64 = 8192;
@@ -306,6 +303,20 @@ pub fn present(
         return DRAFT +% first *% COLUMNS +% 1;
     }
     let pos = state -% 1;
+    if packet.try_read_u32_be(0).unwrap_or(0) == MAGIC {
+        if pos % COLUMNS != 0 {
+            return 0;
+        }
+        let view = match inspect_reader(in packet) {
+            Option::Some(v) => v,
+            Option::None => {
+                return 0;
+            },
+        };
+        document(inout pixels, in art, view, in packet);
+        cursor(inout pixels, 24 *% COLUMNS, TEAL);
+        return 24 *% COLUMNS +% 1;
+    }
     let kind = accept(in packet);
     if pos % COLUMNS != 0 || kind == 0 {
         return 0;

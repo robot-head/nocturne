@@ -1,0 +1,69 @@
+use @nocturne/lumen-reader::endpoint::{empty, reading, turn};
+use @nocturne/lumen-view::link::{
+    BYTES,
+    CELLS,
+    DOCUMENT,
+    INVALID,
+    LAYOUT,
+    NEXT,
+    RECEIVED,
+    REJECT,
+    SUMMARY,
+    checked,
+};
+
+pub fn exercise() -> bool {
+    let mut s = empty();
+    if reading(in s)
+        || turn(inout s, NEXT) != REJECT
+        || turn(inout s, DOCUMENT | 4097) != REJECT
+        || turn(inout s, DOCUMENT | 8) != RECEIVED
+        || turn(inout s, BYTES | 65) != (RECEIVED | 7)
+        || turn(inout s, LAYOUT | 1) != REJECT
+        || reading(in s)
+        || turn(inout s, BYTES) != REJECT
+        || turn(inout s, DOCUMENT | 1) != RECEIVED
+        || turn(inout s, BYTES | 0x4142) != REJECT
+        || turn(inout s, DOCUMENT | 1) != RECEIVED
+        || turn(inout s, BYTES | 0xff) != (RECEIVED | 1)
+        || turn(inout s, LAYOUT | 1) != INVALID
+        || reading(in s)
+    {
+        return false;
+    }
+    if turn(inout s, DOCUMENT | 2) != RECEIVED
+        || turn(inout s, BYTES | 0x4241) != (RECEIVED | 2)
+        || turn(inout s, LAYOUT | 1) != (SUMMARY | 65540)
+        || !reading(in s)
+        || turn(inout s, NEXT) != (CELLS | 0x0a424101)
+        || reading(in s)
+        || turn(inout s, NEXT) != REJECT
+    {
+        return false;
+    }
+    if turn(inout s, DOCUMENT) != RECEIVED
+        || turn(inout s, LAYOUT | 2) != (SUMMARY | 65536)
+        || reading(in s)
+        || turn(inout s, DOCUMENT) != RECEIVED
+        || turn(inout s, LAYOUT | 1) != (SUMMARY | 65538)
+        || turn(inout s, NEXT | 1) != REJECT
+        || turn(inout s, NEXT) != REJECT
+    {
+        return false;
+    }
+    if turn(inout s, DOCUMENT | 9) != RECEIVED
+        || turn(inout s, BYTES | 0x47464544434241) != (RECEIVED | 7)
+        || turn(inout s, DOCUMENT) != RECEIVED
+        || turn(inout s, LAYOUT | 1) != (SUMMARY | 65538)
+        || turn(inout s, NEXT) != (CELLS | 0x0a01)
+        || reading(in s)
+    {
+        return false;
+    }
+    checked(SUMMARY | 65540, 1) == 65540
+        && checked(SUMMARY | 65540, 2) == 0
+        && checked(SUMMARY | 65536, 1) == 0
+        && checked(SUMMARY | 65536, 2) == 65536
+        && checked(SUMMARY | 66913, 1) == 0
+        && checked(CELLS | 65540, 1) == 0
+}

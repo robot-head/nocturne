@@ -79,7 +79,7 @@ fn field(in raw: Slice[u8], part: Token) -> u64 {
     }
 }
 
-fn decimal(in raw: Slice[u8], part: Token) -> Option[u64] {
+pub fn decimal(in raw: Slice[u8], part: Token) -> Option[u64] {
     if part.kind != WORD || part.hi <= part.lo || part.hi > raw.len() {
         return Option::None;
     }

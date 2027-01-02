@@ -1,0 +1,96 @@
+use self::palette::{EDGE, INK, MUTE, RAIL, TEAL, WHITE};
+// Render only validated row bytes into the client region. The application
+// owns the origin banner and the footer. There is no input routing here.
+use @nocturne/glass-raster::{digits, glyph, line, rect};
+use @nocturne/lumen-view::{CODE, HEADING, ITEM, QUOTE, TITLE};
+use @nocturne/lumen-view::panel::{HEADER, View};
+
+const TEXT: u64 = 0xc6d4e1;
+const ACCENT: u64 = 0xffc570;
+const BAND: u64 = 0x102632;
+
+fn header(inout p: Slice[u64], in art: Slice[u8], in name: Slice[u8], view: View) {
+    rect(inout p, 24, 56, 768, 80, RAIL);
+    rect(inout p, 24, 56, 4, 80, TEAL);
+    line(inout p, in art, 46, 64, in "LUMEN", TEAL, false);
+    line(inout p, in art, 114, 64, in "Reader", WHITE, false);
+    if name.is_empty() {
+        line(inout p, in art, 224, 64, in "Local", MUTE, false);
+        line(inout p, in art, 46, 98, in "Mapped frame    /    No network request", TEXT, false);
+    } else {
+        line(inout p, in art, 224, 64, in "Broker GET", MUTE, false);
+        let y = if name.len() <= 86 { 98u64 } else { 84u64 };
+        for i in 0..name.len() {
+            let c = name.try_get(i).unwrap_or(63) :> u64;
+            glyph(inout p, in art, 46 +% (i % 86) *% 8, y +% (i / 86) *% 16, c, TEXT, RAIL, false);
+        }
+    }
+    digits(inout p, in art, 460, 64, view.bytes, WHITE, RAIL);
+    line(inout p, in art, 478, 64, in "bytes", MUTE, false);
+    line(inout p, in art, 602, 64, in "Page", MUTE, false);
+    digits(inout p, in art, 680, 64, view.page, TEAL, RAIL);
+    line(inout p, in art, 700, 64, in "/", MUTE, false);
+    digits(inout p, in art, 748, 64, view.pages, WHITE, RAIL);
+}
+
+fn row(inout p: Slice[u64], in art: Slice[u8], y: u64, kind: u64, in text: Slice[u8]) {
+    let bg = if kind == CODE || kind == TITLE {
+        BAND
+    } else {
+        INK
+    };
+    if bg == BAND {
+        rect(inout p, 42, y, 730, 16, bg);
+    }
+    if kind == ITEM {
+        glyph(inout p, in art, 54, y, 45, TEAL, bg, false);
+    } else if kind == QUOTE {
+        rect(inout p, 54, y, 2, 16, ACCENT);
+    } else if kind == HEADING {
+        rect(inout p, 54, y +% 4, 6, 8, TEAL);
+    }
+    let color = if kind == TITLE {
+        WHITE
+    } else if kind == HEADING {
+        TEAL
+    } else if kind == QUOTE {
+        ACCENT
+    } else if kind == CODE {
+        0x94dcbd
+    } else {
+        TEXT
+    };
+    for j in 0..text.len() {
+        let c = text.try_get(j).unwrap_or(63) :> u64;
+        glyph(inout p, in art, 78 +% j *% 8, y, c, color, bg, false);
+    }
+}
+
+pub fn document(inout p: Slice[u64], in art: Slice[u8], view: View, in packet: Slice[u8]) {
+    let start = HEADER +% view.label;
+    rect(inout p, 24, 56, 768, 400, INK);
+    header(inout p, in art, in packet[HEADER..start], view);
+    let mut y = 136u64;
+    let mut at = start;
+    for i in start..packet.len() {
+        if packet.try_get(i).unwrap_or(0) == 10 {
+            let kind = packet.try_get(at).unwrap_or(0) :> u64;
+            row(inout p, in art, y, kind, in packet[at +% 1..i]);
+            y = y +% 16;
+            at = i +% 1;
+        }
+    }
+    rect(inout p, 24, 392, 768, 32, RAIL);
+    rect(inout p, 24, 392, 768, 1, EDGE);
+    line(inout p, in art, 46, 400, in "Untrusted content", ACCENT, false);
+    line(inout p, in art, 216, 400, in "Text only", MUTE, false);
+    if view.page == view.pages {
+        line(inout p, in art, 650, 400, in "End of page", TEXT, false);
+    } else if view.label == 0 {
+        line(inout p, in art, 562, 400, in "Next    lumen", TEAL, false);
+        digits(inout p, in art, 708, 400, view.page +% 1, WHITE, RAIL);
+    } else {
+        line(inout p, in art, 464, 400, in "Fresh GET    lumen \"URL\" PAGE", TEAL, false);
+        digits(inout p, in art, 748, 400, view.page +% 1, WHITE, RAIL);
+    }
+}

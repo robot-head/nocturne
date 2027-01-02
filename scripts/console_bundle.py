@@ -87,6 +87,14 @@ discards a draft. Ctrl-Z and Ctrl-Y undo and redo. Use Ctrl-B/F to move
 left/right and Ctrl-P/N for up/down. Ctrl-L prints the line and cursor.
 Edits are in memory until you run 'oxbow save FILE' on a writable volume.
 
+To read a small HTML document in the isolated worker, enter
+
+  frame put "<h1>Evening</h1><p>Welcome to Nocturne.</p>"
+  lumen
+
+Use 'lumen 2' to request the next page of a longer document. Scripts
+and external resources stay inactive. 'frame show' shows the source.
+
 From inside each architecture directory, run 'sha256sum -c SHA256SUMS'
 to check for changed files. These checksums do not authenticate the
 publisher. session.txt records an actual boot. Tick counts vary.

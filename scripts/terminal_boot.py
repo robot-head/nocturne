@@ -84,7 +84,7 @@ def scripted(arch, args, fds, commands, path, prompt, retired):
 def renderer():
     import local_library
     return local_library.load("vesperglass/terminal", "monitor", EXPORTS,
-                              ("services/conduit", "vesperglass/raster", "folio/page", "folio/metrics"))
+                              ("services/conduit", "vesperglass/raster", "folio/page", "folio/metrics", "lumen/view"))
 
 
 def inspector():
@@ -165,6 +165,29 @@ def check_folio(arch, args, prompt, retired):
     print(f"{arch} Folio matched {len(frames)} full frames and F12 during editing")
 
 
+def check_reader(arch, args, prompt, retired):
+    from display_session import Keys
+    from test_ramfb_terminal import reader_packet
+
+    document = b"<h1>First</h1>"+b"one<br>"*15+b"<p>Last</p>"
+    steps = [(b"", prompt), (b'frame put "'+document+b'"\n', prompt),
+             (Keys(b"lu\t\n", completions=(b"men",)), prompt), (b"lumen 2\n", prompt)]
+    snapshots = {2: None}
+    trace, frames = display_session.capture(arch, args, steps, None, inspect=snapshots)
+    require(b"lumen\nLumen  frame  page=1/2\n| # First\n"+b"| one\n"*15+prompt in trace
+            and b"lumen 2\nLumen  frame  page=2/2\n| Last\n"+prompt in trace
+            and trace.endswith(retired), f"{arch} Lumen pagination mismatch")
+    # Each completed reading page replaces the entire client text area.
+    for page, rows in enumerate((b"\3First\n"+b"\1one\n"*15, b"\1Last\n"), 1):
+        packet = reader_packet(rows, len(document), page=page, pages=2)
+        require(frames[page+1] == render(arch, 0, prompt, [(0, packet)]),
+                f"{arch} Lumen pixels differ on page {page}")
+        if page+1 in snapshots:
+            reference = render(arch, 0, prompt, [(0, packet)], snapshot=(129 << 4) | 12)
+            require(snapshots[page+1] == reference, f"{arch} Lumen F12 mismatch")
+    print(f"{arch} Lumen paging, Tab and F12 passed")
+
+
 def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keyboard=False):
     from guest_keyboard import device
     from test_ramfb_terminal import grid_packet, plot_packet
@@ -239,4 +262,5 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keybo
           + (f" and {len(inspect)} F12 snapshots with VirtIO keyboard" if keyboard else ""))
     if keyboard and not access and not devices and not fds:
         check_folio(arch, args, prompt, retired)
+        check_reader(arch, args, prompt, retired)
     return trace

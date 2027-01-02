@@ -37,6 +37,11 @@ def folio_packet(text, caret, undo=0, redo=0, revision=0, warning=0):
 FOLIO_CLOSE = b"NFE1\x06"+bytes(19)
 
 
+def reader_packet(rows, size, *, page=1, pages=1, origin=b""):
+    return (struct.pack("<4sBBHHHHHQ", b"NLR1", 7, 2 if origin else 1, page, pages,
+                        len(origin), len(rows), 0, size)+origin+rows)
+
+
 class Renderer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -121,6 +126,42 @@ class Renderer(unittest.TestCase):
             self.assertEqual(self.present(invalid, folio_packet(b"", 0)), 0)
         self.assertEqual(self.present(2305, folio_packet(b"x"*4096, 4096)), 8193+2*96)
         self.assertEqual(self.present(8193+2*96, FOLIO_CLOSE), 193)
+
+    def test_reader(self):
+        row = b"\1example\n"
+        frame = reader_packet(row, 7)
+        remote = reader_packet(row, 7, origin=b"https://nocturne.invalid:8443")
+        before = bytes(self.frame)
+        for packet in (frame[:-1], remote+b"!", reader_packet(row, 4097),
+                       reader_packet(row, 7, page=2), reader_packet(row, 7, pages=2),
+                       reader_packet(row, 7, origin=b"https://nocturne.invalid/edit"),
+                       reader_packet(row, 7, origin=b"http://untrusted\nvesh> "),
+                       reader_packet(row, 7, origin=b"https://"+b"x"*249)):
+            self.assertEqual(self.present(1, packet), 0)
+        for text in (b"", b"\0row\n", b"\7x\n", b"\1x\x1b\n", b"\1x\xff\n",
+                     b"\1"+b"x"*85+b"\n", b"\1\n"*17, b"\1bad"):
+            self.assertEqual(self.present(1, reader_packet(text, 10)), 0)
+        for pos in (4, 5, 6, 8, 10, 12, 14, 22):
+            mutated = bytearray(remote)
+            mutated[pos] ^= 1
+            self.assertEqual(self.present(1, bytes(mutated)), 0)
+        self.assertEqual(self.present(2, frame), 0)
+        self.assertEqual(self.present(8193, remote), 0)
+        self.assertEqual(self.frame, before)
+        self.assertEqual(self.present(1, frame), 2305)
+        local = bytes(self.frame)
+        self.assertEqual(self.present(2305, remote), 2305)
+        self.assertNotEqual(local, self.frame)
+        self.assertEqual(local[136*4096:], self.frame[136*4096:])
+        largest = reader_packet((b"\6"+b"x"*84+b"\n")*16, 4096, pages=256,
+                                origin=b"https://"+b"x"*248)
+        self.assertEqual(self.present(2305, largest), 2305)
+        for y in range(512):
+            start = y*4096
+            if 56 <= y < 456:
+                self.assertEqual(self.frame[start:start+96], before[start:start+96])
+                start += 792*4
+            self.assertEqual(self.frame[start:(y+1)*4096], before[start:(y+1)*4096])
 
     def test_broker_grant(self):
         for access in range(3):

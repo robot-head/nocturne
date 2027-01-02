@@ -1,0 +1,105 @@
+// The host of the panel supplies the source and page count independently
+// of the row bytes. No URLs or actions are attached to page content.
+use self::{PAGE, validate};
+
+pub const HEADER: u64 = 24;
+pub const MAGIC: u32 = 0x4e4c5231;
+pub const PANEL: u64 = 7;
+
+pub copy struct View {
+    pub page: u64,
+    pub pages: u64,
+    pub label: u64,
+    pub bytes: u64,
+}
+
+fn prefix(in data: Slice[u8], in value: Str) -> bool {
+    let expected = value.as_bytes();
+    if data.len() <= expected.len() {
+        return false;
+    }
+    for i in 0..expected.len() {
+        if data.try_get(i).unwrap_or(0) != expected.try_get(i).unwrap_or(1) {
+            return false;
+        }
+    }
+    true
+}
+
+// The broker supplies canonical ASCII origins. This is a display grammar,
+// never the authority decision. Do not accept paths or terminal controls.
+pub fn label(in data: Slice[u8]) -> bool {
+    let first = if prefix(in data, in "https://") {
+        8u64
+    } else if prefix(in data, in "http://") {
+        7u64
+    } else {
+        return false;
+    };
+    if data.len() > 256 {
+        return false;
+    }
+    for i in first..data.len() {
+        let c = data.try_get(i).unwrap_or(0);
+        if !((c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57)
+            || c == 45
+            || c == 46
+            || c == 58
+            || c == 91
+            || c == 93)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn inspect(in packet: Slice[u8]) -> Option[View] {
+    if packet.len() < HEADER || packet.len() > HEADER +% 256 +% PAGE {
+        return Option::None;
+    }
+    if packet.try_read_u32_be(0).unwrap_or(0) != MAGIC
+        || packet.try_get(4).unwrap_or(0) != 7
+        || packet.try_read_u16_le(14).unwrap_or(1) != 0
+    {
+        return Option::None;
+    }
+    let page = packet.try_read_u16_le(6).unwrap_or(0) :> u64;
+    let pages = packet.try_read_u16_le(8).unwrap_or(0) :> u64;
+    let n = packet.try_read_u16_le(10).unwrap_or(0) :> u64;
+    let size = packet.try_read_u16_le(12).unwrap_or(0) :> u64;
+    let bytes = packet.try_read_u64_le(16).unwrap_or(u64::MAX);
+    let end = HEADER +% n;
+    if bytes > 4096
+        || end +% size != packet.len()
+        || packet.try_get(5).unwrap_or(0) != (if n == 0 { 1u8 } else { 2u8 })
+        || (n != 0 && !label(in packet[HEADER..end]))
+        || !validate(in packet[end..packet.len()], page, pages)
+    {
+        return Option::None;
+    }
+    Option::Some(View { page, pages, label: n, bytes })
+}
+
+pub fn seal(inout packet: Slice[u8], view: View) -> bool {
+    let at = HEADER +% view.label;
+    if view.label > 256
+        || packet.len() < at
+        || view.page > 256
+        || view.pages > 256
+        || packet.len() > at +% PAGE
+    {
+        return false;
+    }
+    let size = packet.len() -% at;
+    packet.try_write_u32_be(0, MAGIC)
+        && packet.try_set(4, 7)
+        && packet.try_set(5, if view.label == 0 { 1 } else { 2 })
+        && packet.try_write_u16_le(6, view.page as% u16)
+        && packet.try_write_u16_le(8, view.pages as% u16)
+        && packet.try_write_u16_le(10, view.label as% u16)
+        && packet.try_write_u16_le(12, size as% u16)
+        && packet.try_write_u16_le(14, 0)
+        && packet.try_write_u64_le(16, view.bytes)
+}

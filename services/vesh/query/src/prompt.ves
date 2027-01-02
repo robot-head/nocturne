@@ -74,6 +74,7 @@ fn commands(inout menu: Menu) {
     add(inout menu, in "folio", COMMAND, MAPPED);
     add(inout menu, in "frame", COMMAND, 0);
     add(inout menu, in "help", COMMAND, 0);
+    add(inout menu, in "lumen", COMMAND, MAPPED);
     add(inout menu, in "oxbow", COMMAND, MAPPED | READ);
     add(inout menu, in "prism", COMMAND, 0);
     add(inout menu, in "vscan", COMMAND, MAPPED);

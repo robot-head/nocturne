@@ -1,15 +1,27 @@
-use @nocturne/prism-endpoint::{TAG, accept, query};
+use @nocturne/lumen-reader::endpoint::{empty, reading, turn};
+use @nocturne/lumen-view::link::begins;
+use @nocturne/prism-endpoint::{REJECT, TAG, accept, query};
 use sys::endpoint::{receive_word, reply_word};
 
 // No address in either capsule crosses the IPC boundary.
 pub fn run() -> u64 eff [Ffi[Worker]] {
     let mut state = query();
+    let mut reader = empty();
     loop {
         let received = receive_word();
         if received < TAG {
             return 1;
         }
-        let reply = accept(inout state, received ^ TAG);
+        let request = received ^ TAG;
+        let start = begins(request);
+        if start {
+            let _cancel = accept(inout state, REJECT);
+        }
+        let reply = if start || reading(in reader) {
+            turn(inout reader, request)
+        } else {
+            accept(inout state, request)
+        };
         if reply >= TAG || reply_word(reply) != 0 {
             return 2;
         }

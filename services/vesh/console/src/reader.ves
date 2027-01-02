@@ -1,0 +1,163 @@
+// The renderer receives just one document. It has no source label or
+// broker interface and cannot ask the console to follow links.
+use @nocturne/lumen-view::{HEADING, ITEM, LIMIT, PAGE, QUOTE, TITLE, validate};
+use @nocturne/lumen-view::link::{
+    BYTES,
+    CELLS,
+    DOCUMENT,
+    INVALID,
+    KIND,
+    LAYOUT,
+    NEXT,
+    RECEIVED,
+    REJECT,
+    checked,
+};
+use @nocturne/lumen-view::panel::{HEADER, PANEL, View, label, seal};
+use @nocturne/prism-endpoint::TAG;
+use self::network::{download, source};
+use self::serial::{number, print_bytes, put, say};
+use self::sys::initial::{frame_byte, invoke, present};
+
+fn send(value: u64) -> u64 eff [Ffi[InitialTask]] {
+    invoke(5, 1, value, 0) ^ TAG
+}
+
+fn offer(size: u64, page: u64, in words: Slice[u64]) -> u64 eff [Ffi[InitialTask]] {
+    if size > 4096 || page == 0 || page > LIMIT || send(DOCUMENT | size) != RECEIVED {
+        return REJECT;
+    }
+    let mut at = 0u64;
+    while at < size {
+        let mut packet = BYTES;
+        for i in 0..7 {
+            if at < size {
+                let b = if words.is_empty() {
+                    frame_byte(at)
+                } else {
+                    (words.try_get(at / 8).unwrap_or(0) >>% ((at % 8 *% 8) as% u32)) & 255
+                };
+                packet = packet | (b <<% (8 *% i));
+                at = at +% 1;
+            }
+        }
+        if send(packet) != (RECEIVED | at) {
+            return REJECT;
+        }
+    }
+    send(LAYOUT | page)
+}
+
+fn receive(inout text: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
+    let mut used = 0u64;
+    while used < text.len() {
+        let mut reply = send(NEXT | used);
+        if (reply & KIND) != CELLS {
+            return false;
+        }
+        reply = reply ^ CELLS;
+        for _i in 0..7 {
+            if used < text.len() {
+                let _ok = text.try_set(used, wrapping_u8(reply));
+                reply = reply >>% 8;
+                used = used +% 1;
+            }
+        }
+        if reply != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn serial(in name: Slice[u8], in text: Slice[u8], view: View) eff [Ffi[InitialTask]] {
+    say(in "Lumen  ");
+    if name.is_empty() {
+        say(in "frame");
+    } else {
+        print_bytes(in name);
+    }
+    say(in "  page=");
+    number(view.page);
+    put(47);
+    number(view.pages);
+    put(10);
+    let mut first = true;
+    for i in 0..text.len() {
+        let b = text.try_get(i).unwrap_or(0) :> u64;
+        if first {
+            say(in "| ");
+            if b == TITLE || b == HEADING {
+                say(in "# ");
+            } else if b == ITEM {
+                say(in "- ");
+            } else if b == QUOTE {
+                say(in "> ");
+            }
+        } else {
+            put(b);
+        }
+        first = b == 10;
+    }
+}
+
+fn show(inout packet: Slice[u8], n: u64, size: u64, page: u64, answer: u64, display: bool)
+    eff [Ffi[InitialTask]] {
+    if answer == INVALID {
+        say(in "Lumen  unsupported document\n");
+        return;
+    }
+    let result = checked(answer, page);
+    if result == 0 {
+        say(in "Lumen  reader unavailable\n");
+        return;
+    }
+    let count = result & 65535;
+    let pages = result >>% 16;
+    if count == 0 {
+        say(in "Lumen  last page=");
+        number(pages);
+        put(10);
+        return;
+    }
+    let at = HEADER +% n;
+    let end = at +% count;
+    let view = View { page, pages, label: n, bytes: size };
+    if count > PAGE
+        || end > packet.len()
+        || !receive(inout packet[at..end])
+        || !validate(in packet[at..end], page, pages)
+        || !seal(inout packet[0..end], view)
+    {
+        say(in "Lumen  response rejected\n");
+        return;
+    }
+    serial(in packet[HEADER..at], in packet[at..end], view);
+    if display && present(in packet[0..end]) != PANEL {
+        say(in "Lumen  display unavailable\n");
+    }
+}
+
+pub fn read(grant: u64, size: u64, display: bool, page: u64, in url: Slice[u8])
+    eff [Ffi[InitialTask]] {
+    let mut packet = [0u8; 1656];
+    let mut words = [0u64; 512];
+    if url.is_empty() {
+        let answer = offer(size, page, in words[0..0]);
+        show(inout packet[0..1656], 0, size, page, answer, display);
+        return;
+    }
+    let n = source(grant, inout packet[HEADER..280]);
+    if n == 0 {
+        return;
+    }
+    if n > 256 || !label(in packet[HEADER..HEADER +% n]) {
+        say(in "Lumen  invalid origin\n");
+        return;
+    }
+    let bytes = download(grant, in url, inout words[0..512]);
+    if bytes <= 4096 {
+        let answer = offer(bytes, page, in words[0..512]);
+        show(inout packet[0..1656], n, bytes, page, answer, display);
+    }
+}

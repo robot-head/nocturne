@@ -7,7 +7,8 @@ from guest_network import grant
 from oxbow import Volume, format_volume
 from rv64 import SPLASH, require
 import terminal_boot
-from test_guest_network import fixture
+from test_guest_network import ARTICLE, fixture
+from test_ramfb_terminal import reader_packet
 
 
 def session(arch, image, harts, boot, *, disk=None, capture=None):
@@ -36,12 +37,21 @@ def session(arch, image, harts, boot, *, disk=None, capture=None):
         ]
         if disk:
             rows.append(("oxbow save empty", "committed generation=3"))
+        rows += [
+            ("frame put saved", "5 bytes written"),
+            ('lumen "https://nocturne.invalid/"', "network request denied"),
+            ('lumen "'+site+'/binary"', "Lumen  unsupported document"),
+            ('lumen "'+site+'/reader"', "Lumen  "+site+"  page=1/1\n| # Evening & star\n"
+                                       "| # Over the valley\n| Two stars.\n| Horizon"),
+            ("frame show", "saved"),
+        ]
         commands = "\n".join(line for line, _ in rows).encode("ascii")
         trace = boot(arch, image, harts, commands, broker=link, volume=disk,
                      writable=disk is not None, capture=capture, keyboard=capture is not None)
         require(link.closed.is_set() and link.pending is None, "guest network remained open")
-        require(calls == ["/", "/large", "/binary", "/empty"], f"unexpected requests {calls!r}")
-        require(link.last == 6, "unexpected transaction count")
+        require(calls == ["/", "/large", "/binary", "/empty", "/binary", "/reader"],
+                f"unexpected requests {calls!r}")
+        require(link.last == 12, "unexpected transaction count")
         require(b" | net:broker" in trace and b"\x1b" not in trace, "invalid network session")
         rest = trace
         for line, expected in rows:
@@ -60,10 +70,13 @@ def session(arch, image, harts, boot, *, disk=None, capture=None):
             require(marker, "missing final prompt")
             login = b"".join(first.splitlines(keepends=True)[-5:])
             text = SPLASH.read_bytes()+login+marker+body+marker
-            pixels = terminal_boot.render(arch, 4 | 2, text)
+            at = text.index(b"| Horizon\n")+len(b"| Horizon\n")
+            packet = reader_packet(b"\2Evening & star\n\3Over the valley\n\1Two stars.\n\1Horizon\n",
+                                   len(ARTICLE), origin=site.encode("ascii"))
+            pixels = terminal_boot.render(arch, 4 | 2, text, [(at, packet)])
             require(capture.read_bytes() == terminal_boot.png(pixels),
                     "guest broker display and host renderer differ")
-        print(f"{arch} network GET, origin denial, remap, four fragments and empty response passed")
+        print(f"{arch} network GET, origin denial, remap, fragments, empty response and Lumen passed")
 
 
 def test(work, arch, harts, loader, boot, link_tasks):

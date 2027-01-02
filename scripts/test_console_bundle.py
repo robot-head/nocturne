@@ -69,10 +69,13 @@ class Packaging(unittest.TestCase):
         display = (folder/"FONT.txt").exists()
         if display:
             self.assertIn(b"Bitstream", (folder/"FONT.txt").read_bytes())
+        commands = b'prism sysinfo\nframe put "<h1>Evening</h1>"\nfolio\n star\x0flumen\nexit\n'
         result = subprocess.run(["sh", folder/"boot.sh"], cwd=root, capture_output=True,
-                                timeout=120, env=env, input=b"prism sysinfo\nexit\n")
+                                timeout=120, env=env, input=commands)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"Selector: 129\n", result.stdout)
+        self.assertIn(b"Folio  applied 21 bytes\n", result.stdout)
+        self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", result.stdout)
         self.assertEqual(b"display:rw]" in result.stdout, display)
         self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
         sample = folder/"evening.oxbow"

@@ -1,9 +1,11 @@
 use @nocturne/prism-endpoint::{TAG, KIND, REJECT, accept, query};
-use @nocturne/prism-endpoint::reduce::{BEGIN, Receiver, accept_word, extent, idle, pending, result};
+use @nocturne/prism-endpoint::reduce::{BEGIN, Receiver, accept_word, extent, idle, pending, reset, result};
+use @nocturne/lumen-reader::endpoint::{empty, turn, reading};
+use @nocturne/lumen-view::link::begins;
 use @nocturne/compiled-pipeline::feed;
 use sys::endpoint::{receive_word, reply_word};
 
-// The service and the literal scanner time-share one endpoint, with no
+// The service, reader and scanner time-share one endpoint, with no
 // grants for display, block storage, guest frames, clocks or networking.
 fn execute(inout rx: Receiver, inout page: Slice[u8], request: u64) -> u64 {
     let status = accept_word(inout rx, inout page, request);
@@ -21,6 +23,7 @@ fn execute(inout rx: Receiver, inout page: Slice[u8], request: u64) -> u64 {
 pub fn run() -> u64 eff [Ffi[Worker]] {
     let mut search = query();
     let mut rx = idle();
+    let mut reader = empty();
     let mut page = [0u8; 4096];
     loop {
         let received = receive_word();
@@ -29,10 +32,16 @@ pub fn run() -> u64 eff [Ffi[Worker]] {
         }
         let request = received ^ TAG;
         let start = (request & KIND) == BEGIN;
-        if start {
+        let document = begins(request);
+        if start || document {
             let _cancel = accept(inout search, REJECT);
         }
-        let response = if start || pending(in rx) {
+        if document {
+            reset(inout rx, inout page[0..4096]);
+        }
+        let response = if document || reading(in reader) {
+            turn(inout reader, request)
+        } else if start || pending(in rx) {
             execute(inout rx, inout page[0..4096], request)
         } else {
             accept(inout search, request)

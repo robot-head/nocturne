@@ -1,14 +1,9 @@
+use self::palette::{EDGE, INK, MUTE, RAIL, TEAL, WHITE};
 // Inline Folio surface. Only a validated page enters this renderer.
 // One display cell per Unicode scalar, including tabs and fallback marks.
 use @nocturne/folio-page::view::View;
 use @nocturne/glass-raster::{digits, glyph, line, rect};
 
-const INK: u64 = 0x0a111b;
-const RAIL: u64 = 0x111821;
-const WHITE: u64 = 0xeaf0f6;
-const TEAL: u64 = 0x40d7dc;
-const MUTE: u64 = 0x91a5b8;
-const EDGE: u64 = 0x273847;
 const CURRENT: u64 = 0x112731;
 const GOLD: u64 = 0xffc570;
 const WIDTH: u64 = 86;

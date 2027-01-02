@@ -15,14 +15,16 @@ def session(arch, image, harts, boot):
                 b"frame put broken\nprism service\nprism service unexpected\n"
                 b"frame put ababa\nvscan aba |>> vrel --count\n"
                 b'frame put "9,1,18446744073709551615,100,0,0\\n0,2,75,301,1,2"\n'
-                b"prism service\n")
+                b'prism service\nframe put "<h1>Night</h1>"\nlumen\nframe scrub\nprism service\n')
     out = boot(arch, image, harts, commands)
     expected = (b'{"count":0,"sum":0}', b'{"count":2,"sum":130}', b'frame unavailable',
-                b'{"count":2,"sum":130}', b'service rejected input', b'{"count":2,"sum":18446744073709551615}')
+                b'{"count":2,"sum":130}', b'service rejected input', b'{"count":2,"sum":18446744073709551615}',
+                b'{"count":0,"sum":0}')
     actual = tuple(block.split(b"\n", 1)[0] for block in out.split(b"vesh> prism service\n")[1:])
     require(actual == expected, f"{arch} wrong service result {actual!r}")
     require(b"prism service unexpected\nunknown command or arguments\n" in out
-            and b'vscan aba |>> vrel --count\n{"count":2}\n' in out, "worker lost scanner isolation")
+            and b'vscan aba |>> vrel --count\n{"count":2}\n' in out
+            and b'lumen\nLumen  frame  page=1/1\n| # Night\n' in out, "worker lost scanner or reader isolation")
     print(f"{arch} compiled reductions, saturated sum, frame remap, failure and scanner recovery passed")
 
 
