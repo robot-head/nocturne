@@ -79,8 +79,14 @@ A scan can cover the entire 4096-byte frame. The worker matches across
 seven-byte IPC packet boundaries and returns a bit mask of match endings
 per packet. The shell checks the mask positions and final count before it
 prints anything. Both `vscan` and `prism vscan` accept one row (`|>`) or
-tile (`|>>`) pipe to `vsort --reverse` or `vrel --count`. These fixed
-pipelines consume the same offset set in the initial task.
+tile (`|>>`) pipe to `vsort --reverse` or [`vrel`](../query/). Both
+consume the same offset set in the initial task. A relation accepts
+one unsigned comparison (`--eq`, `--gt`, `--ge` or `--lt`) paired
+with `--field`, a count, a sum, or a combination. The visible fields
+are zero-based byte `offset`, byte `length` and one-based `line`.
+The `@` prefix is optional. The shell checks the complete query before
+contacting the worker. With no aggregate, a filter prints the selected
+offsets in order.
 
 ```text
 vesh> frame put ababa
@@ -88,6 +94,11 @@ vesh> prism vscan aba |> vsort --reverse
 matches=2 2 0
 vesh> vscan aba |>> vrel --count
 {"count":2}
+vesh> frame put "aaa\naaa"
+vesh> vscan aa |>> vrel --field=@line --eq=2 --count --sum=offset
+{"count":2,"sum":9}
+vesh> vscan aa |> vrel --field=offset --ge=1
+matches=3 1 4 5
 ```
 
 With a display grant, send a scan to [Conduit](../../conduit/) using a

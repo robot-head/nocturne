@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/vesh-query-tests"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/vesh-query" = { version = "^0.1", path = "../../services/vesh/query" }
+"@nocturne/vesh-syntax" = { version = "^0.1", path = "../../services/syntax" }

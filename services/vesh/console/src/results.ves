@@ -1,11 +1,9 @@
 // Borrow a complete NCD1 frame for the duration of one synchronous
 // presentation. Neither the shell nor the worker passes a pixel address.
 use @nocturne/conduit-plot::series;
-use self::serial::{number, say};
+use @nocturne/vesh-query::{GRID, Query, accepts, column, needs_lines};
+use self::serial::{number, put, say};
 use self::sys::initial::{frame_byte, present};
-
-pub const GRID: u64 = 4;
-pub const PLOT: u64 = 5;
 
 // prism_scan.MATCH, the BLAKE3 identifiers of its three u64 columns
 // and their ordered layout. The host replay derives these from the names.
@@ -26,6 +24,55 @@ fn header(inout packet: Slice[u8], kind: u16, schema: u64, rows: u64, bytes: u64
 
 fn hit(in hits: Slice[u64], i: u64) -> u64 {
     (hits.try_get(i >>% 6).unwrap_or(0) >>% ((i & 63) as% u32)) & 1
+}
+
+// The bitmap includes overlapping starts. A hit at a newline belongs
+// to the preceding line. A 4 KiB frame bounds each sum by 4096 * 4096.
+pub fn report(in hits: Slice[u64], n: u64, width: u64, q: Query) eff [Ffi[InitialTask]] {
+    let mut count = 0u64;
+    let mut total = 0u64;
+    let mut line = 1u64;
+    let lines = needs_lines(q);
+    let list = !q.count && q.sum == 0;
+    let mut kept = [0u64; 64];
+    for i in 0..n {
+        if hit(in hits, i) != 0 && accepts(q, i, width, line) {
+            count = count +% 1;
+            total = total +% column(q.sum, i, width, line);
+            if list {
+                let slot = (i >>% 6) & 63;
+                kept[slot] = kept[slot] | (1u64 <<% ((i & 63) as% u32));
+            }
+        }
+        if lines && frame_byte(i) == 10 {
+            line = line +% 1;
+        }
+    }
+    if list {
+        say(in "matches=");
+        number(count);
+        for j in 0..n {
+            if hit(in kept[0..64], j) != 0 {
+                put(32);
+                number(j);
+            }
+        }
+        put(10);
+        return;
+    }
+    put(123);
+    if q.count {
+        say(in "\"count\":");
+        number(count);
+    }
+    if q.sum != 0 {
+        if q.count {
+            put(44);
+        }
+        say(in "\"sum\":");
+        number(total);
+    }
+    say(in "}\n");
 }
 
 // One active AoSoA tile, with zeroed inactive lanes. Count line breaks

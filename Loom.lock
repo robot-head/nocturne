@@ -433,6 +433,13 @@
             "features": [],
             "path": "../../../prism/endpoint"
           },
+          "@nocturne/vesh-query": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../query"
+          },
           "@nocturne/vesh-syntax": {
             "version": "^0.1",
             "effects": [],
@@ -1440,7 +1447,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.41be542cda1ca4593efdfe26f355466555fa4c76ca0b54396b93ad628435b129",
+          "version": "0.1.0+blake3.6eb5ae08c8c735f860b8346fe6ee89d69da45f6535fd209b223979b34d9d42ad",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2488,6 +2495,12 @@
             "features": []
           },
           "@nocturne/vesh-plan-tests": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/vesh-query-tests": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -8037,6 +8050,57 @@
             "optional": false,
             "features": [],
             "path": "../../services/pipeline"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/vesh-query",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/vesh-query-tests",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesh-query": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/vesh/query"
+          },
+          "@nocturne/vesh-syntax": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/syntax"
           }
         },
         "build-sandbox": null,

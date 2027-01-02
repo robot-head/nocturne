@@ -105,11 +105,14 @@ def session_test(arch, image, harts):
     worker = b"vscan  [endpoint:reply]\n"
     replies = 0
 
-    def search(line, length, width, offsets, *, prefix=b"prism ", pipe=b""):
+    def search(line, length, width, offsets, *, prefix=b"prism ", pipe=b"", total=None):
         nonlocal replies
         # STREAM, pattern and text DATA chunks, FINISH.
         replies += 2 + (length + width + 6)//7
-        if pipe.endswith(b"--count"):
+        if total is not None:
+            count = f'"count":{len(offsets)},' if b"--count" in pipe.split() else ""
+            body = "{" + count + f'"sum":{total}' + "}\n"
+        elif b"--count" in pipe.split():
             body = '{"count":'+str(len(offsets))+"}\n"
         else:
             if pipe.endswith(b"--reverse"):
@@ -153,6 +156,20 @@ def session_test(arch, image, harts):
         search(b"aba", 5, 3, [0, 2]),
         search(b"aba", 5, 3, [0, 2], prefix=b"", pipe=b" |>> vrel --count"),
         search(b"aba", 5, 3, [0, 2], pipe=b" |> vsort --reverse"),
+        search(b"aba", 5, 3, [2], pipe=b" |> vrel --field=@offset --gt=0"),
+        search(b"aba", 5, 3, [], pipe=b" |>> vrel --eq=2 --field=length --sum=@length", total=0),
+        (b'frame put "aaa\\naaa"\n', b"7 bytes written\n"),
+        search(b"aa", 7, 2, [4, 5], prefix=b"", total=9,
+               pipe=b" |>> vrel --field=@line --eq=2 --count --sum=offset"),
+        search(b"aa", 7, 2, [1, 4, 5], total=5,
+               pipe=b" |> vrel --field=@offset --ge=1 --sum=line --count"),
+        search(b'"\\n"', 7, 1, [3], total=1, pipe=b" |> vrel --sum=line"),
+        search(b"aa", 7, 2, [0, 1, 4, 5], total=8,
+               pipe=b" |>> vrel --lt=18446744073709551615 --field=@offset --sum=length"),
+        (b"vscan a |> vrel --sum=@severity\n", b"unknown command or arguments\n"),
+        (b"vscan a |> vrel --count --count\n", b"unknown command or arguments\n"),
+        (b"vscan a |> vrel --eq=1\n", b"unknown command or arguments\n"),
+        (b"vscan a |> vrel --field=line --ge=18446744073709551616\n", b"unknown command or arguments\n"),
         (b"vscan a |~> vrel --count\n", b"unknown command or arguments\n"),
         (b'vscan a |> "vrel" --count\n', b"unknown command or arguments\n"),
         (b"vscan a |> vrel $flag\n", b"unknown command or arguments\n"),
@@ -165,6 +182,8 @@ def session_test(arch, image, harts):
         search(b"x", 150, 1, range(150)),
         search(b"x", 150, 1, range(150), pipe=b" |>> vsort --reverse"),
         search(b"xx", 150, 2, range(149), pipe=b" |> vrel --count"),
+        search(b"xx", 150, 2, range(64, 149), total=sum(range(64, 149)),
+               pipe=b" |>> vrel --sum=offset --field=@offset --ge=64 --count"),
         (b"frame scrub\n", b"4096 bytes cleared\n"),
         (b"frame show\n", b"\n"),
         search(b"x", 0, 1, []),

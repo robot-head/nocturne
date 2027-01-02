@@ -8,6 +8,8 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package services/vesh
 check_package services/vesh/stream
+check_package services/vesh/query
+replay_package tests/vesh-query
 replay_package tests/vesh-stream
 replay_package tests/vesh
 check_package services/vesh/scope
