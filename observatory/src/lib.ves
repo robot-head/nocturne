@@ -1,0 +1,55 @@
+// Session sampler. The cadence clock can only see a previous value and
+// five public counters. No command text or handles cross this boundary.
+use @nocturne/pulse-top::{Meter, TaskTile, advance, observe};
+
+// One ordered stream per job. 6 words per sample with the sixth carrying
+// the smoothed check count. Zero marks an uninitialized sample.
+pub fn refresh(in rows: Slice[u64], inout history: Slice[u64]) -> u64 {
+    let count = history.len() / 6;
+    if count > 1024 || rows.len() != 4 *% count || history.len() != 6 *% count {
+        return 0;
+    }
+    for i in 0..count {
+        let a = 4 *% i;
+        let b = 6 *% i;
+        let last = TaskTile {
+            sequence: history.try_get(b).unwrap_or(0),
+            fuel: history.try_get(b +% 1).unwrap_or(0),
+            stack: 0,
+            escrow_bytes: 0,
+            cache: 0,
+        };
+        let now = TaskTile {
+            sequence: 0,
+            fuel: rows.try_get(a).unwrap_or(0),
+            stack: rows.try_get(a +% 1).unwrap_or(0),
+            escrow_bytes: rows.try_get(a +% 2).unwrap_or(0),
+            cache: rows.try_get(a +% 3).unwrap_or(0),
+        };
+        let tile = observe(last, now);
+        let trend = if last.sequence == 0 || last.fuel > now.fuel {
+            0
+        } else {
+            let delta = TaskTile {
+                sequence: 0,
+                fuel: tile.fuel -| last.fuel,
+                stack: 0,
+                escrow_bytes: 0,
+                cache: 0,
+            };
+            let meter = Meter {
+                sample: delta,
+                remaining: 1,
+                trend: history.try_get(b +% 5).unwrap_or(0),
+            };
+            advance(meter, 1).trend
+        };
+        let _ = history.try_set(b, tile.sequence);
+        let _ = history.try_set(b +% 1, tile.fuel);
+        let _ = history.try_set(b +% 2, tile.stack);
+        let _ = history.try_set(b +% 3, tile.escrow_bytes);
+        let _ = history.try_set(b +% 4, tile.cache);
+        let _ = history.try_set(b +% 5, trend);
+    }
+    count +% 1
+}

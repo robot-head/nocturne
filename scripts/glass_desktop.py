@@ -14,17 +14,20 @@ from glass_input import Gesture, Seat
 from glass_lumen import LumenApp
 from glass_lens import Preferences
 from glass_manager import HEADER, SPACES, Manager, Rect
+from glass_observatory import Observatory
 from glass_planes import Picker
 from glass_render import Renderer, Scene
 from glass_shell import Shell
 from glass_terminal import Console, printable
 from glass_views import Change, Tree, View
 from identity import open_wallet
+from observatory import Sampler
 from wallet import RO, relative
 
 CONDUIT, FOLIO, LUMEN = 2, 3, 4
-CARTOGRAPH = 5
-APPS = {"cartograph": CARTOGRAPH, "glassterm": CONDUIT, "folio": FOLIO, "lumen": LUMEN}
+CARTOGRAPH, OBSERVATORY = 5, 6
+APPS = {"cartograph": CARTOGRAPH, "glassterm": CONDUIT, "folio": FOLIO, "lumen": LUMEN,
+        "observatory": OBSERVATORY}
 
 
 class Desktop:
@@ -62,6 +65,7 @@ class Desktop:
             self.apps[LUMEN] = LumenApp(self.wallet, args)
             stack.callback(self.apps[LUMEN].close)
             self.apps[CARTOGRAPH] = Cartograph(self.wallet, self.preferences, self.launch)
+            self.apps[OBSERVATORY] = Observatory(Sampler(self.console))
             self.show(FOLIO)
             self.show(CONDUIT)
             if args.file or atelier:
@@ -115,7 +119,7 @@ class Desktop:
         if owner == LUMEN:
             self.apps[LUMEN].open()
             self.connections["browser"] = "Lumen (origin capsules, Vello)"
-        elif owner == CARTOGRAPH:
+        elif owner in (CARTOGRAPH, OBSERVATORY):
             self.apps[owner].open()
         if owner in self.desk.windows:
             self.desk.focus(owner)
@@ -159,6 +163,10 @@ class Desktop:
 
     def tick(self):
         for k, app in self.apps.items():
+            if k == OBSERVATORY and k not in self.desk.windows:
+                if app.active:
+                    app.close()
+                continue
             if app.poll() and k in self.desk.visible():
                 self.changed(k)
         if self.console.runtime.exit and CONDUIT in self.desk.windows:

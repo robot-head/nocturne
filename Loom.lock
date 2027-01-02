@@ -1643,7 +1643,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.cd59d0caf1e29b3feb8a0af96445fc050fcf3cf1262f442e7cb469a98afb4f99",
+          "version": "0.1.0+blake3.9ccf897459fe8c8343a45ad34b85a0bc04230b4518399de5cc70bd3e4ab4f774",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2683,6 +2683,12 @@
               "Isa",
               "Pulse"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-observatory": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -5318,6 +5324,32 @@
             "optional": false,
             "features": [],
             "path": "../../drivers/transport"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/observatory",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/pulse-top": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../prism/pulse-top"
           }
         },
         "build-sandbox": null,
@@ -8209,6 +8241,39 @@
             "optional": false,
             "features": [],
             "path": "../../astral/fault"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-observatory",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/observatory": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../observatory"
+          },
+          "@nocturne/pulse-top": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../prism/pulse-top"
           }
         },
         "build-sandbox": null,

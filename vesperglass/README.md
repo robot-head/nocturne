@@ -1,7 +1,8 @@
 # VesperGlass
 
 The Linux host runs the Constellation desktop with GlassTerm (Conduit),
-Folio, the [Lumen browser](../lumen/) and [Cartograph](../cartograph/).
+Folio, the [Lumen browser](../lumen/), [Cartograph](../cartograph/)
+and [Observatory](../observatory/).
 Install the [Python dependencies](../tools/requirements.txt).
 Use the Vesper installation and source checkout in the [build guide](../README.md).
 Install SDL2, a Vulkan compute driver, Rust with Cargo, Open Sans and DejaVu
@@ -16,6 +17,7 @@ bin/vesperglass
 bin/vesperglass --size 1560x910 --capture desktop.png
 bin/vesperglass --url lumen:home --capture browser.png
 bin/vesperglass --app cartograph --image example.img --cwd project
+bin/vesperglass --app observatory --sys --trace
 ~~~
 
 The capture command creates a new file. It does not open a host window.

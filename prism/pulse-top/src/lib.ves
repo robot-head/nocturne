@@ -53,3 +53,31 @@ pub fn advance(state: Meter, ticks: u64) -> Meter {
 ) -> u64 eff [Realtime, Pulse @<= (2, 2), Fuel @<= 2, Stack @<= 32, EscrowMem @<= 0] {
     stack_bytes +| escrow_bytes +| cache_bytes
 }
+
+fn sample[k: clock](last: TaskTile, now: TaskTile) -> TaskTile {
+    guarded_fix[k](last, 1, |prior: Later[k, TaskTile]| {
+        let old = force_tick[k](prior);
+        TaskTile {
+            sequence: old.sequence +| 1,
+            fuel: now.fuel,
+            stack: now.stack,
+            escrow_bytes: now.escrow_bytes,
+            cache: now.cache,
+        }
+    })
+}
+
+pub fn observe(last: TaskTile, now: TaskTile) -> TaskTile {
+    sample[u64](last, now)
+}
+
+// The realtime and hosted callers use the same rounding convention.
+// The hosted bridge can export only pure operations, via advance().
+@realtime(stack_budget_bytes = 2048, period_us = 8333) pub fn periodic_charge(
+    last: u64,
+    now: u64,
+    average: u64,
+) -> u64 eff [Realtime, Pulse @<= (16, 16), Fuel @<= 16, Stack @<= 128, EscrowMem @<= 0] {
+    let delta = now -| last;
+    (average >> 1) +| (delta >> 1) +| (average & delta & 1)
+}

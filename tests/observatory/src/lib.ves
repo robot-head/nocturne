@@ -1,0 +1,49 @@
+use @nocturne/observatory::refresh;
+use @nocturne/pulse-top::{TaskTile, observe, periodic_charge};
+
+pub fn main() -> u64 {
+    let a = TaskTile { sequence: u64::MAX, fuel: 12, stack: 2, escrow_bytes: 89, cache: 10 };
+    let b = TaskTile { sequence: 8, fuel: 1, stack: 4, escrow_bytes: 64, cache: 22 };
+    let c = observe(a, b);
+    if periodic_charge(0, u64::MAX, u64::MAX) != u64::MAX
+        || periodic_charge(3, 8, 9) != 7
+        || c.sequence != u64::MAX
+        || c.fuel != 1
+        || c.stack != 4
+        || c.escrow_bytes != 64
+        || c.cache != 22
+    {
+        return 1;
+    }
+    let mut history = [0u64; 12];
+    let rows = [1u64, 2, 3, 4, 5, 6, 7, 8];
+    let more = [18u64, 2, 3, 8, 4, 1, 1, 1];
+    if refresh(in rows[0..8], inout history[0..12]) != 3
+        || history[1] != 1
+        || history[7] != 5
+        || history[5] != 0
+    {
+        return 2;
+    }
+    if refresh(in more[0..8], inout history[0..12]) != 3
+        || history[0] != 2
+        || history[4] != 8
+        || history[5] != 8
+        || history[11] != 0
+    {
+        return 3;
+    }
+    let extremes = [0u64, 1, 2, 19, 1000, u64::MAX];
+    for i in 0..6 {
+        for j in 0..6 {
+            let mut state = [1u64, 0, 0, 0, 0, extremes[i % 6]];
+            let input = [extremes[j % 6], 0, 0, 0];
+            if refresh(in input[0..4], inout state [0..6]) != 2
+                || state [5] != periodic_charge(0, input[0], extremes[i % 6])
+            {
+                return 4;
+            }
+        }
+    }
+    42
+}

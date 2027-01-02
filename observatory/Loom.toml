@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/observatory"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/pulse-top" = { version = "^0.1", path = "../prism/pulse-top" }

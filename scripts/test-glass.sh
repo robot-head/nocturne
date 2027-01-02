@@ -11,6 +11,10 @@ check_package vesperglass/shell
 replay_package tests/shell
 check_package cartograph
 replay_package tests/cartograph
+check_package observatory
+check_package tests/observatory
+test "$("$vesper" run tests/observatory)" = 42
+native_package tests/observatory
 reject tests/duplicate-view E0303
 reject tests/private-view E0112
 check_package vesperglass/seat
@@ -66,6 +70,7 @@ python3 scripts/test_glass_manager.py
 python3 scripts/test_glass_shell.py
 python3 scripts/test_glass_lens.py
 python3 scripts/test_cartograph.py
+python3 scripts/test_glass_observatory.py
 python3 scripts/test_glass_powerbox.py
 python3 scripts/test_glass_share.py
 python3 scripts/test_glass_terminal.py
