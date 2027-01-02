@@ -351,7 +351,11 @@ class Transfer(unittest.TestCase):
                      + request(2, 0, u32(5)+string(b"wl_data_device_manager")+u32(3, 12))
                      + request(12, 1, u32(13, 11)))
             socket.send_fds(client, [self.setup_packet(extra)], [pool.fileno()])
-            self.assertEqual(len(port.recv(52, socket.MSG_WAITALL)), 52)
+            # A timeout puts the underlying socket into nonblocking mode.
+            # The length and frame payload can arrive in different reads.
+            with port.makefile("rb") as wire:
+                self.assertEqual(wire.read(4), u32(48))
+                self.assertEqual(len(wire.read(48)), 48)
         port.sendall(u32(1, 30, 2, 31, 1, 0))
         self.events = self.enterContext(client.makefile("rb"))
         return proc, port, client
