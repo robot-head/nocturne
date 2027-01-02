@@ -21,8 +21,25 @@ use @nocturne/nucleus::arch::{
     x86_event,
 };
 use @nocturne/nucleus::mmu::PtePerms;
-use @nocturne/nucleus::task::{MAX_TEXT, rights};
-use @nocturne/nucleus::trap::{AGAIN, EXIT, USER_PC, WINDOW, deliver, deliver_task, user_context};
+use @nocturne/nucleus::task::{
+    MAX_TEXT,
+    alias_rights,
+    peer_loan,
+    peer_rights,
+    rights,
+    static_layout,
+    valid_peer,
+};
+use @nocturne/nucleus::trap::{
+    AGAIN,
+    EXIT,
+    USER_PC,
+    WINDOW,
+    deliver,
+    deliver_task,
+    user_context,
+    valid_peer_pc,
+};
 
 fn transitions(e: Event, pc: u64, callback: u64) -> bool {
     let mut ctx = user_context();
@@ -217,7 +234,55 @@ fn extents() -> bool {
         && rights(MAX_TEXT, 512) == 0
 }
 
+fn reflected() -> bool {
+    let low = static_layout(true, 0x10000, 0xfdfb8, 0x101000, 4096);
+    let high = static_layout(false, 0x1000, 0xc9a4e, 0xfc000, 4096);
+    let large = static_layout(false, 0, 0x10aa90, 0x120000, 16384);
+    for i in 0..512 {
+        let access = peer_rights(low, i);
+        let alias = alias_rights(access, USER_PC +% i *% 4096);
+        if (alias & EXECUTE) != 0 || ((access & EXECUTE) != 0 && ((alias | access) & WRITE) != 0) {
+            return false;
+        }
+    }
+    valid_peer(low, true, true, 4096)
+        && !valid_peer(low, true, false, 4096)
+        && !valid_peer(low | (1 <<% 39), true, true, 4096)
+        && !valid_peer(high, false, false, 4096)
+        && !valid_peer(high, true, false, 16384)
+        && valid_peer(large, true, false, 16384)
+        && static_layout(true, 0, 0x10000, 0x11000, 4096) == 0
+        && static_layout(false, 0, 0x10001, 0x10000, 4096) == 0
+        && static_layout(false, 0, 0x10001, 0x11fff, 4096) == 0
+        && static_layout(false, 0, 0x10001, 0x140000, 4096) == 0
+        && static_layout(false, 0x1000, 0x1000, 0x11000, 4096) == 0
+        && peer_rights(low, 15) == 0
+        && peer_rights(low, 16) == (READ | EXECUTE)
+        && peer_rights(low, 253) == (READ | EXECUTE)
+        && peer_rights(low, 254) == READ
+        && peer_rights(low, 256) == READ
+        && peer_rights(low, 257) == (READ | WRITE)
+        && peer_rights(low, 320) == 0
+        && peer_rights(low, 415) == 0
+        && peer_rights(low, 416) == (READ | WRITE)
+        && peer_rights(low, 512) == 0
+        && peer_rights(high, 0) == READ
+        && peer_rights(high, 1) == (READ | EXECUTE)
+        && peer_loan(low, 0x140003, 4096)
+        && !peer_loan(low, 0x540003, 4096)
+        && !peer_loan(high, 0x140003, 4096)
+        && valid_peer_pc(RV64, 0xfdfb6, low)
+        && !valid_peer_pc(RV64, 0xfdfb8, low)
+        && !valid_peer_pc(ARM64, 0x10000, low)
+        && !valid_peer_pc(X64, USER_PC, high)
+        && valid_peer_pc(X64, 0x401001, high)
+        && !valid_peer_pc(ARM64, 0x401001, large)
+}
+
 pub fn main() -> u64 {
+    if !reflected() {
+        return 6;
+    }
     if !extents() {
         return 5;
     }

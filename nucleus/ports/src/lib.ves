@@ -7,7 +7,9 @@ use @nocturne/nucleus::task::{
     SLOT_PAGES,
     alias_rights,
     loan_address,
+    peer_rights,
     rights,
+    valid_peer,
 };
 // The Arm and x86 boards share this entire paging and first-task path.
 // The only architecture-dependent operations below are typed encoders,
@@ -239,7 +241,7 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
     }
     let peer = worker_text();
     if peer != 0 {
-        if text == 0 || peer > MAX_TEXT {
+        if text == 0 || !valid_peer(peer, reflection_entry() != 0, false, PAGE_BYTES) {
             return 3;
         }
         child(arm, tables, 8, 0, 9);
@@ -260,7 +262,7 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
             }
         }
         for i in 0..SLOT_PAGES {
-            let flags = rights(peer, i);
+            let flags = peer_rights(peer, i);
             let off = i *% PAGE_BYTES;
             if flags != 0
                 && !map_page(arm, 11, USER_PC +% off, image +% PEER_OFFSET +% off, flags, true)

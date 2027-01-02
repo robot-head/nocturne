@@ -3,7 +3,7 @@
 // The private scheduling state stays on the privileged kernel stack.
 use @nocturne/grafts::policy::{BASELINE, Graft, Offer, decide};
 use @nocturne/nucleus::arch::{ARM64, CALL, Event, RV64, TICK, X64};
-use @nocturne/nucleus::task::{MAX_TEXT, loan_address};
+use @nocturne/nucleus::task::{MAX_TEXT, peer_base, peer_loan, peer_write, valid_peer};
 use @nocturne/nucleus::trap::{
     AGAIN,
     CHANNEL,
@@ -14,7 +14,7 @@ use @nocturne/nucleus::trap::{
     UserContext,
     deliver_with_link,
     user_context,
-    valid_pc,
+    valid_peer_pc,
 };
 
 pub const MESSAGE: u64 = 0x8000000000000000;
@@ -72,7 +72,7 @@ pub fn start_with_reflection(text: u64, peer_text: u64, entry: u64) -> Tasks {
         reflected: entry != 0,
         banks: Banks { words: [0u64; 256], live: 1, current: 0, changed: false },
         worker: false,
-        live: peer_text != 0 && peer_text <= MAX_TEXT && text != 0 && text <= MAX_TEXT,
+        live: valid_peer(peer_text, entry != 0, true, 4096) && text != 0 && text <= MAX_TEXT,
         waiting: false,
         pending: false,
         taken: false,
@@ -264,10 +264,10 @@ fn resume_peer(
     }
     if state.calls == 0 {
         if op != 5
-            || value < 0x5a0000
-            || value >= STACK_TOP
+            || value < peer_base(state.peer_text) +% 0x1a0000
+            || value >= peer_base(state.peer_text) +% 0x200000
             || (value & 15) != 0
-            || !valid_pc(isa, state.service.words[32], state.peer_text)
+            || !valid_peer_pc(isa, state.service.words[32], state.peer_text)
         {
             state.client.words[10] = DENIED;
             return;
@@ -307,6 +307,7 @@ fn select_peer(
     inout banks: Banks,
     inout words: [u64; 36],
     isa: u8,
+    layout: u64,
     op: u64,
     value: u64,
 ) -> Option[u64] {
@@ -325,12 +326,13 @@ fn select_peer(
     // The x86-64 and RV64 libc trampolines can leave a word on the
     // stack before clone. Arm always requires 16-byte SP alignment.
     let alignment = if isa == ARM64 { 15u64 } else { 7u64 };
+    let base = peer_base(layout);
     if fresh
         && ((sp & alignment) != 0
-            || sp <= 0x520000
-            || sp > STACK_TOP
-            || (sp > 0x580000 && sp <= 0x5a0000)
-            || tls > STACK_TOP)
+            || sp <= base +% peer_write(layout)
+            || sp > base +% 0x200000
+            || (sp > base +% 0x180000 && sp <= base +% 0x1a0000)
+            || tls > base +% 0x200000)
     {
         return Option::None;
     }
@@ -400,6 +402,7 @@ fn reflect(
                     inout state.banks,
                     inout state.service.words,
                     event.isa,
+                    state.peer_text,
                     op,
                     state.client.words[11],
                 ) else {
@@ -416,7 +419,7 @@ fn reflect(
             if state.live
                 && state.calls != 0
                 && state.client.words[10] == 9
-                && loan_address(state.client.words[11], 4096)
+                && peer_loan(state.peer_text, state.client.words[11], 4096)
             {
                 return PEER_LEAF;
             }
@@ -426,7 +429,7 @@ fn reflect(
         }
         return AGAIN;
     }
-    if !event.user || !valid_pc(event.isa, event.pc, state.peer_text) {
+    if !event.user || !valid_peer_pc(event.isa, event.pc, state.peer_text) {
         terminate(inout state, PIPE);
         return AGAIN;
     }
@@ -444,7 +447,7 @@ fn reflect(
     } else {
         event.pc
     };
-    if event.cause != CALL || !valid_pc(event.isa, next, state.peer_text) {
+    if event.cause != CALL || !valid_peer_pc(event.isa, next, state.peer_text) {
         terminate(inout state, PIPE);
         return AGAIN;
     }

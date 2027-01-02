@@ -605,7 +605,7 @@ reflection_entry:
 .globl worker_text
 worker_text:
 #ifdef WORKER_TEXT
-    movl $WORKER_TEXT, %eax
+    movabsq $WORKER_TEXT, %rax
 #else
     xorl %eax, %eax
 #endif

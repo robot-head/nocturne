@@ -10,7 +10,9 @@ use @nocturne/nucleus::task::{
     SLOT_PAGES,
     alias_rights,
     loan_address,
+    peer_rights,
     rights,
+    valid_peer,
 };
 use @nocturne/nucleus::trap::{ASID, USER_PC, WINDOW};
 use self::sys::board::{
@@ -59,16 +61,22 @@ fn leaf(pa: u64, access: u8, user: bool) -> u64 {
 }
 
 fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
-    if text > MAX_TEXT {
+    let reflect = table == 11 && reflection_entry() != 0;
+    if (table != 11 && text > MAX_TEXT)
+        || (table == 11 && !valid_peer(text, reflect, false, PAGE))
+    {
         return false;
     }
-    let reflect = table == 11 && reflection_entry() != 0;
     for i in 0..SLOT_PAGES / 4 {
         // The text, RO and private arenas are independently aligned.
         // Zero padding may share a leaf only within a single arena.
         let mut access = 0u8;
         for j in 0u64..4 {
-            let part = rights(text, i *% 4 +% j);
+            let part = if reflect {
+                peer_rights(text, i *% 4 +% j)
+            } else {
+                rights(text, i *% 4 +% j)
+            };
             if part != 0 {
                 if access != 0 && access != part {
                     return false;

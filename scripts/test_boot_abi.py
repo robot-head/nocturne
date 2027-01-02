@@ -5,9 +5,27 @@ import tempfile
 import unittest
 
 from boot_abi import BASE, compare, verify
+from capsule_layout import ENTRY, LOW, MAX_TEXT, STATIC_ELF, valid_peer
 
 
 class Release(unittest.TestCase):
+    def test_peer_layout(self):
+        high = STATIC_ELF | (252 << 30) | (1 << 21) | 0xc9a4e
+        low = STATIC_ELF | LOW | (257 << 30) | (16 << 21) | 0xfdfb8
+        large = STATIC_ELF | (288 << 30) | 0x10aa90
+        self.assertTrue(valid_peer(MAX_TEXT, 0))
+        self.assertTrue(valid_peer(high, ENTRY+4096))
+        self.assertTrue(valid_peer(low, 0x101d4, rv64=True))
+        self.assertTrue(valid_peer(large, ENTRY+4, arm16=True))
+        self.assertFalse(valid_peer(high, ENTRY+4096, arm16=True))
+        self.assertFalse(valid_peer(low, 0x101d4))
+        self.assertFalse(valid_peer(low, 0xfdfb8, rv64=True))
+        self.assertFalse(valid_peer(low, 0xffff, rv64=True))
+        for word, entry in [(high, 0), (high, ENTRY), (high | 1 << 39, ENTRY+4096),
+                            (high | 1 << 64, ENTRY+4096), (MAX_TEXT+1, 0),
+                            (high | 0x100000, ENTRY+4096), (True, ENTRY)]:
+            self.assertFalse(valid_peer(word, entry))
+
     def setUp(self):
         self.before = BASE/"rv64.json"
         self.after = Path(self.enterContext(tempfile.TemporaryDirectory()))/"rv64.json"

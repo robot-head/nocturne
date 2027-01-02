@@ -98,7 +98,7 @@ and both Arm page sizes.
 ## On the boards
 
 Each image carries either one linked program or an independently
-admitted pair. The two tasks use the same virtual addresses. In a
+admitted pair. Ordinary tasks use the same virtual addresses. In a
 paired image the worker's physical slot starts 2 MiB after the
 client's. Both have their own code, read-only data, writable data
 and 384 KiB stack. Code starts at 0x400000 and occupies at most 1 MiB.
@@ -111,6 +111,21 @@ The next 30 pages are an unmapped guard. The stack runs from 0x5a0000
 through 0x5fffff. The one-page built-in acceptance task uses only the
 top page of its stack. Tables 8–11 form a second root and private path
 to the user leaves. Only supervisor mappings are shared.
+
+The reflected peer alone can describe a different static layout in
+the immutable `worker_text` word. Bit 63 selects the layout. Bit 62
+selects a zero-based RV64 slot with 64 KiB left unmapped at the bottom.
+Bits 0–20 give the exclusive byte end of code. Bits 21–29 and 30–38
+give the first executable and first writable 4 KiB page numbers.
+Bits 39–61 must be zero. Both boundaries must also respect the board
+granule. The dispatcher checks the exact PC range on entry and on
+each trap. Within the 1.25 MiB payload all other pages below the
+writable boundary are read-only, including any sealed RELRO range.
+The stack, guards and private mapping arena keep their slot offsets.
+The user supervisor always sees non-executable aliases at the same
+offsets from `0x600000`. For low RV64 guests, the privileged QEMU
+finisher is reachable at `0x10004000` in both roots because guest
+data can now occupy virtual address `0x100000`.
 
 Rebuild the board and both tasks together when upgrading from the
 previous 1 MiB layout. The loan moved from `0x480000` to `0x580000`.

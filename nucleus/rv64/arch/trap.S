@@ -115,6 +115,12 @@ fail:
     sb t1, 0(t0)
     fence io, io
     li t0, 0x100000
+#ifdef NOCTURNE_LOW
+    csrr t1, satp
+    beqz t1, 1f
+    li t0, 0x10004000
+1:
+#endif
     li t1, 0x3333
     slli a0, a0, 16
     or t1, t1, a0

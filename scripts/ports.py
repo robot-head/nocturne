@@ -9,7 +9,7 @@ import struct
 import subprocess
 import tempfile
 
-from capsule_layout import ENTRY, MAX_TEXT, PAGE, STACK_TOP, WINDOW, load_size
+from capsule_layout import MAX_TEXT, PAGE, STACK_TOP, WINDOW, load_size, valid_peer
 from rv64 import ROOT, SPLASH, VESPER, require, zig
 
 PORTS = ROOT / "nucleus/ports"
@@ -96,7 +96,7 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             "the m1n1 handoff check requires the 16 KiB init board")
     objects = list(entry_objects)
     if reflect:
-        require(type(reflect) is int and ENTRY <= reflect < ENTRY + peer
+        require(valid_peer(peer, reflect, arm16=arm16)
                 and (arch == "x86_64" or reflect % 4 == 0)
                 and not (disk or display or network or keyboard or firmware or negative or entry_objects),
                 "reflection requires an aligned entry and a serial capsule pair")
@@ -142,8 +142,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             if firmware:
                 args.append("-DNOCTURNE_NVME")
         if peer:
-            require(init is not None and 0 < peer <= MAX_TEXT, "invalid capsule pair")
-            args.append(f"-DWORKER_TEXT={peer}")
+            require(init is not None and valid_peer(peer, reflect, arm16=arm16), "invalid capsule pair")
+            args.append(f"-DWORKER_TEXT={peer:#x}")
         if init is not None:
             require(0 < text <= MAX_TEXT and not negative, "invalid capsule parameters")
             args.append(f"-DCAPSULE_TEXT={text}")

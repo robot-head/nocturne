@@ -3,7 +3,7 @@
 // On RV64 the last four slots are sepc, sstatus, scause and stval.
 use self::arch::{ARM64, CALL, Event, LOAD_FAULT, RV64, STORE_FAULT, TICK, X64, rv64_event};
 use self::{SyscallOp, decode_syscall};
-use self::task::MAX_TEXT;
+use self::task::{MAX_TEXT, peer_base, peer_end, peer_start, valid_peer};
 
 pub const USER_PC: u64 = 0x400000;
 pub const STACK_TOP: u64 = 0x600000;
@@ -57,6 +57,18 @@ pub fn valid_pc(isa: u8, pc: u64, text: u64) -> bool {
     if text > MAX_TEXT || pc < USER_PC || pc >= USER_PC +% text {
         return false;
     }
+    aligned_pc(isa, pc)
+}
+
+pub fn valid_peer_pc(isa: u8, pc: u64, word: u64) -> bool {
+    let base = peer_base(word);
+    valid_peer(word, true, isa == RV64, 4096)
+        && pc >= base +% peer_start(word)
+        && pc < base +% peer_end(word)
+        && aligned_pc(isa, pc)
+}
+
+fn aligned_pc(isa: u8, pc: u64) -> bool {
     if isa == RV64 {
         (pc & 1) == 0
     } else if isa == ARM64 {

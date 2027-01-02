@@ -9,8 +9,11 @@ use @nocturne/nucleus::task::{
     PEER_OFFSET,
     SLOT_PAGES,
     alias_rights,
-    loan_address,
+    peer_base,
+    peer_loan,
+    peer_rights,
     rights,
+    valid_peer,
 };
 use @nocturne/nucleus::trap::{AGAIN, CONSOLE, NETWORK, UserContext, VOLUME};
 use self::block::{transfer, volume_info};
@@ -146,12 +149,13 @@ const USER_FRAME: u64 = 0x80200000;
 const SIZE: u64 = 4096;
 
 fn peer_page(word: u64) -> u64 eff [Ffi[Virt]] {
-    if !loan_address(word, SIZE) || reflection_entry() == 0 {
+    let peer = worker_text();
+    if !peer_loan(peer, word, SIZE) || reflection_entry() == 0 {
         return 13;
     }
     let va = word & ~3u64;
     let access = (word & 3) as% u8;
-    let frame = USER_FRAME +% PEER_OFFSET +% (va -% USER_PC);
+    let frame = USER_FRAME +% PEER_OFFSET +% (va -% peer_base(peer));
     let slot = (va >>% 12) & 511;
     install_pte(11, slot, 0);
     board_flush(0, va, 2);
@@ -254,24 +258,32 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
     // tables, text, data and stack. No window or neighbour is installed.
     let peer = worker_text();
     if peer != 0 {
-        if text == 0 || peer > MAX_TEXT {
+        let reflect = reflection_entry() != 0;
+        if text == 0 || !valid_peer(peer, reflect, true, SIZE) {
             return 0;
         }
         link(8, 0, tables, 9);
         link(9, 0, tables, 10);
         link(9, 2, tables, 3);
-        link(10, 0, tables, 5);
+        let base = peer_base(peer);
+        if base == 0 {
+            // The ELF owns VA 0x100000 in ASID 2. Keep the QEMU
+            // finisher privileged in the shared device table.
+            leaf(6, 0x10004000, 0x100000, READ | WRITE, false);
+            link(10, 0, tables, 11);
+        } else {
+            link(10, 0, tables, 5);
+            link(10, 2, tables, 11);
+        }
         link(10, 128, tables, 6);
-        link(10, 2, tables, 11);
-        let reflect = reflection_entry() != 0;
         if reflect {
             link(2, 3, tables, 12);
         }
         for i in 0..SLOT_PAGES {
-            let flags = rights(peer, i);
+            let flags = peer_rights(peer, i);
             let off = i *% SIZE;
             if flags != 0 {
-                leaf(11, USER_PC +% off, USER_FRAME +% PEER_OFFSET +% off, flags, true);
+                leaf(11, base +% off, USER_FRAME +% PEER_OFFSET +% off, flags, true);
             }
             let alias = alias_rights(flags, USER_PC +% off);
             if reflect && alias != 0 {
