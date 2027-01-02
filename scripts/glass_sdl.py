@@ -1,6 +1,7 @@
 """Host window and physical input boundary. No SDL handles are granted to clients."""
 import ctypes as c
 from ctypes.util import find_library
+from pathlib import Path
 from struct import unpack_from
 import sys
 
@@ -13,13 +14,29 @@ KEYS = {40: "return", 41: "escape", 42: "backspace", 43: "tab", 58: "f1", 65: "f
         78: "pagedown", 79: "right", 80: "left", 81: "down", 82: "up", 88: "return"}
 
 
+def _load_sdl2():
+    for candidate in (
+        find_library("SDL2-2.0"),
+        find_library("SDL2"),
+        "/opt/homebrew/lib/libSDL2.dylib",
+        "/usr/local/lib/libSDL2.dylib",
+        "libSDL2-2.0.so.0",
+    ):
+        if candidate and (not candidate.startswith("/") or Path(candidate).exists()):
+            try:
+                return c.CDLL(candidate)
+            except OSError:
+                continue
+    return c.CDLL("libSDL2-2.0.so.0")
+
+
 class Host:
     def __init__(self, width, height):
         self.window = self.renderer = self.texture = None
         self.frame = None
         self.mouse = 0, 0
         self.keys = 0
-        self.lib = c.CDLL(find_library("SDL2-2.0") or "libSDL2-2.0.so.0")
+        self.lib = _load_sdl2()
         signatures = {
             "Init": (I32, U32), "Quit": (None,), "GetError": (c.c_char_p,),
             "CreateWindow": (P, c.c_char_p, I32, I32, I32, I32, U32),

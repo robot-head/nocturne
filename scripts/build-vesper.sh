@@ -36,7 +36,7 @@ if ! test -d "$src"; then
     git -C "$checkout" fetch --depth=1 origin "$rev" >&2
     GIT_LFS_SKIP_SMUDGE=1 git -C "$checkout" checkout -q --detach FETCH_HEAD
     git -C "$checkout" lfs pull --include=bootstrap/stage2-seed/stage2.wasm >&2
-    mv -T "$checkout" "$src"
+    mv "$checkout" "$src"
     trap - EXIT HUP INT TERM
 fi
 cd "$src"

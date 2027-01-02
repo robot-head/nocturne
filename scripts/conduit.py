@@ -8,6 +8,7 @@ import mmap
 import os
 import secrets
 import struct
+import tempfile
 from threading import Lock
 import subprocess
 
@@ -25,6 +26,28 @@ CONTROL_EXPORTS = {"explore": (), "exchange": ("u64", "u64", "u64")}
 ADD_SEALS = getattr(fcntl, "F_ADD_SEALS", 1033)
 GET_SEALS = getattr(fcntl, "F_GET_SEALS", 1034)
 SEALS = 0x0f  # SEAL | SHRINK | GROW | WRITE
+_HAS_MEMFD = hasattr(os, "memfd_create")
+
+
+def _new_page(name):
+    if _HAS_MEMFD:
+        return os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    fd, path = tempfile.mkstemp(prefix=f"{name}-")
+    os.unlink(path)
+    return fd
+
+
+def _seal_page(fd):
+    if _HAS_MEMFD:
+        fcntl.fcntl(fd, ADD_SEALS, SEALS)
+    else:
+        os.fchmod(fd, 0o400)
+
+
+def _is_sealed(fd):
+    if _HAS_MEMFD:
+        return fcntl.fcntl(fd, GET_SEALS) & SEALS == SEALS
+    return (os.fstat(fd).st_mode & 0o222) == 0
 
 
 @lru_cache(maxsize=1)
@@ -208,11 +231,11 @@ class PageWriter:
         if schema is None or not isinstance(payload, bytes) or len(payload) > MAX_BYTES:
             raise ValueError("expected a bounded byte payload with a schema")
         header = Descriptor(kind, rows, schema, len(payload)).encode()
-        fd = os.memfd_create("conduit", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        fd = _new_page("conduit")
         try:
             if payload and os.write(fd, payload) != len(payload):
                 raise OSError("short Conduit page write")
-            fcntl.fcntl(fd, ADD_SEALS, SEALS)
+            _seal_page(fd)
             return self.offer(header, fd, schema)
         finally:
             os.close(fd)
@@ -223,7 +246,7 @@ class PageWriter:
         if (schema is None or type(capacity) is not int or not 0 < capacity <= MAX_BYTES
                 or not callable(write)):
             raise ValueError("expected a bounded Conduit producer")
-        fd = os.memfd_create("conduit", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+        fd = _new_page("conduit")
         try:
             os.ftruncate(fd, capacity)
             with mmap.mmap(fd, capacity, access=mmap.ACCESS_WRITE) as page:
@@ -234,7 +257,7 @@ class PageWriter:
             # End the exclusive borrow before truncation and sealing. No
             # mutable mapping survives admission, even if write retained page.
             os.ftruncate(fd, size)
-            fcntl.fcntl(fd, ADD_SEALS, SEALS)
+            _seal_page(fd)
             return self.offer(Descriptor(kind, rows, schema, size).encode(), fd, schema)
         finally:
             os.close(fd)
@@ -265,7 +288,7 @@ class DataLane(PageWriter):
                 raise BlockingIOError("Conduit ring full")
             handle = os.dup(fd)
             try:
-                if fcntl.fcntl(handle, GET_SEALS) & SEALS != SEALS:
+                if not _is_sealed(handle):
                     raise ValueError("unsealed Conduit page")
                 size = os.fstat(handle).st_size
                 if size > MAX_BYTES:
