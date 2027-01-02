@@ -144,6 +144,7 @@
         "invalidate",
         "keyboard",
         "network",
+        "nvme_wait",
         "overlay_supported",
         "pci_bind",
         "pci_config",

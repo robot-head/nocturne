@@ -1,13 +1,14 @@
 // The q35 port obtains the endpoint through ACPI and preserves the
-// firmware BAR assignment. Only these three MMIO pages enter the root.
+// firmware BAR assignment. The MSI-X table and PBA stay supervisor-only.
 use @nocturne/block-transport::Command;
 use @nocturne/block-transport::device::Action;
-use @nocturne/block-transport::nvme::{Cycle, advance, begin, permitted};
+use @nocturne/block-transport::nvme::{Cycle, advance, begin_msix, permitted};
 use @nocturne/nucleus::task::DATA_WINDOW;
 use self::sys::board::{
     disk_read,
     disk_reset,
     disk_write,
+    nvme_wait,
     pci_bind,
     pci_config,
     queue_address,
@@ -22,11 +23,24 @@ pub fn pages() -> Option[(u64, u64)] eff [Ffi[Board]] {
     if pci_config(0) != 0x00101b36 || (pci_config(8) >>% 8) != 0x010802 {
         return Option::None;
     }
+    // The supported q35 profile exposes its MSI-X capability first.
+    // Check the BIRs, offsets and table size before adding either page.
+    let cap = pci_config(0x40);
+    if (pci_config(4) & 0x100000) == 0
+        || (pci_config(0x34) & 255) != 0x40
+        || (cap & 255) != 0x11
+        || ((cap >>% 16) & 0x7ff) != 64
+        || (cap & 0x80000000) != 0
+        || pci_config(0x44) != 0x2000
+        || pci_config(0x48) != 0x3000
+    {
+        return Option::None;
+    }
     let low = pci_config(16);
     let base = (pci_config(20) <<% 32) | (low & 0xfffffff0);
     // Reject normal RAM, the ECAM aperture, the local APIC, flash and
     // addresses above 46 bits. The launcher supplies only 256 MiB RAM.
-    if (low & 0x1fff) != 4
+    if (low & 0x3fff) != 4
         || base < 0x80000000
         || (base >= 0xe0000000 && base < 0x100000000)
         || base >= 0x400000000000
@@ -74,7 +88,7 @@ pub fn access(grant: u64, request: Option[Command], index: u64) -> u64 eff [Ffi[
         return 13;
     }
     let domain = VtdDomainGrant { bdf: 40, pasid: 0, slpt_root_pa: root };
-    let mut bus = begin(grant, frame, base, request, index);
+    let mut bus = begin_msix(grant, frame, base, request, index);
     let status = transact(in domain, inout bus);
     revoke(sink domain);
     status
@@ -90,7 +104,11 @@ fn transact(in domain: VtdDomainGrant, inout bus: Cycle) -> u64 eff [Ffi[Board]]
             Action::Read(offset) => disk_read(offset, 4),
             Action::Write(offset, value) => {
                 disk_write(offset, 4, value);
-                0
+                if offset == 0x2000 || offset == 0x2008 {
+                    nvme_wait((offset -% 0x2000) >>% 3)
+                } else {
+                    0
+                }
             },
             Action::Load(offset) => queue_load(offset),
             Action::Store(offset, value) => {

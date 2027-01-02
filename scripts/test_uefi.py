@@ -18,6 +18,20 @@ if __name__ == "__main__" and len(sys.argv) > 1 and not sys.argv[1].startswith("
 
 
 class Efi(unittest.TestCase):
+    def test_vectors(self):
+        def event(i):
+            return (f"pci_nvme_irq_msix raising MSI-X IRQ vector {i}\n"
+                    f"vtd_ir_remap_msi_req addr {0xfee00010 + i*32:#x} data 0x0\n"
+                    f"vtd_ir_remap index {i} trigger 0 vector {224+i} deliver 0 dest 0x0 mode 0\n").encode()
+        uefi.check_vectors(event(0), 0)
+        trace = event(0)*4 + event(1)*2
+        uefi.check_vectors(trace, 2)
+        for altered in (trace + event(1), event(0)*6, event(1)*2 + event(0)*4,
+                        trace.replace(b"225", b"224"), trace.replace(b"dest 0x0", b"dest 0x1"),
+                        trace.replace(b"0xfee00030", b"0xfee00000"), trace.replace(b"data 0x0", b"data 0x1")):
+            with self.assertRaises(ValueError):
+                uefi.check_vectors(altered, 2)
+
     def test_geometry(self):
         payload = bytes(0x540000)
         with self.assertRaises(ValueError):
@@ -129,6 +143,7 @@ class Efi(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(b"PCIe  q35=1  NVMe=1\n", result.stdout)
                 self.assertIn(b"VT-d  scalable=1  QI=1  IR=1  NVMe=00:05.0\n", result.stdout)
+                self.assertIn(b"MSI-X  admin=224  io=225  APIC=0\n", result.stdout)
                 self.assertTrue(result.stdout.endswith(boot.RETIRED))
             else:
                 self.assertNotEqual(result.returncode, 0)

@@ -164,6 +164,9 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         install(5, 2, registers | 0x800000000000001b);
         install(5, 3, (registers +% 4096) | 0x800000000000001b);
         install(5, 4, 0x80000000fed9001b);
+        install(5, 5, (registers +% 8192) | 0x800000000000001b);
+        install(5, 6, 0x80000000fee0001b);
+        install(5, 7, (registers +% 12288) | 0x8000000000000019);
     } else if drive != 0 {
         return 5;
     }

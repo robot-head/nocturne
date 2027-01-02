@@ -15,6 +15,7 @@ EXPORTS = {"uefi": ["bytes", "u64", "buffer"], "acpi": ["bytes", "u64"],
            "ecam": ["bytes", "u64", "u64"],
            "remapper": ["bytes", "u64"],
            "domain": ["word_buffer", "u64", "u64"],
+           "interrupts": ["word_buffer", "u64"],
            "window": ["word_buffer", "u64", "u64", "u64"],
            "covers": ["bytes", "u64", "u64", "u64", "u64"]}
 CFLAGS = ["-ffreestanding", "-nostdlib", "-fno-builtin", "-fno-stack-protector",
@@ -23,7 +24,9 @@ CFLAGS = ["-ffreestanding", "-nostdlib", "-fno-builtin", "-fno-stack-protector",
 
 def handoff(work, *, storage):
     """Called by the x86 port only when the firmware entry is requested."""
-    boot = compile_object(ROOT/"nucleus/firmware", work, "boot", EXPORTS, "x86_64-unknown-linux-gnu")
+    # Callers also use this from a signer with binary output on stdout.
+    boot = compile_object(ROOT/"nucleus/firmware", work, "boot", EXPORTS,
+                          "x86_64-unknown-linux-gnu", quiet=True)
     check_manifests(work, "x86_64", ("boot",))
     objects = [boot]
     for name in ("handoff", "remap") if storage else ("handoff",):
@@ -170,6 +173,21 @@ def make_disk(work, image, path):
     return path
 
 
+def check_vectors(events, commands):
+    """One IRQ per SQ doorbell. Never count a polled CQE as delivery."""
+    expected = [0]*4+[1]*commands if commands else [0]
+    posted = re.findall(rb"pci_nvme_irq_msix .*?vector (\d+)\b", events)
+    require([int(x) for x in posted] == expected, "wrong MSI-X queue or interrupt count")
+    delivered = re.findall(rb"vtd_ir_remap index (\d+) trigger 0 vector (\d+) deliver 0 dest 0x0 mode 0\b",
+                           events)
+    require([(int(i), int(v)) for i, v in delivered] == [(i, 224+i) for i in expected]
+            and events.count(b"vtd_ir_remap index ") == len(expected),
+            "wrong VT-d interrupt index, vector or destination")
+    requests = re.findall(rb"vtd_ir_remap_msi_req addr (0x[0-9a-f]+) data 0x0\b", events)
+    require([int(x, 16) for x in requests] == [0xfee00010 + 32*i for i in expected],
+            "wrong remappable MSI format")
+
+
 def check_remapping(trace, elf):
     """Check the emulator's actual IOTLB fills between each pair of QI fences."""
     symbols = subprocess.check_output(["nm", "-n", elf])
@@ -192,7 +210,8 @@ def check_remapping(trace, elf):
         require(block.count(b"vtd_inv_desc_iotlb_global") == int(ordinal != len(blocks)-1),
                 "incomplete IOTLB invalidation")
         if not ordinal or ordinal % 2:
-            require(b"vtd_iotlb_page_update" not in block and b"pci_nvme_" not in block,
+            require(b"vtd_iotlb_page_update" not in block and b"pci_nvme_" not in block
+                    and b"vtd_ir_remap index " not in block,
                     "controller access outside VT-d grant")
             continue
         begin = block.find(b"pci_nvme_mmio_start_success")
@@ -200,6 +219,10 @@ def check_remapping(trace, elf):
         require(0 < begin < end and block.count(b"pci_nvme_mmio_") == 2, "missing controller reset")
         expected = {queue: queue | 1, queue+4096: queue+4096 | 2, queue+16384: queue+16384 | 2}
         opcodes = re.findall(rb"pci_nvme_io_cmd .*?\bopc (0x[0-9a-f]+|[0-9]+)\b", block)
+        check_vectors(block[begin:end], len(opcodes))
+        for marker in (b"pci_nvme_irq_msix", b"vtd_ir_remap index ", b"vtd_ir_remap_msi_req"):
+            require(marker not in block[:begin] and marker not in block[end:],
+                    "interrupt outside active controller interval")
         if opcodes:
             expected.update({queue+8192: queue+8192 | 1, queue+12288: queue+12288 | 2,
                              0x480000: 0x480000 | int(opcodes[0], 0)})

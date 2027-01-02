@@ -150,6 +150,17 @@ long_mode:
     movl $32, %ecx
     movl $timer, %eax
     call gate
+#ifdef NOCTURNE_NVME
+    movl $0xe0, %ecx
+    movl $nvme_admin, %eax
+    call gate
+    movl $0xe1, %ecx
+    movl $nvme_io, %eax
+    call gate
+    movl $0xff, %ecx
+    movl $nvme_spurious, %eax
+    call gate
+#endif
     movl $128, %ecx
     movl $service, %eax
     movb $0xee, %dl            // only INT 0x80 permits DPL3
@@ -351,7 +362,7 @@ exit_board:
     jmp 1b
 
 start_clock:
-    // Remap 8259s and enable only PIT IRQ0. Interrupts stay masked at CPL0.
+    // Remap 8259s and enable only PIT IRQ0. The NVMe wait masks the PIC.
     movb $0x11, %al
     outb %al, $0x20
     outb %al, $0xa0

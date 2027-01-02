@@ -17,7 +17,7 @@ pci_config:
     jz .Lmissing
     testq $3, %rdi
     jnz stop_bad_mapping
-    cmpq $20, %rdi
+    cmpq $0xfc, %rdi
     ja stop_bad_mapping
     movl (%rdx,%rdi), %eax
     lfence
@@ -46,7 +46,7 @@ pci_bind:
     cmpq %rdi, %rax
     jne stop_bad_mapping
     // Size BAR0 with decoding disabled. Require a 64-bit, non-prefetchable
-    // region between 8 KiB and 64 KiB, aligned to its own size.
+    // region between 16 KiB and 64 KiB, aligned to its own size.
     movl $-1, 16(%rdx)
     movl $-1, 20(%rdx)
     mfence
@@ -61,7 +61,7 @@ pci_bind:
     jne stop_bad_mapping
     andl $-16, %eax
     negl %eax
-    cmpl $8192, %eax
+    cmpl $16384, %eax
     jb stop_bad_mapping
     cmpl $65536, %eax
     ja stop_bad_mapping
@@ -113,8 +113,6 @@ disk_write:
     mfence
     ret
 .Lbar:
-    cmpq $0x100c, %rdi
-    je .Lwrite32
     cmpq $0x1014, %rdi
     je .Lwrite32
     cmpq $0x1024, %rdi
@@ -130,6 +128,62 @@ disk_write:
     movl %edx, 0x09001000(%rdi)
     mfence
     ret
+
+// Only the leaf wait opens a bounded CPL0 interrupt window. The master
+// PIC is masked, no syscall state is switched, and handlers touch no GPR
+// or vector state. Vector zero is the admin queue, one is I/O.
+.globl nvme_wait
+nvme_wait:
+    cmpq $1, %rdi
+    ja stop_bad_mapping
+    cmpl $1, vtd_armed(%rip)
+    jne stop_bad_mapping
+    inb $0x21, %al
+    movb %al, %r8b
+    movb $0xff, %al
+    outb %al, $0x21
+    incl %edi
+    movl %edi, nvme_expected(%rip)
+    movl $1000000, %ecx
+.Lawait_irq:
+    sti
+    nop
+    cli
+    cmpl $0, nvme_expected(%rip)
+    je .Lirq_done
+    pause
+    decl %ecx
+    jnz .Lawait_irq
+.Lirq_done:
+    movb %r8b, %al
+    outb %al, $0x21
+    lfence
+    xorl %eax, %eax
+    cmpl $0, nvme_expected(%rip)
+    sete %al
+    movl $0, nvme_expected(%rip)
+    ret
+
+.globl nvme_admin, nvme_io, nvme_spurious
+nvme_admin:
+    cmpl $1, nvme_expected(%rip)
+    jne stop_bad_mapping
+    jmp .Lnvme_ack
+nvme_io:
+    cmpl $2, nvme_expected(%rip)
+    jne stop_bad_mapping
+.Lnvme_ack:
+    cmpw $8, 8(%rsp)
+    jne stop_bad_mapping
+    movl $0, 0x090060b0
+    movl $0, nvme_expected(%rip)
+nvme_spurious:
+    iretq
+
+.pushsection .bss
+.align 4
+nvme_expected: .space 4
+.popsection
 
 // Fail stopped if the controller cannot quiesce. Do not release the
 // outstanding DMA loan based on elapsed time.

@@ -31,6 +31,8 @@ disk_capability:
 .globl pci_config
 .globl pci_bind
 .globl vtd_window
+.globl nvme_wait
+nvme_wait:
 pci_config:
 pci_bind:
 vtd_window:

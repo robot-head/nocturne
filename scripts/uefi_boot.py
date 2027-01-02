@@ -114,6 +114,7 @@ def session(image, volume, writable, attach, commands=None, *, trace=None):
             for event in ("pci_nvme_io_cmd", "pci_nvme_mmio_start_success", "pci_nvme_mmio_stopped",
                           "vtd_reg_dmar_root", "vtd_inv_qi_enable", "vtd_dmar_enable", "vtd_ir_enable",
                           "vtd_inv_desc_iotlb_global", "vtd_inv_desc_wait_sw", "vtd_iotlb_page_update",
+                          "pci_nvme_irq_msix", "vtd_ir_remap", "vtd_ir_remap_msi_req",
                           "vtd_dmar_fault"):
                 devices.extend(["-trace", "enable="+event])
             devices.extend(["-trace", "file="+str(trace).replace(",", ",,")])

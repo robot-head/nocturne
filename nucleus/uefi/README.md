@@ -66,10 +66,11 @@ printf 'oxbow get note\n' | python3 boot.py --volume notes.oxbow
 ~~~
 
 The [port](../ports/src/nvme.ves) checks the ECAM function, preserves
-the OVMF BAR0 assignment and maps the configuration page, two BAR pages
-and the VT-d register page as supervisor-only, uncached and non-executable. The
+the OVMF BAR0 assignment and maps the configuration page, four BAR pages,
+the local APIC and the VT-d register page as supervisor-only, uncached
+and non-executable. The
 [queue driver](../../drivers/transport/src/nvme.ves) uses namespace one,
-512-byte LBAs, a single 4 KiB PRP and polled completions. The only
+512-byte LBAs, a single 4 KiB PRP and MSI-X completions. The only
 data PRP is the donated task frame. The five private queue and identify
 pages are separate.
 
@@ -79,7 +80,6 @@ The [adapter](remap.c) checks the single q35 DRHD at 0xfed90000.
 It enables queued invalidation, scalable translation and interrupt
 remapping before the driver can enable bus mastering. The guest prints
 `VT-d  scalable=1  QI=1  IR=1  NVMe=00:05.0` before the shell starts.
-All interrupt entries are absent because the controller is polled.
 The [page table](../firmware/src/vtd.ves) permits DMA only from
 00:05.0 with PASID zero. Each linear `VtdDomainGrant` spans one operation.
 
@@ -90,13 +90,28 @@ The [page table](../firmware/src/vtd.ves) permits DMA only from
 | Write volume | Both submissions, donated frame | Both completions, Identify |
 | Revoked | None | None |
 
-The driver resets the controller, verifies that bus mastering stopped
-and removes the leaves. It waits for a queued global IOTLB invalidation
+The supported QEMU controller advertises a 65-entry MSI-X table at
+BAR0 + 0x2000 and pending bits at BAR0 + 0x3000. All but the first
+two entries stay masked. Admin commands use interrupt index 0. Reads,
+writes and flushes use index 1. Only the required routes are present
+for each operation. Both interrupt remapping entries require the exact
+requester ID 00:05.0 and select physical APIC 0. The guest prints
+`MSI-X  admin=224  io=225  APIC=0`.
+
+The [x86 wait](../ports/x86_64/nvme.S) masks the PIC, briefly allows
+interrupts and acknowledges the matching vector through the local APIC.
+The queue driver then checks the phase, queue, head, command ID and
+status in the CQE. A missing interrupt triggers reset even when a CQE
+is present. An unexpected vector stops the guest.
+
+The driver resets the controller, verifies that bus mastering stopped,
+masks MSI-X and removes the leaves and interrupt routes. It waits for
+queued context, interrupt-entry and global IOTLB invalidation
 with both drains and checks the completion sequence and queue head
 before returning the frame. A missing remapper, a device fault or a
 timeout stops the guest. This is a coherent, single-CPU QEMU profile.
-Physical hardware, multiple remappers, PCI bridges and MSI-X delivery
-remain untested.
+Physical hardware, multiple remappers, PCI bridges and multicore IRQ
+distribution remain untested.
 
 ## Reproduce the checks
 
@@ -108,7 +123,8 @@ unchanged. It then changes a byte in a private copy. Both the launcher
 and the EFI program must independently refuse it.
 
 The build also inspects QEMU's VT-d and NVMe traces. It verifies each
-grant's requester, page addresses, access bits and invalidation order.
+grant's requester, page addresses, access bits, MSI-X messages, interrupt
+indices, destination, vectors and invalidation order.
 It requires a write
 and flush for the data and again for the journal. The archive tests
 edit a frame in Folio, save to a disposable volume and reopen it from

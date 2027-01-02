@@ -33,6 +33,7 @@ class Handoff(unittest.TestCase):
             "ecam": ("bytes", "u64", "u64"),
             "remapper": ("bytes", "u64"),
             "domain": ("word_buffer", "u64", "u64"),
+            "interrupts": ("word_buffer", "u64"),
             "window": ("word_buffer", "u64", "u64", "u64"),
             "covers": ("bytes", "u64", "u64", "u64", "u64"),
             "acpi": ("bytes", "u64")})
@@ -132,6 +133,31 @@ class Handoff(unittest.TestCase):
         for bad in (dict(flags=1), dict(flags=2), dict(flags=65536), dict(pa=1),
                     dict(width=31), dict(ir=0), dict(bdf=41), dict(bdf=65536), dict(suffix=b"\x01\0\x04\0")):
             self.assertEqual(route(nvme, **bad), 0)
+
+    def test_interrupts(self):
+        ir = bytearray(4096)
+
+        def notify(mode):
+            return self.kernel.call("interrupts", ir, mode)
+
+        self.assertFalse(notify(0))
+        self.assertFalse(notify(4))
+        self.assertFalse(self.kernel.call("interrupts", ir[:32], 1))
+        for mode in (1, 2, 3):
+            self.assertEqual(notify(mode), 1)
+            expected = struct.pack("<QQ", 1 | (224 << 16), 1 << 18 | 0x28)
+            if mode > 1:
+                expected += struct.pack("<QQ", 1 | (225 << 16), 1 << 18 | 0x28)
+            self.assertEqual(ir, expected.ljust(4096, b"\0"))
+            self.assertFalse(notify(1))
+            for offset in (0, 2, 8, 10, 16, 24, 32, 4095):
+                ir[offset] ^= 2
+                before = bytes(ir)
+                self.assertFalse(notify(0))
+                self.assertEqual(ir, before)
+                ir[offset] ^= 2
+            self.assertEqual(notify(0), 1)
+            self.assertEqual(ir, bytes(4096))
 
     def test_scalable_translation(self):
         for base, queue in ((0x100000, 0x108000), (0x1f8000, 0x100000), (0x120000, 0x1fb000)):

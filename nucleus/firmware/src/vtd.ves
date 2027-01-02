@@ -1,4 +1,4 @@
-// VT-d scalable translation for the polled q35 NVMe controller. Each
+// VT-d scalable translation for the q35 NVMe controller. Each
 // index is a u64 word. Only requester 00:05.0 and RID_PASID zero exist.
 // Pages 0..3 hold the scalable root, context, PASID directory and table.
 // Pages 4..7 hold a 39-bit second-level tree with two 4 KiB leaf tables.
@@ -7,6 +7,48 @@ const WORDS: u64 = 512;
 const FRAME: u64 = 0x480000;
 const READ: u64 = 1;
 const WRITE: u64 = 2;
+
+// Remapped edge interrupts for APIC 0. Full requester-id verification
+// (SVT=01, SQ=00) binds both entries to 00:05.0. No other source,
+// interrupt index or destination is part of this single-CPU grant.
+const SID: u64 = 0x40028;
+const ADMIN: u64 = 0xe00001;
+const IO: u64 = 0xe10001;
+
+pub fn routes(inout t: Slice[u64], mode: u64) -> u64 {
+    if mode > 3 || t.len() != WORDS {
+        return 0;
+    }
+    let active = mode == 0;
+    let second = active && t.try_get(2).unwrap_or(0) == IO;
+    for i in 0u64..WORDS {
+        let expected = if i == 0 && active {
+            ADMIN
+        } else if (i == 1 && active) || (i == 3 && second) {
+            SID
+        } else if i == 2 && second {
+            IO
+        } else {
+            0
+        };
+        if t.try_get(i) != Option::Some(expected) {
+            return 0;
+        }
+    }
+    if active {
+        for i in 0u64..4 {
+            let _clear = t.try_set(i, 0);
+        }
+    } else {
+        let _source = t.try_set(1, SID);
+        let _admin = t.try_set(0, ADMIN);
+        if mode > 1 {
+            let _requester = t.try_set(3, SID);
+            let _io = t.try_set(2, IO);
+        }
+    }
+    1
+}
 
 pub fn initialize(inout t: Slice[u64], base: u64, queue: u64) -> u64 {
     if t.len() != WORDS *% 8

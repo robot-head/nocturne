@@ -43,7 +43,10 @@ manifests. Mixing the old stubs with the new kernel is incompatible.
 The Arm and x86 board manifest also includes the block grant, ordered
 register and queue access, timebase, reset, PCI configuration read and
 BAR binding imports. The `vtd_window` import opens or revokes a DMA
-window on x86-64 UEFI NVMe guests. The other x86-64 and Arm adapters
+window on x86-64 UEFI NVMe guests. The `nvme_wait` import checks delivery
+of the admin or I/O MSI-X vector. The UEFI object also exports
+`vesper_boot_interrupts` for installing or retiring the matching VT-d
+routes. The other x86-64 and Arm adapters
 stop if called. Rebuild board objects and regenerate any signed
 profiles that refer to old binaries before deploying this revision.
 The only imported authority remains `Board`.

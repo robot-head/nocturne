@@ -137,7 +137,11 @@ pub fn uefi(in map: Slice[u8], stride: u64, inout dst: Slice[u8]) -> u64 {
 }
 
 use self::acpi::{direct_unit, entries, function_page, xsdt};
-use self::vtd::{initialize, transfer};
+use self::vtd::{initialize, routes, transfer};
+
+pub fn interrupts(inout table: Slice[u64], mode: u64) -> u64 {
+    routes(inout table, mode)
+}
 
 pub fn domain(inout table: Slice[u64], base: u64, queue: u64) -> u64 {
     initialize(inout table, base, queue)

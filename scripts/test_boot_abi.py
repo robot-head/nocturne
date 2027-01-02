@@ -39,7 +39,8 @@ class Release(unittest.TestCase):
         self.before = BASE/"board.json"
         self.header = json.loads(self.before.read_bytes())
         names = self.header["foreign"][0]["symbols"]
-        for symbol in ("disk_reset", "pci_config", "queue_address", "timebase", "vtd_window", "reflection_entry"):
+        for symbol in ("disk_reset", "pci_config", "queue_address", "timebase", "vtd_window",
+                       "nvme_wait", "reflection_entry"):
             with self.subTest(symbol=symbol):
                 index = names.index(symbol)
                 names.remove(symbol)
