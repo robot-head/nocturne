@@ -17,6 +17,11 @@ def words(items):
     return struct.pack(f"<{len(items)}Q", *items)
 
 
+def aic3(strides=(0, 0, 0), event=0x38000, size=0x40000):
+    return (words([0, 0, 0, 0, 0x23b100000, size, 0, 0, event]).ljust(600, b"\0")
+            +words([3, 0x30, 0x38, 0x10000, *strides]))
+
+
 def oracle(args, regions):
     _, base, size, first, span, heap, image, length, video, pitch = args
     pages = {}
@@ -110,6 +115,93 @@ class Apple(unittest.TestCase):
         rows = [(BASE+(i*2+2)*PAGE, 1, 2) for i in range(448)]
         self.assertEqual(self.run_map(rows, args), oracle(args, rows))
         self.assertFalse(self.run_map(rows+rows[:1], args))
+
+    def test_controller(self):
+        plan = bytearray(9*8)
+        for dies in range(1, 5):
+            for maximum in (32, 64, 896, 4096):
+                for lines in (1, 31, maximum-1, maximum):
+                    packed = 4*maximum + 5*(maximum//8)
+                    cap, limit = ((dies-1) << 24) | lines, 4 << 24 | maximum
+                    n = self.api.call("controller", aic3(), cap, limit, plan)
+                    self.assertEqual(n, dies*lines)
+                    self.assertEqual(plan, words([0x40000, 0x38000, dies, lines, maximum,
+                                                  0x10000, packed, packed, packed]))
+        saved = bytes(plan)
+        for packet in (aic3()[:-1], aic3(event=0), aic3(event=0x100fc),
+                       aic3(event=0x10110), aic3(event=0x10118),
+                       aic3((4, 0, 0)), aic3((0, 8, 0)), aic3((0, 0, 8)),
+                       aic3((0x40000, 0, 0)), aic3((0, 0x6010, 0x6008))):
+            self.assertFalse(self.api.call("controller", packet, 0x1000021, 0x2000040, plan))
+            self.assertEqual(plan, saved)
+        for cap, limit in ((0, 0x1000040), (0x1000021, 0x1000040),
+                           (0x4000021, 0x5000040), (65, 0x1000040),
+                           (1, 0x100003f), (1, 0x1001020),
+                           (1 << 32 | 1, 0x1000040), (1, 1 << 32 | 0x1000040)):
+            self.assertFalse(self.api.call("controller", aic3(), cap, limit, plan))
+            self.assertEqual(plan, saved)
+
+    def test_irq(self):
+        # Compare the native export with independent per-line ownership
+        # and generation counters, across die and 32-bit register boundaries.
+        plan = bytearray(72)
+        lines = 67
+        mask, clear = 0x6100, 0x6200
+        n = self.api.call("controller", aic3((0x6000, mask, clear)),
+                          0x3000000 | lines, 0x4000080, plan)
+        self.assertEqual(n, 4*lines)
+        plan = bytes(plan)
+        slots = bytearray(24*n)
+        owners = [0]*n
+        tokens = [0]*n
+        busy = [False]*n
+        rng = random.Random(0xa1c3)
+        for _ in range(4096):
+            i = rng.randrange(n)
+            die, number = divmod(i, lines)
+            event = (die << 24) | 0x10000 | number
+            op = rng.choice([1, 2, 2, 3, 3, 4, 5])
+            actor = (owners[i] or rng.randrange(1, 8)) if op != 2 else 0
+            token = tokens[i] if op in (3, 4) else 0
+            if not rng.randrange(8):
+                token ^= 1
+            if not rng.randrange(8):
+                actor ^= 8
+            daif = rng.choice([0xc0]*8+[0, 0x40, 0x80])
+            req = words([op, event, actor, token, daif])
+            reply = bytearray(b"?"*32)
+            actual = self.api.call("irq", plan, slots, req, reply)
+            expected = 0
+            if daif == 0xc0:
+                if op == 1 and not owners[i] and actor and not token:
+                    owners[i], tokens[i] = actor, tokens[i]+1
+                    expected = 1
+                elif op == 2 and not actor and not token and owners[i] and not busy[i]:
+                    busy[i], tokens[i] = True, tokens[i]+1
+                    expected = 2
+                elif owners[i] == actor and actor and token == tokens[i]:
+                    if op == 4 or (op == 3 and busy[i]):
+                        busy[i] = False
+                        if op == 4:
+                            owners[i] = 0
+                        expected = 1
+            self.assertEqual(actual, expected)
+            if expected == 1:
+                start = 0x10200 + (32+mask*die if op == 4 else 48+clear*die)
+                self.assertEqual(reply, words([start+(number//32)*4, 1 << (number % 32),
+                                               actor, tokens[i]]))
+            elif expected == 2:
+                self.assertEqual(reply, words([0, 0, owners[i], tokens[i]]))
+            else:
+                self.assertEqual(reply, b"?"*32)
+            self.assertEqual(slots[24*i:24*i+24], words([owners[i], tokens[i], busy[i]]))
+        self.assertEqual(slots, b"".join(map(words, zip(owners, tokens, busy))))
+        slots[:24] = words([7, (1 << 64)-1, 0])
+        original = bytes(slots)
+        for event in (0, 0x10000, 0x10000+lines, 0x4010000, 0x40001, 1 << 32 | 0x10000):
+            req = words([2, event, 0, 0, 0xc0])
+            self.assertFalse(self.api.call("irq", plan, slots, req, reply))
+        self.assertEqual(slots, original)
 
     def test_receiving_side(self):
         record = BASE+PAGE

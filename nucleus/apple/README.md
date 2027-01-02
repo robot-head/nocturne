@@ -89,17 +89,45 @@ and `intmaskclear-stride` properties request the packed layout.
 An explicit zero or truncated property fails preparation. The loader
 leaves external interrupt routing to the firmware.
 
+## Interrupt delivery
+
+After admission, give [nocturne_aic_init](aic.h) a zeroed controller,
+a private Device mapping of the AIC aperture and three supervisor words
+per implemented line. The [Vesper planner](src/aic.ves) uses CAP0 for
+the active population and MAXNUMIRQ for register spacing. It checks
+six banks on each of up to four dies for overlap, including the IACK
+register. An unsupported layout or insufficient storage prevents every
+MMIO write. Initialization masks the implemented lines without changing
+the firmware's CPU targets.
+
+Resolve an interrupt capability to a nonzero endpoint before calling
+`IRQ_BIND`. The kernel owns the event and endpoint fields. A client
+cannot select a line using a raw device address. `IRQ_RECEIVE` reads
+IACK once and returns the endpoint and a fresh delivery token. The read
+auto-masks the source. After clearing it at the device, pass the token
+to `IRQ_COMPLETE` to unmask the line. `IRQ_DETACH` masks and removes the
+binding, even with an outstanding delivery. Tokens survive detach so a
+late completion cannot acknowledge the next owner's event.
+
+The [adapter](aic.c) masks IRQ and FIQ locally, takes a nonblocking
+controller lock, and restores DAIF on exit. Retry contention outside
+the handler. The Vesper guard requires both masks. Unknown lines,
+duplicate deliveries and stale tokens never produce an unmask write.
+
 ## What the QEMU test establishes
 
 The first ELF supplies test ADT, CPU and cache operations to the real
 adapter. It checks twenty-seven invalid entries and then jumps through
-`next_stage` for both AIC versions. The second ELF checks the record before starting the
-16 KiB EL1 port. QEMU's loader has already installed the init task in
+`next_stage` for both AIC versions. The second ELF checks the record
+and [exercises the driver](../../tests/apple/interrupts.c) against a
+RAM window before starting the 16 KiB EL1 port. The test covers two
+dies, independent mask strides, lock contention, the last partial
+bitmap, acknowledgement and detach. QEMU's loader has installed init in
 the proposed arena. The test checks its EL0 traps, interrupts and frame
 retirement. Separate runs damage the extent count and alias MAXNUMIRQ
 with the destructive event read after preparation. Both must stop before EL0.
 
-This test uses QEMU virt, GICv3, PL011 and the stage-1 test stack.
-It does not run iBoot, parse a physical machine's ADT, service AIC
-interrupts, or start a physical M4. The downloadable Arm image uses
+QEMU virt delivers the actual interrupts through GICv3 and uses PL011
+and the stage-1 test stack. The RAM fixture cannot test real bus
+side effects, interrupt routing, iBoot or a physical M4. The downloadable Arm image uses
 the normal QEMU entry point. The link object by itself is not bootable.

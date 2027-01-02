@@ -213,7 +213,7 @@ const void *adt_getprop_by_offset(const void *tree, int offset, const char **nam
     if (offset != 31)
         return NULL;
     firmware[0] = bad == OVERLAP_KERNEL ? IMAGE + 0x20 : 0x44000000;
-    firmware[1] = bad == BAD_RESERVATION ? 0 : 12;
+    firmware[1] = bad == BAD_RESERVATION ? 0 : 0x40000;
     *name = "future-coprocessor";
     *size = sizeof(firmware) - (bad == BAD_LIST);
     return firmware;

@@ -1,7 +1,32 @@
-use @nocturne/apple-handoff::layout;
+use @nocturne/apple-handoff::{irq, layout};
+use @nocturne/apple-handoff::aic::{ACK, BIND, COMPLETE, DELIVER, STORE, probe};
 use @nocturne/boot-extents::covers;
 
+fn interrupts() -> bool {
+    let spec = [0x40000u64, 0x38000, 0x2000, 0, 0, 0];
+    let mut plan = [0u64; 9];
+    let mut slots = [0u64; 6];
+    let mut response = [0u64; 4];
+    let attach = [BIND, 0x10001, 4, 0, 0xc0];
+    let receive = [ACK, 0x10001, 0, 0, 0xc0];
+    let stale = [COMPLETE, 0x10001, 4, 1, 0xc0];
+    let done = [COMPLETE, 0x10001, 4, 2, 0xc0];
+    probe(in spec[0..6], 2, 0x1000020, inout plan[0..9]) == 2
+        && irq(in plan[0..9], inout slots[0..6], in attach[0..5], inout response[0..4]) == STORE
+        && response[0] == 0x208c
+        && response[1] == 2
+        && irq(in plan[0..9], inout slots[0..6], in receive[0..5], inout response[0..4]) == DELIVER
+        && response[2] == 4
+        && response[3] == 2
+        && irq(in plan[0..9], inout slots[0..6], in stale[0..5], inout response[0..4]) == 0
+        && irq(in plan[0..9], inout slots[0..6], in done[0..5], inout response[0..4]) == STORE
+        && irq(in plan[0..9], inout slots[0..6], in done[0..5], inout response[0..4]) == 0
+}
+
 pub fn main() -> u64 {
+    if !interrupts() {
+        return 3;
+    }
     let boot = [
         0x8132u64, 0x800000000, 0x100000, 0x800000000, 0xfc000,
         0x800004008, 0x800008000, 0x4000, 0x800030000, 0x8000,

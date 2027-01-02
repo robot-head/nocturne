@@ -23,10 +23,13 @@ _start:
     mov x4, #0x40200000
     mov x5, #0x200000
     bl vesper_apple_admit
-    add sp, sp, #48
     ldr x1, =0x40200
     cmp x0, x1
     b.ne stop_bad_mapping
+    ldr x0, [sp, #16]
+    bl exercise_interrupts
+    add sp, sp, #48
+    cbz w0, stop_bad_mapping
     b resume_board
 
 .global exit, write

@@ -24,6 +24,8 @@ IMPORTS = set("""
 EXPORTS = {
     "layout": ("words", "words", "buffer"),
     "register_map": ("bytes",),
+    "controller": ("bytes", "u64", "u64", "word_buffer"),
+    "irq": ("words", "word_buffer", "words", "word_buffer"),
     "admit": ("bytes", "u64", "u64", "u64", "u64", "u64"),
 }
 
@@ -52,8 +54,12 @@ def build(work, m1n1, output):
     boot_abi.check_manifests(work, "aarch64", ("board",))
     for unit in ("gate", "start"):
         subprocess.run([*cc, "-c", TEST/(unit+".S"), "-o", work/("stage-start.o" if unit == "start" else "gate.o")], check=True)
+    for source in (APPLE/"aic.c", TEST/"interrupts.c"):
+        subprocess.run([*cc, "-mno-outline-atomics", "-c", source,
+                        "-o", work/(source.stem+".o")], check=True)
     payload = ports.link(work, "aarch64", work/"payload.elf", board, False,
-                         arm16=True, entry_objects=[work/"gate.o", obj])
+                         arm16=True, entry_objects=[work/"gate.o", obj, work/"aic.o",
+                                                     work/"interrupts.o"])
     for flags in (["-DDAMAGE_PACKET"], ["-DDAMAGE_AIC"], ["-DAIC2"], []):
         stage1 = work/"stage.elf"
         subprocess.run([*cc, *flags,

@@ -227,7 +227,7 @@
 {"blake3":"8acc53a70dfe9c3010a492f75ef1a1e5fe52650188c8660d12ab79d29d7e7137","path":"nocturne/lumen/view/src/link.ves"}
 {"blake3":"b7a38c68795e1c9d332b9d2f56ecbfff821a374059d49cefec0c0e250e4de999","path":"nocturne/lumen/view/src/panel.ves"}
 {"blake3":"e756dddc89219bd037f617b7b7bd17133808332714c7077830c7713a24fc0add","ceiling":[],"package":"@nocturne/nucleus","path":"nocturne/nucleus/Loom.toml"}
-{"blake3":"054bf94c9a1551516c7aca1e995bf753841c05fa068c13875131aba8571b86aa","path":"nocturne/nucleus/abi/apple.json"}
+{"blake3":"ad73eb222699d7b97fe5c42e3de66d66218e64d552d2fb8c2348121e6d563c55","path":"nocturne/nucleus/abi/apple.json"}
 {"blake3":"0d299930ff9b1690668eb7759850d2039de839899e4212f9c72ea689caebfa85","path":"nocturne/nucleus/abi/board.json"}
 {"blake3":"715c048b6e0136132ea5b65f06fadc8ad97e0f20b9844559c84bd2db1be74348","path":"nocturne/nucleus/abi/boot.json"}
 {"blake3":"594ef5b5f27dc4dadd0755b28cf810305aac61a529428961a23bb0fe0b4f8183","path":"nocturne/nucleus/abi/bootsh.json"}
@@ -240,8 +240,11 @@
 {"blake3":"9d8b292f5b4609b09c4aa27bf3896fcd0970a37c40b0286e8d0f08bf6d6aa854","path":"nocturne/nucleus/abi/worker.json"}
 {"blake3":"951e1ce384577e2188a7c06e508ccc95da7bc94e11be2b49071e51cb7260d843","ceiling":[],"package":"@nocturne/apple-handoff","path":"nocturne/nucleus/apple/Loom.toml"}
 {"blake3":"bcfc42ad19bdf6be788c9f910e92d712fecfbadd4ef47803f4386e12f9bde4d2","path":"nocturne/nucleus/apple/adapter.c"}
+{"blake3":"1c3b8063235248a4b033374c3785a9d2e2f9b36a3ef26bc9f8f5b0ceeab55676","path":"nocturne/nucleus/apple/aic.c"}
+{"blake3":"5d8f32629dc4b05f652b7200f804007e1218440bdda954892676dc41dde5b60e","path":"nocturne/nucleus/apple/aic.h"}
 {"blake3":"354ceb50940185b8118da37dcf06c835028a72bf50308afea35ba0600c231cad","path":"nocturne/nucleus/apple/handoff.h"}
-{"blake3":"3aa78643f840c7d2b5a7f9565f98e81cc8ce6237cba4846725d75f1622001434","path":"nocturne/nucleus/apple/src/lib.ves"}
+{"blake3":"8b4e7af86d952d18706b202fcde87aacddda40d6b2f9c22fa449a50b420ce9c6","path":"nocturne/nucleus/apple/src/aic.ves"}
+{"blake3":"d73cad997811a9644468d145799337a4f06491bb36fdb597de213d124172765e","path":"nocturne/nucleus/apple/src/lib.ves"}
 {"blake3":"eb556f85bfa865a92b422b6fa8599814ef8d041682dd846c8e074fd9a219ffba","ceiling":[],"package":"@nocturne/dispatcher","path":"nocturne/nucleus/dispatcher/Loom.toml"}
 {"blake3":"a4e49a5f004c838db6b16a26cf1a418f4d79d53a16d800bd69fa256b398d37a8","path":"nocturne/nucleus/dispatcher/src/lib.ves"}
 {"blake3":"a5cca492bdc5e0e4691a34aa956ccf8aa92d9c79ccda514ad386427bd79e6842","ceiling":[],"package":"@nocturne/display","path":"nocturne/nucleus/display/Loom.toml"}
@@ -483,10 +486,11 @@
 {"blake3":"0fb90155a7c400c462b36b2c05d55013be83b67f8ad57de194e61f36d2cb9dc2","ceiling":[],"package":"@nocturne/ans-check","path":"nocturne/tests/ans/Loom.toml"}
 {"blake3":"b973fdece28361ceba9b6a03a7efef9e82a87a32d832608295d659acc1021e29","path":"nocturne/tests/ans/src/lib.ves"}
 {"blake3":"d32ea6a47a878c6498cc3c873974545285ff9243595db2f361609556e23b7c12","ceiling":[],"package":"@nocturne/test-apple","path":"nocturne/tests/apple/Loom.toml"}
-{"blake3":"e19180eae621372a539999ad4cb4240e5fc390aa6123087635032ab8f51e96dc","path":"nocturne/tests/apple/fixture.c"}
+{"blake3":"5e34036066bd9439168e61954e74df6ecef6035b303da2c0e8cb8ab038d37b7f","path":"nocturne/tests/apple/fixture.c"}
 {"blake3":"b5ec91bf6aff17778cb523ed740b28ac27acf60eb4c80e31d035cc1ab1ef85e2","path":"nocturne/tests/apple/fixture.h"}
-{"blake3":"5ed61fa2e8fc6257e2ac179c0436c51ca888071902d72096e8e41b6e0042514d","path":"nocturne/tests/apple/gate.S"}
-{"blake3":"f25ac9a997fdb0a21611a630f906d885bf92322f1e132d173a82785113af950e","path":"nocturne/tests/apple/src/lib.ves"}
+{"blake3":"8afad59b0a782fdf36eb9fe3693ac2317af6919da46859e896e80d0947bfbc08","path":"nocturne/tests/apple/gate.S"}
+{"blake3":"d31747515c15f997782ce6c17c94ac3c68be443f930054302b41ee3a0e6ab2d6","path":"nocturne/tests/apple/interrupts.c"}
+{"blake3":"1baf6e424314d014a72ff2a8095ce39954e32a379b2c05b1134d13cdc118ff81","path":"nocturne/tests/apple/src/lib.ves"}
 {"blake3":"8742e0a2206363bc407e7de52672c727cdcbcfabec97008e57263aac134c7dd4","path":"nocturne/tests/apple/stage.ld"}
 {"blake3":"48e2ba772005ef72a5a59add5c5b32fb231ec7a9728cb0b6dd588fb5942cd750","path":"nocturne/tests/apple/start.S"}
 {"blake3":"87c24b9d159e03bba7a967cbac36549bbba58952a046d773fb7a784fe1f5b00a","ceiling":[],"package":"@nocturne/apple-agx-dcp-check","path":"nocturne/tests/apple_agx_dcp/Loom.toml"}

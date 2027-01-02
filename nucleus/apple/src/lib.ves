@@ -1,6 +1,7 @@
 // m1n1 resolves ADT addresses. This layer consumes only integers, in
 // physical space, and borrows no pointers from the firmware.
 use @nocturne/boot-extents::{covers};
+use self::aic::{operate, probe};
 
 const PAGE: u64 = 16384;
 const END: u64 = 0x1000000000000;
@@ -207,6 +208,7 @@ pub fn register_map(in packet: Slice[u8]) -> u64 {
         || cap == limit
         || cap >= start
         || limit >= start
+        || event == 0
         || event == cap
         || event == limit
         || event == start
@@ -227,6 +229,30 @@ pub fn register_map(in packet: Slice[u8]) -> u64 {
 fn holds(in map: Slice[u8], base: u64, bytes: u64) -> bool {
     inside(base, bytes, PAGE, END)
         && covers(in map, 14, low(base), high(base +% bytes) -% low(base), KEEP) == 1
+}
+
+pub fn controller(in packet: Slice[u8], cap: u64, limit: u64, inout plan: Slice[u64]) -> u64 {
+    if register_map(in packet) != 1 {
+        return 0;
+    }
+    let offsets = [
+        field(in packet, 40),
+        field(in packet, 64),
+        field(in packet, 624),
+        field(in packet, 632),
+        field(in packet, 640),
+        field(in packet, 648),
+    ];
+    probe(in offsets[0..6], cap, limit, inout plan)
+}
+
+pub fn irq(
+    in plan: Slice[u64],
+    inout slots: Slice[u64],
+    in request: Slice[u64],
+    inout response: Slice[u64],
+) -> u64 {
+    operate(in plan, inout slots, in request, inout response)
 }
 
 fn cores(in packet: Slice[u8], in map: Slice[u8], address: u64) -> bool {

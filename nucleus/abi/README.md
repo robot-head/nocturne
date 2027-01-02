@@ -19,7 +19,11 @@ updated manifest, matching stubs and new compatibility tests.
 
 The m1n1 adapter and its receiving kernel share [apple.json](apple.json).
 The import-free `register_map` export borrows the fixed handoff header
-to check firmware offsets without touching MMIO. Rebuild both sides for
+to check firmware offsets without touching MMIO. `controller` derives
+the bank geometry from two MMIO observations. `irq` borrows a private
+geometry and request, updating line state and a single response. Only
+the [Arm adapter](../apple/aic.c) performs the device accesses.
+Rebuild both sides for
 the [NOCTM4M2 record](../apple/handoff.h). Run `python3 scripts/apple_boot.py`
 to compare the export manifest and exercise both AIC versions.
 
