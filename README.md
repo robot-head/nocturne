@@ -19,8 +19,8 @@ On Linux x86-64 use glibc 2.38 or newer, Git, curl, Python 3.12 and a C
 toolchain. The [RV64 guide](nucleus/rv64/README.md) lists the assembler
 and emulator requirements. The full test suite also needs OVMF and
 Binutils for [UEFI boot](nucleus/uefi/), the
-[Python dependencies](tools/requirements.txt), Git LFS for the Vesper
-sources and the tools in the [proof guide](proofs/README.md).
+[Python dependencies](tools/requirements.txt) and the tools in the
+[proof guide](proofs/README.md).
 
 ```sh
 VESPER=$(sh scripts/build-vesper.sh) || exit 1
@@ -45,10 +45,12 @@ policy run `python3 scripts/vesper_release.py --published`. An ambiguous
 tag, missing checksum or failed download stops the build. The default
 `sh scripts/build-vesper.sh` always requires an exact match at main.
 
-For development, `--source` fetches the checkout and LFS seed. The optional
-`--from-source` mode also invokes Bazelisk as `bazel` on `//:vesper_shipped`
-(24 GiB reservation). Either mode accepts `--locked`. An existing `VESPER`
-path works too. The tests run locally.
+For development, `--source` fetches a checkout for package sources and Lean
+models. The proof exporter uses the same published compiler as the images.
+Only the optional `--from-source` mode downloads the bootstrap seed with
+Git LFS and invokes Bazelisk as `bazel` on `//:vesper_shipped` (24 GiB
+reservation). Either mode accepts `--locked`. An existing `VESPER` path
+works too.
 
 For import-free components such as [Atelier](atelier/) checks and
 [Forge](nucleus/forge/) macros, the builder normally uses the CLI.

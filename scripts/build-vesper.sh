@@ -31,11 +31,9 @@ if ! test -d "$src"; then
     checkout=$(mktemp -d ./checkout.XXXXXXXX)
     trap 'rm -rf "$checkout"' EXIT HUP INT TERM
     git init -q "$checkout"
-    git -C "$checkout" lfs install --local >&2
     git -C "$checkout" remote add origin "$remote"
     git -C "$checkout" fetch --depth=1 origin "$rev" >&2
     GIT_LFS_SKIP_SMUDGE=1 git -C "$checkout" checkout -q --detach FETCH_HEAD
-    git -C "$checkout" lfs pull --include=bootstrap/stage2-seed/stage2.wasm >&2
     mv -T "$checkout" "$src"
     trap - EXIT HUP INT TERM
 fi
@@ -45,11 +43,14 @@ if test -n "$(git status --porcelain --untracked-files=no)"; then
     echo "Vesper checkout contains edits: $PWD" >&2
     exit 1
 fi
-test -s bootstrap/stage2-seed/stage2.wasm
 if "$source_only"; then
+    test -s packages/vesper-std/core/Loom.toml
     printf '%s\n' "$PWD"
     exit 0
 fi
+git lfs install --local >&2
+git lfs pull --include=bootstrap/stage2-seed/stage2.wasm >&2
+test -s bootstrap/stage2-seed/stage2.wasm
 echo "Building Vesper at $rev" >&2
 bazel build //:vesper_shipped >&2
 test -x bazel-bin/shipped/vesper

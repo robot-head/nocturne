@@ -69,6 +69,26 @@ class Cache(unittest.TestCase):
                 self.assertIn("wasm32-wasip2", calls[0])
                 self.assertNotIn("--target", calls[1])
 
+    @patch.dict("os.environ", VESPER_STAGE2="")
+    def test_receipt_exporter_uses_cli(self):
+        import receipt_tools
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            tree = work/"checkout"
+            tree.mkdir()
+            target = work/"producer.wasm"
+            with patch.object(receipt_tools, "VESPER", sys.executable), \
+                 patch.object(receipt_tools.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "receipt exporter"):
+                    receipt_tools.build_exporter(tree, work)
+                run.reset_mock()
+                run.side_effect = lambda cmd, **kw: Path(cmd[-1]).write_bytes(b"component")
+                self.assertEqual(receipt_tools.build_exporter(tree, work), target)
+                run.assert_called_once_with([Path(sys.executable).resolve(), "build",
+                                             tree/receipt_tools.AUDIT, "--target", "wasm32-wasip2",
+                                             "--simple", "-o", target],
+                                            cwd=tree, check=True, timeout=14400)
+
     def test_stage2_component(self):
         import local_program
         import receipt_tools
