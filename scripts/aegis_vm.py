@@ -12,6 +12,7 @@ from time import monotonic
 from aegis_oci import local
 from astral_manifest import check
 from rv64 import ROOT, zig
+from wayland_bridge import HEADER, MAX_FRAME, Surface, import_frame
 
 TARGET = {
     "x86_64": ("x86_64", "q35", "max", "ttyS0"),
@@ -20,8 +21,10 @@ TARGET = {
 }
 START = b"\nNOC-AEGIS-1\0"
 PROJECT = b"\nNOC-PROJECT-1\n"
+WAYLAND = b"\nNOC-WAYLAND-1\n"
 END = b"\nNOC-END-1\n"
 MAX_IO = 1 << 20
+MAX_SERIAL = 4*MAX_IO + 65536
 DIR = stat.S_IFDIR | 0o755
 FILE = stat.S_IFREG | 0o400
 DEV = stat.S_IFCHR | 0o666
@@ -49,7 +52,7 @@ class Newc:
         return self.data
 
 
-def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None):
+def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None, wayland=False):
     check(image.tier == 2 and len(stdin) <= MAX_IO)
     image.pkg.manifest.verify_files(image.pkg.tree, checkpoint)
     fs = Newc()
@@ -61,6 +64,8 @@ def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None
         fs.add(b"devices/"+name, DEV, major=1, minor=minor)
     fs.add(b"input", FILE, stdin)
     fs.add(b"control", FILE, control)
+    if wayland:
+        fs.add(b"bridge", stat.S_IFDIR | 0o555)
     fs.add(b"rootfs")
     for key in (b"dev", b"tmp"):
         if key not in image.entries:
@@ -88,9 +93,10 @@ class Result:
     stdout: bytes
     stderr: bytes
     project: bytes | None = None
+    surface: Surface | None = None
 
 
-def parse(serial):
+def parse(serial, *, wayland=False):
     _, sep, data = serial.partition(START)
     check(sep and len(data) >= 12, "no Aegis result from Linux PID 1")
     status, out, err = struct.unpack_from("<3I", data)
@@ -105,15 +111,36 @@ def parse(serial):
         check(size <= 2*MAX_IO)
         project = bytes(tail[4:4+size])
         tail = tail[4+size:]
+    surface = None
+    if wayland and status == 0:
+        check(tail.startswith(WAYLAND), "missing Wayland surface")
+        tail = tail[len(WAYLAND):]
+        check(len(tail) >= 4, "short Wayland record")
+        size, = struct.unpack_from("<I", tail)
+        check(HEADER.size < size <= MAX_FRAME+HEADER.size and len(tail) >= 4+size,
+              "invalid Wayland record size")
+        # One connection and one presentation per disposable guest.
+        surface = import_frame(bytes(tail[4:4+size]), 1)
+        tail = tail[4+size:]
     check(tail.startswith(END), "incomplete Aegis result")
     code = os.waitstatus_to_exitcode(status)
     return Result(code if code >= 0 else 128-code, bytes(data[12:12+out]),
-                  bytes(data[12+out:12+out+err]), project)
+                  bytes(data[12+out:12+out+err]), project, surface)
 
 
-def build_init(arch, directory, checkpoint):
+def build_init(arch, directory, checkpoint, *, wayland=False):
     path = directory/"init"
-    cmd = [*zig(), "build-exe", ROOT/"aegis/data/init.zig", "-target",
+    files = [ROOT/"aegis/data/init.zig"]
+    if wayland:
+        from capsule import TARGETS
+        from native import compile_object
+        from wayland_bridge import EXPORTS
+        target = TARGETS[TARGET[arch][0]][1]+"-unknown-linux-gnu"
+        obj = compile_object(ROOT/"aegis/wayland", directory, "wayland", EXPORTS,
+                             triple=target, quiet=True)
+        checkpoint()
+        files = [ROOT/"aegis/data/gui.zig", obj]
+    cmd = [*zig(), "build-exe", *files, "-target",
            TARGET[arch][0]+"-linux-musl", "-O", "ReleaseSmall", "-fstrip",
            "-femit-bin="+str(path)]
     with subprocess.Popen(cmd, stdin=subprocess.DEVNULL) as proc:
@@ -142,7 +169,7 @@ def command(arch, memory, kernel, ramdisk):
             "-append", f"console={tty} quiet loglevel=0 panic=-1 rdinit=/init"]
 
 
-def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False):
+def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=False):
     check(0 < timeout <= 300)
     serial = bytearray()
     deadline = monotonic()+timeout
@@ -161,7 +188,8 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False):
                 if not block:
                     break
                 serial.extend(block)
-                check(len(serial) <= 4*MAX_IO, "Linux serial limit exceeded")
+                check(len(serial) <= MAX_SERIAL+(MAX_FRAME if wayland else 0),
+                      "Linux serial limit exceeded")
             while proc.poll() is None:
                 checkpoint()
                 if monotonic() >= deadline:
@@ -177,38 +205,41 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False):
     if stage2:
         from guest_boot import RETIRED
         check(serial.endswith(RETIRED), "stage-2 guest did not retire cleanly")
-    return parse(serial)
+    return parse(serial, wayland=wayland)
 
 
 def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=None, project=None,
-        checkpoint=lambda: None, stage2=False):
+        checkpoint=lambda: None, stage2=False, wayland=False):
     check(image.tier == 2, "expected a Tier 2 image")
     if timeout is None:
-        timeout = 300 if stage2 and image.arch == "x86_64" else 45
+        timeout = 300 if wayland or (stage2 and image.arch == "x86_64") else 45
     check(0 < timeout <= 300, "invalid guest timeout")
-    control = image.control(args, entry=entry, cwd="/workspace" if project is not None else None)
+    control = image.control(args, entry=entry, cwd="/workspace" if project is not None else None,
+                            wayland=wayland)
     with TemporaryDirectory(prefix="aegis-") as tmp:
         work = Path(tmp)
         checkpoint()
-        init = build_init(image.arch, work, checkpoint)
+        init = build_init(image.arch, work, checkpoint, wayland=wayland)
         boot = kernel if isinstance(kernel, bytes) else local(None, kernel, 128 << 20)
         (work/"kernel").write_bytes(boot)
-        disk = initrd(image, init, control, stdin, project=project, checkpoint=checkpoint)
+        disk = initrd(image, init, control, stdin, project=project, checkpoint=checkpoint,
+                      wayland=wayland)
         check(2*len(disk) <= image.memory << 20, "initramfs exceeds memory budget")
         (work/"initrd").write_bytes(disk)
         checkpoint()
         if stage2 and image.arch == "x86_64":
             import guest_vmx
-            serial = guest_vmx.run(work, image.memory, boot, disk, timeout, checkpoint)
-            result = parse(serial)
+            serial = guest_vmx.run(work, image.memory, boot, disk, timeout, checkpoint,
+                                   serial_limit=MAX_SERIAL+(MAX_FRAME if wayland else 0))
+            result = parse(serial, wayland=wayland)
         elif stage2:
             import guest_boot
-            cmd = guest_boot.command(image.arch, image.memory, boot, work)
+            cmd = guest_boot.command(image.arch, image.memory, boot, work, wayland=wayland)
             checkpoint()
-            result = capture(cmd, timeout, checkpoint, stage2=True)
+            result = capture(cmd, timeout, checkpoint, stage2=True, wayland=wayland)
         else:
             cmd = command(image.arch, image.memory, work/"kernel", work/"initrd")
-            result = capture(cmd, timeout, checkpoint)
+            result = capture(cmd, timeout, checkpoint, wayland=wayland)
         check((result.project is not None) == (project is not None and result.status == 0),
               "missing or unsolicited workspace")
         return result

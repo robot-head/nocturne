@@ -122,13 +122,17 @@ class Image:
         check(0 <= uid < 0xffffffff and 0 <= gid < 0xffffffff)
         return uid or 65534, gid or 65534
 
-    def control(self, args, *, entry=None, cwd=None):
+    def control(self, args, *, entry=None, cwd=None, wayland=False):
         cfg = self.process
         argv = vector((cfg["Entrypoint"] if entry is None else [text(entry)])
                       + (list(args) if args or entry is not None else cfg["Cmd"]))
         check(argv and argv[0], "missing Linux command")
         env = dict(v.split("=", 1) for v in cfg["Env"])
         env.setdefault("PATH", DEFAULT_PATH)
+        env.pop("WAYLAND_SOCKET", None)
+        if wayland:
+            check(self.identity()[0] != 65533, "reserved Wayland identity")
+            env.update(WAYLAND_SOCKET="3", XDG_RUNTIME_DIR="/tmp")
         environ = vector([k+"="+v for k, v in env.items()])
         exe = argv[0]
         if "/" not in exe:

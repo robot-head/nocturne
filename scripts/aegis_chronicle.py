@@ -2,10 +2,10 @@
 import os
 from pathlib import Path
 from struct import Struct, pack
-from tempfile import NamedTemporaryFile
 
 from blake3 import blake3
 
+from aegis_output import save
 from astral_manifest import check
 from chronicle import Diverged, MAX_BYTES, Op, Record, Replay, Trace
 from rv64 import ROOT
@@ -20,16 +20,6 @@ THREAD_CALL = Struct("<13Q")
 MAX_CALLS = 4096
 TAG = b"\nNOC-CALL-1\0"
 THREAD_TAG = b"\nNOC-THREAD-1\0"
-
-
-def save(path, packet):
-    # Publish only a complete recording, private to the caller. Never
-    # overwrite a recording, symlink or unrelated output.
-    with NamedTemporaryFile(dir=path.parent) as tmp:
-        tmp.write(packet)
-        tmp.flush()
-        os.fsync(tmp.fileno())
-        os.link(tmp.name, path)
 
 
 class Session:

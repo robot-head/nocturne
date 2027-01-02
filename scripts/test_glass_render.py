@@ -111,6 +111,27 @@ class Compute(unittest.TestCase):
         offset = (y*width+x)*4
         return data[offset:offset+4].hex()
 
+    def test_linux_provenance(self):
+        from wayland_bridge import HEADER, XRGB, frame_scene, import_frame
+        with Renderer() as render:
+            for w, h in ((1, 1), (250, 17)):
+                packet = HEADER.pack(11, w, h, XRGB, 0, 0, 0)
+                width, height = w+16, h+48
+                margin = []
+                for pixel in (b"\x00\x00\xff\x00", b"\xff\x00\x00\xff"):
+                    view = import_frame(packet+pixel*(w*h), 8)
+                    batch = frame_scene(view)
+                    self.assertEqual((batch.width, batch.height), (width, height))
+                    buf = bytearray(width*height*4)
+                    render.draw(batch, buf)
+                    self.assertEqual(self.pixel(buf, width, 0, height-1), "f4ac51ff")
+                    for y in range(40, h+40):
+                        start = (y*width+8)*4
+                        self.assertEqual(buf[start:start+w*4], view.rgba[:w*4])
+                        buf[start:start+w*4] = bytes(w*4)
+                    margin.append(buf)
+                self.assertEqual(*margin)
+
     def test_media(self):
         packet = struct.pack("<4sIIHH", b"NDF1", 3, 2, 1, 0)+bytes.fromhex("19ca4fff")*6
         page, scene = Scene(60, 42), Scene(60, 42)

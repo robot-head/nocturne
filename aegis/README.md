@@ -369,6 +369,34 @@ The CPU limit is per process. It does not establish deterministic
 instruction counts or hardware isolation. Tier 1 packages cannot
 silently opt into this backend.
 
+### Capture a Linux Wayland window
+
+Use a Tier 2 package containing a Wayland client and its libraries.
+Build [Vello](../vesperglass/) and choose an output path that does
+not already exist.
+
+~~~sh
+sh scripts/build-vello.sh
+bin/aegis run --store demo/linux-store 1 --kernel demo/bzImage \
+  --entrypoint /usr/bin/weston-simple-shm --wayland-png weston.png
+~~~
+
+With this option the guest gets a connected UNIX socket on descriptor 3.
+An isolated guest process handles the xdg-shell handshake, copies the
+first committed shared-memory frame, releases the buffer and requests
+window close. After successful exit, VesperGlass validates the frame and
+adds the Linux provenance border. A missing frame fails the run. The
+guest cannot choose the output path. Existing files are never replaced.
+
+This [WaylandBridge](wayland/) profile supports one window and one
+frame. It provides no input seat, clipboard, host display connection,
+GPU or DMA access. For this profile UID 65533 is reserved and the
+per-file limit is 4 MiB. Each console stream still has a 1 MiB limit.
+Capture raises the default host timeout to 300 seconds. Large frames
+can still time out over a slow emulated serial port. On RV64 stage 2,
+QEMU uses a virtual clock at eight nanoseconds per instruction and
+advances to the next timer when idle so the UART can drain.
+
 ### Running Linux under Nocturne stage 2
 
 Add `--stage2` to give a signed Tier 2 image a private physical memory

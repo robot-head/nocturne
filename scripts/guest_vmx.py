@@ -106,7 +106,7 @@ ata0-master: type=disk, path="payload.img", mode=flat, cylinders={cyl}, heads=16
 """)
 
 
-def emulate(work, timeout, checkpoint=lambda: None):
+def emulate(work, timeout, checkpoint=lambda: None, *, serial_limit=4*MIB):
     # The term plugin needs a terminal even when it has no human input.
     # Drain that separate channel without sending escape codes to the user.
     bochs = shutil.which(os.environ.get("BOCHS", "bochs-bin"))
@@ -130,7 +130,8 @@ def emulate(work, timeout, checkpoint=lambda: None):
                             os.read(master, 65536)
                         for path in (work/"serial", work/"vm.log"):
                             if path.exists():
-                                check(path.stat().st_size <= 4*MIB, "Bochs output exceeds limit")
+                                limit = serial_limit if path.name == "serial" else 4*MIB
+                                check(path.stat().st_size <= limit, "Bochs output exceeds limit")
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -140,20 +141,20 @@ def emulate(work, timeout, checkpoint=lambda: None):
               and b"Shutdown port: shutdown requested" in log.read_bytes(),
               "Bochs did not shut down through Nocturne")
         serial = work / "serial"
-        check(serial.stat().st_size <= 4*MIB, "Bochs serial limit exceeded")
+        check(serial.stat().st_size <= serial_limit, "Bochs serial limit exceeded")
         return serial.read_bytes()
     finally:
         os.close(master)
         os.close(slave)
 
 
-def run(work, memory, kernel, disk, timeout, checkpoint):
+def run(work, memory, kernel, disk, timeout, checkpoint, *, serial_limit=4*MIB):
     check(0 < timeout <= 300, "invalid Bochs timeout")
     image = linux(memory, kernel, len(disk))
     board = compile_board(work, "x86_64")
     checkpoint()
     build(work, board, memory, image, disk)
     checkpoint()
-    trace = emulate(work, timeout, checkpoint)
+    trace = emulate(work, timeout, checkpoint, serial_limit=serial_limit)
     check(trace.endswith(RETIRED), "VMX guest did not retire cleanly")
     return trace

@@ -48,7 +48,9 @@ Sv48x4 root at 0x80100000 maps each RAM extent using sixteen 2 MiB
 leaves and the UART using one 4 KiB page. The VS guest starts at
 0x82200000 with the boot hart ID in a0 and its device tree in a1.
 
-The guest receives virtual timer interrupts via Sstc. A small SBI
+The guest receives virtual timer interrupts via Sstc. HS enables
+`scounteren.TM` so the Linux vDSO in VU mode can use `rdtime`, then
+clears the grant on exit. A small SBI
 adapter handles base queries, TIME and shutdown through SRST. Unknown
 extensions report unsupported. The guest polls the 16550 UART and
 receives no PLIC or disk. After guest shutdown or a fault, HS unlinks

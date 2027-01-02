@@ -30,6 +30,8 @@ def main(argv):
             sub.add_argument("--size", type=int, default=4096)
         if name == "run":
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
+            sub.add_argument("--wayland-png", type=Path, metavar="FILE",
+                             help="grant one Tier 2 Wayland surface and save its first frame")
             sub.add_argument("--stage2", action="store_true",
                              help="start Linux under Nocturne in QEMU (Arm EL2, RV64-H) or Bochs (x86 VMX)")
             sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
@@ -41,7 +43,8 @@ def main(argv):
                              help="grant a Tier 1 process read access to one absolute image path")
             sub.add_argument("--entrypoint", help="override OCI executable")
             sub.add_argument("--stdin", action="store_true", help="pass up to 1 MiB from stdin")
-            sub.add_argument("--timeout", type=float, help="emulator seconds (45, or 300 for Bochs)")
+            sub.add_argument("--timeout", type=float,
+                             help="emulator seconds (45, or 300 for Bochs or Wayland)")
             sub.add_argument("--max-memory", type=int, default=512, help="admission limit in MiB")
             sub.add_argument("--max-fuel", type=int, default=4 << 20)
     split = argv.index("--") if "--" in argv else len(argv)
@@ -57,12 +60,18 @@ def main(argv):
                     parser.error("--arm16, --file, --record and --replay require Tier 1")
                 if args.stage2 and not args.kernel:
                     parser.error("--stage2 requires --kernel and a Tier 2 image")
+                if args.wayland_png and not args.kernel:
+                    parser.error("--wayland-png requires --kernel and a Tier 2 image")
                 image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel,
                               tiers=2 if args.kernel else 1)
                 data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
                 if args.kernel:
                     result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
-                                 stdin=data, timeout=args.timeout, stage2=args.stage2)
+                                 stdin=data, timeout=args.timeout, stage2=args.stage2,
+                                 wayland=args.wayland_png is not None)
+                    if result.surface is not None:
+                        from wayland_bridge import write_png
+                        write_png(args.wayland_png, result.surface)
                 else:
                     from aegis_elf import run as native
                     trace = None
@@ -87,7 +96,7 @@ def main(argv):
         return 0
     except KeyboardInterrupt:
         return 130
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         msg = str(exc) if type(exc) in (ValueError, TimeoutError, Diverged) else "cannot open image or run guest"
         print("aegis:", ascii(msg), file=sys.stderr)
         return 125

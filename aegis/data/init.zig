@@ -2,6 +2,8 @@
 //! dynamic loader, filesystem shares or capabilities from the host.
 const std = @import("std");
 const workspace = @import("workspace.zig");
+const gui = @hasDecl(@import("root"), "wayland_enabled");
+const max_pixels = 4 << 20;
 const os = std.os.linux;
 const Str = [*:0]const u8;
 const max_output = 1 << 20;
@@ -62,8 +64,63 @@ fn limit(tag: os.rlimit_resource, value: usize) void {
     _ = checked(os.setrlimit(tag, &.{ .cur = value, .max = value }), "rlimit");
 }
 
-fn launch(io: [3]i32) noreturn {
+fn isolate(root: Str, uid: u32, gid: u32) void {
+    _ = checked(os.chroot(root), "chroot");
+    _ = checked(os.chdir("/"), "root");
+    _ = checked(os.setgroups(0, &.{}), "groups");
+    _ = checked(os.setgid(gid), "gid");
+    _ = checked(os.setuid(uid), "uid");
+    _ = checked(os.prctl(@intFromEnum(os.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0), "privileges");
+    limit(.CORE, 0);
+    limit(.NOFILE, 128);
+}
+
+const Bridge = struct {
+    socket: i32,
+    output: i32,
+    pid: i32,
+
+    fn start(io: [3]i32) Bridge {
+        var pair: [2]i32 = undefined;
+        _ = checked(os.socketpair(os.AF.UNIX, os.SOCK.STREAM | os.SOCK.CLOEXEC, 0, &pair), "socketpair");
+        const output: i32 = @intCast(checked(os.memfd_create("frame", os.MFD.CLOEXEC), "frame"));
+        const pid = checked(os.fork(), "bridge");
+        if (pid == 0) {
+            _ = os.close(pair[0]);
+            for (io, 0..) |fd, i| {
+                _ = os.close(fd);
+                _ = os.close(@intCast(i));
+            }
+            isolate("/bridge", 65533, 65533);
+            limit(.FSIZE, max_pixels + 32);
+            limit(.CPU, 4);
+            limit(.NPROC, 1);
+            @import("wayland.zig").serve(pair[1], output) catch os.exit(125);
+            os.exit(0);
+        }
+        _ = os.close(pair[1]);
+        return .{ .socket = pair[0], .output = output, .pid = @intCast(pid) };
+    }
+
+    fn complete(self: Bridge) void {
+        var status: u32 = 0;
+        _ = checked(os.waitpid(self.pid, &status, 0), "bridge wait");
+        if (status != 0) stop("Wayland presentation failed");
+    }
+
+    fn emit(self: Bridge) void {
+        const length = checked(os.lseek(self.output, 0, 2), "frame size");
+        if (length < 36 or length > max_pixels + 32) stop("frame overflow");
+        const size: u32 = @intCast(length);
+        send("\nNOC-WAYLAND-1\n");
+        send(std.mem.asBytes(&size));
+        sendFile(self.output, length);
+    }
+};
+
+fn launch(io: [3]i32, socket: i32) noreturn {
     for (io, 0..) |fd, i| _ = checked(os.dup2(fd, @intCast(i)), "dup");
+    if (gui) _ = checked(os.dup2(socket, 3), "Wayland socket");
     const control: i32 = @intCast(checked(os.open("/control", .{ .CLOEXEC = true }, 0), "control"));
     var buf: [65536]u8 = undefined;
     const size = checked(os.read(control, &buf, buf.len), "config");
@@ -84,19 +141,13 @@ fn launch(io: [3]i32) noreturn {
     argv[argc] = null;
     envp[envc] = null;
     if (data.len != 0) stop("trailing");
-    _ = checked(os.chroot("/rootfs"), "chroot");
-    _ = checked(os.chdir("/"), "root");
-    _ = checked(os.setgroups(0, &.{}), "groups");
-    _ = checked(os.setgid(gid), "gid");
-    _ = checked(os.setuid(uid), "uid");
-    _ = checked(os.prctl(@intFromEnum(os.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0), "privileges");
+    if (gui and uid == 65533) stop("reserved Wayland identity");
+    isolate("/rootfs", uid, gid);
     _ = checked(os.chdir(cwd), "cwd");
     _ = os.syscall1(.umask, 0o022);
-    limit(.CORE, 0);
-    limit(.FSIZE, max_output);
+    limit(.FSIZE, if (gui) max_pixels else max_output);
     limit(.CPU, cpu);
     limit(.NPROC, 64);
-    limit(.NOFILE, 128);
     _ = os.execve(exe, &argv, &envp);
     stop("execve");
 }
@@ -121,10 +172,13 @@ pub fn main() void {
         @intCast(checked(os.memfd_create("out", os.MFD.CLOEXEC), "stdout")),
         @intCast(checked(os.memfd_create("err", os.MFD.CLOEXEC), "stderr")),
     };
+    const bridge = if (gui) Bridge.start(io) else null;
     const pid = checked(os.fork(), "fork");
-    if (pid == 0) launch(io);
+    if (pid == 0) launch(io, if (gui) bridge.socket else -1);
+    if (gui) _ = os.close(bridge.socket);
     var status: u32 = 0;
     _ = checked(os.waitpid(@intCast(pid), &status, 0), "wait");
+    if (gui and status == 0) bridge.complete();
     _ = os.kill(-1, os.SIG.KILL);
     var unused: u32 = 0;
     while (os.E.init(os.waitpid(-1, &unused, 0)) == .SUCCESS) {}
@@ -146,6 +200,7 @@ pub fn main() void {
         send(std.mem.asBytes(&size));
         send(files);
     }
+    if (gui and status == 0) bridge.emit();
     send("\nNOC-END-1\n");
     finish();
 }

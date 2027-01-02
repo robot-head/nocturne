@@ -168,6 +168,10 @@ guest_enter:
     csrw hideleg, t0
     li t0, 7
     csrw hcounteren, t0
+    // VU clock_gettime uses rdtime in the Linux vDSO. HCOUNTEREN
+    // alone admits VS, while user reads also require SCOUNTEREN.TM.
+    li t0, 2
+    csrw scounteren, t0
     li t0, 1 << 63
     csrs henvcfg, t0
     csrw htimedelta, zero
@@ -252,6 +256,7 @@ reset:
 guest_fault:
     li a0, 1
 leave:
+    csrw scounteren, zero
     lla t0, fail
     csrw stvec, t0
     li t0, -1

@@ -1,8 +1,19 @@
 """Bounded Wayland request processing and compositor-owned chrome."""
+from array import array
+import os
+from pathlib import Path
+import platform
+import socket
 import struct
+import subprocess
+from tempfile import TemporaryDirectory, TemporaryFile
 import unittest
 
-from wayland_bridge import ARGB, HEADER, XRGB, engine, import_frame
+from aegis_vm import END, PROJECT, START, WAYLAND, parse
+from capsule import TARGETS
+from native import compile_object
+from rv64 import ROOT, zig
+from wayland_bridge import ARGB, EXPORTS, HEADER, XRGB, engine, import_frame
 
 
 def u32(*values):
@@ -13,13 +24,17 @@ def string(raw):
     return u32(len(raw)+1)+raw+bytes(4-len(raw)%4)
 
 
+def request(target, opcode, payload=b""):
+    return u32(target, (len(payload)+8) << 16 | opcode)+payload
+
+
 class Wire(unittest.TestCase):
     def setUp(self):
         self.words = bytearray(8192)
         self.reply = bytearray(72)
 
     def call(self, target, opcode, payload=b"", expect=1):
-        data = u32(target, (len(payload)+8) << 16 | opcode)+payload
+        data = request(target, opcode, payload)
         self.assertEqual(engine().call("step", self.words, data, self.reply), expect,
                          (target, opcode, payload))
         return struct.unpack("<9Q", self.reply)
@@ -87,6 +102,95 @@ class Wire(unittest.TestCase):
                           dict(tint=0x123456), dict(pad=1)):
             with self.assertRaises(ValueError):
                 frame(pixel, **overrides)
+
+    def test_framing(self):
+        payload = HEADER.pack(2, 1, 1, XRGB, 0, 0, 0) + b"\x54\x32\x10\x00"
+        frame = WAYLAND+u32(len(payload))+payload
+        start = START+u32(0, len(frame), 0)+frame
+        self.assertEqual(parse(start+END).stdout, frame)
+        result = parse(start+PROJECT+u32(2)+b"ok"+frame+END, wayland=True)
+        self.assertEqual(result.project, b"ok")
+        self.assertEqual(result.surface.rgba, b"\x10\x32\x54\xff")
+        with self.assertRaises(ValueError):
+            parse(start+frame+END)
+        for bad in (start, start+WAYLAND, start+frame[:-1], start+frame*2,
+                    start+WAYLAND+u32(5 << 20), START+u32(1<<8, 0, 0)+frame):
+            with self.assertRaises(ValueError):
+                parse(bad+END, wayland=True)
+        self.assertIsNone(parse(START+u32(2<<8, 0, 0)+END, wayland=True).surface)
+
+    def test_private_output(self):
+        from aegis_output import save
+        with TemporaryDirectory() as work:
+            output = Path(work)/"frame.png"
+            link = Path(work)/"other"
+            save(output, b"one")
+            self.assertEqual(output.stat().st_mode & 0o077, 0)
+            link.symlink_to(output)
+            for name in (output, link):
+                with self.assertRaises(FileExistsError):
+                    save(name, b"two")
+            self.assertEqual(link.read_bytes(), b"one")
+
+
+@unittest.skipUnless(platform.system() == "Linux" and platform.machine() in TARGETS,
+                     "Linux SCM_RIGHTS transport")
+class Transfer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        work = Path(cls.enterClassContext(TemporaryDirectory()))
+        cls.server = work/"server"
+        (work/"server.zig").write_text(
+            'pub fn main() !void { try @import("wayland.zig").serve(0, 1); }\n')
+        (work/"wayland.zig").write_bytes((ROOT/"aegis/data/wayland.zig").read_bytes())
+        obj = compile_object(ROOT/"aegis/wayland", work, "wayland", EXPORTS, quiet=True)
+        subprocess.run([*zig(), "build-exe", "-O", "ReleaseSmall", "-target",
+                        platform.machine()+"-linux-musl", work/"server.zig", obj,
+                        "-femit-bin="+str(cls.server)], check=True)
+
+    def commit(self, fds, *, accept=False):
+        packet = b"".join((
+            request(1, 1, u32(2)),
+            request(2, 0, u32(1)+string(b"wl_compositor")+u32(4, 3)),
+            request(2, 0, u32(2)+string(b"wl_shm")+u32(1, 4)),
+            request(2, 0, u32(3)+string(b"xdg_wm_base")+u32(1, 5)),
+            request(3, 0, u32(6)), request(5, 2, u32(7, 6)), request(7, 1, u32(8)),
+            request(6, 6), request(7, 4, u32(1)),
+            request(4, 0, u32(9, 28)), request(9, 0, u32(10, 4, 2, 2, 12, 1)),
+            request(9, 1), request(6, 1, u32(10, 0, 0)), request(6, 6)))
+        rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array("i", fds))] if fds else []
+        client, peer = socket.socketpair()
+        with client, peer:
+            # Rights arrive in the middle of the first header. They must
+            # remain available until create_pool, even across other events.
+            client.sendall(packet[:2])
+            self.assertEqual(client.sendmsg([packet[2:5]], rights), 3)
+            client.sendall(packet[5:])
+            client.shutdown(socket.SHUT_WR)
+            proc = subprocess.run([self.server], stdin=peer, capture_output=True, timeout=10)
+            if not accept:
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.stdout, b"")
+                return
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            peer.close()
+            with client.makefile("rb") as events:
+                self.assertTrue(events.read().endswith(request(10, 0)+request(8, 1)))
+            return proc.stdout
+
+    def test_descriptors(self):
+        with TemporaryFile() as pool:
+            fd = pool.fileno()
+            self.commit([])
+            self.commit([fd])
+            pool.write(b"skipabcdefghskipijklmnopskip")
+            pool.flush()
+            self.assertEqual(self.commit([fd], accept=True),
+                             HEADER.pack(6, 2, 2, XRGB, 0, 0, 0)+b"abcdefghijklmnop")
+            for count in (2, 16, 17):
+                self.commit([fd]*count)
+        with open(os.devnull, "rb") as stream:
+            self.commit([stream.fileno()])
 
 
 if __name__ == "__main__":

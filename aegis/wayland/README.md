@@ -35,3 +35,29 @@ host and prevents application content from covering that area.
 
 Run `python3 scripts/test_wayland_bridge.py` for the native protocol
 and frame tests. The Vesper replay is part of `scripts/test-aegis.sh`.
+
+## Guest transport
+
+Only [an explicit capture request](../#capture-a-linux-wayland-window)
+links [the transport](../data/wayland.zig) and the Vesper decoder
+into the guest. PID 1 creates a private socket pair and retains a
+separate output memfd. The server runs under UID 65533 in an empty
+root, with no console, project descriptors or new privileges. The app
+gets only its standard streams and the socket. The server receives
+ordered `SCM_RIGHTS` leases, checks the regular file and pool bounds
+and uses positional reads to reject a short buffer. It never maps
+client memory. The serial record has an explicit length and follows
+the two standard streams and any workspace result.
+
+For an end-to-end test use a Debian 13 sysroot with Weston 14,
+libwayland-client, libffi8 and glibc, plus a matching Linux kernel.
+The test reads exactly the client, its ELF interpreter and the three
+libraries. It signs a temporary image and runs the unmodified client.
+
+~~~sh
+AEGIS_ARCH=aarch64 AEGIS_KERNEL=/path/to/Image \
+  AEGIS_WESTON=/path/to/arm64/root python3 scripts/test_wayland_linux.py
+~~~
+
+The same test supports `rv64` and `x86_64`. Set `AEGIS_STAGE2=1` to
+run under [Nocturne's guest monitor](../../nucleus/hv/).

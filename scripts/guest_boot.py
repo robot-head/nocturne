@@ -89,7 +89,7 @@ def loader(path, address):
     return ["-device", f"loader,file={name},addr={address:#x},force-raw=on"]
 
 
-def command(arch, memory, boot, work, *, board=None):
+def command(arch, memory, boot, work, *, board=None, wayland=False):
     disk = work / "initrd"
     size = disk.stat().st_size
     plan = layout(arch, memory, boot, size)
@@ -98,6 +98,11 @@ def command(arch, memory, boot, work, *, board=None):
         tree, base, tty = guest_fdt.rv, RV, "ttyS0"
         qemu = os.environ.get("QEMU_RV64", "qemu-system-riscv64")
         machine = ["-bios", "none", "-machine", "virt", "-cpu", "rv64,h=on,sstc=on"]
+        if wayland:
+            # No PLIC is mapped. Linux polls the UART from a timer. Advance
+            # virtual time while the hart waits instead of sleeping on the
+            # host between small FIFO writes. Keep the host deadline.
+            machine.extend(["-icount", "shift=3,sleep=off"])
     else:
         tree, base, tty = guest_fdt.arm, ARM, "ttyAMA0"
         qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")

@@ -27,6 +27,7 @@ sh scripts/build-aegis.sh
 python3 scripts/test_aegis_oci.py
 python3 scripts/test_aegis_vm.py
 python3 scripts/test_wayland_bridge.py
+python3 scripts/test_wayland_linux.py
 python3 scripts/test_stage2.py
 python3 scripts/test_aegis_elf.py
 python3 scripts/test_sentry.py

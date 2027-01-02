@@ -23,6 +23,28 @@ start:
     bnez a0, bad
     li t0, 0x1000000
     bne a1, t0, bad
+    // Exercise the VU-mode clock path used by the Linux vDSO. The
+    // delegated user ECALL must return here, not to the HS monitor.
+    lla t0, user_done
+    csrw stvec, t0
+    li t0, 1 << 8
+    csrc sstatus, t0
+    lla t0, user
+    csrw sepc, t0
+    sret
+user:
+    csrr a0, time
+user_call:
+    ecall
+    j bad
+.balign 4
+user_done:
+    csrr t0, scause
+    li t1, 8
+    bne t0, t1, bad
+    csrr t0, sepc
+    lla t1, user_call
+    bne t0, t1, bad
     li t0, 0x10000000
     li t1, 'P'
     sb t1, 0(t0)

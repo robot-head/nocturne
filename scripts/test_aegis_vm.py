@@ -64,6 +64,10 @@ class Linux(unittest.TestCase):
         control = img.control(["-c", "a $b"], entry="sh")
         self.assertEqual(control[20:], b"/\0/bin/sh\0sh\0-c\0a $b\0PATH=/bin\0")
         self.assertEqual(struct.unpack_from("<5I", control), (1234, 456, 3, 1, 1))
+        gui = img.control([], wayland=True)
+        self.assertIn(b"WAYLAND_SOCKET=3\0XDG_RUNTIME_DIR=/tmp\0", gui)
+        self.assertIn(b"bridge\0", initrd(img, b"INIT", gui, b"", wayland=True))
+        self.assertNotIn(b"WAYLAND_SOCKET", control)
         self.assertNotIn(b"$b", img.control([]))
         one = initrd(img, b"INIT", control, b"INPUT")
         self.assertIn(b"rootfs/bin/sh\0", one)
@@ -90,6 +94,13 @@ class Linux(unittest.TestCase):
         img = self.image(extra=(("tmp", (tarfile.SYMTYPE, "/"), 0o777),))
         with self.assertRaises(ValueError):
             initrd(img, b"I", img.control([]), b"")
+
+    def test_separate_bridge(self):
+        img = self.image(user="65533")
+        self.assertEqual(img.identity()[0], 65533)
+        self.assertNotIn(b"WAYLAND_SOCKET", img.control([]))
+        with self.assertRaisesRegex(ValueError, "reserved Wayland identity"):
+            img.control([], wayland=True)
 
     def test_transport(self):
         payload = START+END+b"\x1b\x00"
