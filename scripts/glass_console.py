@@ -150,6 +150,17 @@ class ConsoleApp:
         tick, a, b = self.chosen
         return self.console.tape.revision == tick and a != b
 
+    def offers_plot(self):
+        self._sync_table()
+        grid = self.grid
+        return bool(grid and grid.visible and grid.plotting and not grid.table.closed
+                    and not grid.table.pending and grid.table.chart)
+
+    def offer_label(self):
+        if self.offers_plot():
+            return "Drag live plot to Folio or Lumen"
+        return "Selection ready" if self.has_selection() else "No selection"
+
     def selection(self, at):
         if self.version() != at or not self.has_selection():
             return ""

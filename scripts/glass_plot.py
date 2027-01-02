@@ -90,7 +90,7 @@ def _at(part, span):
     return (1024+(63487*part//span if span else 31743))/65535
 
 
-def paint(scene, box, table, row, active, *, band=None):
+def paint(scene, box, table, row, active, *, band=None, embedded=False):
     chart = table.chart
     e = chart.extent
     x, y, w, h = box.x, box.y, box.w, box.h
@@ -112,7 +112,8 @@ def paint(scene, box, table, row, active, *, band=None):
         if dense and x+w-after > 355:
             scene.rect(after+100, y+12, 6, 11, "0c6589", 1)
             label(scene, after+112, y+22, f"Range in {e.bins} bins", MUTED, 12)
-    label(scene, x+w-86, y+22, "Esc   Table", TEAL, 12, 1)
+    if not embedded:
+        label(scene, x+w-86, y+22, "Esc   Table", TEAL, 12, 1)
     scene.rect(x, y+34, w, 1, RULE)
 
     gutter = min(w//3, max(53, 24+round(len(str(e.high))*cell(11))))
@@ -154,6 +155,8 @@ def paint(scene, box, table, row, active, *, band=None):
     if band:
         text = f"{band.limits[0]} .. {band.limits[1]}" if band.limits else "Empty range"
         hint = "Ctrl+Enter   Prepare filter" if band.limits and table.command else "Esc   Clear"
+        if embedded:
+            hint = "Selected range"
         limit = (w-28)//7
         if len(text)+len(hint)+4 > limit:
             hint = ""
@@ -164,7 +167,9 @@ def paint(scene, box, table, row, active, *, band=None):
     mono(scene, x+14, foot+22, number, WARM, 12)
     offset = x+31+len(number)*cell(12)
     mono(scene, offset, foot+22, str(value), MOON, 11 if w < 260 else 12)
-    if w >= 525 and table.command:
+    if w >= 525 and embedded:
+        label(scene, x+w-158, foot+22, "Click to inspect a row", MUTED, 12)
+    elif w >= 525 and table.command:
         label(scene, x+w-225, foot+22, "Drag vertically to filter values", TEAL, 12)
     elif w >= 525:
         mono(scene, x+w-170, foot+22, "←  →", TEAL, 13)

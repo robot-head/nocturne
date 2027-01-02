@@ -36,6 +36,9 @@ class LumenApp:
     def close(self):
         self.browser.close()
 
+    def plot_anchor(self):
+        return self.browser.root
+
     @property
     def note(self):
         if self.browser.busy:

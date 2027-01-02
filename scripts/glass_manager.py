@@ -58,6 +58,8 @@ class Manager:
     def __init__(self, seat, width, height, *, tiled=False):
         self.seat = seat
         self.windows = {}
+        self.shares = {}
+        self.children = {}
         self.serial = 0
         self.space = 0
         self.order = []
@@ -139,11 +141,21 @@ class Manager:
 
     def layout(self, pointer=None):
         layers = []
+        children = {}
+        self.shares = {k: view for k, view in self.shares.items() if view.live(self.windows)}
         for i, key in enumerate(self.paintable(), 1):
             a = self.bounds(key)
             lens = self.windows[key].lens
+            parent = len(layers)
             layers.append(Layer(key, i, a.x, a.y, a.w, a.h, lens=lens.wire if lens else None))
-        return compose(self.width, self.height, layers, pointer=pointer)
+            share = self.shares.get(key)
+            if share and not self.seat.xray and (b := share.location(a)):
+                children[len(layers)] = share
+                layers.append(Layer(share.source.owner, 1, b.x, b.y, b.w, b.h, host=key, parent=parent))
+        result = compose(self.width, self.height, layers, pointer=pointer)
+        self.children = {p.index: (children[p.index], Rect(p.x, p.y, p.width, p.height))
+                         for p in result.paint if p.depth == 2}
+        return result
 
     def _select(self, target):
         self.seat.select(target.identity)
@@ -185,6 +197,8 @@ class Manager:
         if close:
             self.windows.pop(owner)
             self.order.remove(owner)
+            self.shares = {k: view for k, view in self.shares.items()
+                           if k != owner and view.source.owner != owner}
         self._activate()
 
     def maximize(self, owner):
@@ -232,7 +246,8 @@ class Manager:
             return False
         if gesture in (Gesture.COPY, Gesture.DRAG):
             source = apps[self.front]
-            self.seat.physical(gesture, revision=source.version() if source.has_selection() else 0)
+            plot = gesture == Gesture.DRAG and getattr(source, "offers_plot", lambda: False)()
+            self.seat.physical(gesture, revision=source.version() if plot or source.has_selection() else 0)
             return bool(self.seat.offer)
         if gesture not in (Gesture.PASTE, Gesture.DROP):
             raise ValueError("unrecognized user intent")
@@ -242,6 +257,10 @@ class Manager:
         grant = self.seat.physical(gesture, current=current)
         if grant is None or self.windows[grant.source.owner].identity != grant.source:
             return False
+        if grant.drag and getattr(source, "offers_plot", lambda: False)():
+            from glass_share import PlotHolder
+            self.shares[self.front] = PlotHolder(grant.source, self.seat.focus, source, apps[self.front])
+            return "Live plot attached. Esc to leave X-Ray."
         if grant.drag and hasattr(source, "directory"):
             # Only a redeemed physical drag may carry a child directory.
             # Copy/paste stays text-only, even from a selected folder.

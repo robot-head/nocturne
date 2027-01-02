@@ -97,6 +97,9 @@ class FolioApp:
     def badge(self):
         return self.wallet.badge()
 
+    def plot_anchor(self):
+        return self.editor.document
+
     def poll(self):
         return self.studio.poll(self.editor) if self.studio else False
 

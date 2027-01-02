@@ -393,6 +393,8 @@ class Desktop:
         if not self.desk.seat.xray:
             hit = self.desk.layout((x, y)).hit
             if hit is not None:
+                if hit.index in self.desk.children:
+                    return
                 if hit.owner == LUMEN:
                     self._app(self.apps[LUMEN].scroll, amount, (x, y))
                 else:
@@ -444,11 +446,19 @@ class Desktop:
         hit = d.layout((x, y)).hit
         if hit is None:
             return
+        if hit.index in d.children:
+            view, slot = d.children[hit.index]
+            d.focus(view.target.owner)
+            if view.click(slot, x, y):
+                d.shares.pop(view.target.owner)
+            self.changed()
+            return
         k = hit.owner
         d.focus(k)
         r = d.bounds(k)
         if d.seat.xray:
-            if self.apps[k].has_selection() and not d.seat.offer:
+            offers = getattr(self.apps[k], "offers_plot", lambda: False)()
+            if (offers or self.apps[k].has_selection()) and not d.seat.offer:
                 self.drag = ("offer", k, x, y, r)
             return
         for name, b in ui.controls(r):
@@ -529,11 +539,15 @@ class Desktop:
         # overlays merely because a window happens to be aligned.
         plan = self.picker.plan(layout, xray=d.seat.xray)
         hover = self._hover()
+        children = {view.target.owner: (view, rect) for view, rect in d.children.values()}
         views = []
         for p in plan.primary:
+            if p.index in d.children:
+                continue
             k = p.owner
             app = self.apps[k]
             stamp = (self.epoch.get(k, 0), app.version(), d.front == k, d.seat.xray, d.tiling[d.space],
+                     children[k][0].revision if k in children else None,
                      hover[1] if hover and hover[0] == k else None, cursor and d.front == k)
             prev, number = self.stamp.get(k, (None, 0))
             self.stamp[k] = stamp, number+(prev != stamp)
@@ -548,6 +562,7 @@ class Desktop:
                 layer = Scene(d.width, d.height)
                 ui.window(layer, d.bounds(k), self.apps[k], focus=d.front == k, xray=d.seat.xray,
                           tiled=d.tiling[d.space],
+                          child=children.get(k),
                           mouse=self.mouse if hover and hover[0] == k else None, clock=cursor)
             frame.extend(layer)
             cache[k] = layer

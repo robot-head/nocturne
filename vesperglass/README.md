@@ -162,6 +162,23 @@ the same sealed result pages, including through cancellation. The UI
 draws the checked line, rectangle and ellipse records inside a fixed
 clip. Plotting never reruns the command or changes the table.
 
+## Sharing a live plot
+
+With a plot visible in GlassTerm, press **F12** and drag from its
+surface onto Folio or Lumen. Press **Esc**. The destination's lower
+pane shows the same chart. Click in either plot to move their shared
+cursor. The selected value band stays in sync too. Press F11 if the
+pane is too small. Click the **×** on the live plot strip to detach.
+
+The [compositor](../scripts/glass_share.py) uses a nested Flatland donor
+and holder pair. It borrows the existing TIL1 paths and sealed source.
+Neither the destination application nor a web page receives the table,
+the command or a directory capability. These links live in the current
+session only. Saving a document writes its text. Closing the source,
+replacing the result, sorting, changing the selected column or moving
+to a different document or page ends the link. Minimizing the source
+keeps the live plot available.
+
 ## Sharing a folder
 
 Tile [Cartograph](../cartograph/) next to GlassTerm or Lumen.

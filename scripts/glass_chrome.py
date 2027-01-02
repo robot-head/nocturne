@@ -170,16 +170,22 @@ def body(r):
     return Rect(r.x+2, r.y+HEADER, r.w-4, r.h-HEADER-2)
 
 
-def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False):
+def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False, child=None):
     accent = origin(app) if xray else app.accent
     edge = accent if xray else ("526778" if focus else "304255")
     if not tiled:
         shadow(scene, r, 15)
     inset(scene, r, BODY, edge, 15, 2 if xray else 1)
     content = body(r)
+    if child:
+        _, slot = child
+        content = Rect(content.x, content.y, content.w, slot.y-content.y)
     with scene.clip(r.x+2, r.y+2, r.w-4, r.h-4, 13):
         with scene.clip(content.x, content.y, content.w, content.h):
             app.paint(scene, content, focus and not xray, clock)
+        if child:
+            view, slot = child
+            view.paint(scene, slot)
         if xray:
             scene.rect(content.x, content.y, content.w, content.h, "050c18be")
         scene.rect(r.x+1, r.y+1, r.w-2, HEADER-1, "1c2b3b" if focus else "182432")
