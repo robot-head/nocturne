@@ -10,10 +10,10 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package services
 replay_package tests/services
 replay_package tests/vma
-# The package evaluator cannot scope the two region type parameters.
-# Test cross-region promotion under the native package backend.
+# Wave 204's JIT reports E0792 at the cross-region promotion.
 check_package services/strata
 check_package tests/strata
+test "$("$vesper" run tests/strata)" = 42
 native_package tests/strata
 reject tests/negative/region_crossing.ves E0792
 reject tests/negative/stale_region.ves E0796

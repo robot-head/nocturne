@@ -2,17 +2,18 @@
 // The two marks are consumed in their own lexical blocks (E0796).
 use @nocturne/services::{Dentry, Namespace, Path, Walk, walk};
 
-fn promote[src: Region, dst: Region](cell: RegionBox[src, Dentry]) -> RegionBox[dst, Dentry]
-    eff [src: Region, dst: Region] {
-    dst.box(src.get(cell))
+fn promote[temporary: Region, persistent: Region](
+    cell: RegionBox[temporary, Dentry],
+) -> RegionBox[persistent, Dentry] eff [temporary: Region, persistent: Region] {
+    persistent.box(temporary.get(cell))
 }
 
-pub fn transactional_lookup[dst: Region](
+pub fn transactional_lookup[persistent: Region](
     in space: Namespace,
     in path: Path,
     query: Walk,
     inout available: u64,
-) -> Option[RegionBox[dst, Dentry]] eff [dst: Region] {
+) -> Option[RegionBox[persistent, Dentry]] eff [persistent: Region] {
     region scratch(65536) {
         let mark = scratch.checkpoint();
         let found = walk(in space, in path, query);
@@ -23,9 +24,9 @@ pub fn transactional_lookup[dst: Region](
                 if available == 0 {
                     Option::None
                 } else {
-                    let save = dst.checkpoint();
-                    let winner = promote[scratch: Region, dst: Region](cell);
-                    dst.commit(sink save);
+                    let save = persistent.checkpoint();
+                    let winner = promote[scratch: Region, persistent: Region](cell);
+                    persistent.commit(sink save);
                     available = available -% 1;
                     Option::Some(winner)
                 }
