@@ -38,3 +38,13 @@ fn network(action: u64, word: u64) -> u64;
 
 // Configure, start, poll and reset the optional console input device.
 fn keyboard(action: u64) -> u64;
+
+// ARM16 startup, only while the boot CPU has interrupts masked.
+fn tile_version() -> u64;
+fn tile_svcr() -> u64;
+fn tile_save() -> u64;
+fn tile_begin() -> u64;
+fn tile_product(inner: u64) -> u64;
+fn tile_trap() -> u64;
+fn tile_verify(expected: u64) -> u64;
+fn tile_leave(previous: u64) -> u64;

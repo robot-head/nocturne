@@ -1,0 +1,35 @@
+// Boot-time matrix custody. Run once at EL1 and once from its synchronous
+// exception handler. No guard or register image crosses the native ABI.
+use @nocturne/nucleus::sme::{enter_za, leave_za, selected_svcr};
+use self::sys::board::{
+    tile_begin,
+    tile_leave,
+    tile_product,
+    tile_save,
+    tile_svcr,
+    tile_trap,
+    tile_verify,
+    tile_version,
+};
+
+pub fn exercise(inner: u64) -> u64 eff [Ffi[Board]] {
+    if inner > 1 || tile_version() != 2 {
+        return 0;
+    }
+    let previous = tile_svcr();
+    if previous != inner *% 3 {
+        return 0;
+    }
+    let saved = inner == 1 && tile_save() == 1;
+    let guard = enter_za(true, previous, saved);
+    let selected = selected_svcr(in guard).unwrap_or(0);
+    let expected = if inner == 0 { 60u64 } else { 140u64 };
+    let prepared = selected == 3 && tile_begin() == selected && tile_verify(0) == 1;
+    let product = prepared && tile_product(inner) == 1 && tile_verify(expected) == 1;
+    let preserved = product && (inner == 1 || (tile_trap() == 1 && tile_verify(expected) == 1));
+    let prior = leave_za(sink guard);
+    if selected != 3 || tile_leave(prior) != 1 || tile_svcr() != previous || !preserved {
+        return 0;
+    }
+    1
+}

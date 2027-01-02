@@ -54,6 +54,12 @@ class Release(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ABI drift"):
             verify(self.after.parent, "riscv64")
 
+    def test_tile_spill(self):
+        self.before = BASE/"board.json"
+        self.header = json.loads(self.before.read_bytes())
+        self.header["foreign"][0]["symbols"].remove("tile_save")
+        self.rejected("abi::foreign")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

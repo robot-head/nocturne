@@ -536,3 +536,5 @@ select_space:
 #else
     jmp stop_bad_mapping
 #endif
+
+#include "../tile-off.h"

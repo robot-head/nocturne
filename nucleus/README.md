@@ -22,8 +22,9 @@ either end. Missing rights, a fragmented group and addresses outside
 the 48-bit window leave the pool unchanged. The [ZA guard](src/sme.ves)
 requires an SME2-capable core and a saved copy of any active array
 before it requests streaming mode. The pinned guards unwind in reverse
-order. Hardware detection, spilling and restoring registers remain
-board responsibilities.
+order. The [16 KiB QEMU startup path](ports/#sme2-startup-check)
+performs hardware detection, saves the outer state across a synchronous
+exception and verifies it after restoration.
 
 Run `sh scripts/test-engines.sh` for the model and trap types, and
 `sh scripts/test-nucleus.sh` for [frame loans](../tests/quads.ves) and

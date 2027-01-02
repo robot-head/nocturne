@@ -44,6 +44,30 @@ revokes it, then tests the unmapped boundary at 0x584000. EL1 sends
 VAE1IS with VA[55:12] and the low two address bits clear.
 This path has no device grants or Apple-specific registers.
 
+### SME2 startup check
+
+On CPUs that advertise SME2 the 16 KiB image runs a nested
+[matrix operation](src/tile.ves) before enabling the timer.
+QEMU 11.1.3 with `-cpu max` exercises this path. The startup line
+reports the streaming vector length in bits. On QEMU 10.0.13 the
+same image reports `SME2  unavailable` and continues into the shell.
+Set `QEMU_AARCH64` to the desired system emulator and run
+`python3 scripts/ports.py test aarch64`. An SME2-capable max CPU
+also runs at 256 and 128 bits and with SME disabled.
+
+The [EL1 adapter](aarch64/tile.S) selects a streaming length of at
+most 512 bits. An outer guard computes four signed byte products per
+32-bit lane. A synchronous SVC enters EL1h again, spills ZA, ZT0
+and the streaming vector and predicate banks, clears them and computes
+a different result under a second guard. On return the first guard
+checks every word of ZA and ZT0. The adapter wipes the spill area and
+restores the prior VBAR, SMCR and CPACR. Startup stops on mismatch.
+
+The temporary vector table accepts only this one synchronous request.
+User mode has no SME access. This checks a single level of nesting
+with asynchronous interrupts masked. User context switching, Apple
+FIQ handling and cluster scheduling still require separate tests.
+
 The init page runs at 0x400000. X10–X12 carry three arguments, X17 the
 operation. SVC 0 returns through X10. The task checks denial, donation,
 W^X, dynamic page installation, removal, upcall addresses and timer

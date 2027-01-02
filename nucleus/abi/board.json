@@ -97,6 +97,31 @@
       "foreign": [
         "Board"
       ]
+    },
+    {
+      "name": "tile_entry",
+      "symbol": "vesper_hal_tile_entry",
+      "params": [
+        {
+          "name": "inner",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "Board"
+      ]
     }
   ],
   "runtime": {
@@ -131,6 +156,14 @@
         "run_user",
         "select_space",
         "stop_bad_mapping",
+        "tile_begin",
+        "tile_leave",
+        "tile_product",
+        "tile_save",
+        "tile_svcr",
+        "tile_trap",
+        "tile_verify",
+        "tile_version",
         "timebase",
         "vtd_window",
         "worker_text",

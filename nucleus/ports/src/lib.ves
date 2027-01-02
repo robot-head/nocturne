@@ -437,3 +437,9 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
         result
     }
 }
+
+use self::tile::exercise;
+
+pub fn tile_entry(inner: u64) -> u64 eff [Ffi[Board]] {
+    exercise(inner)
+}

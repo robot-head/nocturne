@@ -28,7 +28,7 @@ def compile_board(work, arch, *, quiet=False):
                     "--simple", "-o", obj], check=True,
                    stdout=subprocess.DEVNULL if quiet else None)
     abi = json.loads(interface.read_bytes())
-    expected = {"vesper_hal_boot_entry": 1, "vesper_hal_prepare": 6}
+    expected = {"vesper_hal_boot_entry": 1, "vesper_hal_prepare": 6, "vesper_hal_tile_entry": 1}
     scalar = {"kind": "scalar", "name": "u64"}
     require(abi["abi"] == "vesper.native.export-abi/2", "unsupported export interface")
     for f in abi["functions"]:
@@ -168,6 +168,9 @@ def boot_arm(image, cpu, negative, *, arm16=False):
         return
     if arm16:
         prefix += b"Translation  TG0=16KiB  TTBR0=48bit\n"
+    nested = re.search(rb"SME2  nested ZA and ZT0 restored  SVL=(128|256|512)\n", result.stdout)
+    if arm16:
+        prefix += nested[0] if nested else b"SME2  unavailable\n"
     poe = b"Isolation  POR_EL0\n"
     active = result.stdout.startswith(prefix + poe)
     if active:
@@ -183,7 +186,10 @@ def boot_arm(image, cpu, negative, *, arm16=False):
     require(set(traps) <= {"SVC", "IRQ", "Data Abort", "Hypervisor Call"}
             and traps.count("Hypervisor Call") == 1 and "handled as PSCI call" in events,
             "unexpected EL1 trap or shutdown")
-    require(events.count("...from EL0 to EL1") == len(traps) - 1, "non-user trap")
+    traps_el1 = int(nested is not None)
+    require(events.count("...from EL0 to EL1") == len(traps) - 1 - traps_el1
+            and events.count("...from EL1 to EL1") == traps_el1
+            and events.count("0x5600005a") == traps_el1, "unexpected supervisor trap")
     faults = [(int(esr, 16), int(far, 16)) for esr, far in re.findall(
         r"with ESR 0x24/0x(\w+)\n\.\.\.with FAR 0x(\w+)", events)]
     wanted = ([(0x9200000f, 0x9000000)] if negative else
@@ -196,7 +202,10 @@ def boot_arm(image, cpu, negative, *, arm16=False):
     mode = "POR_EL0" if active else "separate mapping"
     if arm16:
         mode += ", 16 KiB"
+    if nested:
+        mode += f", SME2 SVL={int(nested[1])}"
     print(f"AArch64 {cpu} ({mode}) passed, {traps.count('IRQ')} timer IRQs, {len(faults)} expected faults")
+    return int(nested[1]) if nested else 0
 
 
 def boot_x86(image, cpu, negative):
@@ -261,9 +270,13 @@ def main():
                 for cpu in ("cortex-a72", "max"):
                     boot_arm(bootable, cpu, bad)
                 large = link(work, args.arch, image, board, bad, arm16=True)
-                boot_arm(large, "max", bad, arm16=True)
+                svl = boot_arm(large, "max", bad, arm16=True)
                 if not bad:
                     boot_arm(large, "cortex-a72", bad, arm16=True)
+                    if svl:
+                        for cap, flags in ((128, "sme256=off,sme512=off"), (256, "sme512=off"), (0, "sme=off")):
+                            require(boot_arm(large, "max,"+flags, False, arm16=True) == cap,
+                                    "incorrect streaming vector length or feature fallback")
             else:
                 for cpu in ("qemu64", "max"):
                     boot_x86(bootable, cpu, bad)

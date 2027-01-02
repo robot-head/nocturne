@@ -23,6 +23,12 @@ to the import-free Vesper package. The firmware build checks this
 manifest separately before linking. Run `sh scripts/test-uefi.sh` with
 OVMF installed to check the handoff and packaged disk.
 
+The shared `board.json` includes `vesper_hal_tile_entry`, which accepts
+a scalar nesting level and returns a scalar result. The tile operations
+use the existing `Board` capability. They link to the EL1 adapter only
+in the AArch64 16 KiB image, where the check runs before accepting
+user calls. In the other profiles they all stop the machine.
+
 The current development snapshot includes the board imports
 `worker_text` and `select_space`. The former returns zero for a single-task
 image. The latter accepts exactly the client and service slots in a

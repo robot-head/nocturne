@@ -119,6 +119,27 @@ _start:
     dsb sy
     ldr x0, =greeting
     bl puts
+#ifdef NOCTURNE_ARM16
+    bl tile_startup
+    cbz x0, 4f
+    mov x5, x0
+    ldr x0, =tile_ready
+    bl puts
+    ldr x0, =svl128
+    cmp x5, #16
+    b.eq 5f
+    ldr x0, =svl256
+    cmp x5, #32
+    b.eq 5f
+    ldr x0, =svl512
+    cmp x5, #64
+    b.ne stop_bad_mapping
+    b 5f
+4:
+    ldr x0, =tile_absent
+5:
+    bl puts
+#endif
     bl overlay_supported
     cbz x0, 3f
     ldr x0, =active
@@ -405,6 +426,11 @@ greeting:
 #ifdef NOCTURNE_ARM16
     .ascii "Nocturne  AArch64 EL1  GICv3\n"
     .asciz "Translation  TG0=16KiB  TTBR0=48bit\n"
+tile_ready:  .asciz "SME2  nested ZA and ZT0 restored  SVL="
+svl128: .asciz "128\n"
+svl256: .asciz "256\n"
+svl512: .asciz "512\n"
+tile_absent: .asciz "SME2  unavailable\n"
 #else
     .asciz "Nocturne  AArch64 EL1  GICv3\n"
 #endif
@@ -454,4 +480,10 @@ select_space:
     ret
 #else
     b stop_bad_mapping
+#endif
+
+#ifdef NOCTURNE_ARM16
+#include "tile.S"
+#else
+#include "../tile-off.h"
 #endif
