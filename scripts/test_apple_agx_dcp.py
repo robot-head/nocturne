@@ -1,13 +1,12 @@
 """Synthetic iBoot snapshot, independent wire encoders and scripted ASC."""
-from collections import deque
 from dataclasses import replace
 import json
 from pathlib import Path
-from struct import pack, pack_into
 from tempfile import TemporaryDirectory
 import unittest
 
 from apple_agx_dcp import Agx, Dcp, Grant, PAGE, engine, words
+import agx_model
 import dcp_model
 import dart
 from astral_cli import subdirectory
@@ -25,61 +24,47 @@ def handshake(companion):
     return [(HELLO, 0), (msg(8, 1), 0), (msg(8, DONE | (1 << 32) | mask), 0), (ON, 0), (AP, 0)]
 
 
-class ComputeBoard(Asc):
+class ComputeBoard(agx_model.Board):
     fault = None
     reset_ok = fence_ok = True
 
     def __init__(self):
-        super().__init__(handshake(0x21))
-        self.head = self.read = self.tail = self.write_ptr = self.serial = 0
+        super().__init__()
+        self.sent = []
         self.log = []
-        self.events = deque()
 
     def install(self, grant, owner):
         self.log.append("install")
-        self.grant = grant
-        return None if self.fault == "install" else owner
+        ack = super().install(grant, owner)
+        return None if self.fault == "install" else ack
 
     def queues(self):
-        raw = bytearray(192)
-        pack_into("<I44xI12xI12xI", raw, 0, self.head, self.head, self.head, 0x500)
-        pack_into("<I28xI", raw, 96, self.tail, self.tail)
-        pack_into("<I28xI", raw, 144, self.read, self.write_ptr)
+        raw = bytearray(super().queues())
         if self.fault == "busy":
             raw[96] ^= 1
         return bytes(raw)
 
     def write(self, work):
         self.log.append("write")
-        assert (work.slot, work.tx, work.encoder) == (self.head, self.tail, self.grant.pages[3])
-        self.head = (self.head+1) % 0x500
-        self.tail = (self.tail+1) % 256
-        assert work.command == pack("<IQIIIQ16x", 2, self.grant.pages[0], self.head,
-                                    self.grant.event, int(self.serial == 0), 0)
-        self.serial += 1
-        assert (work.tail, work.stamp) == (self.tail, self.serial*256)
-        self.work = work
+        self.last = work
+        super().write(work)
 
     def send(self, low, high):
+        self.sent.append((low, high))
         super().send(low, high)
-        if high != 33:
-            return
+
+    def _kick(self):
         self.log.append("kick")
-        assert low == 0x83000000000002 | self.grant.lane << 2
-        if self.fault == "timeout":
-            return
+        if self.fault != "timeout":
+            super()._kick()
+
+    def _flag(self, stamp):
         if self.fault == "old":
-            self.queue.append((0x42000000000000, 32))
-            self.events.append(self.work.stamp-256)
-        self.queue.append((0x42000000000000 if self.fault != "notification" else 0, 32))
-        self.events.append(self.work.stamp)
+            super()._flag(stamp-256)
+        super()._flag(stamp, 0 if self.fault == "notification" else 0x42000000000000)
 
     def sample(self, slot):
-        assert self.read == slot
-        self.write_ptr = (self.read+1) % 256
-        flags = 1 << self.grant.event
-        sample = bytearray(pack("<I", 1)+flags.to_bytes(16, "little")+bytes(36)
-                           + pack("<II", self.events.popleft(), 0) + self.queues())
+        sample = bytearray(super().sample(slot))
         offsets = {"fault": 0, "bit": 9, "padding": 37, "stamp": 58, "done": 64,
                    "depth": 144, "tx": 160, "rx": 240}
         if self.fault in offsets:
@@ -90,8 +75,7 @@ class ComputeBoard(Asc):
 
     def consume(self, head):
         self.log.append("event")
-        assert head == self.write_ptr
-        self.read = head
+        super().consume(head)
 
     def reset(self, stream, epoch, base):
         self.log.append("reset")
@@ -101,7 +85,9 @@ class ComputeBoard(Asc):
         self.log.append("drain" if reset else "unmap")
         if not self.fence_ok:
             return None
-        return key if self.fault != "late" else (*key[:-1], key[-1]+256)
+        if self.fault == "late":
+            return (*key[:-1], key[-1]+256)
+        return super().drain(key, reset)
 
 
 class DisplayBoard(dcp_model.Board):
@@ -342,7 +328,7 @@ class Graphics(SignedBoard):
         self.assertEqual(board.log, ["install"])
         board.fault = "old"
         self.assertEqual(queue.submit(b"k"*32, 1), 256)
-        self.assertEqual(board.work.data, b"k"*32+bytes(PAGE-32))
+        self.assertEqual(board.last.data, b"k"*32+bytes(PAGE-32))
         self.assertEqual(board.log, ["install", "write", "kick", "event", "event", "unmap"])
         with self.assertRaises(ValueError):
             queue.submit(bytes(32), 1)
@@ -379,6 +365,50 @@ class Graphics(SignedBoard):
                 self.assertTrue(queue.close())
                 self.assertIsNone(queue.loan)
                 self.assertFalse(queue.online)
+
+    def test_mapped_work(self):
+        seen = []
+
+        def consume(data):
+            seen.append(data)
+            ctx = board.context
+            self.assertEqual(len(ctx.leases), 10)
+            self.assertTrue(ctx.resolve(9, 0, PAGE))
+            with self.assertRaises(OSError):
+                ctx.resolve(9, 0, 1, True)
+
+        board = agx_model.Board(consume_tile=consume)
+        queue = Agx(board, GRANT)
+        queue.start(self.bundle, self.fd)
+        self.addCleanup(queue.close)
+        self.assertEqual(len(board.context.leases), 9)
+        for cid in (1, 2):
+            tile = bytes([cid])*64
+            self.assertEqual(queue.submit(tile, cid), cid*256)
+            self.assertEqual(seen[-1], tile.ljust(PAGE, b"\0"))
+            self.assertEqual(len(board.context.leases), 9)
+            with self.assertRaises(OSError):
+                board.context.resolve(9, 0, 1)
+        self.assertTrue(queue.close())
+        self.assertFalse(board.region.active)
+        self.assertFalse(board.region.bank.enabled)
+        self.assertEqual(board.region.read(GRANT.context), 0)
+
+    def test_mapped_fault(self):
+        seen = []
+        board = agx_model.Board(consume_tile=seen.append)
+        queue = Agx(board, GRANT)
+        queue.start(self.bundle, self.fd)
+        # A stale work command pointer must stop the dispatch before the
+        # board can read even the first tile byte.
+        board.context.ram[2*PAGE + 8*(GRANT.pages[3] >> 14)] ^= 1
+        with self.assertRaises(OSError):
+            queue.submit(bytes(16), 1)
+        self.assertFalse(seen)
+        self.assertTrue(board.stopped)
+        self.assertFalse(board.region.active)
+        self.assertIsNone(queue.loan)
+        self.assertFalse(queue.online)
 
 
 if __name__ == "__main__":

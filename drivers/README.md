@@ -140,6 +140,12 @@ can request an unmap. A stale stamp keeps the tile on loan. Timeouts
 and malformed events require reset before drain. A missing or stale
 DART fence leaves the tile and work command unavailable.
 
+The [scripted compute peer](../scripts/agx_model.py) consumes submissions
+using [UAT and DART](#apple-gpu-address-translation). It walks the
+queue info, command, tile, cursor, event and stamp addresses, verifies
+each ring slot, then presents a read-only tile to the assigned consumer.
+Closure drops the user root and drains the stream after reset.
+
 Run `python3 scripts/test_apple_agx_dcp.py` after
 `sh scripts/vesper-source.sh`. The scripted ASC exercises 1,281
 submissions, including both channel and command ring wrap. It supplies
