@@ -17,11 +17,14 @@ structure Plan where
   origin : Nat
   -- Nonzero labels name distinct canonical worker descriptions.
   service : Nat
+  -- An EFI entry is separate from a direct Multiboot launch.
+  firmware : Bool
   deriving DecidableEq
 
 def legal (p : Plan) : Prop :=
   1 ≤ p.isa ∧ p.isa ≤ 3 ∧ 1 ≤ p.harts ∧ p.harts ≤ 4 ∧ p.access ≤ 2 ∧
-  (p.isa = 1 ∨ p.harts = 1) ∧ (p.keyboard = true → p.display = true)
+  (p.isa = 1 ∨ p.harts = 1) ∧ (p.keyboard = true → p.display = true) ∧
+  (p.firmware = true → p.isa = 3 ∧ p.display = false ∧ p.origin = 0)
 
 instance (p : Plan) : Decidable (legal p) := by unfold legal; infer_instance
 
@@ -95,7 +98,18 @@ theorem keyboardGrant {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
 
 theorem keyboardDisplay {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
     (keys : p.keyboard = true) : p.display = true :=
-  (parameters ok).1.2.2.2.2.2.2 keys
+  (parameters ok).1.2.2.2.2.2.2.1 keys
+
+theorem firmwareTarget {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
+    (efi : p.firmware = true) :
+    p.isa = 3 ∧ p.harts = 1 ∧ p.display = false ∧ p.keyboard = false ∧ p.origin = 0 := by
+  obtain ⟨isa, screen, offline⟩ := (parameters ok).1.2.2.2.2.2.2.2 efi
+  have one := (parameters ok).1.2.2.2.2.2.1.resolve_left (by omega)
+  refine ⟨isa, one, screen, ?_, offline⟩
+  cases h : p.keyboard
+  · rfl
+  · have := keyboardDisplay ok h
+    simp [screen] at this
 
 theorem displayGrant {p : Plan} {d o k : Nat} (ok : accept p d o k = true)
     (screen : p.display = true) : o.testBit 26 = true ∧ k.testBit 26 = true := by
@@ -226,6 +240,12 @@ theorem originChange {a b : Selection} {p q : Plan} (different : p.origin ≠ q.
   cases h : live a b p q
   · rfl
   · exact False.elim (different (congrArg Plan.origin (currentOnly h).2.2))
+
+theorem firmwareChange {a b : Selection} {p q : Plan} (different : p.firmware ≠ q.firmware) :
+    live a b p q = false := by
+  cases h : live a b p q
+  · rfl
+  · exact False.elim (different (congrArg Plan.firmware (currentOnly h).2.2))
 
 theorem serviceChange {a b : Selection} {p q : Plan} (different : p.service ≠ q.service) :
     live a b p q = false := by

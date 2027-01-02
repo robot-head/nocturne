@@ -72,7 +72,7 @@ def pack(args):
             with args.service.open("rb") as source:
                 service = describe(reduction(source.read(65537)))
         plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access),
-                                   args.display, site, service, keyboard=args.keyboard)
+                                   args.display, site, service, keyboard=args.keyboard, firmware=args.uefi)
         if args.from_source:
             archive = astral_machine.build_local(plan)
         else:
@@ -162,6 +162,7 @@ def main(argv):
     machine.add_argument("--arch", choices=sorted(ISA), default="rv64")
     machine.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     machine.add_argument("--access", choices=astral_machine.GRANTS, default="diskless")
+    machine.add_argument("--uefi", action="store_true", help="include the serial x86_64 UEFI loader from source")
     machine.add_argument("--display", action="store_true", help="require the guest display at boot")
     machine.add_argument("--keyboard", action="store_true", help="require QEMU window input with --display")
     machine.add_argument("--service", type=Path, metavar="FILE",

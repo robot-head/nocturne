@@ -304,6 +304,33 @@ Run `NOCTURNE_MACHINE_REPLAY=1 sh scripts/test-console.sh` for the
 end-to-end test, including independent publisher and owner denials and a
 failed rollback. The full local suite enables that replay.
 
+### Signed UEFI boot
+
+The x86-64 serial profile can also pin the actual PE32+ EFI application,
+the firmware ABI and the board image inside one signed generation. The
+signer and admission checker build them from the local checkout. A
+Multiboot profile and a UEFI profile have different signed recipes.
+Changing the boot method requires a new generation. The following
+example uses the publisher created above and a disposable Oxbow image.
+
+~~~sh
+bin/astral init boot-demo/efi --arch x86_64 --publisher boot-demo/builder.npb --allow-boot write
+bin/astral machine --from-source --arch x86_64 --uefi --access write \
+  --vault boot-demo/keys --key builder > boot-demo/uefi.vpkg
+bin/prism --store boot-demo/efi astral import < boot-demo/uefi.vpkg
+bin/prism --store boot-demo/efi astral switch 1
+bin/oxbow boot-demo/data.oxbow new --blocks 64
+bin/nocturne run x86_64 --uefi --store boot-demo/efi \
+  --volume boot-demo/data.oxbow --write-volume
+~~~
+
+The launcher rechecks both authenticated byte strings, assembles a
+private EFI partition and runs [OVMF](../nucleus/uefi/). Only the data
+image is writable. Omit the volume and use `diskless` for a machine
+without a storage grant. The profile also supports a signed worker
+service. Run `python3 scripts/test_astral_uefi.py` to check the signed
+boot, grant denials and NVMe persistence end to end.
+
 ### Signed frame reductions
 
 This diskless profile uses the builder identity created above. It

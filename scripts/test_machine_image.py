@@ -35,7 +35,7 @@ class Machine(unittest.TestCase):
                     with self.subTest(arch=arch, harts=harts, access=access):
                         self.assertEqual(verifier().call("authority", isa, harts, access),
                                          0 if invalid else mask(keys+grants))
-                        for features in (*range(17), 2**64-1):
+                        for features in (*range(33), 2**64-1):
                             extra = ["Display", "Dma"] if features & 1 else []
                             if features & 1 and isa != 1:
                                 extra.append("Isa")
@@ -43,7 +43,8 @@ class Machine(unittest.TestCase):
                                 extra.extend(("NetBroker", "Dma"))
                             if features & 8:
                                 extra.append("Input")
-                            expected = (0 if invalid or features > 15 or features & 9 == 8 else
+                            bad_efi = features >= 16 and (isa != 3 or features not in (16, 20))
+                            expected = (0 if invalid or bad_efi or features & 9 == 8 else
                                         mask(sorted(set(keys+grants+extra))))
                             self.assertEqual(verifier().call("profile", isa, harts, access, features), expected)
         for isa in (0, 4, 2**64-1):

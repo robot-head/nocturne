@@ -127,8 +127,9 @@ and quiescence under the [pod assumptions](../pod/README.md).
 [Machine.lean](Machine.lean) models the exact VPKG capability bits used
 by the [machine checker](../astral/machine/). The theorems cover the two
 independent ceilings, volume access, display and broker DMA, keyboard
-authority and its display prerequisite, origin and
-service identity, unchanged privileges for a compiled service, SIMD, board parameters,
+authority and its display prerequisite, origin, service and boot method
+identity, the serial x86-64 UEFI restriction, unchanged privileges for
+a compiled service, SIMD, board parameters,
 equality of both task images under zero expansion and invalidation of a
 live decision on a generation change. The model assumes authenticated
 profile lookup and correct byte comparison. It does not prove that the

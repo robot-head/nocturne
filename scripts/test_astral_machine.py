@@ -243,7 +243,7 @@ class System(unittest.TestCase):
             proof = result["proof"]["machine"]
             self.assertEqual(proof["root"], package.manifest.root.hex())
             self.assertEqual(proof["text"], package.manifest.text.hex())
-            self.assertEqual((len(proof["theorems"]), proof["controls"]), (31, 42))
+            self.assertEqual((len(proof["theorems"]), proof["controls"]), (33, 42))
             self.assertIs(proof["display"], DISPLAY)
             self.assertIs(proof["keyboard"], KEYBOARD)
             self.assertRaises(ValueError, active, store, replace(plan, access=3-plan.access))

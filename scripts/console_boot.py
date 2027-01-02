@@ -379,7 +379,8 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
 
 
 def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
-             display=False, capture=None, show=False, broker=None, service=None, keyboard=False):
+             display=False, capture=None, show=False, broker=None, service=None, keyboard=False,
+             firmware=False):
     """Hold the profile stable through launch and retire the private boot copy on exit."""
     from astral_machine import Plan, active
     note = None
@@ -390,13 +391,17 @@ def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
     require(not writable or volume is not None, "write access needs an explicit image")
     with store._lock, TemporaryDirectory() as tmp:
         request = Plan(store.arch, harts, access, display or capture is not None,
-                       broker.origin if broker is not None else None, note, keyboard=keyboard)
+                       broker.origin if broker is not None else None, note, keyboard=keyboard,
+                       firmware=firmware)
         require(arch is None or arch == request.target, "machine target differs from the store")
         data = active(store, request)
-        image = Path(tmp)/request.loader.decode()
+        image = Path(tmp)/("nocturne.img" if firmware else request.loader.decode())
         image.write_bytes(data)
         print(f"Astral  generation={store.profiles['system'].current}  "
               f"root={store.package('current').manifest.root.hex()}", file=sys.stderr)
+        if firmware:
+            from uefi_boot import session
+            return session(image, volume, writable, attach, commands)
         return boot(request.target, image, harts, commands, volume=volume, writable=writable,
                     display=request.display, capture=capture, show=show, broker=broker, keyboard=request.keyboard)
 
@@ -432,9 +437,9 @@ def main():
                 or args.volume):
             parser.error("--arm16 requires run aarch64 without device grants or store")
         args.arch = "aarch64"
-    if args.uefi and (args.arch not in (None, "x86_64") or args.store or args.display or args.capture
+    if args.uefi and (args.arch not in (None, "x86_64") or args.display or args.capture
                       or args.keyboard or args.net_origin or args.local_origin):
-        parser.error("--uefi requires a serial x86_64 build without store or network grants")
+        parser.error("--uefi requires a serial x86_64 build without network grants")
     if args.keyboard and not args.display:
         parser.error("--keyboard requires --display")
     service = None
@@ -471,7 +476,7 @@ def main():
         parser.error("select riscv64 for multiple harts")
     if args.mode == "run" and args.output:
         parser.error("use build to export a boot image")
-    if args.uefi:
+    if args.uefi and not args.store:
         import uefi
         try:
             uefi.execute(args, service)
@@ -484,7 +489,7 @@ def main():
             with Store(args.store) as store:
                 result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume,
                                   display=args.display, capture=args.capture, show=args.display, broker=broker,
-                                  service=service, keyboard=args.keyboard)
+                                  service=service, keyboard=args.keyboard, firmware=args.uefi)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         if result:

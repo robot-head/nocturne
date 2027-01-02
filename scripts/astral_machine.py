@@ -19,7 +19,7 @@ MODEL = "serial-machine-v1"
 TARGET = {"rv64": "riscv64", "aarch64": "aarch64", "x86_64": "x86_64"}
 GRANTS = ("diskless", "read", "write")
 BOARD = ("board.elf", "volume-ro.elf", "volume-rw.elf")
-# Display, single-origin broker, closed Vesh service and keyboard use bits 0..3.
+# Display, broker, closed Vesh service, keyboard and UEFI use bits 0..4.
 RECIPE = struct.Struct("<8sBBBB20s")
 ASSETS = ROOT/"vesperglass/terminal/data"
 # The flat x86 Multiboot file includes the full two-MiB kernel region.
@@ -35,6 +35,7 @@ class Plan:
     origin: str | None = None
     service: bytes | None = field(default=None, repr=False)
     keyboard: bool = False
+    firmware: bool = False
 
     def worker(self):
         if self.service is not None:
@@ -43,7 +44,7 @@ class Plan:
 
     @property
     def features(self):
-        check(type(self.display) is bool and type(self.keyboard) is bool)
+        check(type(self.display) is bool and type(self.keyboard) is bool and type(self.firmware) is bool)
         check(not self.keyboard or self.display, "keyboard requires a display")
         if self.origin is not None:
             from lumen_origin import parse_url, loopback, public_host
@@ -52,7 +53,8 @@ class Plan:
             check(site.origin == self.origin and (loopback(site) or (site.secure and public_host(site))),
                   "machine requires a canonical public HTTPS or loopback origin")
         return (int(self.display) | (2 if self.origin is not None else 0)
-                | (4 if self.worker() else 0) | (8 if self.keyboard else 0))
+                | (4 if self.worker() else 0) | (8 if self.keyboard else 0)
+                | (16 if self.firmware else 0))
 
     @property
     def mask(self):
@@ -83,11 +85,14 @@ class Images:
     client: bytes
     worker: bytes
     flat: bytes = b""
+    efi: bytes = b""
 
     def files(self):
         images = [(b"board.elf", self.board), (b"user.elf", self.client), (b"worker.elf", self.worker)]
         if self.flat:
             images.append((b"board.bin", self.flat))
+        if self.efi:
+            images.append((b"BOOTX64.EFI", self.efi))
         return tuple(images)
 
     def text_id(self, plan):
@@ -108,6 +113,10 @@ def _read(directory, name):
 def files(plan, images):
     """Canonical inputs. Neither file paths nor build arguments come from the archive."""
     requested = plan.mask
+    check(plan.firmware == bool(images.efi), "incorrect UEFI loader selection")
+    if plan.firmware:
+        from uefi import inspect
+        inspect(images.efi)
     lock = "".join(f'"{path.decode()}" = "{digest(data).hex()}"\n' for path, data in images.files())
     manifest = f"""[package]
 name = "@nocturne/serial"
@@ -135,6 +144,8 @@ text = "{images.text_id(plan).hex()}"
     check(images.client.count((ASSETS/"atlas.bin").read_bytes()) == int(plan.display),
           "client display setting differs from the requested profile")
     names = (board, "bootsh", "worker")
+    if plan.firmware:
+        names += ("boot",)
     art = ()
     if plan.display:
         names += ("screen", "monitor")
@@ -163,6 +174,7 @@ text = "{images.text_id(plan).hex()}"
 
 def build(directory, plan):
     """Sign only the fixed set of board and task files from a console export."""
+    check(not plan.firmware, "UEFI profiles require a fresh source build")
     check(plan.origin is None, "network profiles require a fresh source build")
     check(plan.service is None, "compiled services require a fresh source build")
     check(plan.mask)
@@ -193,7 +205,9 @@ def read_plan(package, arch):
     data = package.tree.read(b"machine.v1", limit=RECIPE.size)
     check(len(data) == RECIPE.size)
     _, _, harts, access, features, _ = RECIPE.unpack(data)
-    check(features <= 15, "unknown machine features")
+    check(features <= 31, "unknown machine features")
+    check(bool(features & 16) == (b"BOOTX64.EFI" in package.tree.index.entries),
+          "inconsistent UEFI loader selection")
     check(bool(features & 8) == (b"keyboard.json" in package.tree.index.entries),
           "inconsistent keyboard grant")
     check(bool(features & 2) == (b"origin.v1" in package.tree.index.entries),
@@ -205,7 +219,8 @@ def read_plan(package, arch):
     if features & 4:
         from service_note import MAX_SIZE
         service = package.tree.read(b"service.v1", limit=MAX_SIZE)
-    plan = Plan(arch, harts, access, bool(features & 1), site, service, keyboard=bool(features & 8))
+    plan = Plan(arch, harts, access, bool(features & 1), site, service, keyboard=bool(features & 8),
+                firmware=bool(features & 16))
     check(plan.encode() == data and plan.mask == item.identity.cbom,
           "machine target, toolchain or authority mismatch")
     return plan
@@ -225,10 +240,15 @@ def _rebuild(plan):
         grant = (False, "volume-ro", "volume-rw")[plan.access]
         boot = compile_machine(work, plan.target, plan.harts, loader, disk=grant, quiet=True,
                                display=plan.display, network=plan.origin is not None, service=plan.worker(),
-                               keyboard=plan.keyboard)
+                               keyboard=plan.keyboard, firmware=plan.firmware)
         verify(work, plan.target, quiet=True)
+        efi = b""
+        if plan.firmware:
+            from uefi import install
+            app, _ = install(work, boot, base/"esp")
+            efi = app.read_bytes()
         return Images((work/"board.elf").read_bytes(), (work/"user.elf").read_bytes(),
-                      (work/"worker.elf").read_bytes(), boot.read_bytes() if plan.arch == "x86_64" else b"")
+                      (work/"worker.elf").read_bytes(), boot.read_bytes() if plan.arch == "x86_64" else b"", efi)
 
 
 @dataclass(frozen=True)
@@ -239,10 +259,12 @@ class Machine:
     text: bytes
     proof: object
     reduction: dict | None = None
+    efi: bytes = field(default=b"", repr=False)
 
     def summary(self):
         return dict(root=self.root.hex(), arch=self.plan.arch, harts=self.plan.harts,
                     access=GRANTS[self.plan.access], display=self.plan.display, keyboard=self.plan.keyboard,
+                    uefi=self.plan.firmware,
                     origin=self.plan.origin, text=self.text.hex(),
                     service=digest(self.plan.service).hex() if self.plan.service else None,
                     reduction=self.reduction,
@@ -262,7 +284,8 @@ def verify_inputs(package, arch, ceiling, checkpoint=lambda: None):
         return tree.read(name, limit=MAX_IMAGE, checkpoint=checkpoint)
 
     images = Images(read(b"board.elf"), read(b"user.elf"), read(b"worker.elf"),
-                    read(b"board.bin") if arch == "x86_64" else b"")
+                    read(b"board.bin") if arch == "x86_64" else b"",
+                    read(b"BOOTX64.EFI") if plan.firmware else b"")
     expected = files(plan, images)
     check(len(tree.index.entries) == len(expected), "unexpected machine inputs")
     for name, mode, data in expected:
@@ -289,7 +312,7 @@ def reproduce(package, arch, ceiling, checkpoint):
         reduction = verify(plan.worker())
         checkpoint()
     image = signed.flat if arch == "x86_64" else signed.board
-    return Machine(package.manifest.root, plan, image, package.manifest.text, proof, reduction)
+    return Machine(package.manifest.root, plan, image, package.manifest.text, proof, reduction, signed.efi)
 
 
 def active(store, requested, checkpoint=lambda: None):
@@ -312,4 +335,10 @@ def active(store, requested, checkpoint=lambda: None):
         check(machine.image == image, "changed active boot image")
         checkpoint()
         check(store.profiles["system"] == current, "selection changed before boot")
+        if requested.firmware:
+            from efi_disk import assemble
+            loader = package.tree.read(b"BOOTX64.EFI", limit=48*1024, checkpoint=checkpoint)
+            check(loader and loader == machine.efi, "changed UEFI loader")
+            check(store.profiles["system"] == current, "selection changed during UEFI launch")
+            return assemble(loader, image)
         return image
