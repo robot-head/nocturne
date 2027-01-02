@@ -170,7 +170,7 @@ def body(r):
     return Rect(r.x+2, r.y+HEADER, r.w-4, r.h-HEADER-2)
 
 
-def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False, child=None):
+def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False, child=None, media_held=False):
     accent = origin(app) if xray else app.accent
     edge = accent if xray else ("526778" if focus else "304255")
     if not tiled:
@@ -182,7 +182,10 @@ def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False, child=None)
         content = Rect(content.x, content.y, content.w, slot.y-content.y)
     with scene.clip(r.x+2, r.y+2, r.w-4, r.h-4, 13):
         with scene.clip(content.x, content.y, content.w, content.h):
-            app.paint(scene, content, focus and not xray, clock)
+            if media_held:
+                label(scene, content.x+18, content.y+45, "Focus this window to show media", MUTED, 13)
+            else:
+                app.paint(scene, content, focus and not xray, clock)
         if child:
             view, slot = child
             view.paint(scene, slot)

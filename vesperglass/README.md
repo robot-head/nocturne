@@ -2,7 +2,7 @@
 
 The Linux host runs the Constellation desktop with GlassTerm (Conduit),
 Folio, the [Lumen browser](../lumen/), [Cartograph](../cartograph/),
-[Observatory](../observatory/) and [Keystone](../keystone/).
+[Observatory](../observatory/), [Keystone](../keystone/) and [Loupe](../loupe/).
 Install the [Python dependencies](../tools/requirements.txt).
 Use the Vesper installation and source checkout in the [build guide](../README.md).
 Install SDL2, a Vulkan compute driver, Rust with Cargo, Open Sans and DejaVu
@@ -18,10 +18,13 @@ bin/vesperglass --size 1560x910 --capture desktop.png
 bin/vesperglass --url lumen:home --capture browser.png
 bin/vesperglass --app cartograph --image example.img --cwd project
 bin/vesperglass --app observatory --sys --trace
+bin/vesperglass --loupe nocturne.pdf
 ~~~
 
 The capture command creates a new file. It does not open a host window.
 The Cartograph example uses the Oxbow image created below.
+The [PDF worker](../loupe/#decoders-and-limits) needs the Linux
+Poppler GLib, Cairo and libseccomp runtime libraries.
 The terminal uses the same checked Vesh plan and Conduit lanes as the command
 line. Startup runs `prism sysinfo`. Values reflect this session, including the
 host account and wallet. A plain launch grants no directory.

@@ -30,10 +30,13 @@ class Codecs(unittest.TestCase):
         cls.media = cls.enterClassContext(Media())
 
     def test_pixels(self):
+        from loupe import decode
         guest = self.media
         self.assertEqual(guest.receipt.evidence.closure.controls, 42)
         for mime, data in (("image/webp", WEBP), ("video/av1", AV1)):
             frame = guest.image(mime, data)
+            kind = "WebP" if mime == "image/webp" else "AV1"
+            self.assertEqual(decode(kind, data, 1, guest), (1, 16, 16, frame.packet))
             self.assertEqual((frame.width, frame.height, len(frame.packet)), (16, 16, 1040))
             self.assertGreaterEqual(min(frame.packet[16::4]), 253)
             for i in (17, 18):

@@ -13,6 +13,7 @@ from glass_folio import FolioApp
 from glass_input import Gesture, Seat
 from glass_keystone import Keystone
 from glass_lumen import LumenApp
+from glass_loupe import Loupe
 from glass_lens import Preferences
 from glass_manager import HEADER, SPACES, Manager, Rect
 from glass_observatory import Observatory
@@ -22,19 +23,22 @@ from glass_shell import Shell
 from glass_terminal import Console, printable
 from glass_views import Change, Tree, View
 from identity import open_wallet
+from loupe import TYPES
+from lumen_media import MAX_FRAME
 from observatory import Sampler
 from wallet import RO, relative
 
 CONDUIT, FOLIO, LUMEN = 2, 3, 4
-CARTOGRAPH, OBSERVATORY, KEYSTONE = 5, 6, 7
+CARTOGRAPH, OBSERVATORY, KEYSTONE, LOUPE = 5, 6, 7, 8
 APPS = {"cartograph": CARTOGRAPH, "glassterm": CONDUIT, "folio": FOLIO, "lumen": LUMEN,
-        "observatory": OBSERVATORY, "keystone": KEYSTONE}
+        "observatory": OBSERVATORY, "keystone": KEYSTONE, "loupe": LOUPE}
 
 
 class Desktop:
     def __init__(self, args, width, height):
         self.views = Tree()
         self._cache = {}
+        self._held = set()
         self._background = None
         self.mouse = self.drag = None
         self.quit = False
@@ -69,6 +73,8 @@ class Desktop:
             self.apps[OBSERVATORY] = Observatory(Sampler(self.console))
             self.apps[KEYSTONE] = Keystone(self.console.runtime)
             stack.callback(self.apps[KEYSTONE].model.close)
+            self.apps[LOUPE] = Loupe()
+            stack.callback(self.apps[LOUPE].close)
             self.show(FOLIO)
             self.show(CONDUIT)
             if args.file or atelier:
@@ -89,6 +95,14 @@ class Desktop:
                         self.desk.maximize(FOLIO)
                     self.attention()
             self.apps[CONDUIT].start()
+            if getattr(args, "loupe", None):
+                app = self.apps[LOUPE]
+                app.source_file(args.loupe, getattr(args, "ink", None))
+                if getattr(args, "capture", None):
+                    app.poll(wait=True)
+                self.show(LOUPE)
+                if not getattr(args, "app", None):
+                    self.desk.maximize(LOUPE)
             if getattr(args, "app", None) and not self.desk.seat.xray:
                 owner = APPS[args.app]
                 self.show(owner)
@@ -287,10 +301,17 @@ class Desktop:
         elif kind == "file":
             path, inode = value
             folio = self.apps[FOLIO]
+            label = path.decode("utf-8")
+            owner = LOUPE if label.lower().endswith(tuple(TYPES)) else FOLIO
             with folio.wallet._at(path, RO) as (volume, target):
                 with volume.pinned(target, inode):
-                    folio.open_file(path.decode("utf-8"))
-            self.show(FOLIO)
+                    if owner == LOUPE:
+                        data = volume.read(target)
+                    else:
+                        folio.open_file(label)
+            if owner == LOUPE:
+                self.apps[LOUPE].load(label, data)
+            self.show(owner)
         elif kind == "reshape":
             self.panel("reshape")
         elif kind == "setting":
@@ -410,7 +431,7 @@ class Desktop:
         if not self.desk.seat.xray:
             hit = self.desk.layout((x, y)).hit
             if hit is not None:
-                if hit.index in self.desk.children:
+                if hit.index in self.desk.children or hit.owner in self._held:
                     return
                 if hit.owner == LUMEN:
                     self._app(self.apps[LUMEN].scroll, amount, (x, y))
@@ -466,6 +487,8 @@ class Desktop:
         if hit.index in d.children:
             view, slot = d.children[hit.index]
             d.focus(view.target.owner)
+            if view.target.owner in self._held:
+                return
             if view.click(slot, x, y):
                 d.shares.pop(view.target.owner)
             self.changed()
@@ -473,6 +496,8 @@ class Desktop:
         k = hit.owner
         d.focus(k)
         r = d.bounds(k)
+        if k in self._held and y >= r.y+HEADER:
+            return
         if d.seat.xray:
             offers = getattr(self.apps[k], "offers_plot", lambda: False)()
             if (offers or self.apps[k].has_selection()) and not d.seat.offer:
@@ -582,8 +607,25 @@ class Desktop:
                           tiled=d.tiling[d.space],
                           child=children.get(k),
                           mouse=self.mouse if hover and hover[0] == k else None, clock=cursor)
-            frame.extend(layer)
             cache[k] = layer
+        # NVG1 has one aggregate frame budget, including image headers.
+        # Keep the focused layer first in line. Dimmed windows cannot
+        # silently consume the foreground viewer's entire image allowance.
+        held = set()
+        remaining = MAX_FRAME
+        for k in sorted(reversed(cache), key=lambda key: key != d.front):
+            if cache[k].image_bytes > remaining:
+                held.add(k)
+            else:
+                remaining -= cache[k].image_bytes
+        self.damage += len(self._held ^ held)
+        self._held = held
+        for k, layer in cache.items():
+            if k in held:
+                ui.window(frame, d.bounds(k), self.apps[k], focus=False, xray=d.seat.xray,
+                          mouse=None, clock=False, tiled=d.tiling[d.space], media_held=True)
+            else:
+                frame.extend(layer)
         self._cache = cache
         if not cache:
             size = min(288, d.height//2)

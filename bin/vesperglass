@@ -30,6 +30,8 @@ def main():
                      help="load and save schema-specific view settings in this file")
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
     cli.add_argument("--file", help="open a UTF-8 file in the granted Oxbow directory")
+    cli.add_argument("--loupe", type=Path, metavar="FILE", help="preview a PDF, WebP, AV1 OBU or NDF1 file")
+    cli.add_argument("--ink", type=Path, metavar="FILE", help="merge and save Loupe pins in this private WorkspaceDoc")
     proposals = cli.add_mutually_exclusive_group()
     proposals.add_argument("--review", type=Path, metavar="PLAN",
                            help="review a private Oxbow draft in Folio with compositor approval")
@@ -43,8 +45,10 @@ def main():
     lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
     lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
+    if args.ink and not args.loupe:
+        cli.error("--ink requires --loupe")
     if args.review is not None or args.stage is not None:
-        if args.review and (args.file or args.chronicle or args.url or args.app):
+        if args.review and (args.file or args.chronicle or args.url or args.app or args.loupe):
             cli.error("--review opens its own Folio session")
         from atelier_review import MAX_PLAN
         with (args.review or args.stage).open("rb") as f:

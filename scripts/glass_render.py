@@ -154,6 +154,10 @@ class Scene:
         self._append([row])
         self._text.extend(data)
 
+    @property
+    def image_bytes(self):
+        return self._images
+
     def image(self, x, y, packet, *, width=None, height=None):
         w, h = dimensions(packet)
         width = w if width is None else width

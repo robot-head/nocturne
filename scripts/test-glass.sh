@@ -17,6 +17,8 @@ test "$("$vesper" run tests/observatory)" = 42
 native_package tests/observatory
 check_package keystone
 replay_package tests/keystone
+check_package loupe
+replay_package tests/loupe
 reject tests/duplicate-view E0303
 reject tests/private-view E0112
 check_package vesperglass/seat
@@ -74,6 +76,7 @@ python3 scripts/test_glass_lens.py
 python3 scripts/test_cartograph.py
 python3 scripts/test_glass_observatory.py
 python3 scripts/test_glass_keystone.py
+python3 scripts/test_glass_loupe.py
 python3 scripts/test_glass_powerbox.py
 python3 scripts/test_glass_share.py
 python3 scripts/test_glass_terminal.py

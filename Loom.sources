@@ -115,6 +115,8 @@
 {"blake3":"61d9fb7a697162cc371a3f3952eef5d64f680483739e73a56071f763df5ba2bf","path":"nocturne/grafts/tuner/src/math.ves"}
 {"blake3":"271a170c1f0461d121e20284e0ca012916a189fb0d96d4c0ef27bfa46241bc5a","ceiling":[],"package":"@nocturne/keystone","path":"nocturne/keystone/Loom.toml"}
 {"blake3":"a12d929b63f32ff6509d85a68e82cf9c7d98dcf4edfb0615046746c0b2377131","path":"nocturne/keystone/src/lib.ves"}
+{"blake3":"2debcf9d74fa86792723bbb87e18a1abddaaa8e0f4ad2dbb256a6e8dd1fd86c5","ceiling":["Isa"],"package":"@nocturne/loupe","path":"nocturne/loupe/Loom.toml"}
+{"blake3":"8778637b915e202978497437cfccb520a2e3cd9ef905e0821c2b078fe1fadf32","path":"nocturne/loupe/src/lib.ves"}
 {"blake3":"fdad7aee8aa5a67d3b7e4520a992075714a596b2441fac01ecea36655711fcdc","ceiling":[],"package":"@nocturne/lumen-agent","path":"nocturne/lumen/agent/Loom.toml"}
 {"blake3":"9f52def86f7fcd7793a317405bea27553f3cde73df2ec278c9f2acfc228f7a82","path":"nocturne/lumen/agent/src/lib.ves"}
 {"blake3":"8b646ebc6225f1d72813c3a6ad0fd4ad554c3134ab6bd4969097b6d9de395c70","ceiling":[],"package":"@nocturne/lumen-boxes","path":"nocturne/lumen/boxes/Loom.toml"}
@@ -533,6 +535,8 @@
 {"blake3":"fa9297c7522d011bb9722d52c77d47fb349a119e7f7f03e986175b2a71c8567a","path":"nocturne/tests/lineage/src/lib.ves"}
 {"blake3":"a5aec5d31331a51ed13cfb127a688b4ea22d5fa8789bef544e5c00c8cc4c47e3","ceiling":[],"package":"@nocturne/literal-check","path":"nocturne/tests/literal/Loom.toml"}
 {"blake3":"e3fc366d070399ea4315ed9e4b900057266553f4af241e731dfd07d7a72658f0","path":"nocturne/tests/literal/src/lib.ves"}
+{"blake3":"ac7d0a0067149a5f204752e8b31c1b87116d2fdd44b79665668bed45b6e9a6a7","ceiling":["Isa"],"package":"@nocturne/test-loupe","path":"nocturne/tests/loupe/Loom.toml"}
+{"blake3":"c172f91fb6221b261ca95694d64899f48ce2b1b8e3c95acff55ca4d418c8653f","path":"nocturne/tests/loupe/src/lib.ves"}
 {"blake3":"b8b821d277c914a903f5447469b0b6217cd7e5ac23233fe4b27c5439215ad0ba","ceiling":[],"package":"@nocturne/machine-check","path":"nocturne/tests/machine/Loom.toml"}
 {"blake3":"b7252852889aa36fe0523289497e06b82e7da5b3e6b992488f21ae71c93e839d","path":"nocturne/tests/machine/src/lib.ves"}
 {"blake3":"ef400e09e4b6ca0725568dfdd707b892ef7f3c3102f683b3c19a92a3ef578f86","ceiling":[],"package":"@nocturne/media-check","path":"nocturne/tests/media/Loom.toml"}

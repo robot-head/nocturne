@@ -78,7 +78,11 @@ def icon(scene, name, x, y, size, paint=MOON, weight=None):
     def ring(a, b, radius):
         circle(scene, x+s*a, y+s*b, radius*s, paint, stroke=weight)
 
-    if name == "terminal":
+    if name == "loupe":
+        ring(10, 10, 7)
+        line((15, 15), (21, 21))
+        star(scene, x+10*s, y+10*s, 4*s, paint)
+    elif name == "terminal":
         line((3, 5), (10, 12), (3, 19))
         line((12, 19), (21, 19))
     elif name == "scope":
