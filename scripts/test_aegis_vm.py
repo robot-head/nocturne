@@ -137,11 +137,14 @@ echo done >/dev/null
 $b cat
 exit 7"""
         payload = START+b"\0\1"+END
-        r = subprocess.run([*cmd, "run", *args, "--kernel", kernel, "--stdin",
-                            "--", "sh", "-c", script], input=payload, capture_output=True)
-        self.assertEqual(r.returncode, 7, r.stderr)
-        self.assertIn(b"Read-only file system", r.stderr)
-        self.assertEqual(r.stdout, TARGET[arch][0].encode()+b"\n65534\n65534\nhello\n"+payload)
+        for options in ([[], ["--stage2"]] if arch == "aarch64" else [[]]):
+            with self.subTest(options=options):
+                r = subprocess.run([*cmd, "run", *args, "--kernel", kernel, "--stdin",
+                                    "--timeout", "120", *options, "--", "sh", "-c", script],
+                                   input=payload, capture_output=True)
+                self.assertEqual(r.returncode, 7, r.stderr)
+                self.assertIn(b"Read-only file system", r.stderr)
+                self.assertEqual(r.stdout, TARGET[arch][0].encode()+b"\n65534\n65534\nhello\n"+payload)
 
 
 if __name__ == "__main__":

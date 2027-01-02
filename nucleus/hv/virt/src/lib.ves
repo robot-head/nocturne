@@ -1,0 +1,23 @@
+use @nocturne/stage2::{Stage2, dispatch};
+use sys::guest::{guest_enter, guest_fence, guest_install, guest_remove};
+
+pub fn boot(arch: u64, mib: u64) -> u64 eff [Ffi[GuestBoard]] {
+    handle Stage2 in {
+        dispatch(arch, mib)
+    } with {
+        return rc => rc,
+        install(slot, address, k) => {
+            guest_install(slot, address);
+            k(())
+        },
+        enter(k) => k(guest_enter()),
+        remove(slot, k) => {
+            guest_remove(slot);
+            k(())
+        },
+        fence(address, vmid, k) => {
+            guest_fence(address, vmid);
+            k(())
+        },
+    }
+}

@@ -369,6 +369,32 @@ The CPU limit is per process. It does not establish deterministic
 instruction counts or hardware isolation. Tier 1 packages cannot
 silently opt into this backend.
 
+### Running Linux under Nocturne EL2
+
+Add `--stage2` to give a signed Tier 2 AArch64 image a private physical
+memory range under the [Nocturne monitor](../nucleus/hv/). For example,
+use a store containing the matching Arm BusyBox and a local Linux Image.
+
+~~~sh
+bin/aegis run --stage2 --store demo/arm-store 1 --kernel demo/Image \
+  --entrypoint /bin/busybox --timeout 120 -- uname -m
+~~~
+
+This option builds the monitor with Vesper and Zig. It requires an
+uncompressed little-endian Image and 64–512 MiB of guest RAM in multiples
+of 32 MiB. QEMU reserves an additional 32 MiB for Nocturne. The default
+Tier 2 command still boots Linux directly. A failed monitor launch exits
+with an error and never retries the direct path.
+
+The monitor selects VHE and a 16 KiB second-stage granule. The guest can
+use 4 KiB pages. Its device tree names only the boot CPU, memory, timer,
+GICv3, PL011 and PSCI. A guest fault stops the VM. The launcher accepts
+the PID 1 result only after the monitor has retired its mappings. The
+serial result still depends on a trusted kernel. This single-CPU TCG
+profile has no hardware AIC, virtual block or network devices, or live
+migration. `python3 scripts/test_stage2.py` exercises the monitor with a
+small EL1 program that needs no guest distribution.
+
 To reproduce the boot check with your own matching kernel and static
 BusyBox binary, run the following from the repository root. Without
 these variables the suite runs the portable checks and skips Linux boot.

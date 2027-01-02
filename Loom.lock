@@ -1882,7 +1882,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.359a826db0f48f055888af944a520f48d80c54fa2ea42772345bfff20fe7ef88",
+          "version": "0.1.0+blake3.b079726c2bce8ecbc6ec8763c47cf8381f5e7a069f4afe2f4e797dcecf7fcb2e",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1893,6 +1893,7 @@
             "Ffi[BatchPipe]",
             "Ffi[Board]",
             "Ffi[DisplayPipe]",
+            "Ffi[GuestBoard]",
             "Ffi[InitialTask]",
             "Ffi[RenderPipe]",
             "Ffi[SeatPipe]",
@@ -2343,6 +2344,14 @@
           "@nocturne/graft-check": {
             "version": "=0.1.0",
             "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/guest-board": {
+            "version": "=0.1.0",
+            "effects": [
+              "Ffi[GuestBoard]"
+            ],
             "optional": false,
             "features": []
           },
@@ -3006,6 +3015,12 @@
             "features": []
           },
           "@nocturne/test-sentry": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-stage2": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -4333,6 +4348,43 @@
         "build-sandbox": null,
         "resolver": null,
         "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/guest-board",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [
+            "Ffi[GuestBoard]"
+          ],
+          "forbid_unsafe_ffi": false
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/stage2": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null,
+        "vsys": {
+          "guest": {
+            "path": "sys/guest.vsys",
+            "visibility": null,
+            "isolation": null,
+            "headers": [],
+            "c_sources": []
+          }
+        }
       },
       "features": []
     },
@@ -8629,6 +8681,39 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/stage2",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/engines": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../engines"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/strata",
           "version": "0.1.0",
           "edition": "2026",
@@ -9038,6 +9123,32 @@
             "optional": false,
             "features": [],
             "path": "../../aegis/sentry"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-stage2",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/stage2": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/hv"
           }
         },
         "build-sandbox": null,

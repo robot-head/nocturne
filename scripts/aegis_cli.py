@@ -30,6 +30,8 @@ def main(argv):
             sub.add_argument("--size", type=int, default=4096)
         if name == "run":
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
+            sub.add_argument("--stage2", action="store_true",
+                             help="start Linux under Nocturne EL2 in QEMU (AArch64)")
             sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--record", type=Path, help="save a private Tier 1 Chronicle")
@@ -53,12 +55,14 @@ def main(argv):
                     parser.error("use --replay and --root together")
                 if args.kernel and (args.arm16 or args.file or args.record or args.replay):
                     parser.error("--arm16, --file, --record and --replay require Tier 1")
+                if args.stage2 and not args.kernel:
+                    parser.error("--stage2 requires --kernel and a Tier 2 image")
                 image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel,
                               tiers=2 if args.kernel else 1)
                 data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
                 if args.kernel:
                     result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
-                                 stdin=data, timeout=args.timeout)
+                                 stdin=data, timeout=args.timeout, stage2=args.stage2)
                 else:
                     from aegis_elf import run as native
                     trace = None

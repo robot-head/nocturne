@@ -2,9 +2,9 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.359a826db0f48f055888af944a520f48d80c54fa2ea42772345bfff20fe7ef88"
+version = "0.1.0+blake3.b079726c2bce8ecbc6ec8763c47cf8381f5e7a069f4afe2f4e797dcecf7fcb2e"
 edition = "2026"
-capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
+capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[GuestBoard]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
 
 [dependencies]
@@ -69,6 +69,7 @@ forbid_unsafe_ffi = false
 "@nocturne/glass-terminal-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/goals-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/graft-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/guest-board" = { version = "=0.1.0", effects = ["Ffi[GuestBoard]"] }
 "@nocturne/guest-image-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/history-wire-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/html-check" = { version = "=0.1.0", effects = ["DetFloat", "Isa"] }
@@ -161,6 +162,7 @@ forbid_unsafe_ffi = false
 "@nocturne/test-loupe" = { version = "=0.1.0", effects = ["Isa"] }
 "@nocturne/test-observatory" = { version = "=0.1.0", effects = [] }
 "@nocturne/test-sentry" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-stage2" = { version = "=0.1.0", effects = [] }
 "@nocturne/tiler" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Ffi[TilePipe]", "Isa", "Pulse"] }
 "@nocturne/tiles-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Isa", "Pulse"] }
 "@nocturne/trace-check" = { version = "=0.1.0", effects = [] }

@@ -1,0 +1,90 @@
+"""Build the Vesper stage-2 monitor and place a private Linux guest behind it."""
+from dataclasses import dataclass
+import json
+import os
+import struct
+import subprocess
+
+from astral_manifest import check
+import guest_fdt
+from rv64 import ROOT, VESPER, zig
+
+HV = ROOT / "nucleus/hv"
+MIB = 1 << 20
+RETIRED = b"\nNocturne stage2 retired\n"
+ARM = 0x42000000
+
+
+@dataclass(frozen=True)
+class Layout:
+    memory: int
+    entry: int
+    initrd: int
+    dtb: int
+
+
+def layout(arch, memory, boot, size):
+    check(arch == "aarch64", "stage 2 requires an AArch64 image")
+    check(64 <= memory <= 512 and memory % 32 == 0,
+          "stage 2 needs 64 to 512 MiB in whole 32 MiB extents")
+    check(len(boot) >= 64 and boot[56:60] == b"ARM\x64", "expected an uncompressed Arm64 Image")
+    offset, length, flags = struct.unpack_from("<3Q", boot, 8)
+    check(not flags & 1 and offset < 2*MIB and offset % 4096 == 0 and length > 0,
+          "unsupported Linux load fields")
+    entry = ARM + offset
+    dtb = ARM + (memory-2)*MIB
+    initrd = (dtb-size) & - (2*MIB)
+    check(0 < size <= memory*MIB//2 and entry + max(length, len(boot)) <= initrd,
+          "kernel, initrd and device tree must fit disjoint guest memory")
+    return Layout(memory, entry, initrd, dtb)
+
+
+def compile_board(work, arch):
+    interface = work / "hv.json"
+    obj = work / "hv.o"
+    subprocess.run([VESPER, "build", HV / "virt", "--lib", "--lib-name", "hv",
+                    "--interface", interface, "--target", arch+"-unknown-linux-gnu",
+                    "--simple", "-o", obj], stdout=subprocess.DEVNULL, check=True)
+    abi = json.loads(interface.read_bytes())
+    scalar = {"kind": "scalar", "name": "u64"}
+    check(abi["abi"] == "vesper.native.export-abi/2" and len(abi["functions"]) == 1,
+          "unsupported guest monitor ABI")
+    fn = abi["functions"][0]
+    check(fn["symbol"] == "vesper_hv_boot" and not fn["result_pointer"] and fn["result"] == scalar
+          and len(fn["params"]) == 2 and all(p["ty"] == scalar and not p["pointer"] for p in fn["params"])
+          and fn["foreign"] == ["GuestBoard"], "wrong stage-2 entry convention")
+    return obj
+
+
+def link(work, arch, plan, board):
+    obj = work / "boot.o"
+    kernel = work / "nocturne.bin"
+    subprocess.run([*zig(), "cc", "-target", arch+"-linux-gnu", "-ffreestanding", "-nostdlib",
+                    "-g0", f"-DGUEST_MIB={plan.memory}", f"-DGUEST_ENTRY={plan.entry:#x}",
+                    "-c", HV / arch / "boot.S", "-o", obj], check=True)
+    subprocess.run([*zig(), "ld.lld", "-m", "aarch64elf", "-static", "--gc-sections",
+                    "--no-relax", "--oformat", "binary", "--defsym=KERNEL=0x40080000",
+                    "-T", HV / "kernel.ld", obj, board, "-o", kernel], check=True)
+    return kernel
+
+
+def loader(path, address):
+    name = str(path.resolve()).replace(",", ",,")
+    return ["-device", f"loader,file={name},addr={address:#x},force-raw=on"]
+
+
+def command(arch, memory, boot, work, *, board=None):
+    disk = work / "initrd"
+    size = disk.stat().st_size
+    plan = layout(arch, memory, boot, size)
+    fdt = work / "guest.dtb"
+    fdt.write_bytes(guest_fdt.arm(ARM, memory*MIB, plan.initrd, size,
+                                  "console=ttyAMA0 quiet loglevel=0 panic=-1 rdinit=/init"))
+    monitor = link(work, arch, plan, board or compile_board(work, arch))
+    qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")
+    return [qemu, "-nodefaults", "-no-user-config", "-machine",
+            "virt,virtualization=on,gic-version=3,secure=off",
+            "-accel", "tcg", "-cpu", "max,sve=off,sme=off", "-m", str(memory+32),
+            "-smp", "1", "-nic", "none", "-display", "none", "-monitor", "none",
+            "-serial", "stdio", "-no-reboot", "-kernel", monitor,
+            *loader(work / "kernel", plan.entry), *loader(disk, plan.initrd), *loader(fdt, plan.dtb)]

@@ -142,7 +142,7 @@ def command(arch, memory, kernel, ramdisk):
             "-append", f"console={tty} quiet loglevel=0 panic=-1 rdinit=/init"]
 
 
-def capture(cmd, timeout, checkpoint=lambda: None):
+def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False):
     check(0 < timeout <= 300)
     serial = bytearray()
     deadline = monotonic()+timeout
@@ -174,11 +174,14 @@ def capture(cmd, timeout, checkpoint=lambda: None):
         finally:
             if proc.poll() is None:
                 proc.kill()
+    if stage2:
+        from guest_boot import RETIRED
+        check(serial.endswith(RETIRED), "stage-2 guest did not retire cleanly")
     return parse(serial)
 
 
 def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45, project=None,
-        checkpoint=lambda: None):
+        checkpoint=lambda: None, stage2=False):
     check(image.tier == 2, "expected a Tier 2 image")
     control = image.control(args, entry=entry, cwd="/workspace" if project is not None else None)
     with TemporaryDirectory(prefix="aegis-") as tmp:
@@ -191,8 +194,13 @@ def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45, project=No
         check(2*len(disk) <= image.memory << 20, "initramfs exceeds memory budget")
         (work/"initrd").write_bytes(disk)
         checkpoint()
-        result = capture(command(image.arch, image.memory, work/"kernel", work/"initrd"),
-                         timeout, checkpoint)
+        if stage2:
+            import guest_boot
+            cmd = guest_boot.command(image.arch, image.memory, boot, work)
+        else:
+            cmd = command(image.arch, image.memory, work/"kernel", work/"initrd")
+        checkpoint()
+        result = capture(cmd, timeout, checkpoint, stage2=stage2)
         check((result.project is not None) == (project is not None and result.status == 0),
               "missing or unsolicited workspace")
         return result
