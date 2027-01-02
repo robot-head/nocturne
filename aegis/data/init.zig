@@ -81,25 +81,22 @@ const Bridge = struct {
     output: i32,
     pid: i32,
 
-    fn port() i32 {
-        // This mount belongs to PID 1. The application has a separate
-        // /dev with only the four explicitly listed character devices.
-        _ = checked(os.mount("devtmpfs", "/dev", "devtmpfs", nosuid, 0), "devtmpfs");
+    fn port(name: Str) i32 {
         for (0..300) |_| {
-            const fd = os.open("/dev/vport0p1", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+            const fd = os.open(name, .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
             switch (os.E.init(fd)) {
                 .SUCCESS => return @intCast(fd),
                 .NOENT, .NODEV => std.Thread.sleep(10 * std.time.ns_per_ms),
-                else => stop("display port"),
+                else => stop("virtio port"),
             }
         }
-        stop("missing display port");
+        stop("missing virtio port");
     }
 
     fn start(io: [3]i32) Bridge {
         var pair: [2]i32 = undefined;
         _ = checked(os.socketpair(os.AF.UNIX, os.SOCK.STREAM | os.SOCK.CLOEXEC, 0, &pair), "socketpair");
-        const output: i32 = if (streaming) port() else @intCast(checked(os.memfd_create("frame", os.MFD.CLOEXEC), "frame"));
+        const output: i32 = if (streaming) port("/dev/vport0p1") else @intCast(checked(os.memfd_create("frame", os.MFD.CLOEXEC), "frame"));
         const pid = checked(os.fork(), "bridge");
         if (pid == 0) {
             _ = os.close(pair[0]);
@@ -135,9 +132,10 @@ const Bridge = struct {
     }
 };
 
-fn launch(io: [3]i32, socket: i32) noreturn {
+fn launch(io: [3]i32, socket: i32, gpu: i32) noreturn {
     for (io, 0..) |fd, i| _ = checked(os.dup2(fd, @intCast(i)), "dup");
     if (gui) _ = checked(os.dup2(socket, 3), "Wayland socket");
+    if (gpu >= 0) _ = checked(os.dup2(gpu, 4), "GPU channel");
     const control: i32 = @intCast(checked(os.open("/control", .{ .CLOEXEC = true }, 0), "control"));
     var buf: [65536]u8 = undefined;
     const size = checked(os.read(control, &buf, buf.len), "config");
@@ -192,9 +190,23 @@ pub fn main() void {
         @intCast(checked(os.memfd_create("out", os.MFD.CLOEXEC), "stdout")),
         @intCast(checked(os.memfd_create("err", os.MFD.CLOEXEC), "stderr")),
     };
+    // Only PID 1 can see /dev/vport*. The immutable /gpu marker lives
+    // outside the image root and is installed by the launcher only.
+    const marker = os.open("/gpu", .{ .CLOEXEC = true }, 0);
+    const compute = switch (os.E.init(marker)) {
+        .SUCCESS => blk: {
+            _ = os.close(@intCast(marker));
+            break :blk true;
+        },
+        .NOENT => false,
+        else => stop("GPU grant"),
+    };
+    if (streaming or compute) _ = checked(os.mount("devtmpfs", "/dev", "devtmpfs", nosuid, 0), "devtmpfs");
     const bridge = if (gui) Bridge.start(io) else null;
+    const gpu: i32 = if (compute) Bridge.port("/dev/vport0p2") else -1;
     const pid = checked(os.fork(), "fork");
-    if (pid == 0) launch(io, if (gui) bridge.socket else -1);
+    if (pid == 0) launch(io, if (gui) bridge.socket else -1, gpu);
+    if (gpu >= 0) _ = os.close(gpu);
     if (gui) _ = os.close(bridge.socket);
     var status: u32 = 0;
     _ = checked(os.waitpid(@intCast(pid), &status, 0), "wait");

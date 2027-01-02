@@ -1,5 +1,6 @@
 """Read signed image metadata, fault in file ranges or boot a disposable Linux VM."""
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import subprocess
@@ -10,6 +11,7 @@ from aegis_vm import MAX_IO, run
 from astral_store import Store
 from chronicle import Diverged
 from conduit import Legacy
+from gpu_grant import DEVICES
 from wayland_bridge import frame_limit
 
 
@@ -31,6 +33,11 @@ def main(argv):
             sub.add_argument("--size", type=int, default=4096)
         if name == "run":
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
+            sub.add_argument("--gpu-model", choices=DEVICES,
+                             help="grant a Tier 2 compute channel on the scripted board")
+            sub.add_argument("--gpu-firmware", metavar="ROOT", help="signed firmware package root")
+            sub.add_argument("--gpu-handoff", type=Path, metavar="DIR",
+                             help="measured Apple firmware directory for AGX")
             sub.add_argument("--wayland-png", type=Path, metavar="FILE",
                              help="grant one Tier 2 Wayland surface and save its first frame")
             sub.add_argument("--wayland-frame", type=int, metavar="N",
@@ -47,7 +54,7 @@ def main(argv):
             sub.add_argument("--entrypoint", help="override OCI executable")
             sub.add_argument("--stdin", action="store_true", help="pass up to 1 MiB from stdin")
             sub.add_argument("--timeout", type=float,
-                             help="emulator seconds (45, or 300 for Bochs or Wayland)")
+                             help="emulator seconds (45, 120 for compute, 300 for Bochs or Wayland)")
             sub.add_argument("--max-memory", type=int, default=512, help="admission limit in MiB")
             sub.add_argument("--max-fuel", type=int, default=4 << 20)
     split = argv.index("--") if "--" in argv else len(argv)
@@ -65,14 +72,25 @@ def main(argv):
                     parser.error("--stage2 requires --kernel and a Tier 2 image")
                 if args.wayland_png and not args.kernel:
                     parser.error("--wayland-png requires --kernel and a Tier 2 image")
+                if args.gpu_model and (not args.kernel or args.stage2):
+                    parser.error("--gpu-model requires --kernel and direct QEMU")
+                if bool(args.gpu_model) != bool(args.gpu_firmware):
+                    parser.error("use --gpu-model and --gpu-firmware together")
+                if (args.gpu_model == "agx") != bool(args.gpu_handoff):
+                    parser.error("--gpu-handoff is required only with --gpu-model agx")
                 more = frame_limit(args.wayland_frame, wayland=args.wayland_png, stage2=args.stage2)
                 image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel,
-                              tiers=2 if args.kernel else 1)
+                              tiers=2 if args.kernel else 1, gpu=DEVICES.get(args.gpu_model, 0))
                 data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
                 if args.kernel:
-                    result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
-                                 stdin=data, timeout=args.timeout, stage2=args.stage2,
-                                 wayland=args.wayland_png is not None, on_frame=more)
+                    channel = nullcontext()
+                    if args.gpu_model:
+                        from aegis_gpu import connect
+                        channel = connect(image, args.gpu_firmware, args.gpu_handoff)
+                    with channel as gpu:
+                        result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
+                                     stdin=data, timeout=args.timeout, stage2=args.stage2, gpu=gpu,
+                                     wayland=args.wayland_png is not None, on_frame=more)
                     if result.surface is not None:
                         from wayland_bridge import write_png
                         write_png(args.wayland_png, result.surface)

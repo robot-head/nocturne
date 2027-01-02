@@ -149,9 +149,3 @@ def frame_limit(number, *, wayland, stage2):
         return remaining > 0
 
     return more
-
-
-def port_options(fd):
-    return ["-device", "virtio-serial-pci,id=bridge,disable-legacy=on",
-            "-chardev", f"socket,id=surface,fd={fd}",
-            "-device", "virtserialport,bus=bridge.0,nr=1,chardev=surface,name=org.nocturne.display"]

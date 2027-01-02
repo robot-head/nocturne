@@ -1,6 +1,6 @@
 {"blake3":"e2f6ecb12a0885729781b33db11368758c81d92244bd75c458be239799cf74d8","ceiling":[],"package":"@nocturne/aegis","path":"nocturne/aegis/Loom.toml"}
 {"blake3":"260b6bd308f13463b40b072fb118856680191fd040f829120fbe6a176753ee6e","path":"nocturne/aegis/data/gui.zig"}
-{"blake3":"ef568cc238e018d6dc8526862d7242e244ba8085b535e0184b46e538400350e2","path":"nocturne/aegis/data/init.zig"}
+{"blake3":"7910e76a4a3cdd31cf3261783e59a810b8456c8f0de999b883885281b5d12c97","path":"nocturne/aegis/data/init.zig"}
 {"blake3":"4115ee4835e8bc80ad60e70ac97d943b4361387dcfe64d55b749a3d4682ea20a","path":"nocturne/aegis/data/launch.S"}
 {"blake3":"59ce3d9eba58e01eb6484a4c216cc69ff6b5ec56d91ba3646e36ddaf352fba77","path":"nocturne/aegis/data/linux.ld"}
 {"blake3":"c4d9b6ae0370ea9dbd4cfcbbf4da90ee74be3cbb54864f74abde5e6f14ef1df8","path":"nocturne/aegis/data/seat.zig"}
@@ -10,6 +10,7 @@
 {"blake3":"e3ee01c7112094d7e4237f7c42e96f89e6cc2729b0fcd7fec63b34a738c9e593","path":"nocturne/aegis/data/workspace.zig"}
 {"blake3":"5e791d6da12389fc35c360d53c7299588d2a50724e0be1ebdd89aaba10d957d2","ceiling":[],"package":"@nocturne/linux-elf","path":"nocturne/aegis/elf/Loom.toml"}
 {"blake3":"5b942e0a98780cb5d7c0de38a82c59d881200f0a2b3fab74f062a2b0d96972d5","path":"nocturne/aegis/elf/src/lib.ves"}
+{"blake3":"5bc947792e616217e2630e4986fe4e7710fef831c0b917636b2978c1f493208d","path":"nocturne/aegis/examples/gpu.c"}
 {"blake3":"bc8ca79bcfe1227f9a32afafbc08796db5b0598ee9c33667743f3147f905ad8f","ceiling":[],"package":"@nocturne/aegis-gpu","path":"nocturne/aegis/gpu/Loom.toml"}
 {"blake3":"7c70b0c93ccc328fb1b886eb91c7018b5f5f391c251602e095454d3a9533c7a1","path":"nocturne/aegis/gpu/src/lib.ves"}
 {"blake3":"19e571bc95b4dff14c76e331700d4cce4442d9fb8f615a7dbbe2aee326ca9e4f","ceiling":[],"package":"@nocturne/linux-sentry","path":"nocturne/aegis/sentry/Loom.toml"}

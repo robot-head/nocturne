@@ -430,6 +430,55 @@ The CPU limit is per process. It does not establish deterministic
 instruction counts or hardware isolation. Tier 1 packages cannot
 silently opt into this backend.
 
+### Compute channels in Linux
+
+Direct QEMU can attach one compute channel to a Tier 2 process. The
+[scripted AD102](../drivers/#ad102-compute-channel) and
+[AGX](../drivers/#agx-compute-channel) boards handle command submission,
+completion and memory ownership. A fresh [Vulkan compute process](../vesperglass/#compute-tiles)
+executes two fixed kernels. The host can use Mesa lavapipe. This
+interface does not implement CUDA, guest Vulkan, GPU passthrough,
+physical GSP or G16G shader execution.
+
+Build the Vulkan port with `sh scripts/build-vello.sh`. Use a Linux
+kernel with VirtIO PCI, VirtIO console and devtmpfs built in. Import an
+OCI layout with the matching Tier 2 and GPU annotations above and a
+separate [firmware package](../astral/#coprocessor-firmware) into the
+same store. Pass its full 64-character package root. On Apple provide
+the independently measured handoff directory too.
+
+~~~sh
+bin/aegis run --store "$STORE" --kernel "$KERNEL" --gpu-model ad102 \
+  --gpu-firmware "$FIRMWARE_ROOT" "$IMAGE"
+
+bin/aegis run --store "$STORE" --kernel "$KERNEL" --gpu-model agx \
+  --gpu-firmware "$FIRMWARE_ROOT" --gpu-handoff "$HANDOFF" "$IMAGE"
+~~~
+
+The [example client](examples/gpu.c) takes its device name from
+`NOCTURNE_GPU`. Descriptor 4 (`NOCTURNE_GPU_FD`) is a private,
+bidirectional VirtIO port. Both environment variables are reserved.
+The client can use Wayland descriptor 3 independently. Send one
+[`NGP1` request](../vesperglass/#compute-tiles) at a time. Read a
+16-byte acknowledgement containing `NGR1`, the sequence, device
+stamp and output size in bytes, followed by that many result bytes.
+All three integers are little-endian u32. Reads and writes may be short.
+
+The default compute timeout is 120 seconds, or 300 with Wayland.
+The driver rounds each payload up to 16 bytes and zeroes its padding.
+The input limit is 4 KiB per AD102 request or 16 KiB for AGX. Each
+channel has a 1 MiB private working set, a maximum of 1,024 commands
+and a cumulative input ceiling of 4 MiB. A scan consumes N units of
+compute fuel and matrix multiplication consumes N³, starting from the
+signed fuel budget. Results are returned only after the completion
+stamp and mapping drain. A malformed request ends the launch.
+
+Run `python3 scripts/test_aegis_gpu.py` after the build for both
+signed paths with synthetic firmware. Set `AEGIS_ARCH` to `x86_64`
+or `aarch64` and `AEGIS_KERNEL` to a matching kernel to boot the
+client. The expected output is the offsets `0 3 7 9 17` and the
+matrix product `19 22 43 50`.
+
 ### Capture a Linux Wayland window
 
 Use a Tier 2 package containing a Wayland client and its libraries.

@@ -1,4 +1,5 @@
 """Boot one signed OCI process in a diskless Linux guest under QEMU TCG."""
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 import os
 from pathlib import Path
@@ -67,6 +68,8 @@ def initrd(image, init, control, stdin, *, project=None, checkpoint=lambda: None
         fs.add(b"devices/"+name, DEV, major=1, minor=minor)
     fs.add(b"input", FILE, stdin)
     fs.add(b"control", FILE, control)
+    if image.gpu:
+        fs.add(b"gpu", FILE)
     if wayland:
         fs.add(b"bridge", stat.S_IFDIR | 0o555)
         fs.add(b"devices/shm")
@@ -179,23 +182,36 @@ def command(arch, memory, kernel, ramdisk):
             "-append", f"console={tty} quiet loglevel=0 panic=-1 rdinit=/init"]
 
 
-def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=False, display=None):
+def port_options(display, gpu):
+    ports = []
+    fds = []
+    args = []
+    for nr, (name, port) in enumerate((("display", display), ("gpu", gpu)), 1):
+        if port is None:
+            continue
+        if not ports:
+            args += ["-device", "virtio-serial-pci,id=bridge,disable-legacy=on"]
+        _, peer, _ = port
+        fds.append(peer.fileno())
+        ports.append(port)
+        args += ["-chardev", f"socket,id={name},fd={peer.fileno()}",
+                 "-device", f"virtserialport,bus=bridge.0,nr={nr},chardev={name},name=org.nocturne.{name}"]
+    return args, tuple(fds), ports
+
+
+def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=False, display=None, gpu=None):
     check(0 < timeout <= 300)
-    fds = ()
-    if display is not None:
-        from wayland_bridge import port_options
-        check(not stage2 and not wayland, "conflicting display transport")
-        host, peer, stream = display
-        fds = (peer.fileno(),)
-        cmd = [*cmd, *port_options(peer.fileno())]
+    options, fds, ports = port_options(display, gpu)
+    check(not (ports and stage2) and not (display and wayland), "conflicting VirtIO transport")
+    cmd = [*cmd, *options]
     serial = bytearray()
     deadline = monotonic()+timeout
     with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           pass_fds=fds, start_new_session=True) as proc, selectors.DefaultSelector() as poll:
         try:
-            if display is not None:
+            for host, peer, stream in ports:
                 peer.close()
-                poll.register(host, selectors.EVENT_READ)
+                poll.register(host, selectors.EVENT_READ, stream)
             poll.register(proc.stdout, selectors.EVENT_READ)
             while poll.get_map():
                 checkpoint()
@@ -203,10 +219,10 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=Fals
                 if remaining <= 0:
                     raise TimeoutError("Linux guest timed out")
                 interval = 0.05
-                if display is not None and stream.seat is not None:
-                    block = stream.controls()
+                if display is not None and display[2].seat is not None:
+                    block = display[2].controls()
                     if block:
-                        host.sendall(block)
+                        display[0].sendall(block)
                     interval = 0.01
                 for key, _ in poll.select(min(interval, remaining)):
                     block = os.read(key.fd, 65536)
@@ -217,9 +233,9 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=Fals
                         check(len(serial) <= MAX_SERIAL+(MAX_FRAME if wayland else 0),
                               "Linux serial limit exceeded")
                     else:
-                        ack = stream.feed(block)
+                        ack = key.data.feed(block)
                         if ack is not None:
-                            host.sendall(ack)
+                            key.fileobj.sendall(ack)
             while proc.poll() is None:
                 checkpoint()
                 if monotonic() >= deadline:
@@ -236,18 +252,26 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False, wayland=Fals
         from guest_boot import RETIRED
         check(serial.endswith(RETIRED), "stage-2 guest did not retire cleanly")
     result = parse(serial, wayland=wayland)
+    if gpu is not None:
+        gpu[2].finish(result.status)
     if display is not None:
-        return replace(result, surface=stream.finish(result.status))
+        return replace(result, surface=display[2].finish(result.status))
     return result
 
 
 def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=None, project=None,
-        checkpoint=lambda: None, stage2=False, wayland=False, on_frame=None, seat=None):
+        checkpoint=lambda: None, stage2=False, wayland=False, on_frame=None, seat=None, gpu=None):
     check(image.tier == 2, "expected a Tier 2 image")
     check(on_frame is None or (wayland and not stage2), "live display requires direct QEMU and Wayland")
     check(seat is None or on_frame is not None, "seat requires a live display")
+    check((gpu is None and image.gpu == 0) or
+          (gpu is not None and not stage2 and gpu.grant.device == image.gpu
+           and gpu.grant.identity == image.pkg.manifest.root and not gpu.closed),
+          "missing or mismatched GPU channel")
     if timeout is None:
         timeout = 300 if wayland or (stage2 and image.arch == "x86_64") else 45
+        if gpu is not None:
+            timeout = max(timeout, 120)
     check(0 < timeout <= 300, "invalid guest timeout")
     control = image.control(args, entry=entry, cwd="/workspace" if project is not None else None,
                             wayland=wayland)
@@ -275,14 +299,21 @@ def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=None, project=
             result = capture(cmd, timeout, checkpoint, stage2=True, wayland=wayland)
         else:
             cmd = command(image.arch, image.memory, work/"kernel", work/"initrd")
-            if on_frame is None:
-                result = capture(cmd, timeout, checkpoint, wayland=wayland)
-            else:
+            with ExitStack() as sockets:
                 from wayland_bridge import Stream
-                host, peer = socket.socketpair()
-                with host, peer:
+
+                def connect(stream):
+                    if stream is None:
+                        return None
+                    host, peer = socket.socketpair()
+                    sockets.enter_context(host)
+                    sockets.enter_context(peer)
                     host.settimeout(2)
-                    result = capture(cmd, timeout, checkpoint, display=(host, peer, Stream(on_frame, seat)))
+                    return host, peer, stream
+
+                live = Stream(on_frame, seat) if on_frame is not None else None
+                result = capture(cmd, timeout, checkpoint, wayland=wayland and live is None,
+                                 display=connect(live), gpu=connect(gpu))
         check((result.project is not None) == (project is not None and result.status == 0),
               "missing or unsolicited workspace")
         return result

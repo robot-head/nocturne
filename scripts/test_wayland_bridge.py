@@ -280,6 +280,38 @@ os.write(1, {serial[10:]!r})"""
         self.assertEqual(result.stdout, frame)
         self.assertEqual(result.surface.serial, 8)
 
+    def test_compute_and_display(self):
+        # The two ports share a VirtIO bus but cannot exchange credits
+        # or inject bytes into the process result.
+        class Tile:
+            finished = False
+
+            def feed(self, data):
+                if data != b"request":
+                    raise ValueError("wrong compute port")
+                return b"reply"
+
+            def finish(self, status):
+                self.finished = status == 0
+
+        gpu = Tile()
+        a, b = socket.socketpair()
+        c, d = socket.socketpair()
+        frame = self.message()
+        serial = START+u32(0, 5, 0)+b"guest"+END
+        with a, b, c, d:
+            code = f"""import os
+os.write({d.fileno()}, b"request")
+os.write({b.fileno()}, {frame!r})
+assert os.read({b.fileno()}, 8)[:4] == bytes(4)
+assert os.read({d.fileno()}, 5) == b"reply"
+os.write(1, {serial!r})"""
+            result = capture([sys.executable, "-c", code], 20, gpu=(c, d, gpu),
+                             display=(a, b, Stream(lambda _: False)))
+        self.assertEqual(result.stdout, b"guest")
+        self.assertEqual(result.surface.serial, 8)
+        self.assertTrue(gpu.finished)
+
 
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in TARGETS,
                      "Linux SCM_RIGHTS transport")

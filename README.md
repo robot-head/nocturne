@@ -238,7 +238,9 @@ For Linux workloads, [Aegis](aegis/) imports local OCI layouts into
 an Astral store and reads individual image pages. On all three QEMU
 system emulators, `bin/aegis run` boots [a static Linux process](aegis/#static-linux-on-nocturne)
 or [a musl PIE with its own loader](aegis/#dynamic-musl) on Nocturne for Tier 1. For Tier 2
-give it a matching Linux kernel with `--kernel`.
+give it a matching Linux kernel with `--kernel`. Direct QEMU can also
+attach a signed [compute channel](aegis/#compute-channels-in-linux)
+using scripted device queues and two host Vulkan kernels.
 
 All three serial boards can mount the same Oxbow image one at a time.
 The guest gets read-only access by default. Adding `--write-volume` grants write access to the whole image.

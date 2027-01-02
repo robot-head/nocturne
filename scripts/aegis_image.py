@@ -135,6 +135,10 @@ class Image:
         env = dict(v.split("=", 1) for v in cfg["Env"])
         env.setdefault("PATH", DEFAULT_PATH)
         env.pop("WAYLAND_SOCKET", None)
+        env.pop("NOCTURNE_GPU_FD", None)
+        env.pop("NOCTURNE_GPU", None)
+        if self.gpu:
+            env.update(NOCTURNE_GPU_FD="4", NOCTURNE_GPU="ad102" if self.gpu == 1 else "agx")
         if wayland:
             check(self.identity()[0] != 65533, "reserved Wayland identity")
             env.update(WAYLAND_SOCKET="3", XDG_RUNTIME_DIR="/tmp")
