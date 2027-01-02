@@ -1419,6 +1419,50 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/coprocessor",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/coprocessor-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/coprocessor": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/firmware"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/crucible-linux",
           "version": "0.1.0",
           "edition": "2026",
@@ -1694,7 +1738,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.420b4436895ec0a980d877ece82a34b206017b25bbc4f6e8926e8d8eb1560047",
+          "version": "0.1.0+blake3.3f669d98b7017f6584e130b0cc152d023bc071e7bd7d6e6d43c85637480e1134",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1904,6 +1948,12 @@
               "Alloc",
               "Ffi[BatchPipe]"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/coprocessor-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },

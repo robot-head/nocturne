@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.420b4436895ec0a980d877ece82a34b206017b25bbc4f6e8926e8d8eb1560047"
+version = "0.1.0+blake3.3f669d98b7017f6584e130b0cc152d023bc071e7bd7d6e6d43c85637480e1134"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -34,6 +34,7 @@ forbid_unsafe_ffi = false
 "@nocturne/control-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/copier-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/copier-worker" = { version = "=0.1.0", effects = ["Alloc", "Ffi[BatchPipe]"] }
+"@nocturne/coprocessor-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/digest-tests" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/dispatch-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/dispatcher-check" = { version = "=0.1.0", effects = [] }

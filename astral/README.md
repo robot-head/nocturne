@@ -109,6 +109,67 @@ counterpart](calculus/src/lib.ves) must both accept the same ordered graph.
 The correspondence between the host's extracted graph and the source
 metadata remains part of the trusted adapter.
 
+## Coprocessor firmware
+
+Use the vault and publisher from [signed generations](#signed-generations).
+Firmware packages are inert `data` trees with an empty capability ceiling,
+no dependencies and no executable files. Each package's `Loom.lock`
+pins the Castore root of the `firmware/` directory and the BLAKE3 digest
+of every file. Pass the full package root from a trusted deployment
+record to `firmware-check`. Generation aliases cannot select firmware.
+These commands exercise the [driver checks](../drivers/firmware/) on
+the host. They neither flash a device nor establish an IOMMU mapping.
+
+For AD102, put locally obtained `gsp_ga10x.bin`, `fwsec-frts` and
+`bootloader` in `demo/ada`. Signing attests to the supplied bytes.
+Use firmware of known origin with the appropriate vendor authorization.
+This check does not validate NVIDIA's internal firmware signatures.
+
+~~~sh
+bin/astral init demo/x86 --arch x86_64 --publisher demo/builder.npb
+bin/astral firmware --target ad102 --source demo/ada --vault demo/keys \
+  --key builder > demo/ada.vpkg
+bin/prism --store demo/x86 astral import < demo/ada.vpkg
+bin/astral firmware-check --target ad102 --store demo/x86 --root "$root" \
+  --window 5 9 1 0x100000 0xC000000
+~~~
+
+The example supplies domain 5, PASID 9, epoch 1 and a 192 MiB test
+aperture at 1 MiB. The Astral pager faults in the three files. The digest
+service measures the exact immutable bytes presented to the driver.
+The driver checks the pin and aperture before copying each file and
+clears the tail of its last 4 KiB page. The caller receives the complete
+set only after all three checks pass.
+
+For t8132 use `--arch aarch64` in a separate store. Collect an authorized
+snapshot in `demo/apple` with `ans.bin`, `agx.bin`, `dcp.bin` and a
+`handoff.toml` giving each DART stream and physical base. For example,
+this layout describes three non-overlapping test regions of 16 KiB each.
+
+~~~toml
+chip = 0x8132
+ans = { stream = 0, base = 0x10000 }
+agx = { stream = 1, base = 0x20000 }
+dcp = { stream = 2, base = 0x30000 }
+~~~
+
+~~~sh
+bin/astral init demo/arm --arch aarch64 --publisher demo/builder.npb
+bin/astral firmware --target t8132 --source demo/apple --vault demo/keys \
+  --key builder > demo/apple.vpkg
+bin/prism --store demo/arm astral import < demo/apple.vpkg
+bin/astral firmware-check --target t8132 --store demo/arm --root "$root" \
+  --source demo/independent-boot
+~~~
+
+Only the three 64-byte NFW1 descriptors enter the package. The second
+snapshot must come from an independent handoff in the same format.
+The driver checks each device role, stream, address, extent and digest
+against the observations. It never reads physical memory at addresses
+supplied by a package. Both targets enforce a 64 MiB limit per region.
+Run `python3 scripts/test_astral_firmware.py` to exercise both paths
+with synthetic data and disposable keys.
+
 ## Demand paging
 
 [Pager](../scripts/astral_pager.py) pins one file from an authenticated

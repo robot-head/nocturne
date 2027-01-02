@@ -1,0 +1,128 @@
+// §9.4. Package contents are data. Only the driver can supply an
+// independently owned DMA window or an iBoot carveout observation.
+
+const MAX_BYTES: u64 = 67108864;
+const LIMIT: u64 = 0x1000000000000;
+
+fn word(in values: Slice[u64], i: u64) -> u64 {
+    values.try_get(i).unwrap_or(0)
+}
+
+fn pinned(in measurement: Slice[u8], in expected: Slice[u8]) -> bool {
+    if expected.len() != 32 || measurement.len() != 32 {
+        return false;
+    }
+    for i in 0u64..32 {
+        if measurement.try_get(i) != expected.try_get(i) {
+            return false;
+        }
+    }
+    true
+}
+
+fn range(base: u64, bytes: u64, page: u64) -> bool {
+    let mask = page -% 1;
+    base >= page
+        && base < LIMIT
+        && (base & mask) == 0
+        && bytes > 0
+        && bytes <= MAX_BYTES
+        && (bytes & mask) == 0
+        && bytes <= LIMIT -% base
+}
+
+// A device-read-only, page-aligned VT-d aperture from the board adapter.
+// The driver supplies its domain, PASID, live epoch, IOVA and extent.
+// Until the complete source is authenticated, the destination is untouched.
+pub fn stage(
+    in window: Slice[u64],
+    in raw: Slice[u8],
+    in measurement: Slice[u8],
+    in expected: Slice[u8],
+    inout dst: Slice[u8],
+) -> u64 {
+    let domain = word(in window, 0);
+    let pasid = word(in window, 1);
+    let epoch = word(in window, 2);
+    let base = word(in window, 3);
+    let bytes = word(in window, 4);
+    if window.len() != 5
+        || domain == 0
+        || domain > 65535
+        || pasid == 0
+        || pasid >= 1048576
+        || epoch == 0
+        || !range(base, bytes, 4096)
+        || bytes != dst.len()
+        || raw.len() > bytes
+        || raw.len() <= bytes -% 4096
+        || !pinned(in measurement, in expected)
+    {
+        return 0;
+    }
+    let mut i = 0u64;
+    while i < bytes {
+        let _ok = dst.try_set(i, raw.try_get(i).unwrap_or(0));
+        i = i +% 1;
+    }
+    bytes
+}
+
+// A normalized, little-endian record. The driver reads the physical
+// carveout from the boot handoff, never by following a package pointer.
+wire struct CarveoutWire {
+    const magic: u32le = 0x3157464e,
+    const revision: u16le = 1,
+    role: u16le,
+    const chip: u32le = 0x8132,
+    stream: u32le,
+    base: u64le,
+    bytes: u64le,
+    digest0: u64le,
+    digest1: u64le,
+    digest2: u64le,
+    digest3: u64le,
+}
+
+fn valid(in wire: Slice[u8], role: u64) -> bool {
+    if wire.len() != 64 || role < 1 || role > 3 {
+        return false;
+    }
+    match wire.view_wire_checked[CarveoutWire]() {
+        Result::Err(_) => false,
+        Result::Ok(item) => {
+            (item.role :> u64) == role
+                && item.stream < 256
+                && range(item.base, item.bytes, 16384)
+                && (item.digest0 | item.digest1 | item.digest2 | item.digest3) != 0
+        },
+    }
+}
+
+pub fn descriptor(in wire: Slice[u8], role: u64) -> u64 {
+    if valid(in wire, role) { wire.len() } else { 0 }
+}
+
+// A live observation carries role, stream, base and extent. DART stream
+// zero is valid. Each device is selected by role as well as stream.
+pub fn attest(
+    in wire: Slice[u8],
+    in observed: Slice[u64],
+    length: u64,
+    in measurement: Slice[u8],
+) -> u64 {
+    if observed.len() != 4 || !valid(in wire, word(in observed, 0)) {
+        return 0;
+    }
+    let stream = wire.try_read_u32_le(12).unwrap_or(u32::MAX);
+    if (stream :> u64) == word(in observed, 1)
+        && wire.try_read_u64_le(16).unwrap_or(0) == word(in observed, 2)
+        && wire.try_read_u64_le(24).unwrap_or(0) == word(in observed, 3)
+        && length == word(in observed, 3)
+        && pinned(in measurement, in wire[32..64])
+    {
+        length
+    } else {
+        0
+    }
+}

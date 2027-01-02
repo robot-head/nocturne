@@ -77,6 +77,8 @@
 {"blake3":"0cf983dd27a715134df5218827ecc74223b37091b1807f13dfb9cb0c2f01d8c7","ceiling":[],"package":"@nocturne/drivers","path":"nocturne/drivers/Loom.toml"}
 {"blake3":"f36f70f3baf7484854dc548830d804a2a67a2a248381c677415a99ae8329c379","ceiling":[],"package":"@nocturne/broker-wire","path":"nocturne/drivers/broker/Loom.toml"}
 {"blake3":"e6f26d4200a2a42387ba8f42a4c1349981c1a8de2e4b4a170996367769208db4","path":"nocturne/drivers/broker/src/lib.ves"}
+{"blake3":"b1d39703d2c470de45a53468222ca21465eb061d3632a2030c49fc57aed91caf","ceiling":[],"package":"@nocturne/coprocessor","path":"nocturne/drivers/firmware/Loom.toml"}
+{"blake3":"a0df8d22904caac44cff123145c6daf6c0831b8f8a26df8813daef685c717c98","path":"nocturne/drivers/firmware/src/lib.ves"}
 {"blake3":"f1e8932f0b5b8d5d90ecf32080f672f298622dd69159b9dcab78c0ecbeead3b4","ceiling":[],"package":"@nocturne/keyboard","path":"nocturne/drivers/keyboard/Loom.toml"}
 {"blake3":"ca548da4e188282fa22a98db29be08bb7b9f79c3d30fe042f545cb6dd3dd1c04","path":"nocturne/drivers/keyboard/adapter.c"}
 {"blake3":"29e349357494d0687727f657a3d8c806d93ac0335206a8e0863d4872eb6b94f3","path":"nocturne/drivers/keyboard/src/lib.ves"}
@@ -462,6 +464,8 @@
 {"blake3":"98e8c59035db46a65ba1adebf628037714be7b0f62d86e21b1dcc7c4ad24051f","path":"nocturne/tests/control/src/lib.ves"}
 {"blake3":"ab110682f49b57b2d40a1b5bc624765b2fc7f65aa4d8af837a65107cba81699f","ceiling":["Alloc"],"package":"@nocturne/copier-check","path":"nocturne/tests/copier/Loom.toml"}
 {"blake3":"148e9a70d3842d90736dd932b7328216749c23e22ee4004f93dc86a2e6e68ac8","path":"nocturne/tests/copier/src/lib.ves"}
+{"blake3":"ae9bb14b0b9ef7808315d88bd0b1a58dcf4643ac49ff30dd182af069830c470a","ceiling":[],"package":"@nocturne/coprocessor-check","path":"nocturne/tests/coprocessor/Loom.toml"}
+{"blake3":"f882157f39f1e03f5908a1fc969fef0a87f88b5ec0c393b8ca402c39276d7d66","path":"nocturne/tests/coprocessor/src/lib.ves"}
 {"blake3":"2906cba1f925d7b3c28e6c8fc9949ef08b51f2c8a0fc9f87154c2e828b027874","ceiling":[],"package":"@nocturne/test-crucible-linux","path":"nocturne/tests/crucible-linux/Loom.toml"}
 {"blake3":"0820f569cf6be3a04e12f7ac74848b1b406b4e962fd6a66584d66494e41acfb4","path":"nocturne/tests/crucible-linux/src/lib.ves"}
 {"blake3":"f8f099254b937ea55d61fd2651249b2a1359ecc4402aafc591deb234baf685ae","ceiling":["Alloc"],"package":"@nocturne/digest-tests","path":"nocturne/tests/digest/Loom.toml"}
