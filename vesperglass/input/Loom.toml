@@ -8,4 +8,5 @@ capability_ceiling = ["Ffi[SeatPipe]"]
 path = "src/seatpipe.vsys"
 
 [dependencies]
+"@nocturne/feedforward" = { version = "^0.1", path = "../feedforward" }
 "@nocturne/seat" = { version = "^0.1", path = "../seat" }

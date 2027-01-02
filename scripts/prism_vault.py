@@ -31,6 +31,16 @@ class Vault:
         os.close(self.fd)
         self.fd = -1
 
+    def identities(self):
+        """Run the provider's redacted inventory operation in a fresh process."""
+        result = subprocess.run([sys.executable, "-I", Path(keys.__file__).resolve(), str(self.fd),
+                                 "--identities"], stdin=subprocess.DEVNULL, pass_fds=(self.fd,),
+                                capture_output=True, timeout=10)
+        raw = result.stdout
+        if result.returncode or len(raw) % 32 or len(raw) > keys.MAX_IDENTITIES*32:
+            raise PermissionError("Key inventory unavailable")
+        return tuple(raw[i:i+32] for i in range(0, len(raw), 32))
+
     def _request(self, action, key, payload):
         if not keys.valid_name(key) or len(payload) > keys.LIMIT+keys.HEADER.size+keys.SIGNATURE:
             raise ValueError()

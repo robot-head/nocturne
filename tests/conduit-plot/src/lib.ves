@@ -1,5 +1,5 @@
 use @nocturne/conduit::inspect;
-use @nocturne/conduit-plot::series;
+use @nocturne/conduit-plot::{brush, series};
 
 fn read(in page: Slice[u8], at: u64) -> u32 {
     page.try_read_u32_le(at).unwrap_or(u32::MAX)
@@ -68,6 +68,23 @@ fn short() -> bool {
 }
 
 pub fn main() -> u64 {
+    let mut pair = [0u64; 2];
+    if brush(0, u64::MAX, 0, 65535, inout pair[0..2]) != 2
+        || pair[1] != u64::MAX
+        || brush(0, u64::MAX, 1024, 1024, inout pair[0..2]) != 2
+        || pair[0] != u64::MAX
+        || brush(2, 2, 32768, 32768, inout pair[0..2]) != 2
+        || pair[0] != 2
+        || pair[1] != 2
+        || brush(2, 2, 0, 32767, inout pair[0..2]) != 1
+        || brush(0, 1, 1025, 64510, inout pair[0..2]) != 1
+        || brush(5, 4, 0, 65535, inout pair[0..2]) != 0
+        || brush(0, 1, 0, 65536, inout pair[0..2]) != 0
+        || brush(0, 1, 20, 10, inout pair[0..2]) != 0
+        || brush(0, 1, 0, 20, inout pair[0..1]) != 0
+    {
+        return 4;
+    }
     if !full_domain() {
         return 1;
     }

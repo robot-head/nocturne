@@ -7,6 +7,27 @@ pub const DATA_WINDOW: u64 = 384;
 pub const NEIGHBOR: u64 = 385;
 pub const MAX_TEXT: u64 = 0x100000;
 pub const PEER_OFFSET: u64 = 0x200000;
+pub const ARENA: u64 = 0x540000;
+pub const ARENA_END: u64 = 0x580000;
+
+// The reflected peer initially has a hole here. Its user supervisor
+// can scrub and populate the reserved private frames before each loan.
+pub fn alias_rights(access: u8, va: u64) -> u8 {
+    if va >= ARENA && va < ARENA_END {
+        READ | WRITE
+    } else {
+        access & (READ | WRITE)
+    }
+}
+
+pub fn loan_address(word: u64, granule: u64) -> bool {
+    let mode = word & 3;
+    (granule == 4096 || granule == 16384)
+        && word >= ARENA
+        && word < ARENA_END
+        && mode != 2
+        && (word & (granule -% 1)) == mode
+}
 
 pub fn rights(text: u64, index: u64) -> u8 {
     if index >= SLOT_PAGES || text > MAX_TEXT {
@@ -23,4 +44,181 @@ pub fn rights(text: u64, index: u64) -> u8 {
         return READ | WRITE;
     }
     0
+}
+
+// A reflected static ELF can have a header before its executable
+// range and sealed constants before its first writable page. Offsets
+// are relative to the same 2 MiB slot. Only RV64 admits a slot at zero,
+// with the first 64 KiB always absent. Bits 39..61 are reserved.
+pub const STATIC_ELF: u64 = 0x8000000000000000;
+const LOW: u64 = 0x4000000000000000;
+
+// Top bits 01 describe two independently audited ELF64 images. The
+// interpreter starts at 4 MiB and the program at 5 MiB. Each start
+// and write offset is in 4 KiB pages, each RX end is byte-exact.
+pub fn dynamic_peer(word: u64) -> bool {
+    word >>% 62 == 1
+}
+
+pub fn peer_base(word: u64) -> u64 {
+    if word >>% 62 == 3 { 0 } else { 0x400000 }
+}
+
+pub fn peer_first(word: u64) -> u64 {
+    if peer_base(word) == 0 { 0x10000 } else { 0 }
+}
+
+pub fn peer_start(word: u64) -> u64 {
+    if dynamic_peer(word) {
+        return ((word >>% 20) & 63) *% PAGE_BYTES;
+    }
+    ((word >>% 21) & 511) *% PAGE_BYTES
+}
+
+pub fn peer_end(word: u64) -> u64 {
+    if dynamic_peer(word) {
+        return word & 0xfffff;
+    }
+    word & 0x1fffff
+}
+
+pub fn peer_write(word: u64) -> u64 {
+    if dynamic_peer(word) {
+        return ((word >>% 26) & 255) *% PAGE_BYTES;
+    }
+    if (word & STATIC_ELF) != 0 {
+        ((word >>% 30) & 511) *% PAGE_BYTES
+    } else {
+        0x120000
+    }
+}
+
+fn program_start(word: u64) -> u64 {
+    MAX_TEXT +% ((word >>% 52) & 15) *% PAGE_BYTES
+}
+
+fn program_end(word: u64) -> u64 {
+    MAX_TEXT +% ((word >>% 34) & 0x3ffff)
+}
+
+fn program_write(word: u64) -> u64 {
+    MAX_TEXT +% ((word >>% 56) & 63) *% PAGE_BYTES
+}
+
+pub fn executable(word: u64, off: u64) -> bool {
+    (off >= peer_start(word) && off < peer_end(word))
+        || (dynamic_peer(word) && off >= program_start(word) && off < program_end(word))
+}
+
+pub fn valid_peer(word: u64, reflected: bool, allow_low: bool, granule: u64) -> bool {
+    if dynamic_peer(word) {
+        let bounds = peer_start(word)
+            | peer_write(word)
+            | program_start(word)
+            | program_write(word);
+        return reflected
+            && (granule == PAGE_BYTES || granule == 16384)
+            && (bounds & (granule -% 1)) == 0
+            && peer_start(word) < peer_end(word)
+            && peer_end(word) <= peer_write(word)
+            && program_start(word) < program_end(word)
+            && program_end(word) <= program_write(word);
+    }
+    if (word & STATIC_ELF) == 0 {
+        return word != 0 && word <= MAX_TEXT;
+    }
+    let start = peer_start(word);
+    let end = peer_end(word);
+    let write = peer_write(word);
+    reflected
+        && ((word >>% 39) & 0x7fffff) == 0
+        && (allow_low || peer_base(word) != 0)
+        && (granule == PAGE_BYTES || granule == 16384)
+        && start >= peer_first(word)
+        && start < end
+        && end <= write
+        && write < 0x140000
+        && ((start | write) & (granule -% 1)) == 0
+}
+
+pub fn static_layout(low: bool, start: u64, end: u64, write: u64, granule: u64) -> u64 {
+    let tag = if low { STATIC_ELF | LOW } else { STATIC_ELF };
+    let word = tag | (write <<% 18) | (start <<% 9) | end;
+    if valid_peer(word, true, true, granule)
+        && peer_start(word) == start
+        && peer_end(word) == end
+        && peer_write(word) == write
+        && (peer_base(word) == 0) == low
+    {
+        word
+    } else {
+        0
+    }
+}
+
+// All six offsets are relative to the start of their own image.
+pub fn dynamic_layout(
+    start: u64,
+    end: u64,
+    write: u64,
+    code: u64,
+    limit: u64,
+    data: u64,
+    granule: u64,
+) -> u64 {
+    let word = LOW
+        | end
+        | (start <<% 8)
+        | (write <<% 14)
+        | (limit <<% 34)
+        | (code <<% 40)
+        | (data <<% 44);
+    if dynamic_peer(word)
+        && valid_peer(word, true, false, granule)
+        && peer_start(word) == start
+        && peer_end(word) == end
+        && peer_write(word) == write
+        && program_start(word) -% MAX_TEXT == code
+        && program_end(word) -% MAX_TEXT == limit
+        && program_write(word) -% MAX_TEXT == data
+    {
+        word
+    } else {
+        0
+    }
+}
+
+// Only after validating the immutable descriptor for this board.
+// No code page can be writable through either user mapping.
+pub fn peer_rights(word: u64, index: u64) -> u8 {
+    if (word & STATIC_ELF) == 0 && !dynamic_peer(word) {
+        return rights(word, index);
+    }
+    let off = index *% PAGE_BYTES;
+    if index >= SLOT_PAGES || off < peer_first(word) {
+        0
+    } else if executable(word, off) {
+        READ | EXECUTE
+    } else if off < peer_write(word)
+        || (dynamic_peer(word) && off >= MAX_TEXT && off < program_write(word))
+    {
+        READ
+    } else if index < 320 || index >= 416 {
+        READ | WRITE
+    } else {
+        0
+    }
+}
+
+pub fn peer_loan(word: u64, address: u64, granule: u64) -> bool {
+    // A dynamic linker can only reduce an existing writable image leaf
+    // to read-only. No operation can undo that transition or add execute.
+    if dynamic_peer(word) && address >= 0x400000 && address < ARENA {
+        let index = (address -% 0x400000) >>% 12;
+        return (granule == PAGE_BYTES || granule == 16384)
+            && (address & (granule -% 1)) == 1
+            && peer_rights(word, index) == (READ | WRITE);
+    }
+    address < peer_base(word) +% PEER_OFFSET
+        && loan_address(address -% peer_base(word) +% 0x400000, granule)
 }

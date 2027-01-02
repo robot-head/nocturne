@@ -66,6 +66,53 @@ fn height(value: u64, low: u64, high: u64) -> u64 {
     INSET +% WIDTH -% scale(value -% low, high -% low)
 }
 
+// First integer mapping to this level or above. Split the product
+// before multiplying. level <= WIDTH and the remainder fits in u16.
+fn first(level: u64, span: u64) -> u64 {
+    (span / WIDTH) *% level +% ((span % WIDTH) *% level +% WIDTH -% 1) / WIDTH
+}
+
+// Invert the normalized TIL1 transform without losing bits at u64::MAX.
+// Result 0 rejects the request, 1 is an empty band and 2 publishes two
+// inclusive endpoints for exactly the integer samples inside the band.
+pub fn brush(low: u64, high: u64, top: u64, bottom: u64, inout bounds: Slice[u64]) -> u64 {
+    if bounds.len() != 2 || low > high || top > bottom || bottom > 65535 {
+        return 0;
+    }
+    if top > INSET +% WIDTH || bottom < INSET {
+        return 1;
+    }
+    let span = high -% low;
+    if span == 0 {
+        let y = height(low, low, high);
+        if top > y || bottom < y {
+            return 1;
+        }
+    }
+    let a = if bottom >= INSET +% WIDTH {
+        0
+    } else {
+        INSET +% WIDTH -% bottom
+    };
+    let b = if top <= INSET {
+        WIDTH
+    } else {
+        INSET +% WIDTH -% top
+    };
+    let left = first(a, span);
+    let right = if b == WIDTH || span == 0 {
+        span
+    } else {
+        first(b +% 1, span) -% 1
+    };
+    if left > right {
+        return 1;
+    }
+    let _ = bounds.try_set(0, low +% left);
+    let _ = bounds.try_set(1, low +% right);
+    2
+}
+
 // Each bin covers [floor(i*n/k), floor((i+1)*n/k)). Dense series
 // retain every extremum and connect actual closing observations. For
 // sparse series the line passes through every observation.

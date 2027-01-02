@@ -12,6 +12,8 @@ pub const REVERSE: u64 = 2;
 pub const RELATION: u64 = 3;
 pub const GRID: u64 = 4;
 pub const PLOT: u64 = 5;
+pub const LAST: u64 = 6;
+pub const LINE_DESC: u64 = 7;
 
 pub copy struct Token {
     pub kind: u64,
@@ -47,6 +49,7 @@ pub fn spelling(in raw: Slice[u8], part: Token, in name: Str) -> bool {
 
 pub copy struct Query {
     pub mode: u64,
+    pub limit: u64,
     pub count: bool,
     pub sum: u64,
     field: u64,
@@ -55,7 +58,7 @@ pub copy struct Query {
 }
 
 fn plan(mode: u64) -> Query {
-    Query { mode, count: false, sum: 0, field: 0, op: 0, value: 0 }
+    Query { mode, limit: 65536, count: false, sum: 0, field: 0, op: 0, value: 0 }
 }
 
 fn field(in raw: Slice[u8], part: Token) -> u64 {
@@ -187,6 +190,74 @@ pub fn remaining(in raw: Slice[u8], in records: Slice[u8], start: u64, n: u64) -
         | (if q.op == 0 { OFFER_OP } else { 0u64 })
 }
 
+pub const BY: u64 = 1;
+pub const LIMIT: u64 = 2;
+pub const FLIP: u64 = 4;
+
+// MATCH offsets are strictly increasing, lengths are constant for one
+// literal and lines are nondecreasing. Descending line order must still
+// preserve the offsets within each line.
+pub fn order(
+    in raw: Slice[u8],
+    in records: Slice[u8],
+    start: u64,
+    n: u64,
+    top: bool,
+) -> (Query, u64) {
+    if raw.len() > 160 || n > 16 || start > n || n *% 12 > records.len() {
+        return (plan(0), 0);
+    }
+    let mut i = start;
+    let mut by = 0u64;
+    let mut limit = if top { 10u64 } else { 65536u64 };
+    let mut options = if top { BY | LIMIT | FLIP } else { BY | FLIP };
+    while i < n {
+        let flag = token(in records, i);
+        if flag.kind != FLAG {
+            return (plan(0), 0);
+        }
+        if (options & FLIP) != 0
+            && ((top && spelling(in raw, flag, in "--tail"))
+                || (!top && spelling(in raw, flag, in "--reverse")))
+        {
+            options = options & ~FLIP;
+            i = i +% 1;
+            continue;
+        }
+        if i +% 2 >= n || token(in records, i +% 1).kind != EQUAL {
+            return (plan(0), 0);
+        }
+        let arg = token(in records, i +% 2);
+        if (options & BY) != 0 && spelling(in raw, flag, in "--by") {
+            by = field(in raw, arg);
+            if by == 0 {
+                return (plan(0), 0);
+            }
+            options = options & ~BY;
+        } else if (options & LIMIT) != 0 && spelling(in raw, flag, in "--limit") {
+            limit = decimal(in raw, arg).unwrap_or(0);
+            if limit < 1 || limit > 65536 {
+                return (plan(0), 0);
+            }
+            options = options & ~LIMIT;
+        } else {
+            return (plan(0), 0);
+        }
+        i = i +% 3;
+    }
+    let flip = (options & FLIP) == 0;
+    let mut q = plan(FORWARD);
+    q.limit = limit;
+    if top && by == 0 {
+        if flip {
+            q.mode = LAST;
+        }
+    } else if (top != flip) && by != 2 {
+        q.mode = if by == 3 { LINE_DESC } else { REVERSE };
+    }
+    (q, options)
+}
+
 pub fn reduction(in raw: Slice[u8], in records: Slice[u8], n: u64, first: u64) -> Query {
     if raw.len() > 160 || n > 16 || n *% 12 > records.len() || first > n {
         return plan(0);
@@ -194,13 +265,24 @@ pub fn reduction(in raw: Slice[u8], in records: Slice[u8], n: u64, first: u64) -
     if n == first {
         return plan(FORWARD);
     }
-    if n < first +% 3 {
+    if n < first +% 2 {
         return plan(0);
     }
     let pipe = token(in records, first);
     let verb = token(in records, first +% 1);
+    if pipe.kind != ROW && pipe.kind != TILE {
+        return plan(0);
+    }
+    let top = is_word(in raw, verb, in "vtop");
+    if top || is_word(in raw, verb, in "vsort") {
+        let (q, _) = order(in raw, in records, first +% 2, n, top);
+        return q;
+    }
+    if n < first +% 3 {
+        return plan(0);
+    }
     let flag = token(in records, first +% 2);
-    if (pipe.kind != ROW && pipe.kind != TILE) || flag.kind != FLAG {
+    if flag.kind != FLAG {
         return plan(0);
     }
     if is_word(in raw, verb, in "vrel") {
@@ -212,9 +294,6 @@ pub fn reduction(in raw: Slice[u8], in records: Slice[u8], n: u64, first: u64) -
     }
     if n != first +% 3 {
         return plan(0);
-    }
-    if is_word(in raw, verb, in "vsort") && spelling(in raw, flag, in "--reverse") {
-        return plan(REVERSE);
     }
     if pipe.kind == TILE && is_word(in raw, verb, in "conduit") {
         if spelling(in raw, flag, in "--grid") {

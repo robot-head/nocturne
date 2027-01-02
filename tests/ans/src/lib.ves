@@ -1,0 +1,178 @@
+use @nocturne/ans::{
+    CONFIGURE,
+    CQE,
+    CREATE,
+    DART_FENCE,
+    DONE,
+    HEAD_SET,
+    INSTALL_IO,
+    INVALIDATE_TCB,
+    IO_BASES_SET,
+    POLL,
+    POST_ADMIN,
+    POST_IO,
+    READ,
+    REAP,
+    REJECT,
+    RESET,
+    RESET_DONE,
+    RING_HEAD,
+    TCB_STATUS,
+    TIMEOUT,
+    UNMAP,
+    advance,
+    attach,
+    submit,
+};
+use @nocturne/nucleus::dma::{
+    Completion,
+    FROM_DEVICE,
+    QueueKey,
+    accept_cqe,
+    accept_drain,
+    accept_fence,
+    finish,
+    new_ring_16k,
+    outstanding,
+    revoke_iova,
+    stop_queue,
+    submit_16k,
+};
+
+fn ack(
+    inout state: Slice[u64],
+    serial: u64,
+    tag: u64,
+    event: u64,
+    value: u64,
+    status: u64,
+) -> u64 {
+    let evidence = [1u64, 9, 2, serial, event, tag, value, status];
+    let empty = [0u8; 1];
+    advance(inout state, in evidence[0..8], in empty[0..0])
+}
+
+fn complete(inout state: Slice[u64], serial: u64, tag: u64, next: u64) -> bool {
+    let evidence = [1u64, 9, 2, serial, CQE, tag, 0, 0];
+    let mut cqe = [0u8; 16];
+    cqe[12] = tag as% u8;
+    if advance(inout state, in evidence[0..8], in cqe[0..16]) != POLL {
+        return false;
+    }
+    cqe[14] = 1;
+    advance(inout state, in evidence[0..8], in cqe[0..16]) == INVALIDATE_TCB
+        && ack(inout state, serial, tag, HEAD_SET, 1, 0) == REJECT
+        && ack(inout state, serial, tag, TCB_STATUS, 0, 0) == (RING_HEAD | ((tag +% 1) <<% 8))
+        && ack(inout state, serial, tag, HEAD_SET, tag +% 1, 0) == next
+}
+
+fn boot(inout state: Slice[u64]) -> bool {
+    let grant = [1u64, 9, 2, 0x400000, 0x800000, 0xa00000, 1, 64, 1, 12, 0xde71ce55];
+    let ready = [1u8, 0, 0, 0, 12, 11, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0];
+    let mut setup = [0u64; 20];
+    let cmd = [1u64, 9, 2, 0, 0, 0, 0, 0, CREATE, 0, 0];
+    let mut sq = [0u8; 64];
+    let mut tcb = [0u8; 128];
+    attach(inout state, in grant[0..11], in ready[0..16], inout setup[0..20]) == CONFIGURE
+        && setup[6] == 0x28108
+        && setup[7] == 0x810000
+        && setup[16] == 0x1208
+        && setup[18] == 0x1200
+        && submit(inout state, in cmd[0..11], inout sq[0..64], inout tcb[0..128]) == POST_ADMIN
+        && sq[0] == 5
+        && tcb[1] == 2
+        && complete(inout state, 1, 0, DONE)
+        && submit(inout state, in cmd[0..11], inout sq[0..64], inout tcb[0..128])
+            == (POST_ADMIN | 256)
+        && sq[0] == 1
+        && sq[2] == 1
+        && tcb[2] == 1
+        && complete(inout state, 2, 1, INSTALL_IO)
+        && ack(inout state, 2, 1, IO_BASES_SET, setup[19], setup[17]) == DONE
+}
+
+fn trial(abort: bool) -> bool {
+    let mut state = [0u64; 16];
+    if !boot(inout state [0..16]) {
+        return false;
+    }
+    let key = QueueKey { domain: 1, epoch: 9, sqid: 1 };
+    let Option::Some(q) = new_ring_16k(key, 0xa00000) else {
+        return false;
+    };
+    let mut queue = q;
+    let Option::Some(d) = submit_16k(inout queue, 54, FROM_DEVICE) else {
+        return false;
+    };
+    let id = d.id;
+    let cmd = [
+        key.domain,
+        key.epoch,
+        2u64,
+        id.cid :> u64,
+        id.slot,
+        d.iova,
+        d.direction :> u64,
+        d.bytes,
+        READ,
+        60,
+        4,
+    ];
+    let mut sq = [255u8; 64];
+    let mut tcb = [255u8; 128];
+    if submit(inout state [0..16], in cmd[0..11], inout sq[0..64], inout tcb[0..128]) != POST_IO
+        || sq[0] != 2
+        || sq[2] != 0
+        || sq[26] != 160
+        || sq[40] != 60
+        || sq[48] != 3
+        || tcb[0] != 0
+        || tcb[1] != 1
+        || tcb[2] != 0
+        || tcb[4] != 3
+        || tcb[26] != 160
+        || tcb[127] != 0
+        || ack(inout state [0..16], 3, 0, DART_FENCE, d.iova, 1) != REJECT
+    {
+        return false;
+    }
+    let terminal = if abort {
+        stop_queue(inout queue)
+            && ack(inout state [0..16], 3, 0, TIMEOUT, 0, 0) == RESET
+            && ack(inout state [0..16], 3, 0, DART_FENCE, d.iova, 1) == REJECT
+            && ack(inout state [0..16], 3, 0, RESET_DONE, 0, 0) == UNMAP
+            && accept_drain(inout queue, key)
+    } else {
+        complete(inout state [0..16], 3, 0, UNMAP)
+            && accept_cqe(
+                inout queue,
+                Completion { queue: key, cid: id.cid, phase: true, status: 0 },
+            )
+    };
+    let Option::Some(fence) = revoke_iova(inout queue, id) else {
+        return false;
+    };
+    let result = if abort { REAP } else { DONE };
+    if !terminal
+        || finish(inout queue, id).is_some()
+        || ack(inout state [0..16], 2, 0, DART_FENCE, fence.iova, 1) != REJECT
+        || ack(inout state [0..16], 3, 0, DART_FENCE, fence.iova +% 4096, 1) != REJECT
+        || ack(inout state [0..16], 3, 0, DART_FENCE, fence.iova, id.cid :> u64) != result
+        || !accept_fence(inout queue, fence)
+    {
+        return false;
+    }
+    let Option::Some(returned) = finish(inout queue, id) else {
+        return false;
+    };
+    returned.reaped == abort && returned.bytes == if abort {
+        0u64
+    } else {
+        16384u64
+    }
+    && outstanding(in queue) == 0
+}
+
+fn main() -> u64 {
+    if trial(false) && trial(true) { 42 } else { 1 }
+}

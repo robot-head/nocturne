@@ -1,5 +1,16 @@
-use @nocturne/dispatcher::{Tasks, serving, start, step};
-use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, SLOT_PAGES, rights};
+use @nocturne/dispatcher::{PEER_CONTEXT, PEER_LEAF, Tasks, serving, start_with_reflection, step};
+use @nocturne/nucleus::task::{
+    DATA_WINDOW,
+    MAX_TEXT,
+    NEIGHBOR,
+    PEER_OFFSET,
+    SLOT_PAGES,
+    alias_rights,
+    peer_loan,
+    peer_rights,
+    rights,
+    valid_peer,
+};
 // The Arm and x86 boards share this entire paging and first-task path.
 // The only architecture-dependent operations below are typed encoders,
 // exception delivery and the narrow board interface.
@@ -17,23 +28,44 @@ use @nocturne/nucleus::{
 };
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
 use @nocturne/nucleus::mmu::PtePerms;
-use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
-use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, NETWORK, USER_PC, UserContext, VOLUME, WINDOW};
+use @nocturne/nucleus::overlay::{enter_overlay, enter_sprr, leave_overlay, selected};
+use @nocturne/nucleus::trap::{
+    AGAIN,
+    ASID,
+    BOARD_QUERY,
+    CONSOLE,
+    NETWORK,
+    USER_PC,
+    UserContext,
+    VOLUME,
+    WINDOW,
+};
 use self::block::{bind_pci, transfer, volume_info};
-use self::granule::{ARM16, invalidate_arm16, prepare_arm16, window_arm16};
+use self::granule::{
+    ARM16,
+    SPRR,
+    invalidate_arm16,
+    peer_arm16,
+    prepare_arm16,
+    prepare_physical,
+    window_arm16,
+};
 use self::nvme::pages;
 use sys::board::{
     architecture,
     capsule_text,
+    console_profile,
     disk_capability,
     install,
     invalidate,
     keyboard,
     network,
     overlay_supported,
+    peer_context,
     poll_byte,
     put_byte,
     read_overlay,
+    reflection_entry,
     run_user,
     select_space,
     stop_bad_mapping,
@@ -47,9 +79,19 @@ const ARM_BASE: u64 = 0x40080000;
 const X86_BASE: u64 = 0x100000;
 const ARM_IMAGE: u64 = 0x40200000;
 const X86_IMAGE: u64 = 0x300000;
+// The board reports this profile only after reading CR4.LA57 back.
+const X86_PML5: u64 = 0x203;
 
-fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
-    let p = Port { levels: 4, tag: ASID, overlay: key != 0 };
+fn depth(arm: bool) -> u8 eff [Ffi[Board]] {
+    if !arm && console_profile() == X86_PML5 {
+        5
+    } else {
+        4
+    }
+}
+
+fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] eff [Ffi[Board]] {
+    let p = Port { levels: depth(arm), tag: ASID, overlay: key != 0 };
     if arm {
         use model AArch64Armv9Hal;
         p.leaf(pfn, perms, key)
@@ -59,10 +101,10 @@ fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
     }
 }
 
-fn shootdown(arm: bool, va: u64, tag: u16) -> Option[Flush] {
+fn shootdown(arm: bool, va: u64, tag: u16) -> Option[Flush] eff [Ffi[Board]] {
     // CR4.PCIDE stays off on the legacy interrupt path. Flush the current
     // address space by linear address. EL1 uses TTBR0's boot ASID.
-    let p = Port { levels: 4, tag: if arm { tag } else { 0 }, overlay: false };
+    let p = Port { levels: depth(arm), tag: if arm { tag } else { 0 }, overlay: false };
     if arm {
         use model AArch64Armv9Hal;
         p.invalidation(va)
@@ -88,6 +130,24 @@ fn map_page(arm: bool, table: u64, va: u64, pa: u64, rights: u8, user: bool) -> 
     }
 }
 
+pub fn prepare_m4(
+    tables: u64,
+    start: u64,
+    text_end: u64,
+    ro_end: u64,
+    guard: u64,
+    end: u64,
+    arena: u64,
+    aic: u64,
+    span: u64,
+    uart: u64,
+) -> u64 eff [Ffi[Board]] {
+    if architecture() != ARM16 {
+        return 1;
+    }
+    prepare_physical(tables, start, text_end, ro_end, guard, end, arena, aic, span, uart)
+}
+
 // Each board starts with zeroed tables. Kernel pages have no user alias,
 // the inaccessible stack guard is skipped and the donation starts absent.
 pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) -> u64
@@ -106,11 +166,17 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         || ro_end < text_end
         || tables < ro_end
         || tables > guard
-        || guard -% tables < 12 *% PAGE_BYTES
+        || guard -% tables < 13 *% PAGE_BYTES
         || guard >= end
         || end > (if arm { image } else { 0x200000 })
     {
         return 1;
+    }
+    // Slots 3 and 7 are Arm device/kernel branches. On x86 they can
+    // hold private fifth-level roots without growing the boot arena.
+    let la57 = depth(arm) == 5;
+    if la57 {
+        child(false, tables, 3, 0, 0);
     }
     child(arm, tables, 0, 0, 1);
     child(arm, tables, 1, 0, 2);
@@ -145,7 +211,7 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
             }
         }
     } else if !arm && (drive == READ_ONLY || drive == WRITABLE) {
-        let Option::Some((config, registers)) = pages() else {
+        let Option::Some((config, registers, units)) = pages() else {
             return 5;
         };
         child(false, tables, 2, SERIAL >>% 21, 5);
@@ -153,7 +219,16 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         install(5, 1, config | 0x800000000000001b);
         install(5, 2, registers | 0x800000000000001b);
         install(5, 3, (registers +% 4096) | 0x800000000000001b);
-        install(5, 4, 0x80000000fed9001b);
+        // One UC/NX supervisor page per firmware-approved remapper.
+        // A disk profile with no route stops before touching a register.
+        for i in 0u64..4 {
+            if (units & (1u64 <<% (i as% u32))) != 0 {
+                install(5, 8 +% i, 0x80000000fed9001b +% (i <<% 12));
+            }
+        }
+        install(5, 5, (registers +% 8192) | 0x800000000000001b);
+        install(5, 6, 0x80000000fee0001b);
+        install(5, 7, (registers +% 12288) | 0x8000000000000019);
     } else if drive != 0 {
         return 5;
     }
@@ -225,12 +300,19 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
     }
     let peer = worker_text();
     if peer != 0 {
-        if text == 0 || peer > MAX_TEXT {
+        if text == 0 || !valid_peer(peer, reflection_entry() != 0, false, PAGE_BYTES) {
             return 3;
+        }
+        if la57 {
+            child(false, tables, 7, 0, 8);
         }
         child(arm, tables, 8, 0, 9);
         child(arm, tables, 9, 0, 10);
         child(arm, tables, 10, USER_PC >>% 21, 11);
+        let reflect = reflection_entry() != 0;
+        if reflect {
+            child(arm, tables, 2, (USER_PC +% PEER_OFFSET) >>% 21, 12);
+        }
         if arm {
             child(true, tables, 9, 1, 3);
             child(true, tables, 10, SERIAL >>% 21, 5);
@@ -242,10 +324,24 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
             }
         }
         for i in 0..SLOT_PAGES {
-            let flags = rights(peer, i);
+            let flags = peer_rights(peer, i);
             let off = i *% PAGE_BYTES;
             if flags != 0
                 && !map_page(arm, 11, USER_PC +% off, image +% PEER_OFFSET +% off, flags, true)
+            {
+                return 3;
+            }
+            let alias = alias_rights(flags, USER_PC +% off);
+            if reflect
+                && alias != 0
+                && !map_page(
+                    arm,
+                    12,
+                    USER_PC +% PEER_OFFSET +% off,
+                    image +% PEER_OFFSET +% off,
+                    alias,
+                    true,
+                )
             {
                 return 3;
             }
@@ -284,12 +380,22 @@ fn incoming(in ctx.{words}: UserContext, detail: u64, arm: bool) -> Event {
 
 // Keep the overlay live only during one user entry. A timer, fault or
 // service call restores the interrupted mask before dispatching anything.
-fn run_domain(inout ctx.{words}: UserContext, arm: bool) -> u64 eff [Ffi[Board]] {
-    if overlay_supported() == 0 {
+fn run_domain(inout ctx.{words}: UserContext, arm: bool, frame: bool) -> u64 eff [Ffi[Board]] {
+    let mode = overlay_supported();
+    if mode == 0 {
         return run_user(inout ctx.words[0..36]);
     }
     let isa = if arm { ARM64 } else { X64 };
-    let guard = enter_overlay(isa, 1, READ | WRITE, read_overlay());
+    let saved = read_overlay();
+    if (mode == SPRR && (!arm || saved != 0)) || mode > SPRR {
+        stop_bad_mapping();
+        return 0;
+    }
+    let guard = if mode == SPRR {
+        enter_sprr(if frame { READ | WRITE } else { 0u8 }, saved)
+    } else {
+        enter_overlay(isa, 1, READ | WRITE, saved)
+    };
     let value = selected(in guard).unwrap_or(0);
     let mut detail = 0u64;
     let mut ok = false;
@@ -308,9 +414,34 @@ fn run_domain(inout ctx.{words}: UserContext, arm: bool) -> u64 eff [Ffi[Board]]
     detail
 }
 
-fn enter(inout ctx.{words}: UserContext, arm: bool) -> Event eff [Ffi[Board]] {
-    let detail = run_domain(inout ctx, arm);
+fn enter(inout ctx.{words}: UserContext, arm: bool, frame: bool) -> Event eff [Ffi[Board]] {
+    let detail = run_domain(inout ctx, arm, frame);
     incoming(in ctx, detail, arm)
+}
+
+fn peer_page(arm: bool, word: u64) -> u64 eff [Ffi[Board]] {
+    if reflection_entry() == 0 || !peer_loan(worker_text(), word, PAGE_BYTES) {
+        return 13;
+    }
+    if architecture() == ARM16 {
+        return peer_arm16(word);
+    }
+    let va = word & ~3u64;
+    let access = (word & 3) as% u8;
+    let image = if arm { ARM_IMAGE } else { X86_IMAGE };
+    let pa = image +% PEER_OFFSET +% (va -% USER_PC);
+    let Option::Some(flush) = shootdown(arm, va, 2) else {
+        return 13;
+    };
+    install(11, (va >>% 12) & 511, 0);
+    invalidate(flush.operand);
+    if access != 0 {
+        if !map_page(arm, 11, va, pa, access, true) {
+            return 13;
+        }
+        invalidate(flush.operand);
+    }
+    0
 }
 
 fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[Board]] {
@@ -319,9 +450,9 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
     while action == AGAIN {
         let worker = serving(in tasks);
         let event = if worker {
-            enter(inout tasks.service, arm)
+            enter(inout tasks.service, arm, false)
         } else {
-            enter(inout tasks.client, arm)
+            enter(inout tasks.client, arm, mapped)
         };
         // Poll the device on client traps, including timer interrupts.
         // The snapshot is derived from the Machine handler, never a syscall.
@@ -332,8 +463,17 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });
         }
-        if action == CONSOLE {
-            if tasks.client.words[10] == 1 {
+        if action == PEER_CONTEXT {
+            peer_context(tasks.client.words[10]);
+            tasks.client.words[10] = 0;
+            action = AGAIN;
+        } else if action == PEER_LEAF {
+            tasks.client.words[10] = peer_page(arm, tasks.client.words[11]);
+            action = AGAIN;
+        } else if action == CONSOLE {
+            if tasks.client.words[10] == BOARD_QUERY {
+                tasks.client.words[10] = console_profile();
+            } else if tasks.client.words[10] == 1 {
                 put_byte(tasks.client.words[11] & 255);
                 tasks.client.words[10] = 0;
             } else {
@@ -360,9 +500,9 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
 
 // Only the boot donation can reach a hardware PTE. The logical
 // nucleus leaf encodes a PFN and RWU rights in its common radix format.
-fn window(logical: u64) eff [Ffi[Board]] {
+fn window(logical: u64, donation: u64) eff [Ffi[Board]] {
     if architecture() == ARM16 {
-        window_arm16(logical);
+        window_arm16(logical, donation);
         return;
     }
     let arm = architecture() == (ARM64 :> u64);
@@ -387,7 +527,11 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
         return 41;
     }
     let board = architecture();
-    let result = handle Machine state regs = start(capsule_text(), worker_text()) in {
+    let result = handle Machine state regs = start_with_reflection(
+        capsule_text(),
+        worker_text(),
+        reflection_entry(),
+    ) in {
         if board == ARM16 {
             run_initial_16k(pfn)
         } else {
@@ -410,7 +554,7 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
             k(transfer(d, index), sink regs)
         },
         set_leaf(pte, regs, k) => {
-            window(pte);
+            window(pte, pfn);
             k((), sink regs)
         },
         flush(hart, va, tag, regs, k) => {

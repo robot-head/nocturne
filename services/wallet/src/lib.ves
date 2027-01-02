@@ -13,8 +13,9 @@ pub const ADMIN: u64 = 512;
 pub const POD: u64 = 1024;
 pub const KEY: u64 = 2048;
 pub const GRAFT: u64 = 4096;
+pub const DEVBOX: u64 = 8192;
 const DIRECTORY: u64 = 31;
-const ALL: u64 = 8191;
+const ALL: u64 = 16383;
 
 pub ghost struct ShillRights {
     lookup: bool,

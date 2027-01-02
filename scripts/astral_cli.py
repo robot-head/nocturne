@@ -54,7 +54,14 @@ def capture(fd, remaining, prefix=b""):
 
 
 def pack(args):
-    if args.command == "machine":
+    if args.command == "oci-import":
+        from aegis_oci import imported
+        archive = imported(args)
+    elif args.command == "firmware":
+        from astral_firmware import build
+        with subdirectory(args.source) as source:
+            archive = build(source, args.target, args.release)
+    elif args.command == "machine":
         from guest_network import requested
         site = requested(args.net_origin, args.local_origin)
         service = None
@@ -65,7 +72,7 @@ def pack(args):
             with args.service.open("rb") as source:
                 service = describe(reduction(source.read(65537)))
         plan = astral_machine.Plan(args.arch, args.harts, astral_machine.GRANTS.index(args.access),
-                                   args.display, site, service, keyboard=args.keyboard)
+                                   args.display, site, service, keyboard=args.keyboard, firmware=args.uefi)
         if args.from_source:
             archive = astral_machine.build_local(plan)
         else:
@@ -112,6 +119,30 @@ def provision(args):
     print(json.dumps(dict(arch=args.arch, ceiling=caps(policy), publishers=len(publishers))))
 
 
+def firmware_check(args):
+    from astral_firmware import Bundle, Window
+    with Store(args.store) as store:
+        bundle = Bundle(store, args.root, args.target)
+        report = dict(root=args.root, firmware=bundle.root, target=args.target)
+        if args.target == "ad102":
+            check(args.window and not args.source)
+            window = Window(*(int(n, 0) for n in args.window))
+            if args.radix3:
+                from nv_ad102 import prepare
+                boot = prepare(bundle, window)
+                report["radix3"] = boot.summary()
+                parts = boot.parts
+            else:
+                parts = bundle.stage(window)
+            records = [dict(role=p.role, iova=p.iova, size=p.size, pages=len(p.pages)//4096)
+                       for p in parts]
+        else:
+            check(args.source and not args.window and not args.radix3)
+            with subdirectory(args.source) as source:
+                records = bundle.attest(source)
+        print(json.dumps(dict(report, parts=records)))
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="astral", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -139,6 +170,7 @@ def main(argv):
     machine.add_argument("--arch", choices=sorted(ISA), default="rv64")
     machine.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     machine.add_argument("--access", choices=astral_machine.GRANTS, default="diskless")
+    machine.add_argument("--uefi", action="store_true", help="include the serial x86_64 UEFI loader from source")
     machine.add_argument("--display", action="store_true", help="require the guest display at boot")
     machine.add_argument("--keyboard", action="store_true", help="require QEMU window input with --display")
     machine.add_argument("--service", type=Path, metavar="FILE",
@@ -155,9 +187,39 @@ def main(argv):
     guest.add_argument("--export", default="main")
     guest.add_argument("--arg", action="append", default=[], type=int)
     guest.add_argument("--fuel", type=int, default=1 << 20)
+    oci = commands.add_parser("oci-import", allow_abbrev=False,
+                              help="sign a local OCI image layout as an inert Linux sysroot")
+    oci.add_argument("layout", type=Path)
+    oci.add_argument("--ref", help="OCI reference name or complete manifest digest")
+    oci.add_argument("--arch", choices=sorted(ISA), required=True)
+    oci.add_argument("--name", required=True, help="Astral package name, such as @demo/linux")
+    oci.add_argument("--release", default="0.1.0")
+    firmware = commands.add_parser("firmware", allow_abbrev=False,
+                                   help="sign firmware or measured Apple carveout descriptors as data")
+    firmware.add_argument("--target", required=True, choices=("ad102", "t8132"))
+    firmware.add_argument("--source", required=True, type=Path)
+    firmware.add_argument("--release", default="0.1.0")
+    inspect = commands.add_parser("firmware-check", allow_abbrev=False,
+                                  help="check an exact signed package against a hosted driver grant")
+    inspect.add_argument("--target", required=True, choices=("ad102", "t8132"))
+    inspect.add_argument("--store", type=Path, required=True)
+    inspect.add_argument("--root", required=True, help="full package root from an independent pin")
+    inspect.add_argument("--radix3", action="store_true",
+                         help="include GSP firmware page tables in the AD102 test aperture")
+    grant = inspect.add_mutually_exclusive_group(required=True)
+    grant.add_argument("--source", type=Path, help="independent Apple boot snapshot directory")
+    grant.add_argument("--window", nargs=5, metavar=("DOMAIN", "PASID", "EPOCH", "BASE", "SIZE"),
+                       help="hosted AD102 test aperture, decimal or 0x-prefixed")
     run = commands.add_parser("run", help="recheck and run the active Wasm package")
     run.add_argument("store")
-    for child in (build, policy, guest, machine):
+    switch = commands.add_parser("switch", allow_abbrev=False,
+                                 help="trial a signed generation in QEMU before committing the system profile")
+    switch.add_argument("generation", help="generation number or full root")
+    switch.add_argument("--store", type=Path, required=True, help="owner's Astral store")
+    switch.add_argument("--uefi", action="store_true", required=True, help="boot a one-shot OVMF trial")
+    switch.add_argument("--volume", type=Path, help="existing Oxbow data volume for both boot options")
+    switch.add_argument("--write-volume", action="store_true", help="grant the VM writes to that volume")
+    for child in (build, policy, guest, machine, oci, firmware):
         child.add_argument("--vault", required=True)
         child.add_argument("--key", required=True)
         child.add_argument("--stamp", type=int, default=0, help="unsigned provenance timestamp")
@@ -165,6 +227,17 @@ def main(argv):
     try:
         if args.command == "init":
             provision(args)
+        elif args.command == "firmware-check":
+            firmware_check(args)
+        elif args.command == "switch":
+            from efi_slots import Fallback, Trial
+            trial = Trial(args.volume, args.write_volume)
+            with Store(args.store) as store:
+                try:
+                    print(json.dumps(store.activate(args.generation, uefi=trial)))
+                except Fallback as err:
+                    print(f"astral: {err}", file=sys.stderr)
+                    return 3
         elif args.command == "run":
             from astral_wasm import launch
             with Store(args.store) as store:

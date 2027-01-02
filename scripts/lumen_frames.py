@@ -1,11 +1,12 @@
 """The trusted frame host. Only this host can pair child and parent views."""
 from dataclasses import dataclass, field
 from itertools import count
+import os
 from pathlib import Path
 import re
 from threading import Event
 from time import monotonic
-from urllib.parse import urljoin
+from urllib.parse import quote_from_bytes, unquote_to_bytes, urljoin
 
 from glass_layout import Layer, compose
 from glass_manager import Rect
@@ -86,6 +87,8 @@ class Window:
             return "lumen:built-in"
         if self.address.startswith("oxbow:"):
             return "oxbow:local"
+        if self.address.startswith("oxbow+"):
+            return self.address.partition(":")[0]+":"
         return self.session.origin
 
 
@@ -107,7 +110,7 @@ def resolve(site, href):
         if href[6:].split("#", 1)[0] in BUILTIN:
             return href
         raise Denied()
-    if site.address.startswith(("lumen:", "oxbow:")):
+    if site.address.startswith(("lumen:", "oxbow:", "oxbow+")):
         raise Denied()
     address, sep, fragment = urljoin(site.address, href).partition("#")
     target = parse_url(address)
@@ -124,6 +127,7 @@ class Loader:
         self.broker = broker or Broker(Authority())
         self._internal = Authority([INTERNAL, PRIVATE])
         self._reader = wallet.project(RO, RO, RO) if wallet.rights & RO == RO else None
+        self._folders = {}
         self._serial = count(2)
         # Native dependencies can take minutes to build on a cold checkout.
         # Resolve them once, outside every navigation's wall-clock budget.
@@ -134,6 +138,34 @@ class Loader:
         if self.broker.policy.origins:
             rendezvous.project(rendezvous.Protocol.ORIGIN)
 
+    def attach(self, child):
+        """Keep a host-only, immutable binding. History never retargets a slot."""
+        if len(self._folders) >= 8:
+            raise ValueError("All eight Lumen folder slots are in use")
+        key = "oxbow+drop"+str(1+len(self._folders))
+        self._folders[key] = child.project(RO, RO, RO)
+        return key+":"
+
+    def folder_label(self, text):
+        key, sep, _ = text.partition(":")
+        return key if sep and key in self._folders else None
+
+    def _file(self, address):
+        if address.startswith("oxbow:"):
+            if self._reader is None:
+                raise Denied()
+            return self._reader, relative(address[6:])
+        key, sep, suffix = address.partition(":")
+        reader = self._folders.get(key)
+        if not sep or reader is None:
+            raise Denied()
+        if not suffix:
+            return reader, None
+        raw = unquote_to_bytes(suffix)
+        if quote_from_bytes(raw) != suffix or relative(raw) != raw:
+            raise Denied()
+        return reader, raw
+
     def direct(self, address):
         if not isinstance(address, str) or len(address) > 8192 or any(ord(c) < 32 for c in address):
             raise Denied()
@@ -141,10 +173,8 @@ class Loader:
         if path.startswith("lumen:"):
             if path[6:] not in BUILTIN:
                 raise Denied()
-        elif path.startswith("oxbow:"):
-            if self._reader is None:
-                raise Denied()
-            relative(path[6:])
+        elif path.startswith(("oxbow:", "oxbow+")):
+            self._file(path)
         else:
             t = parse_url(path)
             if t.websocket or t.origin not in self.broker.policy.origins:
@@ -179,13 +209,21 @@ class Loader:
                 raise Denied()
             data = (ROOT/(name+".html")).read_bytes()
             return self._internal, self._internal.open(INTERNAL), data, "text/html", frozenset()
-        if address.startswith("oxbow:"):
-            if self._reader is None:
-                raise Denied()
-            data = self._reader.read(address[6:])
-            media = "text/html" if address.lower().endswith((".htm", ".html")) else "text/plain"
-            if self.media and address.lower().endswith((".webp", ".obu")):
-                media = "image/webp" if address.lower().endswith(".webp") else "video/av1"
+        if address.startswith(("oxbow:", "oxbow+")):
+            reader, path = self._file(address)
+            media = "text/plain"
+            if path is None:
+                # Render names as literal address text, never active markup.
+                # The page cannot dereference the binding on its own.
+                from prism_files import listing
+                rows = [address+quote_from_bytes(os.fsencode(r["path"])) for r in listing(reader)]
+                data = ("Read-only folder\n\n"+"\n".join(rows)).encode("ascii")
+            else:
+                data = reader.read(path)
+                if path.lower().endswith((b".htm", b".html")):
+                    media = "text/html"
+                if self.media and path.lower().endswith((b".webp", b".obu")):
+                    media = "image/webp" if path.lower().endswith(b".webp") else "video/av1"
             return self._internal, self._internal.open(PRIVATE), data, media, frozenset()
         auth = self.broker.policy
         site = auth.open(address)

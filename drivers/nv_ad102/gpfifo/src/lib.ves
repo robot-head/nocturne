@@ -1,0 +1,28 @@
+// §10.4. Shared by the R535 session and the typed Nucleus loan adapter.
+use self::bounds::{at, valid};
+
+pub const COMPUTE: u64 = 0xc9c0;
+pub const COPY: u64 = 0xc7b5;
+pub const PAGE: u64 = 4096;
+pub const DEPTH: u64 = 512;
+pub const GPU_LIMIT: u64 = 0x10000000000;
+pub const DMA_LIMIT: u64 = 0x8000000000;
+// AD102 24 GiB profile. Exclude the upper 256 MiB from channel objects.
+pub const VRAM_LIMIT: u64 = 0x5f0000000;
+pub const INSTANCE: u64 = 0x10000;
+pub const MAX_ID: u64 = 0xffffffff;
+
+pub fn encode(
+    in grant: Slice[u64],
+    base: u64,
+    bytes: u64,
+    stamp: u64,
+    inout push: Slice[u8],
+    inout fifo: Slice[u8],
+) -> u64 {
+    let address = at(in grant, 7);
+    if !valid(in grant) || (address >= base && address -% base < 5 *% PAGE) {
+        return 0;
+    }
+    self::fifo::encode(base, bytes, stamp, inout push, inout fifo)
+}

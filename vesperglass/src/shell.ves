@@ -1,0 +1,90 @@
+// §10.5. The compositor supplies the source digest and the allowed
+// projection. A persisted preference cannot introduce new fields or
+// replace the backing document. A layout is a view, never a lookup key.
+pub copy enum DetailPlacement: repr u8 {
+    InlinePeek = 0,
+    SplitRight = 1,
+    SplitBottom = 2,
+    CanvasFocus = 3,
+}
+
+pub copy enum OverviewLayout: repr u8 {
+    MillerColumns = 0,
+    AoSoAGrid = 1,
+    SpatialGraph = 2,
+    VectorPlot = 3,
+}
+
+pub copy struct MeridianLensSpec {
+    pub maru_ia_schema_hash: u64,
+    pub projected_hot_mask: u16,
+    pub overview_mode: OverviewLayout,
+    pub detail_mode: DetailPlacement,
+}
+
+pub copy struct SculptedFilterOp {
+    pub column_slot: u8,
+    pub min_threshold: u64,
+    pub sort_descending: bool,
+}
+
+pub fn reshape_lens_without_copy(
+    in current: MeridianLensSpec,
+    new_overview: OverviewLayout,
+    new_detail: DetailPlacement,
+    toggle_col_bit: u16,
+) -> MeridianLensSpec {
+    MeridianLensSpec {
+        maru_ia_schema_hash: current.maru_ia_schema_hash,
+        projected_hot_mask: current.projected_hot_mask ^ toggle_col_bit,
+        overview_mode: new_overview,
+        detail_mode: new_detail,
+    }
+}
+
+// Contract bits 0..15 name the available columns, 16..31 the required
+// columns, 32..35 the allowed layouts and 36..39 the detail placements.
+pub fn respects(schema: u64, contract: u64, in spec: MeridianLensSpec) -> bool {
+    let mask = spec.projected_hot_mask :> u64;
+    let required = (contract >>% 16) & 65535;
+    let layout = spec.overview_mode.to_raw() :> u32;
+    let detail = spec.detail_mode.to_raw() :> u32;
+    schema != 0
+        && spec.maru_ia_schema_hash == schema
+        && contract >>% 40 == 0
+        && mask != 0
+        && (mask & contract) == mask
+        && (mask & required) == required
+        && (contract & (1u64 <<% (32 +% layout))) != 0
+        && (contract & (1u64 <<% (36 +% detail))) != 0
+}
+
+pub fn decode(schema: u64, shape: u64) -> Option[MeridianLensSpec] {
+    if schema == 0 || shape >>% 20 != 0 {
+        return Option::None;
+    }
+    let layout = match OverviewLayout::from_raw(((shape >>% 16) & 3) as% u8) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    let detail = match DetailPlacement::from_raw((shape >>% 18) as% u8) {
+        Option::Some(v) => v,
+        Option::None => {
+            return Option::None;
+        },
+    };
+    Option::Some(MeridianLensSpec {
+        maru_ia_schema_hash: schema,
+        projected_hot_mask: shape as% u16,
+        overview_mode: layout,
+        detail_mode: detail,
+    })
+}
+
+pub fn encode(in spec: MeridianLensSpec) -> u64 {
+    (spec.projected_hot_mask :> u64)
+        | ((spec.overview_mode.to_raw() :> u64) <<% 16)
+        | ((spec.detail_mode.to_raw() :> u64) <<% 18)
+}

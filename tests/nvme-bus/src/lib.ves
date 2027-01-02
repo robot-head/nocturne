@@ -2,13 +2,18 @@
 // Results pack the reset count above the number of I/O SQ doorbells.
 use @nocturne/block-transport::Command;
 use @nocturne/block-transport::device::Action;
-use @nocturne/block-transport::nvme::{READ_ONLY, WRITABLE, advance, begin};
+use @nocturne/block-transport::nvme::{READ_ONLY, WRITABLE, advance, begin, begin_msix};
 
 fn trial(grant: u64, info: bool, write: bool, index: u64, fault: u64) -> u64 {
     let op = Command { cid: 1, iova: 0x480000, bytes: 4096, write };
     let req = if info { Option::None } else { Option::Some(op) };
     let base = if fault == 1 { 0x47c000u64 } else { 0x110000u64 };
-    let mut bus = begin(grant, 0x480000, base, req, index);
+    let msix = fault >= 15;
+    let mut bus = if msix {
+        begin_msix(grant, 0x480000, base, req, index)
+    } else {
+        begin(grant, 0x480000, base, req, index)
+    };
     let mut reply = 0u64;
     let mut enabled = false;
     let mut resets = 0u64;
@@ -59,6 +64,18 @@ fn trial(grant: u64, info: bool, write: bool, index: u64, fault: u64) -> u64 {
                     clears = clears +% 1;
                 } else if offset < 256 && (offset & 63) == 0 {
                     cmd = value;
+                } else if offset == 168 {
+                    if value
+                        != (
+                            if msix {
+                                0x10003000f0001u64
+                            } else {
+                                0x1000f0001u64
+                            }
+                        )
+                    {
+                        return 94;
+                    }
                 } else if offset == 8192 || offset == 8256 {
                     cmd = value;
                 } else if offset == 8216 {
@@ -75,6 +92,9 @@ fn trial(grant: u64, info: bool, write: bool, index: u64, fault: u64) -> u64 {
                 0
             },
             Action::Write(off, value) => {
+                if msix && off == 0x100c {
+                    return 95;
+                }
                 if off == 0x1014 {
                     if clears != 2560 || value != 0x460001 {
                         return 84;
@@ -112,7 +132,17 @@ fn trial(grant: u64, info: bool, write: bool, index: u64, fault: u64) -> u64 {
                     }
                     ack = ack +% 1;
                 }
-                0
+                if msix && off == 0x2000 {
+                    if fault == 16 { 0 } else { 1 }
+                } else if msix && off == 0x2008 {
+                    if (fault == 17 && posts == 1) || (fault == 18 && posts == 2) {
+                        0
+                    } else {
+                        1
+                    }
+                } else {
+                    0
+                }
             },
             Action::Load(off) => {
                 if !enabled {
@@ -137,7 +167,7 @@ fn trial(grant: u64, info: bool, write: bool, index: u64, fault: u64) -> u64 {
                         }
                     } else if fault == 11 && posts == 1 {
                         0
-                    } else if fault == 12 && posts == 1 {
+                    } else if (fault == 12 || fault == 19) && posts == 1 {
                         header ^ (1u64 <<% 32)
                     } else if fault == 13 && posts == 2 {
                         header | (1u64 <<% 49)
@@ -165,6 +195,15 @@ pub fn main() -> u64 {
     let reset = 2u64 <<% 48;
     let once = reset | (1u64 <<% 32);
     let twice = reset | (2u64 <<% 32);
+    // IRQ delivery is necessary but never replaces the CQE check.
+    if trial(WRITABLE, false, true, 8, 15) != twice
+        || trial(WRITABLE, false, true, 8, 16) != (reset | 5)
+        || trial(WRITABLE, false, true, 8, 17) != (once | 5)
+        || trial(WRITABLE, false, true, 8, 18) != (twice | 5)
+        || trial(WRITABLE, false, true, 8, 19) != (once | 5)
+    {
+        return 2;
+    }
     if trial(READ_ONLY, true, false, 0, 0) != (reset | 0x4f580040)
         || trial(WRITABLE, true, false, 0, 0) != (reset | 0x4f588040)
         || trial(READ_ONLY, false, false, 63, 0) != once

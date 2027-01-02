@@ -1,0 +1,73 @@
+// §9.5. A package may request resources, never grant them to itself.
+// These first 16 bytes are an index into a signed 32-byte root. The
+// installer and reader also check the complete Merkle root.
+pub wire struct OciCbomWire {
+    rootfs_blake3_hi: u64le,
+    rootfs_blake3_lo: u64le,
+    max_region_mib: u32le,
+    cpu_fuel_quantum: u32le,
+    isolation_tier: u8,
+    gpu_slice_mask: u8,
+    net_egress_count: u16le,
+}
+
+// Return the tier only when the requested volume and execution budget
+// fit the caller's ceiling. EXPOSE is not an outbound network grant.
+pub fn admit(
+    in packet: Slice[u8],
+    in root: Slice[u8],
+    max_mib: u64,
+    max_fuel: u64,
+    tiers: u64,
+    gpu: u64,
+    origins: u64,
+) -> u64 {
+    if packet.len() != 28 || root.len() != 32 {
+        return 0;
+    }
+    let info = match packet.view_wire_checked[OciCbomWire]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let tier = widen_u64(info.isolation_tier);
+    let mask = widen_u64(info.gpu_slice_mask);
+    let memory = widen_u64(info.max_region_mib);
+    let fuel = widen_u64(info.cpu_fuel_quantum);
+    if info.rootfs_blake3_hi != root.try_read_u64_le(0).unwrap_or(0)
+        || info.rootfs_blake3_lo != root.try_read_u64_le(8).unwrap_or(0)
+        || (info.rootfs_blake3_hi | info.rootfs_blake3_lo) == 0
+        || (tier != 1 && tier != 2)
+        || (tiers & tier) == 0
+        || memory < 16
+        || memory > 4096
+        || memory > max_mib
+        || fuel == 0
+        || fuel > 16777216
+        || fuel > max_fuel
+        || mask > 2
+        || (mask != 0 && tier != 2)
+        || (mask & ~gpu) != 0
+        || widen_u64(info.net_egress_count) > origins
+    {
+        return 0;
+    }
+    tier
+}
+
+// Convert only stable permission bits. Drop setuid, setgid and sticky
+// bits at ingestion. Never turn a char/block device into a file.
+pub fn mode(kind: u64, access: u64) -> u64 {
+    if kind > 2 || access > 4095 {
+        return 0;
+    }
+    let tag = if kind == 1 {
+        16384u64
+    } else if kind == 2 {
+        40960u64
+    } else {
+        32768u64
+    };
+    tag | (access & 511)
+}

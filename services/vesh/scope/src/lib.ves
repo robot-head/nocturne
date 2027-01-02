@@ -1,35 +1,4 @@
-// A lexical staging lease. The owner keeps the physical Oxbow root
-// pinned until the returned epoch is atomically installed or discarded.
-use @nocturne/vesh::Settlement;
-
-pub linear + lifo struct FsSemisolate {
-    domain: u64,
-    job_id: u64,
-    parent: u64,
-    staged: u64,
-}
-
-pub fn begin(domain: u64, job_id: u64, parent: u64, staged: u64) -> FsSemisolate {
-    FsSemisolate { domain, job_id, parent, staged }
-}
-
-pub fn settle(sink layer: FsSemisolate, result: Settlement) -> u64 {
-    let FsSemisolate { domain, job_id, parent, staged } = layer;
-    if domain != 0
-        && job_id != 0
-        && staged > parent
-        && result.commit
-        && result.status == 0
-        && result.domain == domain
-        && result.job_id == job_id
-        && result.parent == parent
-        && result.epoch == staged
-    {
-        staged
-    } else {
-        parent
-    }
-}
+pub use @nocturne/vesh-lease::{FsSemisolate, Settlement, begin, settle};
 
 // A watermark can be consumed only in the lexical block that created
 // it. Evaluate the candidate once, and copy it to its lasting region

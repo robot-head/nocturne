@@ -245,6 +245,10 @@ bin/atelier preview change.json --image project.ox --cwd work
 bin/vesperglass --image project.ox --cwd work --write --review change.json
 ~~~
 
+To keep typing until you want to review, replace `--review` with
+[`--stage`](../vesperglass/#feedforward-tray). Press F12 to open the
+staged plan. Both entry points use the same private Oxbow layer.
+
 An example plan creates one file and requests a test of its contents.
 
 ~~~json

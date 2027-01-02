@@ -1,0 +1,43 @@
+use @nocturne/coprocessor::{descriptor, stage};
+
+fn main() -> u64 {
+    let window = [1u64, 42, 7, 0x100000, 4096];
+    let source = [97u8, 98, 99];
+    let mut expect = [
+        100u8, 55, 179, 172, 56, 70, 81, 51, 255, 182, 59, 117, 39, 58, 141, 181,
+        72, 197, 88, 70, 93, 121, 219, 3, 253, 53, 156, 108, 213, 189, 157, 133,
+    ];
+    let actual = expect;
+    let mut dst = [7u8; 4096];
+    if stage(
+        in window[0..5],
+        in source[0..3],
+        in actual[0..32],
+        in expect[0..32],
+        inout dst[0..4096],
+    )
+        != 4096
+        || dst[0] != 97
+        || dst[2] != 99
+        || dst[3] != 0
+        || dst[4095] != 0
+    {
+        return 1;
+    }
+    dst[0] = 77;
+    expect[31] = 0;
+    if stage(
+        in window[0..5],
+        in source[0..3],
+        in actual[0..32],
+        in expect[0..32],
+        inout dst[0..4096],
+    )
+        != 0
+        || dst[0] != 77
+        || descriptor(in dst[0..64], 1) != 0
+    {
+        return 2;
+    }
+    42
+}

@@ -1,0 +1,204 @@
+// No host clocks or scheduler access. Futex waits share the address
+// space's private replay clock and cooperative run queue.
+use self::address::{code_at, data_at, ro_at, stack_at};
+use self::pages::access;
+
+const ADDRESS: u64 = 0xfffffffffffffff2;
+const INVALID: u64 = 0xffffffffffffffea;
+const UNSUPPORTED: u64 = 0xffffffffffffffda;
+const AGAIN: u64 = 0xfffffffffffffff5;
+const TIMED_OUT: u64 = 0xffffffffffffff92;
+const MAX_TIME: u64 = 0x7fffffffffffffff;
+
+pub fn now(in state: Slice[u64]) -> u64 {
+    state.try_get(22).unwrap_or(0)
+}
+
+pub fn advance(inout state: Slice[u64], ns: u64, absolute: bool) {
+    let current = now(in state);
+    let end = if absolute { ns } else { ns +| current };
+    if end > current {
+        let _ok = state.try_set(22, if end <= MAX_TIME { end } else { MAX_TIME });
+    }
+}
+
+fn decode(in src: Slice[u8], at: u64) -> u64 {
+    let Option::Some(s) = src.try_read_u64_le(at) else {
+        return ADDRESS;
+    };
+    let Option::Some(n) = src.try_read_u64_le(at +% 8) else {
+        return ADDRESS;
+    };
+    if n >= 1000000000 || s > MAX_TIME {
+        return INVALID;
+    }
+    let ns = (s *| 1000000000) +| n;
+    if ns > MAX_TIME { MAX_TIME } else { ns }
+}
+
+pub fn duration(
+    in state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    ptr: u64,
+) -> u64 {
+    if !access(in state, ptr, 16, false) {
+        return ADDRESS;
+    }
+    if ptr >= stack_at(in state) {
+        decode(in stack, ptr -% stack_at(in state))
+    } else if ptr >= data_at(in state) {
+        decode(in data, ptr -% data_at(in state))
+    } else if ptr >= ro_at(in state) {
+        decode(in ro, ptr -% ro_at(in state))
+    } else {
+        decode(in code, ptr -% code_at(in state))
+    }
+}
+
+fn put(inout dst: Slice[u8], at: u64, ns: u64, micros: bool) -> u64 {
+    let n = ns % 1000000000;
+    if at > dst.len() || 16 > dst.len() -% at {
+        return ADDRESS;
+    }
+    let _sec = dst.try_write_u64_le(at, ns / 1000000000);
+    let _sub = dst.try_write_u64_le(at +% 8, if micros { n / 1000 } else { n });
+    0
+}
+
+pub fn report(
+    in state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    ns: u64,
+    micros: bool,
+) -> u64 {
+    if !access(in state, ptr, 16, true) {
+        return ADDRESS;
+    }
+    if ptr >= stack_at(in state) {
+        put(inout stack, ptr -% stack_at(in state), ns, micros)
+    } else {
+        put(inout data, ptr -% data_at(in state), ns, micros)
+    }
+}
+
+fn known(id: u64) -> bool {
+    id == 0 || id == 1 || id == 4 || id == 5 || id == 6 || id == 7
+}
+
+pub fn clock(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    op: u64,
+    a: u64,
+    b: u64,
+    c: u64,
+) -> u64 {
+    if op == 169 {
+        if b != 0 {
+            return UNSUPPORTED;
+        }
+        if a == 0 {
+            return 0;
+        }
+        return report(in state, inout data, inout stack, a, now(in state), true);
+    }
+    if op == 101 || op == 115 {
+        if op == 115 && ((a != 0 && a != 1 && a != 7) || b > 1) {
+            return INVALID;
+        }
+        let ptr = if op == 101 { a } else { c };
+        let time = duration(in state, in code, in ro, in data, in stack, ptr);
+        if time > MAX_TIME {
+            return time;
+        }
+        advance(inout state, time, op == 115 && b == 1);
+        return 0;
+    }
+    if !known(a) {
+        return INVALID;
+    }
+    if op == 114 && b == 0 {
+        return 0;
+    }
+    let time = if op == 114 { 1u64 } else { now(in state) };
+    report(in state, inout data, inout stack, b, time, false)
+}
+
+pub fn futex(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    addr: u64,
+    op: u64,
+    expected: u64,
+    timeout: u64,
+    mask: u64,
+) -> u64 {
+    let command = op & ~0x180u64;
+    if command != 0 && command != 1 && command != 9 && command != 10 {
+        return UNSUPPORTED;
+    }
+    if (op & 0x100) != 0 && command != 9 {
+        return UNSUPPORTED;
+    }
+    if (addr & 3) != 0 || (command >= 9 && (mask & 0xffffffff) == 0) {
+        return INVALID;
+    }
+    if !access(in state, addr, 4, false) {
+        return ADDRESS;
+    }
+    let word = if addr >= stack_at(in state) {
+        stack.try_read_u32_le(addr -% stack_at(in state))
+    } else if addr >= data_at(in state) {
+        data.try_read_u32_le(addr -% data_at(in state))
+    } else if addr >= ro_at(in state) {
+        ro.try_read_u32_le(addr -% ro_at(in state))
+    } else {
+        code.try_read_u32_le(addr -% code_at(in state))
+    };
+    let Option::Some(value) = word else {
+        return ADDRESS;
+    };
+    let bits = if command >= 9 {
+        mask & 0xffffffff
+    } else {
+        0xffffffffu64
+    };
+    if command == 1 || command == 10 {
+        return self::threads::wake(inout state, addr, bits, op & 128, expected & 0xffffffff);
+    }
+    let ns = if timeout != 0 {
+        duration(in state, in code, in ro, in data, in stack, timeout)
+    } else {
+        0u64
+    };
+    if ns > MAX_TIME {
+        return ns;
+    }
+    if value != (expected as% u32) {
+        return AGAIN;
+    }
+    if timeout == 0 {
+        return self::threads::park(inout state, addr, bits, op & 128, 0);
+    }
+    let end = if command == 9 {
+        ns
+    } else {
+        now(in state) +| ns
+    };
+    if end <= now(in state) {
+        return TIMED_OUT;
+    }
+    let deadline = if end > MAX_TIME { MAX_TIME } else { end };
+    self::threads::park(inout state, addr, bits, op & 128, deadline)
+}

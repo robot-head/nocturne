@@ -1,0 +1,115 @@
+// Two unconditional GPFIFO entries. The board maps five consecutive GPU
+// VA pages: push, source tile, destination, sealed QMD and semaphores.
+// No client method, offset or address is copied into the push buffer.
+use self::{COMPUTE, COPY, GPU_LIMIT, PAGE};
+use self::bounds::span;
+
+pub wire struct AdaGpfifoEntryWire {
+    pub get: u32le,
+    pub control: u32le,
+}
+
+const COPY_WORDS: u64 = 17;
+const COMPUTE_WORDS: u64 = 16;
+const SECOND: u64 = 128;
+const INCREMENT: u64 = 0x20000000;
+const COPY_SUBCHANNEL: u64 = 4;
+const COMPUTE_SUBCHANNEL: u64 = 1;
+const SET_OBJECT: u64 = 0;
+const OFFSET_IN: u64 = 0x400;
+const SET_SEMAPHORE: u64 = 0x240;
+const LAUNCH_DMA: u64 = 0x300;
+const PITCH_TO_PITCH_FLUSH_RELEASE: u64 = 0x18e;
+const SEMAPHORE_A: u64 = 0x10;
+const ACQUIRE: u64 = 1;
+const RELEASE_WFI_WORD: u64 = 0x1000002;
+const SEND_PCAS_A: u64 = 0x2b4;
+const SEND_SIGNALING_PCAS2_B: u64 = 0x2c0;
+const INVALIDATE_COPY_SCHEDULE: u64 = 3;
+
+fn method(sub: u64, address: u64, count: u64) -> u64 {
+    INCREMENT | (count <<% 16) | (sub <<% 13) | (address >>% 2)
+}
+
+fn emit(inout block: Slice[u8], at: u64, value: u64) {
+    let _write = block.try_write_u32_le(at *% 4, value as% u32);
+}
+
+fn address(inout block: Slice[u8], at: u64, value: u64) {
+    emit(inout block, at, value >>% 32);
+    emit(inout block, at +% 1, value);
+}
+
+fn copy_tile(inout block: Slice[u8], base: u64, bytes: u64, stamp: u64) {
+    emit(inout block, 0, method(COPY_SUBCHANNEL, SET_OBJECT, 1));
+    emit(inout block, 1, COPY);
+    emit(inout block, 2, method(COPY_SUBCHANNEL, OFFSET_IN, 8));
+    address(inout block, 3, base +% PAGE);
+    address(inout block, 5, base +% PAGE *% 2);
+    emit(inout block, 7, bytes);
+    emit(inout block, 8, bytes);
+    emit(inout block, 9, bytes);
+    emit(inout block, 10, 1);
+    emit(inout block, 11, method(COPY_SUBCHANNEL, SET_SEMAPHORE, 3));
+    address(inout block, 12, base +% PAGE *% 4);
+    emit(inout block, 14, stamp);
+    emit(inout block, 15, method(COPY_SUBCHANNEL, LAUNCH_DMA, 1));
+    emit(inout block, 16, PITCH_TO_PITCH_FLUSH_RELEASE);
+}
+
+fn dispatch(inout block: Slice[u8], base: u64, stamp: u64) {
+    let semaphore = base +% PAGE *% 4;
+    emit(inout block, 0, method(COMPUTE_SUBCHANNEL, SEMAPHORE_A, 4));
+    address(inout block, 1, semaphore);
+    emit(inout block, 3, stamp);
+    emit(inout block, 4, ACQUIRE);
+    emit(inout block, 5, method(COMPUTE_SUBCHANNEL, SET_OBJECT, 1));
+    emit(inout block, 6, COMPUTE);
+    emit(inout block, 7, method(COMPUTE_SUBCHANNEL, SEND_PCAS_A, 1));
+    emit(inout block, 8, (base +% PAGE *% 3) >>% 8);
+    emit(inout block, 9, method(COMPUTE_SUBCHANNEL, SEND_SIGNALING_PCAS2_B, 1));
+    emit(inout block, 10, INVALIDATE_COPY_SCHEDULE);
+    emit(inout block, 11, method(COMPUTE_SUBCHANNEL, SEMAPHORE_A, 4));
+    address(inout block, 12, semaphore +% 4);
+    emit(inout block, 14, stamp);
+    emit(inout block, 15, RELEASE_WFI_WORD);
+}
+
+fn entry(inout fifo: Slice[u8], address: u64, count: u64) -> Result[bool, WireLayoutError] {
+    let (inout packet, in _rest) = fifo.split_wire_mut[AdaGpfifoEntryWire]()?;
+    packet.get = address as% u32;
+    packet.control = ((address >>% 32) | (count <<% 10)) as% u32;
+    Result::Ok(true)
+}
+
+pub fn encode(
+    base: u64,
+    bytes: u64,
+    stamp: u64,
+    inout push: Slice[u8],
+    inout fifo: Slice[u8],
+) -> u64 {
+    if !span(base, PAGE *% 5, GPU_LIMIT)
+        || bytes == 0
+        || bytes > PAGE
+        || (bytes & 15) != 0
+        || stamp == 0
+        || stamp >= 0xffffffff
+        || push.len() != 256
+        || fifo.len() != 16
+    {
+        return 0;
+    }
+    for i in 0u64..32 {
+        let _clear = push.try_write_u64_le(i *% 8, 0);
+    }
+    copy_tile(inout push, base, bytes, stamp);
+    dispatch(inout push[128..256], base, stamp);
+    let Result::Ok(true) = entry(inout fifo, base, COPY_WORDS) else {
+        return 0;
+    };
+    let Result::Ok(true) = entry(inout fifo[8..16], base +% SECOND, COMPUTE_WORDS) else {
+        return 0;
+    };
+    2
+}

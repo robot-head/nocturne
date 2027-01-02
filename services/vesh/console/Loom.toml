@@ -5,6 +5,8 @@ edition = "2026"
 capability_ceiling = ["Ffi[InitialTask]"]
 
 [dependencies]
+"@nocturne/conduit" = { version = "^0.1", path = "../../conduit" }
+"@nocturne/prism-wire" = { version = "^0.1", path = "../../../prism/wire" }
 "@nocturne/lumen-view" = { version = "^0.1", path = "../../../lumen/view" }
 "@nocturne/folio-page" = { version = "^0.1", path = "../../../folio/page" }
 "@nocturne/vesh-query" = { version = "^0.1", path = "../query" }

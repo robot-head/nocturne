@@ -4,7 +4,7 @@ import random
 import unittest
 
 from conduit import DataLane, MAX_BYTES, PATHS, TEXT, data_engine
-from conduit_plot import BINS, SAMPLES, Extent, draw
+from conduit_plot import BINS, SAMPLES, Extent, brush, draw
 
 
 def expected(values, k):
@@ -36,6 +36,26 @@ def expected(values, k):
 
 
 class Plot(unittest.TestCase):
+    def test_brush(self):
+        rng = random.Random(4178)
+        for low, high in [(0, 2**64-1), (0, 1), (17, 17), (2**64-250, 2**64-1), (2, 80000)]:
+            for _ in range(240):
+                a, b = sorted((rng.randrange(65536), rng.randrange(65536)))
+                span = high-low
+                projected = brush(low, high, a, b)
+                if span:
+                    lo = low+max(0, ((64511-b)*span+63486)//63487)
+                    hi = low+min(span, ((64512-a)*span+63486)//63487-1)
+                    expected = (lo, hi) if lo <= hi else None
+                else:
+                    expected = (low, low) if a <= 32768 <= b else None
+                self.assertEqual(projected, expected)
+                if projected:
+                    for x in (*projected, projected[0]-1, projected[1]+1):
+                        if low <= x <= high:
+                            y = 64511-63487*(x-low)//span if span else 32768
+                            self.assertEqual(a <= y <= b, projected[0] <= x <= projected[1])
+
     def test_scales(self):
         rng = random.Random(7402)
         edge = (2**64-1)//63487

@@ -1,0 +1,88 @@
+// Guest virtual bounds for the four temporary views passed to dispatch.
+// Launch words 13 and 31 hold the first readable byte and the first
+// writable page. Zero in both selects the fixed capsule layout.
+fn first(in state: Slice[u64]) -> u64 {
+    state.try_get(13).unwrap_or(0)
+}
+
+fn origin(in state: Slice[u64]) -> u64 {
+    if first(in state) == 0x10000 {
+        0
+    } else {
+        0x400000
+    }
+}
+
+pub fn code_at(in state: Slice[u64]) -> u64 {
+    let start = first(in state);
+    if start == 0 { 0x400000 } else { start }
+}
+
+pub fn data_at(in state: Slice[u64]) -> u64 {
+    let start = state.try_get(31).unwrap_or(0);
+    if start == 0 { 0x520000 } else { start }
+}
+
+pub fn ro_at(in state: Slice[u64]) -> u64 {
+    if first(in state) == 0 {
+        0x500000
+    } else {
+        data_at(in state)
+    }
+}
+
+pub fn arena(in state: Slice[u64]) -> u64 {
+    origin(in state) +% 0x140000
+}
+
+pub fn arena_end(in state: Slice[u64]) -> u64 {
+    origin(in state) +% 0x180000
+}
+
+pub fn stack_at(in state: Slice[u64]) -> u64 {
+    origin(in state) +% 0x1a0000
+}
+
+pub fn stack_end(in state: Slice[u64]) -> u64 {
+    origin(in state) +% 0x200000
+}
+
+pub fn views(in state: Slice[u64], code: u64, ro: u64, data: u64) -> bool {
+    let start = first(in state);
+    let write = state.try_get(31).unwrap_or(0);
+    if start == 0 {
+        return state.len() == 304
+            && write == 0
+            && code <= 0x100000
+            && ro <= 0x20000
+            && data <= 0x60000;
+    }
+    let isa = state.try_get(0).unwrap_or(0);
+    let page = state.try_get(16).unwrap_or(0);
+    if state.len() == 308 {
+        let program = state.try_get(304).unwrap_or(0);
+        let left = state.try_get(305).unwrap_or(0);
+        let right = state.try_get(306).unwrap_or(0);
+        if start != 0x400000
+            || write >= left
+            || left > 0x500000
+            || program <= 0x500000
+            || program >= right
+            || right > 0x540000
+            || ((program | left | right) & (page -% 1)) != 0
+            || left -% write > page *% 64
+            || right -% program > page *% 64
+            || state.try_get(307).unwrap_or(4) > 3
+        {
+            return false;
+        }
+    }
+    (start == 0x400000 || (start == 0x10000 && isa == 1))
+        && (page == 4096 || (page == 16384 && isa == 2))
+        && (write & (page -% 1)) == 0
+        && write > start
+        && write < arena(in state)
+        && code == write -% start
+        && ro == 0
+        && data == arena_end(in state) -% write
+}

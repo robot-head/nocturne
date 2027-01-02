@@ -27,6 +27,19 @@ struct filesystem {
 struct loaded_image {
     uint32_t revision;
     void *parent, *system, *device;
+    void *path, *reserved;
+    uint32_t options_size;
+    const uint8_t *options;
+};
+
+struct runtime {
+    uint8_t header[24];
+    void *time_address[6];
+    Status (*get)(const uint16_t *, const Guid *, uint32_t *, size_t *, void *);
+    void *next;
+    Status (*set)(const uint16_t *, const Guid *, uint32_t, size_t, const void *);
+    void *monotonic;
+    void (*reset)(uint32_t, Status, size_t, void *);
 };
 
 struct text {
@@ -64,7 +77,8 @@ struct system_table {
     uint32_t revision;
     void *input_handle, *input, *output_handle;
     struct text *output;
-    void *error_handle, *error, *runtime;
+    void *error_handle, *error;
+    struct runtime *runtime;
     struct services *boot;
     size_t count;
     struct config_table *config;
@@ -76,4 +90,8 @@ _Static_assert(offsetof(struct services, protocol) == 152, "HandleProtocol");
 _Static_assert(offsetof(struct services, exit_boot) == 232, "ExitBootServices");
 _Static_assert(offsetof(struct services, crc32) == 344, "CalculateCrc32");
 _Static_assert(offsetof(struct loaded_image, device) == 24, "LoadedImage");
+_Static_assert(offsetof(struct loaded_image, options) == 56, "LoadOptions");
+_Static_assert(offsetof(struct runtime, get) == 72, "GetVariable");
+_Static_assert(offsetof(struct runtime, set) == 88, "SetVariable");
+_Static_assert(offsetof(struct runtime, reset) == 104, "ResetSystem");
 _Static_assert(offsetof(struct file, read) == 32, "File.Read");

@@ -17,7 +17,7 @@ pci_config:
     jz .Lmissing
     testq $3, %rdi
     jnz stop_bad_mapping
-    cmpq $20, %rdi
+    cmpq $0xfc, %rdi
     ja stop_bad_mapping
     movl (%rdx,%rdi), %eax
     lfence
@@ -46,7 +46,7 @@ pci_bind:
     cmpq %rdi, %rax
     jne stop_bad_mapping
     // Size BAR0 with decoding disabled. Require a 64-bit, non-prefetchable
-    // region between 8 KiB and 64 KiB, aligned to its own size.
+    // region between 16 KiB and 64 KiB, aligned to its own size.
     movl $-1, 16(%rdx)
     movl $-1, 20(%rdx)
     mfence
@@ -61,7 +61,7 @@ pci_bind:
     jne stop_bad_mapping
     andl $-16, %eax
     negl %eax
-    cmpl $8192, %eax
+    cmpl $16384, %eax
     jb stop_bad_mapping
     cmpl $65536, %eax
     ja stop_bad_mapping
@@ -74,6 +74,9 @@ pci_bind:
     movw $0x402, 4(%rdx)
     mfence
     movq %rdx, %rax
+    // ECAM is page aligned. The low nibble identifies only those
+    // DRHD pages admitted by the validated firmware handoff.
+    orq vtd_mask(%rip), %rax
     ret
 
 // The final supervisor root maps one ECAM page at 0x09001000,
@@ -113,8 +116,6 @@ disk_write:
     mfence
     ret
 .Lbar:
-    cmpq $0x100c, %rdi
-    je .Lwrite32
     cmpq $0x1014, %rdi
     je .Lwrite32
     cmpq $0x1024, %rdi
@@ -130,6 +131,92 @@ disk_write:
     movl %edx, 0x09001000(%rdi)
     mfence
     ret
+
+// Only the leaf wait opens a bounded CPL0 interrupt window. The master
+// PIC is masked, no syscall state is switched, and handlers touch no GPR
+// or vector state. Vector zero is the admin queue, one is I/O.
+.globl nvme_wait
+nvme_wait:
+    cmpq $1, %rdi
+    ja stop_bad_mapping
+    cmpl $1, vtd_armed(%rip)
+    jne stop_bad_mapping
+    inb $0x21, %al
+    movb %al, %r8b
+    movb $0xff, %al
+    outb %al, $0x21
+    incl %edi
+    movl %edi, nvme_expected(%rip)
+    // TCG can run many polling iterations while the host still has a
+    // write or fdatasync in flight. Budget 2^35 TSC ticks per command.
+    // Check the clock once per batch. Also bound a stalled guest clock.
+    lfence
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    movq %rax, %r9
+    movl $524288, %r10d
+.Lirq_batch:
+    movl $256, %ecx
+.Lawait_irq:
+    sti
+    nop
+    cli
+    cmpl $0, nvme_expected(%rip)
+    je .Lirq_done
+    pause
+    decl %ecx
+    jnz .Lawait_irq
+    lfence
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    subq %r9, %rax
+    shrq $35, %rax
+    jnz .Lirq_late
+    decl %r10d
+    jnz .Lirq_batch
+.Lirq_late:
+    // The Vesper bus will reset the controller and revoke the grant.
+    // A timed-out write must never be retried or reported committed.
+    leaq .Lirq_warning(%rip), %rsi
+    subq $8, %rsp
+    call nvme_diagnostic
+    addq $8, %rsp
+.Lirq_done:
+    movb %r8b, %al
+    outb %al, $0x21
+    lfence
+    xorl %eax, %eax
+    cmpl $0, nvme_expected(%rip)
+    sete %al
+    movl $0, nvme_expected(%rip)
+    ret
+
+.globl nvme_admin, nvme_io, nvme_spurious
+nvme_admin:
+    cmpl $1, nvme_expected(%rip)
+    jne stop_bad_mapping
+    jmp .Lnvme_ack
+nvme_io:
+    cmpl $2, nvme_expected(%rip)
+    jne stop_bad_mapping
+.Lnvme_ack:
+    cmpw $8, 8(%rsp)
+    jne stop_bad_mapping
+    movl $0, 0x090060b0
+    movl $0, nvme_expected(%rip)
+nvme_spurious:
+    iretq
+
+.pushsection .rodata
+.Lirq_warning: .asciz "NVMe  MSI-X deadline expired\n"
+.popsection
+
+.pushsection .bss
+.align 4
+nvme_expected: .space 4
+.popsection
 
 // Fail stopped if the controller cannot quiesce. Do not release the
 // outstanding DMA loan based on elapsed time.

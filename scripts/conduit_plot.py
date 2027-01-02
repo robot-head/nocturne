@@ -2,6 +2,7 @@
 from array import array
 from dataclasses import dataclass
 from functools import lru_cache
+from struct import unpack
 
 from conduit import PATHS
 import local_library
@@ -14,7 +15,18 @@ RECORD = 24
 @lru_cache(maxsize=1)
 def engine():
     return local_library.load("services/conduit/plot", "plot",
-                              {"series": ("words", "u64", "buffer")})
+                              {"series": ("words", "u64", "buffer"),
+                               "brush": ("u64", "u64", "u64", "u64", "word_buffer")})
+
+
+def brush(low, high, top, bottom):
+    result = bytearray(16)
+    n = engine().call("brush", low, high, top, bottom, result)
+    if n == 1:
+        return None
+    if n != 2:
+        raise ValueError("invalid plot band")
+    return unpack("<QQ", result)
 
 
 @dataclass(frozen=True)

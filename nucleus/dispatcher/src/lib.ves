@@ -2,20 +2,25 @@
 // Callers never choose a destination, page, register bank or grant.
 // The private scheduling state stays on the privileged kernel stack.
 use @nocturne/grafts::policy::{BASELINE, Graft, Offer, decide};
-use @nocturne/nucleus::arch::{Event, TICK};
-use @nocturne/nucleus::task::MAX_TEXT;
+use @nocturne/nucleus::arch::{ARM64, CALL, Event, RV64, TICK, X64};
+use @nocturne/nucleus::task::{MAX_TEXT, peer_base, peer_loan, peer_write, valid_peer};
 use @nocturne/nucleus::trap::{
     AGAIN,
     CHANNEL,
+    CONSOLE,
     EXIT,
     ROTATE,
+    STACK_TOP,
     UserContext,
     deliver_with_link,
     user_context,
+    valid_peer_pc,
 };
 
 pub const MESSAGE: u64 = 0x8000000000000000;
 pub const BUDGET: u64 = 128;
+pub const PEER_LEAF: u64 = 15;
+pub const PEER_CONTEXT: u64 = 16;
 const DENIED: u64 = 13;
 const PIPE: u64 = 32;
 const EXPIRED: u64 = 110;
@@ -25,6 +30,8 @@ pub struct Tasks {
     pub service: UserContext,
     text: u64,
     peer_text: u64,
+    reflected: bool,
+    banks: Banks,
     worker: bool,
     live: bool,
     waiting: bool,
@@ -37,14 +44,35 @@ pub struct Tasks {
     calls: u64,
 }
 
+// One fixed address space, four resumable contexts. A bank is filled
+// only from a stopped peer and is never mapped into either user space.
+struct Banks {
+    words: [u64; 256],
+    live: u64,
+    current: u64,
+    changed: bool,
+}
+
 pub fn start(text: u64, peer_text: u64) -> Tasks {
+    start_with_reflection(text, peer_text, 0)
+}
+
+// A nonzero entry is an immutable grant from the boot image. In this
+// personality there is no ordinary channel or independent peer schedule.
+pub fn start_with_reflection(text: u64, peer_text: u64, entry: u64) -> Tasks {
+    let mut service = user_context();
+    if entry != 0 {
+        service.words[32] = entry;
+    }
     Tasks {
         client: user_context(),
-        service: user_context(),
+        service,
         text,
         peer_text,
+        reflected: entry != 0,
+        banks: Banks { words: [0u64; 256], live: 1, current: 0, changed: false },
         worker: false,
-        live: peer_text != 0 && peer_text <= MAX_TEXT && text != 0 && text <= MAX_TEXT,
+        live: valid_peer(peer_text, entry != 0, true, 4096) && text != 0 && text <= MAX_TEXT,
         waiting: false,
         pending: false,
         taken: false,
@@ -210,30 +238,232 @@ fn receive(
     }
 }
 
-// Only client actions cross the Machine handler boundary. The service
-// never receives the live selector or a mapping, even when the client
-// currently owns both. Failed service calls do not kill the client.
-pub fn step(
+// The supervisor outside the kernel can inspect only user registers of
+// its stopped peer. The first resume supplies the ABI stack. Subsequent
+// resumes consume one trap by setting just the result register. Split the
+// high bit across two operation numbers to preserve CHANNEL framing.
+fn resume_peer(
     inout state.{
+        client.words,
+        pending,
+        service.words,
+        spent,
+        switches,
+        worker,
+        calls,
+        live,
+        peer_text
+    }: Tasks,
+    isa: u8,
+) {
+    let op = state.client.words[10];
+    let value = state.client.words[11];
+    if !state.live {
+        state.client.words[10] = PIPE;
+        return;
+    }
+    if state.calls == 0 {
+        if op != 5
+            || value < peer_base(state.peer_text) +% 0x1a0000
+            || value >= peer_base(state.peer_text) +% 0x200000
+            || (value & 15) != 0
+            || !valid_peer_pc(isa, state.service.words[32], state.peer_text)
+        {
+            state.client.words[10] = DENIED;
+            return;
+        }
+        state.service.words[2] = value;
+    } else if op == 7 && value < 32 {
+        state.client.words[10] = state.service.words[(value as% usize) & 31];
+        return;
+    } else if op == 8 && isa == X64 && value < STACK_TOP {
+        // A stopped x86 task uses the otherwise spare slot 15 for its
+        // thread pointer. The board admits only low canonical addresses.
+        state.service.words[15] = value;
+        state.client.words[10] = 0;
+        return;
+    } else if op == 5 || op == 6 {
+        let result = if op == 6 { value | MESSAGE } else { value };
+        if isa == ARM64 {
+            state.service.words[0] = result;
+        } else {
+            state.service.words[10] = result;
+        }
+    } else {
+        state.client.words[10] = DENIED;
+        return;
+    }
+    state.pending = true;
+    state.spent = 0;
+    state.worker = true;
+    state.switches = state.switches +| 1;
+}
+
+// A supervisor can copy the current continuation to an unused bank
+// (10), switch (11), or retire the old bank and switch (12). It cannot
+// supply a PC, flags, page-table root or extended register image. One
+// selection per reflected trap keeps the general and FP banks in sync.
+fn select_peer(
+    inout banks: Banks,
+    inout words: [u64; 36],
+    isa: u8,
+    layout: u64,
+    op: u64,
+    value: u64,
+) -> Option[u64] {
+    let fresh = op == 10;
+    let next = if fresh { value >>% 48 } else { value };
+    let prev = banks.current;
+    if banks.changed || next >= 4 || prev == next {
+        return Option::None;
+    }
+    let target = 1u64 <<% (next as% u32);
+    if ((banks.live & target) != 0) == fresh {
+        return Option::None;
+    }
+    let sp = value & 0xffffff;
+    let tls = (value >>% 24) & 0xffffff;
+    // The x86-64 and RV64 libc trampolines can leave a word on the
+    // stack before clone. Arm always requires 16-byte SP alignment.
+    let alignment = if isa == ARM64 { 15u64 } else { 7u64 };
+    let base = peer_base(layout);
+    if fresh
+        && ((sp & alignment) != 0
+            || sp <= base +% peer_write(layout)
+            || sp > base +% 0x200000
+            || (sp > base +% 0x180000 && sp <= base +% 0x1a0000)
+            || tls > base +% 0x200000)
+    {
+        return Option::None;
+    }
+    for i in 0..36 {
+        let from = prev *% 64 +% i;
+        let to = next *% 64 +% i;
+        banks.words[from & 255] = if op == 12 { 0u64 } else { words[i] };
+        if !fresh {
+            words[i] = banks.words[to & 255];
+            banks.words[to & 255] = 0;
+        }
+    }
+    let mut command = (prev <<% 2) | next;
+    if fresh {
+        words[2] = sp;
+        if tls != 0 {
+            if isa == X64 {
+                words[15] = tls -% 1;
+            } else if isa == RV64 {
+                words[4] = tls -% 1;
+            }
+        }
+        command = command | 16 | (tls <<% 8);
+    }
+    if op == 12 {
+        banks.live = banks.live & ~(1u64 <<% (prev as% u32));
+    }
+    banks.live = banks.live | target;
+    banks.current = next;
+    banks.changed = true;
+    Option::Some(command)
+}
+
+// A reflected trap never reaches the native operation decoder. Timers
+// interrupt the same task until its slice expires. A fault or timeout
+// permanently closes the peer and unblocks its supervisor.
+fn reflect(
+    inout state.{
+        banks,
         calls,
         client,
         live,
         packet,
+        peer_text,
         pending,
         preemptions,
-        service,
+        service.ticks,
+        service.words,
         spent,
         switches,
         taken,
         waiting,
         worker,
-        peer_text,
         text
     }: Tasks,
     event: Event,
-    selector: u64,
-    mapped: bool,
 ) -> u64 {
+    if !state.worker {
+        let action = deliver_with_link(inout state.client, event, 0, false, state.text, true);
+        if action == CONSOLE || action == EXIT || action == AGAIN {
+            return action;
+        }
+        if action == CHANNEL {
+            let op = state.client.words[10];
+            if state.live && state.calls != 0 && op >= 10 && op <= 12 {
+                let Option::Some(command) = select_peer(
+                    inout state.banks,
+                    inout state.service.words,
+                    event.isa,
+                    state.peer_text,
+                    op,
+                    state.client.words[11],
+                ) else {
+                    state.client.words[10] = DENIED;
+                    return AGAIN;
+                };
+                state.client.words[10] = command;
+                return PEER_CONTEXT;
+            }
+            if state.live
+                && state.calls != 0
+                && state.client.words[10] == 9
+                && peer_loan(state.peer_text, state.client.words[11], 4096)
+            {
+                return PEER_LEAF;
+            }
+            resume_peer(inout state, event.isa);
+        } else {
+            state.client.words[10] = DENIED;
+        }
+        return AGAIN;
+    }
+    if !event.user || !valid_peer_pc(event.isa, event.pc, state.peer_text) {
+        terminate(inout state, PIPE);
+        return AGAIN;
+    }
+    state.service.words[32] = event.pc;
+    if event.cause == TICK {
+        state.spent = state.spent +| 1;
+        state.service.ticks = state.service.ticks +| 1;
+        if state.spent >= BUDGET {
+            terminate(inout state, EXPIRED);
+        }
+        return AGAIN;
+    }
+    let next = if event.isa == RV64 {
+        event.pc +% 4
+    } else {
+        event.pc
+    };
+    if event.cause != CALL || !valid_peer_pc(event.isa, next, state.peer_text) {
+        terminate(inout state, PIPE);
+        return AGAIN;
+    }
+    state.service.words[32] = next;
+    state.banks.changed = false;
+    state.calls = state.calls +| 1;
+    state.client.words[10] = MESSAGE | state.calls;
+    state.pending = false;
+    state.worker = false;
+    state.switches = state.switches +| 1;
+    AGAIN
+}
+
+// Only client actions cross the Machine handler boundary. The service
+// never receives the live selector or a mapping, even when the client
+// currently owns both. Failed service calls do not kill the client.
+pub fn step(inout state: Tasks, event: Event, selector: u64, mapped: bool) -> u64 {
+    if state.reflected {
+        return reflect(inout state, event);
+    }
     let peer = state.worker;
     let action = if peer {
         deliver_with_link(inout state.service, event, 0, false, state.peer_text, true)

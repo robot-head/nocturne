@@ -1,229 +1,320 @@
-"""Observatory (@nocturne/observatory): Live @realtime telemetry & Aegis control (§10.5).
+"""A task and span lens for the current login. The chart covers the visible rows."""
+import math
+from subprocess import SubprocessError
+from time import monotonic
 
-Visualizes Nucleus 64-slot Capability Derivation Trees (CDTs), IoReap zero-copy
-DMA ring utilization, bare-metal Apple M4 (AGX/SME2) & Intel x86_64 + RTX 4090
-(AD102 GSP-RM/TSG) metrics, and Aegis OCI v1.1 container capsules with one-click
-snapshot rollback.
-"""
-from dataclasses import dataclass
-
-from glass_art import MOON, TEAL, arc, circle
-from glass_chrome import (
-    FAINT, GREEN, MUTED, RED, RULE, TEXT, VIOLET, WARM, inset, label, mono,
-)
-from glass_constellation import DomainKind
+import glass_chrome as ui
+from glass_art import MOON, TEAL, arc, circle, icon
+from glass_grid import fit
 from glass_manager import Rect
+from observatory import SYS, TRACE
+
+SKY = "7fbcfa"
+PALETTE = (SKY, ui.VIOLET, TEAL, ui.GREEN, ui.WARM, "ef94ba", "b7d889")
+COLORS = {"idle": ui.FAINT, "running": TEAL, "completed": ui.GREEN, "failed": ui.RED,
+          "stopped": ui.WARM, "cancelled": ui.WARM, "adopted": ui.VIOLET, "ok": ui.GREEN}
+ROW = 32
 
 
-@dataclass
-class CapsuleMetric:
-    name: str
-    tier: str
-    status: str
-    cpu_pct: int
-    mem_mib: int
-    epoch: int
-    snapshots: int
+def duration(ns):
+    for scale, unit in ((10**9, "s"), (10**6, "ms"), (1000, "µs")):
+        if ns >= scale:
+            return f"{ns/scale:.2f} {unit}"
+    return f"{ns} ns"
 
 
-class ObservatoryApp:
-    label, domain, icon, accent = "Observatory", "@nocturne/observatory", "observatory", WARM
-    domain_kind = DomainKind.AEGIS_LINUX
+def name(job):
+    return "Prompt" if job == 0 else f"Job {job}"
 
-    def __init__(self, wallet=None, *, tray=None):
-        self.wallet = wallet
-        self.tray = tray
-        self.capsules = [
-            CapsuleMetric("crucible-dev", "Tier-1 LinuxAbiSentry", "running", 14, 184, 18, 4),
-            CapsuleMetric("oci-postgres16", "Tier-2 HardwareHvCapsule", "running", 9, 412, 12, 6),
-            CapsuleMetric("oci-rust-ci", "Tier-1 LinuxAbiSentry", "paused", 0, 96, 9, 3),
-        ]
-        self.selected_idx = 0
-        self.hw_profile = 0  # 0 = Apple M4 (apple,t8132), 1 = x86_64 + RTX 4090 (AD102)
-        self.cdt_used = 27
-        self.cdt_total = 64
-        self.ioreap_fill = 0.34
-        self.frame_ms = (4.1, 4.3, 4.0, 4.6, 4.2, 4.1, 4.4, 4.2, 4.0, 4.3, 4.1, 4.2)
-        self.counter = 1
-        self.message = ""
-        self._hits = []
+
+def sector(scene, cx, cy, radius, width, start, end, color):
+    gap = min(.018, (end-start)*.05)
+    path = arc(cx, cy, radius+width/2, start+gap, end-gap)
+    arc(cx, cy, radius-width/2, end-gap, start+gap, extend=path)
+    scene.path(path.close(), color)
+
+
+class Observatory:
+    label, domain, icon, accent = "Observatory", "@nocturne/observatory", "scope", SKY
+
+    def __init__(self, sampler):
+        self.sampler = sampler
+        self.active = self.paused = self.trace = False
+        self.authority = (0, 0)
+        self.tasks = self.spans = ()
+        self.rev = self.row = self.top = self.next_check = 0
+        self.rows = 1
+        self.job = self.graph = None
+        self.error = self.message = ""
+        self.targets = []
+
+    def open(self):
+        self.active = True
+        self.next_check = 0
+        self.poll()
+
+    def hide(self):
+        self.active = self.paused = self.trace = False
+        self.tasks = self.spans = ()
+        self.authority = (0, 0)
+        self.job = None
+        self.sampler.clear()
+        self.touch(first=True)
+
+    def _sync(self):
+        authority = self.sampler.authority()
+        if self.authority == authority:
+            return False
+        self.authority = authority
+        self.sampler.clear()
+        self.trace = not bool(authority[1] & SYS) and bool(authority[1] & TRACE)
+        self.tasks = self.spans = ()
+        self.error = ""
+        self.job = None
+        self.paused = False
+        self.next_check = 0
+        self.touch(first=True)
+        return True
+
+    def touch(self, first=False):
+        if first:
+            self.row = self.top = 0
+        self.targets.clear()
+        self.graph = None
+        self.rev += 1
+
+    def poll(self):
+        if not self.active:
+            return False
+        changed = self._sync()
+        if not self.authority[1] or self.paused or monotonic() < self.next_check:
+            return changed
+        self.next_check = monotonic()+.25
+        before = self.tasks, self.spans, self.error
+        try:
+            self.tasks, self.spans = self.sampler.read(self.authority)
+            self.error = ""
+        except (OSError, ValueError, SubprocessError):
+            self.tasks = self.spans = ()
+            self.sampler.clear()
+            self.error = "Session sample unavailable"
+        if before != (self.tasks, self.spans, self.error):
+            self.touch()
+            return True
+        return changed
+
+    def version(self):
+        self._sync()
+        return self.rev
 
     @property
     def note(self):
-        hw = "M4 AGX/SME2" if self.hw_profile == 0 else "x86_64 + RTX 4090 AD102"
-        return f"120 Hz · {hw}"
-
-    def version(self):
-        return self.counter
-
-    def _touch(self):
-        self.counter += 1
-
-    def poll(self):
-        return False
+        if not self.authority[1]:
+            return "No session grant"
+        return "Paused" if self.paused else "Session   /   250 ms"
 
     def badge(self):
-        return f"Observatory   CDT {self.cdt_used}/{self.cdt_total}   IoReap {int(self.ioreap_fill*100)}%"
+        self._sync()
+        mask = self.authority[1]
+        grants = [name for grant, name in ((SYS, "sys:supervisor"), (TRACE, "trace:ring"))
+                  if mask & grant]
+        return "["+(" | ".join(grants) or "sys:none")+"]"
 
     def has_selection(self):
-        return bool(self.capsules)
-
-    def selection(self, at):
-        if at != self.version() or not self.capsules:
-            return ""
-        c = self.capsules[self.selected_idx]
-        return f"aegis:{c.name} ({c.tier}) status={c.status} epoch={c.epoch} mem={c.mem_mib}MiB"
-
-    def paste(self, document):
         return False
 
     def insert(self, text):
-        return False
+        pass
+
+    def items(self):
+        if not self.trace:
+            return self.tasks
+        if self.job is None:
+            return self.spans
+        return tuple(r for r in self.spans if r["job"] == self.job)
 
     def scroll(self, amount):
-        if self.capsules:
-            self.selected_idx = max(0, min(len(self.capsules) - 1, self.selected_idx + amount))
-            self._touch()
+        self.row = max(0, min(len(self.items())-1, self.row+amount))
+        self.touch()
 
-    def rollback_selected(self):
-        c = self.capsules[self.selected_idx]
-        if c.epoch <= 1:
-            self.message = f"{c.name} already at genesis epoch"
-            self._touch()
-            return False
-        prev = c.epoch - 1
-        if self.tray is not None:
-            self.tray.stage(
-                task_label=f"Aegis rollback {c.name} → Gen {prev}",
-                source_app=self.label,
-                changed_files=(f"aegis/{c.name}/rootfs.oxbow",),
-                required_caps=("Aegis.Admin", "Oxbow.Rollback"),
-                diff_summary=f"Restore {c.name} ({c.tier}) from epoch {c.epoch} to {prev}",
-            )
-            self.message = f"Staged rollback for {c.name} → Gen {prev} (F12 to commit)"
+    def select(self, trace, job=None):
+        if self.authority[1] & (TRACE if trace else SYS):
+            self.trace, self.job = trace, job
+            self.touch(first=True)
         else:
-            c.epoch = prev
-            self.message = f"Rolled back {c.name} to epoch {c.epoch}"
-        self._touch()
-        return True
+            self.message = "Start with "+("--trace to view spans" if trace else "--sys to view tasks")
 
-    def key(self, key, ctrl, shift):
-        if key in ("up", "down"):
-            self.scroll(-1 if key == "up" else 1)
-            return True
-        if key == "tab":
-            self.hw_profile = 1 - self.hw_profile
-            self._touch()
-            return True
-        if key == "r":
-            self.rollback_selected()
-            return True
-        return False
+    def key(self, key, ctrl=False, shift=False):
+        self._sync()
+        if key in (" ", "space") and self.authority[1]:
+            self.paused = not self.paused
+            self.next_check = 0
+            self.touch()
+        elif key == "tab":
+            self.select(not self.trace)
+        elif key in ("escape", "backspace") and self.job is not None:
+            self.select(not bool(self.authority[1] & SYS))
+        elif key == "return" and self.row < len(self.items()):
+            job = self.items()[self.row]["job"]
+            self.select(True, None if self.trace and self.job == job else job)
+        elif key in ("up", "down", "home", "end", "pageup", "pagedown"):
+            self.scroll({"up": -1, "down": 1, "home": -1024, "end": 1024,
+                         "pageup": -self.rows, "pagedown": self.rows}[key])
 
-    def pointer(self, phase, x, y, *, ctrl=False, shift=False):
-        if phase != "down":
+    def pointer(self, phase, x, y, **_):
+        if phase != "down" or self._sync():
             return
-        for rect, action, payload in self._hits:
-            if rect.has(x, y):
-                if action == "select":
-                    self.selected_idx = payload
-                elif action == "hw":
-                    self.hw_profile = payload
-                elif action == "rollback":
-                    self.rollback_selected()
-                self._touch()
+        for r, action, value in self.targets:
+            if r.has(x, y):
+                if action == "row":
+                    self.row = value
+                    self.touch()
+                elif action == "tab":
+                    self.select(value)
+                else:
+                    self.key(value)
                 return
+        if self.graph:
+            cx, cy, radius, count = self.graph
+            if math.hypot(x-cx, y-cy) < .56*radius:
+                self.key("return")
+            elif math.hypot(x-cx, y-cy) <= radius+5:
+                angle = (math.atan2(y-cy, x-cx)+math.pi/2) % math.tau
+                self.row = self.top+min(count-1, int(angle*count/math.tau))
+                self.touch()
 
-    def paint(self, scene, box, active, clock):
-        x, y, w, h = box.x, box.y, box.w, box.h
-        self._hits = []
-        scene.rect(x, y, w, h, "0c1520")
+    def chart(self, s, cx, cy, radius, rows):
+        size = len(rows)
+        self.graph = cx, cy, radius, size
+        circle(s, cx, cy, radius+8, "273a4e", stroke=1)
+        circle(s, cx, cy, radius*.53, ui.INK)
+        for i, row in enumerate(rows):
+            angle = i*math.tau/size-math.pi/2
+            end = (i+1)*math.tau/size-math.pi/2
+            selected = i+self.top == self.row
+            shade = PALETTE[row["job"] % len(PALETTE)]
+            outcome = COLORS[row["outcome" if self.trace else "state"]]
+            sector(s, cx, cy, radius*.68, radius*.2, angle, end, shade+("ff" if selected else "98"))
+            sector(s, cx, cy, radius*.9, radius*.15, angle, end, outcome+("ff" if selected else "ad"))
+            if selected:
+                sector(s, cx, cy, radius+8, 2.5, angle, end, MOON)
+                mid = (angle+end)*.5
+                circle(s, cx+math.cos(mid)*(radius+8), cy+math.sin(mid)*(radius+8), 4, MOON)
+        item = rows[self.row-self.top]
+        title = name(item["job"])
+        detail = duration(item["duration_ns"]) if self.trace else item["state"]
+        for line, dy, fs, paint in ((title, 0, 16, MOON), (detail, 20, 12, ui.MUTED)):
+            text = fit(line, int(radius*.88/ui.cell(fs)))
+            ui.mono(s, cx-len(text)*ui.cell(fs)/2, cy+dy, text, paint, fs)
 
-        # Hardware profile header
-        scene.rect(x, y, w, 38, "142130")
-        scene.rect(x, y + 37, w, 1, RULE)
-        for idx, title in ((0, "Apple M4 (AGX / SME2)"), (1, "Intel x86_64 + RTX 4090 (AD102)")):
-            bw = 186 if idx == 0 else 236
-            bx = x + 12 + (0 if idx == 0 else 194)
-            r = Rect(bx, y + 6, bw, 26)
-            sel = self.hw_profile == idx
-            inset(scene, r, "243444" if sel else "101b27", WARM if sel else RULE, 7)
-            label(scene, r.x + 10, r.y + 17, title, MOON if sel else MUTED, 11.5, 1)
-            self._hits.append((r, "hw", idx))
+    def paint(self, s, r, focus, clock):
+        self._sync()
+        self.targets.clear()
+        self.graph = None
+        left, y, right = r.x+16, r.y, r.x+r.w-16
+        items = self.items()
+        for i, title in enumerate(("Tasks", "Spans")):
+            x = left+i*81
+            tab = Rect(x, y+10, 77, 28)
+            self.targets.append((tab, "tab", bool(i)))
+            if i == self.trace:
+                s.rect(x, tab.y, tab.w, tab.h, "243f57", 7)
+            ui.label(s, x+16, y+29, title, SKY if i == self.trace else ui.MUTED, 13, 1)
+        if self.authority[1]:
+            button = Rect(right-94, y+10, 94, 28)
+            self.targets.append((button, "key", " "))
+            color = ui.WARM if self.paused else TEAL
+            s.rect(button.x, button.y, button.w, button.h, color+"18", 7)
+            circle(s, button.x+15, y+24, 3.3, color)
+            ui.label(s, button.x+26, y+29, "Resume" if self.paused else "Pause", color, 13, 1)
+        if r.w >= 560 and self.job is not None:
+            ui.label(s, left+184, y+29, name(self.job)+"   /   Esc to return", ui.MUTED, 13)
+        s.rect(r.x, y+48, r.w, 1, ui.RULE)
+        if not items:
+            heading = self.error or ("No spans in this view" if self.authority[1] else "Session data is private")
+            detail = ("Esc to return to tasks" if self.job is not None else "Run a command in GlassTerm")
+            if self.error:
+                detail = "Try reopening Observatory"
+            if not self.authority[1]:
+                detail = "Start VesperGlass with --sys or --trace"
+            line = y+max(82, r.h//2)
+            icon(s, "scope", left+2, line-15, 33, SKY)
+            ui.label(s, left+49, line, heading, MOON, 15, 1)
+            ui.label(s, left+49, line+22, detail, ui.MUTED, 12)
+            return
 
-        # Top telemetry cards: CDT 64-slot ring + IoReap DMA + Accelerator
-        cy = y + 48
-        card_h = 118
-        col_w = max(140, (w - 40) // 3)
-        # Card 1: Nucleus 64-slot CDT Sunburst
-        c1 = Rect(x + 12, cy, col_w, card_h)
-        inset(scene, c1, "101d2b", RULE, 10)
-        label(scene, c1.x + 12, c1.y + 20, "NUCLEUS CDT (64 SLOTS)", TEAL, 11, 1)
-        cx, rcy = c1.x + 48, c1.y + 70
-        circle(scene, cx, rcy, 28, "1e3244", stroke=7)
-        frac = self.cdt_used / self.cdt_total
-        scene.path(arc(cx, rcy, 28, -1.57, -1.57 + 6.283 * frac), TEAL, stroke=7)
-        mono(scene, cx - 14, rcy + 4, f"{self.cdt_used}/64", MOON, 11)
-        mono(scene, c1.x + 90, c1.y + 58, "Linear: 19", TEXT, 11.5)
-        mono(scene, c1.x + 90, c1.y + 76, "Sealed:  8", VIOLET, 11.5)
-        mono(scene, c1.x + 90, c1.y + 94, "Free:   37", MUTED, 11.5)
+        room = r.h-49
+        footer = 64 if room >= 198 else 0
+        tall = room >= 390
+        if tall:
+            footer += 30
+        wide = r.w >= 774 and room >= 354
+        self.rows = max(1, min(64, (room-footer-39)//ROW))
+        self.row = max(0, min(len(items)-1, self.row))
+        self.top = max(0, min(max(0, len(items)-self.rows), self.row, max(self.top, self.row-self.rows+1)))
+        page = items[self.top:self.top+self.rows]
+        selected = items[self.row]
+        end = r.y+r.h-footer
+        if wide:
+            chart = min(406, r.w//3)
+            s.rect(left+chart-1, y+60, 1, end-y-74, ui.RULE)
+            ui.label(s, left+9, y+74, "VISIBLE  /  "+str(len(page)), ui.MUTED, 11, 1, .4)
+            self.chart(s, left+chart//2-6, (y+end+55)//2, min(chart//2-33, (end-y-148)//2), page)
+            for i, label in enumerate(("Job", "Status")):
+                x = left+chart//2-78+i*78
+                circle(s, x, end-26, 4, SKY if not i else ui.GREEN)
+                ui.label(s, x+13, end-21, label, ui.MUTED, 13)
+            left += chart+16
+        span = right-left
+        state = "outcome" if self.trace else "state"
+        field = "duration_ns" if self.trace else "fuel"
+        long = span >= 492
+        label_x = left+12
+        state_x = left+(min(214, span//3) if long else span//3)
+        val_x = right-(114 if long else 90)
+        ui.label(s, label_x, y+74, "STAGE" if self.trace else "TASK", ui.MUTED, 11, 1, .4)
+        ui.label(s, state_x, y+74, "STATUS", ui.MUTED, 11, 1, .4)
+        ui.label(s, val_x, y+74, "DURATION" if self.trace else "CHECKS", ui.MUTED, 11, 1, .4)
+        scale = max(1, max(item[field] for item in page))
+        for i, item in enumerate(page):
+            rect = Rect(left, y+85+i*ROW, span, ROW-2)
+            self.targets.append((rect, "row", i+self.top))
+            line = rect.y+20
+            if i+self.top == self.row:
+                s.rect(left, rect.y, span, ROW-2, "22364a", 6)
+            shade = PALETTE[item["job"] % len(PALETTE)]
+            s.rect(left+3, rect.y+7, 3, 16, shade, 1.5)
+            title = (item["stage"] if self.trace else name(item["job"]))
+            if long and self.trace:
+                title = str(item["job"])+"  "+title
+            ui.mono(s, label_x, line, fit(title, (state_x-label_x-8)//8), MOON, 13)
+            ui.label(s, state_x, line, item[state], COLORS[item[state]], 12.5)
+            if long:
+                x, width = state_x+91, val_x-state_x-107
+                s.rect(x, line-8, width, 5, "30465a", 2)
+                if item[field]:
+                    s.rect(x, line-8, max(2, width*item[field]/scale), 5, shade, 2)
+            value = duration(item[field]) if self.trace else str(item[field])
+            ui.mono(s, val_x, line, fit(value, (right-val_x)//8), MOON, 13)
 
-        # Card 2: IoReap Zero-Copy DMA Rings
-        c2 = Rect(c1.x + col_w + 8, cy, col_w, card_h)
-        inset(scene, c2, "101d2b", RULE, 10)
-        label(scene, c2.x + 12, c2.y + 20, "IOREAP DMA RINGS", GREEN, 11, 1)
-        for row_i, (ring_name, pct, clr) in enumerate((
-            ("NVMe SQ/CQ", 0.34, TEAL),
-            ("Vello Compute", 0.62, WARM),
-            ("Aegis VirtIO", 0.21, VIOLET),
-        )):
-            ry = c2.y + 42 + row_i * 24
-            mono(scene, c2.x + 12, ry + 8, ring_name, TEXT, 11)
-            bar_x = c2.x + 108
-            bar_w = max(24, c2.w - 122)
-            scene.rect(bar_x, ry, bar_w, 8, "1b2d3e", 4)
-            scene.rect(bar_x, ry, max(4, bar_w * pct), 8, clr, 4)
-
-        # Card 3: Bare-metal GPU / SME2 / GSP-RM
-        c3 = Rect(c2.x + col_w + 8, cy, max(120, x + w - 12 - (c2.x + col_w + 8)), card_h)
-        inset(scene, c3, "101d2b", RULE, 10)
-        if self.hw_profile == 0:
-            label(scene, c3.x + 12, c3.y + 20, "APPLE M4 · T8132", WARM, 11, 1)
-            mono(scene, c3.x + 12, c3.y + 48, "AGX UAT:   16 KiB pages", TEXT, 11.5)
-            mono(scene, c3.x + 12, c3.y + 68, "SME2 ZA:   guarded (active)", GREEN, 11.5)
-            mono(scene, c3.x + 12, c3.y + 88, "Scanout:   120 Hz ProMotion", TEAL, 11.5)
-        else:
-            label(scene, c3.x + 12, c3.y + 20, "RTX 4090 · AD102", WARM, 11, 1)
-            mono(scene, c3.x + 12, c3.y + 48, "GSP-RM:    signed FW ok", GREEN, 11.5)
-            mono(scene, c3.x + 12, c3.y + 68, "TSG Queue: 41% util (38C)", TEAL, 11.5)
-            mono(scene, c3.x + 12, c3.y + 88, "VT-d IOMMU: scalable PASID", VIOLET, 11.5)
-
-        # Bottom table: Aegis OCI v1.1 Container Capsules
-        ty = cy + card_h + 14
-        label(scene, x + 14, ty + 14, "AEGIS BARE-METAL CONTAINERS", WARM, 11.5, 1)
-        rb = Rect(x + w - 166, ty - 2, 154, 24)
-        inset(scene, rb, "222f3d", WARM, 6)
-        label(scene, rb.x + 12, rb.y + 16, "R  Stage Rollback", WARM, 11.5, 1)
-        self._hits.append((rb, "rollback", None))
-
-        for i, cap in enumerate(self.capsules):
-            ry = ty + 28 + i * 32
-            if ry + 28 > y + h - 34:
-                break
-            row_r = Rect(x + 12, ry, w - 24, 28)
-            sel = i == self.selected_idx
-            inset(scene, row_r, "193242" if sel else "101b28", WARM if sel else RULE, 6)
-            dot_c = GREEN if cap.status == "running" else MUTED
-            circle(scene, row_r.x + 14, row_r.y + 14, 4, dot_c)
-            mono(scene, row_r.x + 26, row_r.y + 18, cap.name, MOON, 12)
-            if w >= 480:
-                mono(scene, row_r.x + 168, row_r.y + 18, cap.tier, MUTED, 11.5)
-            stat = f"CPU {cap.cpu_pct}% · {cap.mem_mib} MiB · Gen {cap.epoch}"
-            mono(scene, row_r.x + row_r.w - len(stat) * 7 - 12, row_r.y + 18, stat, TEAL, 11.5)
-            self._hits.append((row_r, "select", i))
-
-        # Footer
-        fy = y + h - 32
-        scene.rect(x, fy, w, 32, "121f2d")
-        scene.rect(x, fy, w, 1, RULE)
-        mono(scene, x + 14, fy + 20, "Tab  Switch Target    ↑/↓  Select Capsule    R  Stage Rollback", MUTED, 11.5)
+        if footer:
+            x = r.x+21
+            s.rect(r.x, end, r.w, 1, ui.RULE)
+            if self.trace and r.w < 752:
+                detail = (f'#{selected["sequence"]}   {name(selected["job"])}   /   '
+                          f'{selected["stage"]}   /   {duration(selected["duration_ns"])}')
+            elif self.trace:
+                detail = (f'{name(selected["job"])}   /   #{selected["sequence"]}   {selected["stage"]}'
+                          f'   /   Start {selected["start_ns"]} ns   /   {duration(selected["duration_ns"])}')
+            else:
+                detail = (f'Depth {selected["stack"]}   /   Escrow {selected["escrow"]} B'
+                          f'   /   Cache {selected["cache"]} B   /   Trend {selected["trend"]} checks per sample')
+            ui.mono(s, x, end+24, fit(detail, (r.w-40)//8), MOON, 12.5)
+            hint = "Tab   View      Enter   Focus job      Space   Pause"
+            if self.job is not None:
+                hint = "Esc   Return      Enter   All spans      Space   Pause"
+            if r.w >= 664:
+                hint += "       "+str(self.row+1)+" / "+str(len(items))
+            ui.label(s, x, end+47, hint, ui.MUTED, 12.5)
+            if tall:
+                ui.label(s, x, end+73, "Hosted session    /    Device counters unavailable", ui.FAINT, 12.5)

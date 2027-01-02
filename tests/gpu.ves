@@ -1,0 +1,230 @@
+// This replay shares the private representation so it can dispose of a
+// synthetic grant on an assertion failure. Production has no abandon path.
+fn rejected(sink pass: TilePass) -> bool {
+    let TilePass { arena, command: _, encoded: _, resetting: _, stopped: _, released: _ } = pass;
+    let _pfn = detach(sink arena);
+    false
+}
+
+fn release_bad(sink returned: Option[VelloTileArena]) -> bool {
+    match returned {
+        Option::Some(arena) => {
+            let _pfn = detach(sink arena);
+            false
+        },
+        Option::None => false,
+    }
+}
+
+fn post_agx(inout pass: TilePass, good: Signal) -> bool {
+    let mut views = [0u8; 192];
+    let mut pkt = [0u8; 48];
+    let mut words = [0u64; 7];
+    views[81] = 5;
+    !encode_agx(inout pass, in views[0..191], inout pkt[0..48], inout words[0..7])
+        && encode_agx(inout pass, in views[0..192], inout pkt[0..48], inout words[0..7])
+        && !encode_agx(inout pass, in views[0..192], inout pkt[0..48], inout words[0..7])
+        && signal(inout pass, good).is_none()
+        && pkt[16] == 94
+        && words[4] == 256
+        && words[5] == 0x83000000000006
+        && agx_cursor(in pass) == 0
+}
+
+fn complete(inout pass: TilePass, good: Signal) -> bool {
+    if good.engine == AD102 {
+        return signal(inout pass, good).is_some();
+    }
+    let mut data = [0u8; 272];
+    data[6] = 0x42;
+    data[8] = 32;
+    data[16] = 1;
+    data[31] = 0x40;
+    data[80] = 1;
+    data[128] = 1;
+    data[144] = 1;
+    data[161] = 5;
+    data[176] = 1;
+    data[208] = 1;
+    data[256] = 1;
+    if agx_event(inout pass, in data[0..272]).is_some()
+        || agx_cursor(in pass) != 1
+        || !mapped(in pass)
+    {
+        return false;
+    }
+    data[73] = 1;
+    data[224] = 1;
+    data[256] = 2;
+    agx_event(inout pass, in data[0..272]).is_some()
+        && agx_event(inout pass, in data[0..272]).is_none()
+}
+
+fn trial(engine: u64, mode: u64) -> bool eff [IoReap @<= 3, EscrowMem @<= 24] {
+    let key = QueueKey { domain: 1, epoch: 9, sqid: 2 };
+    let size = if engine == AD102 { 4096u64 } else { 16384u64 };
+    let stamp = if engine == AD102 { 1u64 } else { 256u64 };
+    let cookie = if engine == AGX { 2u64 } else { 231u64 };
+    let mut arena = match attach(engine, cookie, key, 0x200000, 54) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    if engine == AGX {
+        let mut grant = [
+            0u64, 9, 2, 1, 94, 0x400000, 0x100000, 0x104000, 0x108000, 0x10c000,
+            0x110000, 0x114000, 0x118000, 0x11c000, 0x120000, 0x204000,
+        ];
+        let seal = [1u8, 0, 0, 0, 12, 11, 32, 33, 9, 0, 0, 0, 0, 0, 0, 0];
+        let bad = bind_agx(inout arena, in grant[0..16], in seal[0..16]);
+        grant[15] = 0x200000;
+        if bad
+            || !bind_agx(inout arena, in grant[0..16], in seal[0..16])
+            || bind_agx(inout arena, in grant[0..16], in seal[0..16])
+        {
+            return release_bad(Option::Some(arena));
+        }
+    }
+    let intact = match kick(sink arena, size +% 16) {
+        Result::Err(tile) => tile,
+        Result::Ok(pass) => {
+            return rejected(sink pass);
+        },
+    };
+    let pending = match kick(sink intact, 128) {
+        Result::Ok(pass) => pass,
+        Result::Err(tile) => {
+            return release_bad(Option::Some(tile));
+        },
+    };
+    let c = command(in pending);
+    let good = Signal { engine, cookie, queue: key, stamp, cid: 1 };
+    let fence = IotlbFence { id: c.dma.id, iova: 0x200000 };
+    let valid = c.stamp == stamp
+        && c.cookie == good.cookie
+        && c.bytes == 128
+        && c.dma.id.cid == 1
+        && c.dma.bytes == size
+        && c.dma.iova == fence.iova
+        && c.dma.direction == TO_DEVICE
+        && mapped(in pending);
+    let mut pass = match collect(sink pending, fence) {
+        Result::Err(p) => p,
+        Result::Ok(done) => {
+            return release_bad(sink done);
+        },
+    };
+    if engine == AD102 {
+        let grant = [1u64, 2, 231, 4, 5, 6, 1, 0x4000, 0x10000, 0x20000, 0x80000, 4096];
+        let mut push = [0u8; 256];
+        let mut fifo = [0u8; 16];
+        if signal(inout pass, good).is_some()
+            || encode_ad102(
+                inout pass,
+                in grant[0..12],
+                0x100002000,
+                fence.iova +% 4096,
+                inout push[0..256],
+                inout fifo[0..16],
+            )
+            || !encode_ad102(
+                inout pass,
+                in grant[0..12],
+                0x100002000,
+                fence.iova,
+                inout push[0..256],
+                inout fifo[0..16],
+            )
+            || encode_ad102(
+                inout pass,
+                in grant[0..12],
+                0x100002000,
+                fence.iova,
+                inout push[0..256],
+                inout fifo[0..16],
+            )
+            || push[56] != 1
+            || push[184] != 1
+            || push[36] != 128
+            || fifo[5] != 0x44
+        {
+            return rejected(sink pass);
+        }
+    }
+    if engine == AGX && mode != 4 && !post_agx(inout pass, good) {
+        return rejected(sink pass);
+    }
+    let mut stale = good;
+    stale.stamp = 0;
+    if signal(inout pass, stale).is_some() {
+        return rejected(sink pass);
+    }
+    stale = good;
+    stale.cookie = 9;
+    if signal(inout pass, stale).is_some() {
+        return rejected(sink pass);
+    }
+    stale = good;
+    stale.queue.epoch = 8;
+    if signal(inout pass, stale).is_some() || !mapped(in pass) {
+        return rejected(sink pass);
+    }
+    // Mode 1 resets while executing. Mode 2 loses the first IOTLB ack
+    // and must reset even though the engine signalled completion.
+    if (mode == 0 || mode == 2)
+        && (!complete(inout pass, good) || mapped(in pass) || signal(inout pass, good).is_some())
+    {
+        return rejected(sink pass);
+    }
+    // Mode 3 fails the wire check and enters reset within the driver.
+    // Mode 4 loses the channel after reservation but before the kick.
+    let truncated = [0u8; 1];
+    if mode == 3
+        && (agx_event(inout pass, in truncated[0..1]).is_some() || agx_cursor(in pass) != 256)
+    {
+        return rejected(sink pass);
+    }
+    if mode != 0
+        && ((mode != 3 && !reset(inout pass))
+            || reset(inout pass)
+            || signal(inout pass, good).is_some()
+            || drained(inout pass, stale).is_some())
+    {
+        return rejected(sink pass);
+    }
+    let mut bad = fence;
+    if mode == 0 {
+        bad.iova = bad.iova +% 4096;
+    }
+    let mut held = match collect(sink pass, bad) {
+        Result::Err(p) => p,
+        Result::Ok(done) => {
+            return release_bad(sink done);
+        },
+    };
+    if mode != 0
+        && (drained(inout held, good).is_none()
+            || drained(inout held, good).is_some()
+            || mapped(in held))
+    {
+        return rejected(sink held);
+    }
+    match collect(sink held, fence) {
+        Result::Err(p) => rejected(sink p),
+        Result::Ok(done) => match done {
+            Option::Some(tile) => detach(sink tile) == 54 && mode == 0 && valid,
+            Option::None => mode != 0 && valid,
+        },
+    }
+}
+
+pub fn main() -> u64 eff [IoReap @<= 24, EscrowMem @<= 24] {
+    for i in 0u64..8 {
+        let engine = if i < 3 { AD102 } else { AGX };
+        if !trial(engine, if i < 3 { i } else { i -% 3 }) {
+            return i +% 1;
+        }
+    }
+    42
+}

@@ -25,10 +25,14 @@ relative to bus zero, adds the BDF offset and returns one function's
 checks the host bridge and the designated 00:05.0 slot at that location.
 The 256-window limit bounds the pairwise checks.
 
-For the q35 NVMe profile, `remapper` requires a single segment-zero
-DRHD, 39-bit addressing, interrupt remapping support and a direct
-endpoint route or the include-all flag. Extra records, reserved-memory
-exceptions and conflicting scopes fail the lookup. The
+For the NVMe profile, `remappers` accepts up to four segment-zero
+DRHDs with 4 KiB registers, 39-bit addressing, interrupt remapping
+and a total of at most 256 direct scopes. It validates the whole table
+before returning an owner and writing the register list. A direct
+endpoint wins over the optional final include-all unit. IOAPIC and
+HPET scopes reserve requester IDs without supplying a PCI route.
+Repeated register pages, conflicting scopes, bridge paths, other DMAR
+records and reserved-memory exceptions fail the lookup. The
 [VT-d encoder](src/vtd.ves) accepts eight aligned, empty pages disjoint
 from the queue. It builds a scalable root, one context for 00:05.0,
 one PASID entry and a three-level second-level page table. The empty
@@ -36,5 +40,6 @@ domain has no DMA mappings. Only the [register adapter](../uefi/remap.c)
 can activate it. The tests compare all 4,096 words with independent
 fixtures after each open and revoke operation.
 
-Run `sh scripts/test-firmware.sh` to check the Vesper package and compare
-native behavior with independently encoded maps and ACPI tables.
+Run `sh scripts/test-firmware.sh` to check the Vesper package, compare
+native behavior with independently encoded maps and ACPI tables, and
+exercise all unit masks and owners against [scripted registers](../../tests/firmware/vtd.c).

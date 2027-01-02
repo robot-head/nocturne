@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/test-apple"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/apple-handoff" = { version = "^0.1", path = "../../nucleus/apple" }
+"@nocturne/boot-extents" = { version = "^0.1", path = "../../nucleus/firmware" }

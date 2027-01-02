@@ -89,7 +89,7 @@ class BrokerProfile(unittest.TestCase):
                 self.assertIs(proof["display"], True)
                 self.assertIs(proof["keyboard"], True)
                 self.assertEqual(proof["root"], item.manifest.root.hex())
-                self.assertEqual((len(proof["theorems"]), proof["controls"]), (31, 42))
+                self.assertEqual((len(proof["theorems"]), proof["controls"]), (33, 42))
                 self.assertEqual(proof["service"], digest(plan.service).hex())
                 self.assertEqual(proof["reduction"]["filters"], 1)
                 evidence = proof["reduction"]["certificate"]["closure"]

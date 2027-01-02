@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/keystone"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/seat" = { version = "^0.1", path = "../vesperglass/seat" }

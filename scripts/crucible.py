@@ -34,10 +34,15 @@ def role_entry(role, entry):
 
 def package(role, label, release, entry, items, startup=()):
     """Build a self-contained component from an explicit source grant."""
+    role_entry(role, canonical(entry))
+    return sysroot(label, release, entry, items, startup)
+
+
+def sysroot(label, release, entry, items, startup=()):
+    """Package immutable development inputs with an empty host ceiling."""
     name(label)
     version(release)
     path = canonical(entry)
-    role_entry(role, path)
     check(type(startup) is tuple and all(type(n) is int for n in startup))
     doc = f"""[package]
 name = "{label}"

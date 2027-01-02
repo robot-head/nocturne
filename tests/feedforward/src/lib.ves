@@ -1,0 +1,95 @@
+use @nocturne/feedforward::{Preview, discard, empty, occupied, present, resolve};
+use @nocturne/seat::{ATTENTION, Document, Focus, focus, open, physical, redeem, revoke, xray};
+
+fn proposal() -> Preview {
+    Preview {
+        target: Focus { domain: 5, serial: 2 },
+        request: 17,
+        task_label_hash: 93,
+        parent: 11,
+        changed_files_count: 4,
+        required_cap_mask: 23,
+    }
+}
+
+fn attempt(change: u64) -> bool {
+    let mut seat = match open(1, 19) {
+        Option::Some(s) => s,
+        Option::None => {
+            return false;
+        },
+    };
+    let mut tray = empty();
+    let p = proposal();
+    if !focus(inout seat, p.target) || present(inout tray, in seat, p) {
+        return false;
+    }
+    match physical(inout seat, 19, 10, ATTENTION, 0) {
+        Option::Some(ticket) => {
+            let doc = Document { source: p.target, version: 7, drag: false };
+            let _ = redeem(inout seat, sink ticket, doc, p.target);
+            return false;
+        },
+        Option::None => {},
+    };
+    let mut now = p;
+    if change == 1 {
+        now.request = 18;
+    }
+    if change == 2 {
+        now.task_label_hash = 94;
+    }
+    if change == 3 {
+        now.parent = 12;
+    }
+    if change == 4 {
+        now.changed_files_count = 5;
+    }
+    if change == 5 {
+        now.required_cap_mask = 15;
+    }
+    if change == 6 {
+        now.target = Focus { domain: 5, serial: 3 };
+    }
+    if change == 8 {
+        now.required_cap_mask = 55;
+    }
+    if change == 9 {
+        now.changed_files_count = 32;
+    }
+    if change == 10 {
+        now.parent = u64::MAX;
+    }
+    if change >= 8 && change <= 10 && present(inout tray, in seat, now) {
+        return false;
+    }
+    if !present(inout tray, in seat, p)
+        || !occupied(in tray)
+        || !present(inout tray, in seat, p)
+        || (change >= 1 && change <= 6 && present(inout tray, in seat, now))
+    {
+        return false;
+    }
+    if change == 7 {
+        revoke(inout seat, p.target);
+    }
+    if change == 11 {
+        discard(inout tray);
+    }
+    let port = if change == 12 { 17 } else { 19 };
+    let seq = if change == 13 { 10 } else { 11 };
+    let ok = resolve(inout tray, inout seat, port, seq, now);
+    ok == (change == 0)
+        && !occupied(in tray)
+        && xray(in seat) == !ok
+        && !resolve(inout tray, inout seat, 19, 12, p)
+}
+
+pub fn main() -> u64 {
+    for i in 0..14 {
+        if !attempt(i) {
+            return i +% 1;
+        }
+    }
+    42
+}

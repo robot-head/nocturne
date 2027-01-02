@@ -89,6 +89,15 @@ pub fn xray(in s: Seat) -> bool {
     s.attention
 }
 
+pub fn watching(in s: Seat, target: Focus) -> bool {
+    s.attention
+        && !s.locked
+        && s.pending == 0
+        && s.offered.version == 0
+        && target.domain != 0
+        && same(s.focus, target)
+}
+
 pub fn software(in s: Seat, sender: u64, target: Focus) -> bool {
     !s.attention && !s.locked && sender != 0 && sender == target.domain && same(s.focus, target)
 }

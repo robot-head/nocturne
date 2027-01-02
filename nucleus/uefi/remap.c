@@ -2,17 +2,18 @@
 // Translation stays enabled between transfers. Only the five private queue
 // pages and the escrowed frame can receive leaf permissions from Vesper.
 #include "../abi/slice.h"
+#include "vtd.h"
+#ifndef NOCTURNE_VTD_FIXTURE
+#include "vtd_io.h"
+#endif
 
-extern uintptr_t nvme_remapper;
 extern uint64_t queue_address(void);
 extern uint64_t vesper_boot_domain(const struct slice *, uint64_t, uint64_t);
 extern uint64_t vesper_boot_window(const struct slice *, uint64_t, uint64_t, uint64_t);
+extern uint64_t vesper_boot_interrupts(const struct slice *, uint64_t);
 extern void put_byte(uint64_t);
 extern _Noreturn void stop_bad_mapping(void);
 
-#define REG32(off) (*(volatile uint32_t *)(0x09004000UL+(off)))
-#define REG64(off) (*(volatile uint64_t *)(0x09004000UL+(off)))
-#define PCI_COMMAND (*(volatile uint16_t *)0x09001004UL)
 #define TE    (1u << 31)
 #define SRTP  (1u << 30)
 #define QIE   (1u << 26)
@@ -25,9 +26,28 @@ extern _Noreturn void stop_bad_mapping(void);
 
 static _Alignas(4096) uint64_t translation[4096];
 static _Alignas(4096) uint64_t interrupts[512];
-static _Alignas(4096) uint64_t ring[128][4];
-static volatile uint32_t completion;
-static uint32_t tail, sequence;
+// Unrelated remappers share immutable, empty tables. Each hardware
+// unit has a private queue, producer index and completion word.
+static _Alignas(4096) uint64_t blocked[512], masked[512];
+static _Alignas(4096) uint64_t ring[VTD_UNITS][128][4];
+static struct producer {
+    volatile uint32_t completion;
+    uint32_t tail, sequence;
+} queues[VTD_UNITS];
+static unsigned enabled;
+static unsigned owner;
+static uint64_t root_register(unsigned slot) {
+    return physical(slot == owner ? translation : blocked) | 0x400; // RTADDR.TTM=01
+}
+
+static uint64_t vector_register(unsigned slot) {
+    return physical(slot == owner ? interrupts : masked) | 7; // 256 entries
+}
+
+static uint64_t queue_register(unsigned slot) {
+    return physical(ring[slot]) | 0x800; // 4 KiB, 256-bit descriptors
+}
+
 static uintptr_t root;
 volatile uint32_t vtd_armed;
 
@@ -45,37 +65,39 @@ static _Noreturn void fail(const char *step) {
     stop_bad_mapping();
 }
 
-static void command(uint32_t value) {
+static void command(unsigned slot, uint32_t value) {
     fence();
-    REG32(0x18) = value;
+    write32(slot, 0x18, value);
     for (unsigned n = 0; n < 1000000; n++) {
-        if ((REG32(0x1c) & (value | ACTIVE | CFI)) == value) return;
+        if ((read32(slot, 0x1c) & (value | ACTIVE | CFI)) == value) return;
         __asm__ volatile("pause");
     }
     fail("command");
 }
 
-static void enqueue(uint64_t low, uint64_t high) {
-    ring[tail][0] = low;
-    ring[tail][1] = high;
-    tail = (tail+1) % 128;
+static void enqueue(unsigned slot, uint64_t low, uint64_t high) {
+    unsigned tail = queues[slot].tail;
+    ring[slot][tail][0] = low;
+    ring[slot][tail][1] = high;
+    queues[slot].tail = (tail+1) % 128;
 }
 
-static void invalidate(void) {
+static void invalidate(unsigned slot) {
+    struct producer *q = &queues[slot];
     // The previous batch must be drained. QS=0 is 4 KiB, with 32-byte
     // descriptors in scalable mode. No other producer shares this queue.
-    if (REG64(0x80) != tail*32 || REG64(0x88) != tail*32) fail("head");
-    enqueue(0x11, 0); // Global context-cache invalidation
-    enqueue(0xd2, 0); // Global IOTLB, drain both reads and writes
-    enqueue(0x04, 0); // Global interrupt-entry cache
-    ++sequence;
-    completion = ~sequence;
-    enqueue(((uint64_t)sequence << 32) | 0x65, (uintptr_t)&completion); // Fence + status write
+    if (read64(slot, 0x80) != q->tail*32 || read64(slot, 0x88) != q->tail*32) fail("head");
+    enqueue(slot, 0x11, 0); // Global context-cache invalidation
+    enqueue(slot, 0xd2, 0); // Global IOTLB, drain both reads and writes
+    enqueue(slot, 0x04, 0); // Global interrupt-entry cache
+    ++q->sequence;
+    q->completion = ~q->sequence;
+    enqueue(slot, ((uint64_t)q->sequence << 32) | 0x65, physical(&q->completion));
     fence();
-    REG64(0x88) = tail*32;
+    write64(slot, 0x88, q->tail*32);
     for (unsigned n = 0; n < 1000000; n++) {
-        if (REG32(0x34)) fail("fault");
-        if (completion == sequence && REG64(0x80) == tail*32) {
+        if (read32(slot, 0x34)) fail("fault");
+        if (q->completion == q->sequence && read64(slot, 0x80) == q->tail*32) {
             fence();
             return;
         }
@@ -84,34 +106,95 @@ static void invalidate(void) {
     fail("completion");
 }
 
+static void setup_vectors(void) {
+    // xAPIC, enabled on the single boot CPU. No logical destinations.
+    if ((apic_base() & ~0x100ULL) != 0xfee00800 || LAPIC(0x20) != 0) fail("APIC");
+    LAPIC(0x320) = 1u << 16; // Mask the firmware timer. Use the PIT.
+    LAPIC(0x80) = 0;
+    LAPIC(0xf0) = 0x1ff;
+    if ((MSIX_CONTROL & 0x87ff) != 64 || (PENDING & 3)) fail("MSI-X");
+    MSIX_CONTROL = 0xc040; // Function mask while replacing the table.
+    for (unsigned i = 0; i < 65; i++) MSIX(i, 3) = 1;
+    for (unsigned i = 0; i < 2; i++) {
+        // Intel remappable format, no sub-handle. Message data must
+        // stay zero. The IRTE supplies the vector, SID and destination.
+        MSIX(i, 0) = 0xfee00010 | (i << 5);
+        MSIX(i, 1) = 0;
+        MSIX(i, 2) = 0;
+    }
+    fence();
+    if ((MSIX_CONTROL & 0xc000) != 0xc000) fail("enable");
+}
+
+static void arm(unsigned slot) {
+    write64(slot, 0x20, root_register(slot));
+    command(slot, SRTP);
+    write64(slot, 0xb8, vector_register(slot));
+    command(slot, SIRTP);
+    write64(slot, 0x88, 0);
+    write64(slot, 0x90, queue_register(slot));
+    command(slot, QIE);
+    invalidate(slot);
+    command(slot, ACTIVE);
+    enabled |= 1u << slot;
+}
+
+static void check_units(void) {
+    if (enabled != vtd_mask || !(enabled & (1u << owner))) fail("routing");
+    for (unsigned i = 0; i < VTD_UNITS; i++) {
+        if (!(enabled & (1u << i))) continue;
+        if ((read32(i, 0x1c) & (ACTIVE | CFI)) != ACTIVE) fail("master");
+        if (read32(i, 0x34)) fail("fault");
+        if (read64(i, 0x20) != root_register(i) ||
+            read64(i, 0xb8) != vector_register(i) ||
+            read64(i, 0x90) != queue_register(i)) fail("registers");
+    }
+}
+
 void vtd_initialize(void) {
-    if (nvme_remapper != 0xfed90000 || (PCI_COMMAND & 0x407) != 0x402) fail("routing");
-    if ((REG64(0x08) & CAP_REQUIRED) != CAP_REQUIRED ||
-        (REG64(0x10) & EXT_REQUIRED) != EXT_REQUIRED) fail("features");
-    if (REG32(0x1c) & ACTIVE || REG32(0x34)) fail("handoff");
+    unsigned target = unit_bit(nvme_remapper);
+    if (enabled || (vtd_mask >> VTD_UNITS) || !(target & vtd_mask) ||
+        (PCI_COMMAND & 0x407) != 0x402) fail("routing");
+    // Complete preflight for every DRHD before the first register write.
+    for (unsigned i = 0; i < VTD_UNITS; i++) {
+        if (!(vtd_mask & (1u << i))) continue;
+        if (target == (1u << i)) owner = i;
+        if ((read64(i, 0x08) & CAP_REQUIRED) != CAP_REQUIRED ||
+            (read64(i, 0x10) & EXT_REQUIRED) != EXT_REQUIRED) fail("features");
+        if (read32(i, 0x1c) & ACTIVE || read32(i, 0x34)) fail("handoff");
+    }
     VIEW(tree, translation);
-    root = vesper_boot_domain(&tree, (uintptr_t)translation, queue_address());
+    root = vesper_boot_domain(&tree, physical(translation), queue_address());
     if (!root) fail("domain");
-    REG64(0x20) = (uintptr_t)translation | 0x400; // RTADDR.TTM=01
-    command(SRTP);
-    // NVMe is polled with INTx disabled. Keep every IRTE absent.
-    REG64(0xb8) = (uintptr_t)interrupts | 7; // 256 entries
-    command(SIRTP);
-    REG64(0x88) = 0;
-    REG64(0x90) = (uintptr_t)ring | 0x800;
-    command(QIE);
-    invalidate();
-    command(ACTIVE);
+    for (unsigned i = 0; i < VTD_UNITS; i++)
+        if (i != owner && (vtd_mask & (1u << i))) arm(i);
+    arm(owner);
+    check_units();
+    setup_vectors();
     say("VT-d  scalable=1  QI=1  IR=1  NVMe=00:05.0\n");
+    say("MSI-X  admin=224  io=225  APIC=0\n");
 }
 
 uint64_t vtd_window(uint64_t mode, uint64_t previous) {
-    if (!root || (PCI_COMMAND & 0x407) != 0x402 ||
-        (REG32(0x1c) & (ACTIVE | CFI)) != ACTIVE) fail("master");
+    if (!root || (PCI_COMMAND & 0x407) != 0x402) fail("master");
+    check_units();
     if (mode ? (vtd_armed || previous) : (!vtd_armed || previous != root)) fail("grant");
+    MSIX_CONTROL = 0xc040;
+    fence();
+    if ((MSIX_CONTROL & 0xc000) != 0xc000 || (PENDING & 3)) fail("pending");
     VIEW(tree, translation);
+    VIEW(routes, interrupts);
     if (!vesper_boot_window(&tree, root, queue_address(), mode)) fail("leaves");
-    invalidate();
+    if (!vesper_boot_interrupts(&routes, mode)) fail("vectors");
+    // Only this unit's tables changed. Confirm the other units still
+    // enforce their empty domains before issuing or retiring the loan.
+    invalidate(owner);
+    check_units();
+    MSIX(0, 3) = mode ? 0 : 1;
+    MSIX(1, 3) = mode > 1 ? 0 : 1;
+    fence();
+    if (mode) MSIX_CONTROL = 0x8040;
+    if ((MSIX_CONTROL & 0xc000) != (mode ? 0x8000 : 0xc000)) fail("mask");
     vtd_armed = mode != 0;
     return mode ? root : 1;
 }

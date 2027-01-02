@@ -18,11 +18,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify the published Vesper compiler at main and replay Nucleus
+      - name: Verify the published Vesper wave and replay Nucleus
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/test_vesper_release.py
-          compiler="$(sh scripts/build-vesper.sh)"
-          echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
+          selection=$(python3 scripts/vesper_release.py --published --print-selection)
+          echo "Vesper release \`$selection\`" >> "$GITHUB_STEP_SUMMARY"
+          compiler=$(python3 scripts/vesper_release.py --selection "$selection")
           VESPER="$compiler" sh scripts/test-nucleus.sh

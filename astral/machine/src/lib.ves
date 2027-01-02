@@ -33,9 +33,15 @@ pub fn authority(isa: u64, harts: u64, access: u64) -> u64 {
 // broker with its own queue pair. Bit two binds a compiled worker
 // that can only use the existing scalar endpoint. Bit three selects
 // the VirtIO keyboard and requires RAMFB as well as explicit Input.
+// Bit four selects the serial x86-64 UEFI loader. It admits an optional
+// service and the same explicit disk policy as a direct boot.
 pub fn profile(isa: u64, harts: u64, access: u64, features: u64) -> u64 {
     let base = authority(isa, harts, access);
-    if base == 0 || features > 15 || (features & 9) == 8 {
+    if base == 0
+        || features > 31
+        || (features & 9) == 8
+        || ((features & 16) != 0 && (isa != 3 || (features & 11) != 0))
+    {
         return 0;
     }
     let keyboard = if (features & 8) != 0 {

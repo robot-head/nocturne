@@ -11,6 +11,58 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/abandon-gpu-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/gpu": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/gpu"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/abandon-gpu-grant",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis-gpu": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis/gpu"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/admission-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -44,6 +96,76 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/aegis",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/aegis-gpu",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/aegis-gpu-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis-gpu": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis/gpu"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/agent-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -59,6 +181,157 @@
             "optional": false,
             "features": [],
             "path": "../../lumen/agent"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/ans",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/block-transport": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../transport"
+          },
+          "@nocturne/rtkit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../rtkit"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/ans-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/ans": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/ans"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/apple-agx-dcp",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/rtkit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../rtkit"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/apple-agx-dcp-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/apple-agx-dcp": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/apple_agx_dcp"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/apple-handoff",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/boot-extents": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../firmware"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
           }
         },
         "build-sandbox": null,
@@ -412,6 +685,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/conduit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../conduit"
+          },
           "@nocturne/conduit-plot": {
             "version": "^0.1",
             "effects": [],
@@ -446,6 +726,13 @@
             "optional": false,
             "features": [],
             "path": "../../../prism/endpoint"
+          },
+          "@nocturne/prism-wire": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../../prism/wire"
           },
           "@nocturne/vesh-query": {
             "version": "^0.1",
@@ -719,6 +1006,58 @@
             "optional": false,
             "features": [],
             "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/cartograph",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesperglass": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../vesperglass"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/cartograph-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/cartograph": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../cartograph"
           }
         },
         "build-sandbox": null,
@@ -1058,6 +1397,58 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/constellation",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesperglass": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/constellation-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/constellation": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass/shell"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/content",
           "version": "0.1.0",
           "edition": "2026",
@@ -1265,6 +1656,127 @@
             "c_sources": []
           }
         }
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/coprocessor",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/coprocessor-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/coprocessor": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/firmware"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/crucible-linux",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/prism": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../prism"
+          },
+          "@nocturne/vesh-lease": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/vesh/lease"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/dart",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/dart-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/dart": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/dart"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
       },
       "features": []
     },
@@ -1513,7 +2025,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.4ef9c9c78858060081e880154a3f0b189ec5c64fb5982a66d553a9c82daf84ca",
+          "version": "0.1.0+blake3.460f3a2c814dfab7bfc62e10396fa0facfe29004864b98c67e51bc6fd114dd82",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1524,6 +2036,7 @@
             "Ffi[BatchPipe]",
             "Ffi[Board]",
             "Ffi[DisplayPipe]",
+            "Ffi[GuestBoard]",
             "Ffi[InitialTask]",
             "Ffi[RenderPipe]",
             "Ffi[SeatPipe]",
@@ -1540,13 +2053,43 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/abandon-gpu-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/abandon-gpu-grant": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/admission-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
             "features": []
           },
+          "@nocturne/aegis-gpu-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/agent-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/ans-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/apple-agx-dcp-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -1635,6 +2178,12 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/cartograph-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/cascade-check": {
             "version": "=0.1.0",
             "effects": [
@@ -1682,6 +2231,12 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/constellation-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/content-check": {
             "version": "=0.1.0",
             "effects": [],
@@ -1711,6 +2266,18 @@
               "Alloc",
               "Ffi[BatchPipe]"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/coprocessor-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/dart-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -1872,6 +2439,12 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/feedforward-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/folio-page-check": {
             "version": "=0.1.0",
             "effects": [],
@@ -1932,6 +2505,14 @@
           "@nocturne/graft-check": {
             "version": "=0.1.0",
             "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/guest-board": {
+            "version": "=0.1.0",
+            "effects": [
+              "Ffi[GuestBoard]"
+            ],
             "optional": false,
             "features": []
           },
@@ -2020,6 +2601,12 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/linux-elf": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/literal-check": {
             "version": "=0.1.0",
             "effects": [],
@@ -2084,6 +2671,12 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/nv-ad102-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/nvme-bus-check": {
             "version": "=0.1.0",
             "effects": [],
@@ -2113,6 +2706,12 @@
             "effects": [
               "Alloc"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/pcie-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -2264,9 +2863,7 @@
           },
           "@nocturne/prism-wire-tests": {
             "version": "=0.1.0",
-            "effects": [
-              "Isa"
-            ],
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -2407,6 +3004,12 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/rtkit-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/rv64": {
             "version": "=0.1.0",
             "effects": [
@@ -2512,6 +3115,24 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/test-aegis": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-apple": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-crucible-linux": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/test-entries": {
             "version": "=0.1.0",
             "effects": [
@@ -2529,6 +3150,44 @@
               "Isa",
               "Pulse"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-keystone": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-loupe": {
+            "version": "=0.1.0",
+            "effects": [
+              "Isa"
+            ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-observatory": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-sentry": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-stage2": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-wayland": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -2569,6 +3228,12 @@
             "features": []
           },
           "@nocturne/tuner-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/uat-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -3221,9 +3886,7 @@
           },
           "@nocturne/vesh-scope": {
             "version": "^0.1",
-            "effects": [
-              "Alloc"
-            ],
+            "effects": [],
             "optional": false,
             "features": [],
             "path": "../../services/vesh/scope"
@@ -3317,6 +3980,72 @@
             "optional": false,
             "features": [],
             "path": "../../build/vesper/packages/vesper-std/hash"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/feedforward",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/seat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../seat"
+          },
+          "@nocturne/vesh-lease": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/vesh/lease"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/feedforward-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/feedforward": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass/feedforward"
+          },
+          "@nocturne/seat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass/seat"
           }
         },
         "build-sandbox": null,
@@ -3712,6 +4441,46 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/gpu",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/apple-agx-dcp": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../apple_agx_dcp"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus"
+          },
+          "@nocturne/nv-gpfifo": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../nv_ad102/gpfifo"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/graft-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -3750,6 +4519,43 @@
         "build-sandbox": null,
         "resolver": null,
         "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/guest-board",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [
+            "Ffi[GuestBoard]"
+          ],
+          "forbid_unsafe_ffi": false
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/stage2": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null,
+        "vsys": {
+          "guest": {
+            "path": "sys/guest.vsys",
+            "visibility": null,
+            "isolation": null,
+            "headers": [],
+            "c_sources": []
+          }
+        }
       },
       "features": []
     },
@@ -3866,6 +4672,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/feedforward": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../feedforward"
+          },
           "@nocturne/seat": {
             "version": "^0.1",
             "effects": [],
@@ -4003,6 +4816,32 @@
             "optional": false,
             "features": [],
             "path": "../../drivers/keyboard"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/keystone",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/seat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../vesperglass/seat"
           }
         },
         "build-sandbox": null,
@@ -4247,6 +5086,65 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/linux-elf",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/astral": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../astral"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/linux-sentry",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/literal-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -4262,6 +5160,34 @@
             "optional": false,
             "features": [],
             "path": "../../prism/literal"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/loupe",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [
+            "Isa"
+          ],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/lumen-media": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../lumen/media"
           }
         },
         "build-sandbox": null,
@@ -5078,6 +6004,76 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/nv-ad102",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/nv-gpfifo": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "gpfifo"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/nv-ad102-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/nv-ad102": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/nv_ad102"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/nv-gpfifo",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/nvme-bus-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -5093,6 +6089,32 @@
             "optional": false,
             "features": [],
             "path": "../../drivers/transport"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/observatory",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/pulse-top": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../prism/pulse-top"
           }
         },
         "build-sandbox": null,
@@ -5314,6 +6336,50 @@
             "optional": false,
             "features": [],
             "path": "../../astral/pager"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/pcie",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/pcie-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/pcie": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/pcie"
           }
         },
         "build-sandbox": null,
@@ -6283,9 +7349,7 @@
           "version": "0.1.0",
           "edition": "2026",
           "license": null,
-          "capability_ceiling": [
-            "Isa"
-          ],
+          "capability_ceiling": [],
           "forbid_unsafe_ffi": true
         },
         "features": {},
@@ -6311,18 +7375,14 @@
           "version": "0.1.0",
           "edition": "2026",
           "license": null,
-          "capability_ceiling": [
-            "Isa"
-          ],
+          "capability_ceiling": [],
           "forbid_unsafe_ffi": true
         },
         "features": {},
         "dependencies": {
           "@nocturne/prism-wire": {
             "version": "^0.1",
-            "effects": [
-              "Isa"
-            ],
+            "effects": [],
             "optional": false,
             "features": [],
             "path": "../../prism/wire"
@@ -7253,6 +8313,50 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/rtkit",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/rtkit-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/rtkit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/rtkit"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/rv64",
           "version": "0.1.0",
           "edition": "2026",
@@ -7742,6 +8846,39 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/stage2",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/engines": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../engines"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/strata",
           "version": "0.1.0",
           "edition": "2026",
@@ -7886,6 +9023,91 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/test-aegis",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-apple",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/apple-handoff": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/apple"
+          },
+          "@nocturne/boot-extents": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/firmware"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-crucible-linux",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/crucible-linux": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../atelier/linux"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/test-entries",
           "version": "0.1.0",
           "edition": "2026",
@@ -7951,6 +9173,173 @@
             "optional": false,
             "features": [],
             "path": "../../astral/fault"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-keystone",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/keystone": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../keystone"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-loupe",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [
+            "Isa"
+          ],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/loupe": {
+            "version": "^0.1",
+            "effects": [
+              "Isa"
+            ],
+            "optional": false,
+            "features": [],
+            "path": "../../loupe"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-observatory",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/observatory": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../observatory"
+          },
+          "@nocturne/pulse-top": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../prism/pulse-top"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-sentry",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/linux-sentry": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis/sentry"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-stage2",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/stage2": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/hv"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-wayland",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/wayland": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis/wayland"
           }
         },
         "build-sandbox": null,
@@ -8259,6 +9648,50 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/uat",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/uat-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/uat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/uat"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/vault",
           "version": "0.1.0",
           "edition": "2026",
@@ -8350,6 +9783,13 @@
             "features": [],
             "path": "../../nucleus"
           },
+          "@nocturne/vesh-lease": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "lease"
+          },
           "@nocturne/wallet": {
             "version": "^0.1",
             "effects": [],
@@ -8395,6 +9835,24 @@
             "path": "../../services/vesh"
           }
         },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/vesh-lease",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
         "build-sandbox": null,
         "resolver": null,
         "verification": null
@@ -8518,21 +9976,17 @@
           "version": "0.1.0",
           "edition": "2026",
           "license": null,
-          "capability_ceiling": [
-            "Alloc"
-          ],
+          "capability_ceiling": [],
           "forbid_unsafe_ffi": true
         },
         "features": {},
         "dependencies": {
-          "@nocturne/vesh": {
+          "@nocturne/vesh-lease": {
             "version": "^0.1",
-            "effects": [
-              "Alloc"
-            ],
+            "effects": [],
             "optional": false,
             "features": [],
-            "path": ".."
+            "path": "../lease"
           }
         },
         "build-sandbox": null,
@@ -8907,6 +10361,32 @@
             "optional": false,
             "features": [],
             "path": "../../services/wallet"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/wayland",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesperglass": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass"
           }
         },
         "build-sandbox": null,

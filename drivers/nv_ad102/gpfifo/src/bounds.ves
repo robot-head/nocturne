@@ -1,0 +1,45 @@
+use self::{DMA_LIMIT, GPU_LIMIT, INSTANCE, MAX_ID, PAGE, VRAM_LIMIT};
+
+pub fn at(in grant: Slice[u64], n: u64) -> u64 {
+    grant.try_get(n).unwrap_or(0)
+}
+
+pub fn span(base: u64, size: u64, limit: u64) -> bool {
+    base >= PAGE
+        && (base & 4095) == 0
+        && size >= PAGE
+        && (size & 4095) == 0
+        && base < limit
+        && size <= limit -% base
+}
+
+// Driver-private grant. Client, device, channel, compute and copy handles,
+// VASpace, engine, GPFIFO VA, instance and USERD VRAM, method buffer
+// system-memory IOVA and size. No address comes from an RPC response.
+pub fn valid(in grant: Slice[u64]) -> bool {
+    if grant.len() != 12
+        || at(in grant, 6) > 255
+        || !span(at(in grant, 7), PAGE, GPU_LIMIT)
+        || !span(at(in grant, 8), INSTANCE, VRAM_LIMIT)
+        || !span(at(in grant, 9), PAGE, VRAM_LIMIT)
+        || !span(at(in grant, 10), at(in grant, 11), DMA_LIMIT)
+        || at(in grant, 11) > 0x100000
+        || (at(in grant, 8) & 65535) != 0
+        || (at(in grant, 8) < at(in grant, 9) +% PAGE
+            && at(in grant, 9) < at(in grant, 8) +% INSTANCE)
+    {
+        return false;
+    }
+    for i in 0u64..6 {
+        let value = at(in grant, i);
+        if value == 0 || value >= MAX_ID {
+            return false;
+        }
+        for j in 0u64..i {
+            if value == at(in grant, j) {
+                return false;
+            }
+        }
+    }
+    true
+}

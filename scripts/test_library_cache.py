@@ -37,7 +37,7 @@ class Cache(unittest.TestCase):
             self.assertEqual(assets(dep), [fixture])
             self.assertEqual(list(sources(root)), [top, sub, fixture])
 
-    @patch.dict("os.environ", VESPER_STAGE2="")
+    @patch.dict("os.environ", VESPER_STAGE2="/stale/second-pass.wasm")
     def test_embedded_prelude_and_target(self):
         import local_program
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,36 +69,25 @@ class Cache(unittest.TestCase):
                 self.assertIn("wasm32-wasip2", calls[0])
                 self.assertNotIn("--target", calls[1])
 
-    def test_stage2_component(self):
-        import local_program
+    @patch.dict("os.environ", VESPER_STAGE2="/stale/second-pass.wasm")
+    def test_receipt_exporter_uses_cli(self):
         import receipt_tools
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root/"tools").mkdir()
-            (root/"tools/vesper.rev").write_text("example")
-            (root/"tools/receipt-stage2.sha256").write_text(hashlib.sha256(b"ok").hexdigest())
-            (root/"unit").mkdir()
-            (root/"unit/Loom.toml").write_text("[package]")
-            compiler = root/"compiler.wasm"
-            compiler.write_bytes(b"ok")
-
-            def compile_component(cwd, blob, pkg, dest, *, upstream_tree):
-                self.assertEqual((cwd, blob, pkg, upstream_tree),
-                                 (root, compiler, Path("unit"), root/"src"))
-                dest.write_bytes(b"component")
-
-            with patch.dict("os.environ", VESPER_STAGE2=str(compiler)), \
-                 patch.object(local_program, "ROOT", root), \
-                 patch.object(receipt_tools, "ROOT", root), \
-                 patch.object(receipt_tools, "upstream", return_value=root/"src"), \
-                 patch.object(receipt_tools, "stage", side_effect=compile_component) as stage:
-                path = local_program.build("unit", component=True)
-                self.assertEqual(path.read_bytes(), b"component")
-                self.assertEqual(local_program.build("unit", component=True), path)
-                self.assertEqual(stage.call_count, 1)
-                compiler.write_bytes(b"no")
-                with self.assertRaisesRegex(ValueError, "digest mismatch"):
-                    local_program.build("unit", component=True)
+            work = Path(tmp)
+            tree = work/"checkout"
+            tree.mkdir()
+            target = work/"producer.wasm"
+            with patch.object(receipt_tools, "VESPER", sys.executable), \
+                 patch.object(receipt_tools.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "receipt exporter"):
+                    receipt_tools.build_exporter(tree, work)
+                run.reset_mock()
+                run.side_effect = lambda cmd, **kw: Path(cmd[-1]).write_bytes(b"component")
+                self.assertEqual(receipt_tools.build_exporter(tree, work), target)
+                run.assert_called_once_with([Path(sys.executable).resolve(), "build",
+                                             tree/receipt_tools.AUDIT, "--target", "wasm32-wasip2",
+                                             "--simple", "-o", target],
+                                            cwd=tree, check=True, timeout=14400)
 
     def test_identity(self):
         with tempfile.TemporaryDirectory() as tmp:

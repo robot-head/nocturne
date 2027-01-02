@@ -1,11 +1,14 @@
-"""Trusted, paginated Folio review. A keyboard gesture can spend one scanned plan."""
+"""Trusted, paginated Oxbow review. A keyboard gesture can spend one scanned plan."""
 from dataclasses import dataclass
 import json
+import os
 
 from atelier_review import Action
+from cartograph_rename import Rename
 from glass_art import MOON, TEAL
 from glass_chrome import GREEN, MUTED, RED, RULE, TEXT, VIOLET, WARM, cell, inset, label, mono
 from glass_manager import Rect
+from wallet import Right
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +26,14 @@ def quoted(s):
 
 def lines(review):
     yield "DIR", "Oxbow  "+quoted(review.directory), MUTED
+    names = [right.name.lower() for right in Right if review.action.required & right]
+    yield "CAP", "cwd  "+" + ".join(names)+"    No new grants", WARM
+    if isinstance(review, Rename):
+        for m in review.moves:
+            yield "MOVE", f"Inode {m.inode}    {m.size} bytes", VIOLET
+            yield "FROM", quoted(os.fsdecode(m.old)), RED
+            yield "TO", quoted(os.fsdecode(m.new)), GREEN
+        return
     for file in review.files:
         yield "NEW" if file.create else "FILE", quoted(file.name), VIOLET
         for h in file.hunks:
@@ -88,11 +99,15 @@ class Inspector:
         x, y = (scene.width-w)//2, (scene.height-h)//2
         scene.rect(0, 0, scene.width, scene.height, "030b17e6")
         inset(scene, Rect(x, y, w, h), "101e2e", TEAL, 16, 2)
-        label(scene, x+30, y+37, "Folio   /   Review workspace changes", MOON, 20, 1)
+        title = ("Cartograph   /   Review batch rename" if isinstance(self.review, Rename)
+                 else "Folio   /   Review workspace changes")
+        label(scene, x+30, y+37, title, MOON, 20, 1)
         number = f"{self.index+1} / {len(self.pages)}"
         mono(scene, x+w-30-len(number)*cell(14), y+37, number, TEAL)
-        info = f"Oxbow {page.action.generation}    {len(self.review.files)} files"
-        info += f"    {len(self.review.tests)} tests    {page.action.root[:16]}"
+        info = f"Oxbow {page.action.generation}    {page.action.count} files"
+        detail = ("No overwrite" if isinstance(self.review, Rename) else
+                  f"{len(self.review.tests)} tests")
+        info += f"    {detail}    {page.action.root[:16]}"
         mono(scene, x+31, y+63, info, MUTED, 13)
         scene.rect(x+28, y+81, w-56, 1, RULE)
         for i, (kind, text, color) in enumerate(rows):

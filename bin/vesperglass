@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from glass_desktop import Desktop, Presenter
+from glass_desktop import APPS, Desktop, Presenter
 from glass_render import png
 from identity import add_grants
 
@@ -25,28 +25,53 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     add_grants(cli)
     cli.add_argument("--size", type=geometry, default=(1560, 910), help="desktop size in pixels")
+    cli.add_argument("--app", choices=sorted([*APPS, "linux"]), help="focus and maximize an application at startup")
+    cli.add_argument("--linux-window", nargs=4, metavar=("PROJECT", "STORE", "KERNEL", "PROGRAM"),
+                     help="open a Wayland client from a locked Linux project in direct QEMU")
+    cli.add_argument("--linux-arg", action="append", default=[], metavar="ARG",
+                     help="pass one argument to the Linux client (repeatable)")
+    cli.add_argument("--linux-frame", type=int, metavar="N", help="select frame 1 to 240 with --capture")
+    cli.add_argument("--linux-input", action="store_true",
+                     help="forward focused pointer and US key presses to the live Linux window")
+    cli.add_argument("--lens-state", type=Path, metavar="FILE",
+                     help="load and save schema-specific view settings in this file")
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
     cli.add_argument("--file", help="open a UTF-8 file in the granted Oxbow directory")
-    cli.add_argument("--review", type=Path, metavar="PLAN",
-                     help="review a private Oxbow draft in Folio with compositor approval")
+    cli.add_argument("--loupe", type=Path, metavar="FILE", help="preview a PDF, WebP, AV1 OBU or NDF1 file")
+    cli.add_argument("--ink", type=Path, metavar="FILE", help="merge and save Loupe pins in this private WorkspaceDoc")
+    proposals = cli.add_mutually_exclusive_group()
+    proposals.add_argument("--review", type=Path, metavar="PLAN",
+                           help="review a private Oxbow draft in Folio with compositor approval")
+    proposals.add_argument("--stage", type=Path, metavar="PLAN",
+                           help="place a private edit plan in the feedforward tray without changing focus")
     cli.add_argument("--atelier", action="store_true", help="show the Folio editor with Lense")
-    cli.add_argument("--cartograph", action="store_true", help="open Cartograph semantic file explorer")
-    cli.add_argument("--observatory", action="store_true", help="open Observatory telemetry and Aegis monitor")
-    cli.add_argument("--keystone", action="store_true", help="open Keystone keyring and Astral boot timeline")
-    cli.add_argument("--loupe", action="store_true", help="open Loupe zero-copy document and CRDT ink canvas")
-    cli.add_argument("--constellation", action="store_true", help="open and MasonTile the Constellation suite")
     cli.add_argument("--chronicle", metavar=("FILE", "ROOT"), nargs=2,
                      help="open one explicit trace and its BLAKE3 root against the editor source")
     cli.add_argument("--capture", type=Path, metavar="PNG", help="write a new PNG and exit without opening a window")
+    cli.add_argument("--dcp-model", nargs=3, metavar=("STORE", "ROOT", "HANDOFF"),
+                     help="send rendered frames through a scripted Apple disp0 service")
     lane = cli.add_mutually_exclusive_group()
     lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
     lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
-    if args.review is not None:
-        if args.file or args.chronicle or args.url:
+    if args.linux_input and (not args.linux_window or args.capture):
+        cli.error("--linux-input requires a live --linux-window")
+    if (args.linux_arg or args.app == "linux" or args.linux_frame is not None) and not args.linux_window:
+        cli.error("--app linux, --linux-arg and --linux-frame require --linux-window")
+    if args.linux_frame is not None and (not args.capture or not 1 <= args.linux_frame <= 240):
+        cli.error("--linux-frame requires --capture and a frame number from 1 to 240")
+    plane = None
+    if args.dcp_model:
+        from dcp_model import factory
+        plane = factory(*args.dcp_model)
+    del args.dcp_model
+    if args.ink and not args.loupe:
+        cli.error("--ink requires --loupe")
+    if args.review is not None or args.stage is not None:
+        if args.review and (args.file or args.chronicle or args.url or args.app or args.loupe or args.linux_window):
             cli.error("--review opens its own Folio session")
         from atelier_review import MAX_PLAN
-        with args.review.open("rb") as f:
+        with (args.review or args.stage).open("rb") as f:
             args.review = f.read(MAX_PLAN+1)
     if args.chronicle:
         from chronicle import MAX_BYTES
@@ -55,7 +80,7 @@ def main():
             args.chronicle = f.read(MAX_BYTES+1), bytes.fromhex(tag)
         args.atelier = True
     if args.capture:
-        with Desktop(args, *args.size) as desk, Presenter() as display:
+        with Desktop(args, *args.size) as desk, Presenter(plane=plane) as display:
             def capture(frame):
                 data = png(*args.size, frame)
                 with args.capture.open("xb") as stream:
@@ -66,7 +91,7 @@ def main():
     else:
         from glass_sdl import Host
         with Host(*args.size) as host, Desktop(args, *host.size) as desk:
-            host.run(desk)
+            host.run(desk, presenter=Presenter(plane=plane))
 
 
 if __name__ == "__main__":

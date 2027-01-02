@@ -185,6 +185,40 @@
       "errors": []
     },
     {
+      "name": "interrupts",
+      "symbol": "vesper_boot_interrupts",
+      "params": [
+        {
+          "name": "table",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        },
+        {
+          "name": "mode",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
       "name": "remapper",
       "symbol": "vesper_boot_remapper",
       "params": [
@@ -208,6 +242,52 @@
           },
           "pointer": false,
           "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "remappers",
+      "symbol": "vesper_boot_remappers",
+      "params": [
+        {
+          "name": "data",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "bdf",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "registers",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
         }
       ],
       "result": {

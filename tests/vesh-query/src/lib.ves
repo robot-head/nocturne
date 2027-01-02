@@ -1,6 +1,8 @@
 use @nocturne/vesh-query::{
     FORWARD,
     GRID,
+    LAST,
+    LINE_DESC,
     PLOT,
     Query,
     RELATION,
@@ -12,6 +14,7 @@ use @nocturne/vesh-query::{
     token,
 };
 use @nocturne/vesh-query::prompt::{complete, grants};
+use @nocturne/vesh-query::wire::{ENVELOPE, HEX, NUMBER, PATCH, UNHEX, Wire, request};
 use @nocturne/vesh-syntax::scan;
 
 fn offer(in line: Str, wallet: u64, choices: u64, in expected: Str) -> bool {
@@ -46,12 +49,19 @@ fn menus() -> bool {
         && offer(in "oxbow s", full, 1, in "ave")
         && offer(in "prism cp", read, 0, in "")
         && offer(in "prism cp", full, 1, in "-ref")
-        && offer(in "vscan x |> ", full, 2, in "vrel vsort")
-        && offer(in "vscan x |>> ", local, 2, in "vrel vsort")
-        && offer(in "vscan x |>> ", full, 3, in "conduit vrel vsort")
+        && offer(in "vscan x |> ", full, 3, in "vrel vsort vtop")
+        && offer(in "vscan x |>> ", local, 3, in "vrel vsort vtop")
+        && offer(in "vscan x |>> ", full, 4, in "conduit vrel vsort vtop")
         && offer(in "vscan x |>> conduit --g", full, 1, in "rid")
         && offer(in "vscan x |> conduit --g", full, 0, in "")
-        && offer(in "prism vscan x |>> vsort --", local, 1, in "reverse")
+        && offer(in "prism vscan x |>> vsort --", local, 2, in "--by= --reverse")
+        && offer(in "prism vscan x |>> vtop --", local, 3, in "--by= --limit= --tail")
+        && offer(in "vscan x |> vtop --tail --by=@o", local, 1, in "ffset")
+        && offer(in "vscan x |> vtop --limit=3 --l", local, 0, in "")
+        && offer(in "vscan x |> vtop --by=line --by=", local, 0, in "")
+        && offer(in "vscan x |> vsort --by=le", local, 1, in "ngth")
+        && offer(in "vscan x |> vsort --by=length --", local, 1, in "reverse")
+        && offer(in "vscan x |> vt", hidden, 0, in "")
 }
 
 fn columns() -> bool {
@@ -98,7 +108,95 @@ fn malformed() -> bool {
         && query(in "vscan e |>> conduit --plot extra").mode == 0
 }
 
+fn orders() -> bool {
+    let first = query(in "vscan e |> vtop");
+    let last = query(in "vscan e |>> vtop --limit=1 --tail");
+    let high = query(in "vscan e |> vtop --limit=65536 --by=@offset");
+    first.mode == FORWARD
+        && first.limit == 10
+        && last.mode == LAST
+        && last.limit == 1
+        && high.mode == REVERSE
+        && high.limit == 65536
+        && query(in "vscan e |> vtop --by=offset --tail").mode == FORWARD
+        && query(in "vscan e |> vtop --by=@line").mode == LINE_DESC
+        && query(in "vscan e |> vsort --by=line --reverse").mode == LINE_DESC
+        && query(in "vscan e |> vsort --reverse --by=length").mode == FORWARD
+        && query(in "vscan e |> vsort --by=@offset").mode == FORWARD
+        && query(in "vscan e |> vsort --by=path").mode == 0
+        && query(in "vscan e |> vsort --by=line --by=line").mode == 0
+        && query(in "vscan e |> vsort --limit=2").mode == 0
+        && query(in "vscan e |> vsort --tail").mode == 0
+        && query(in "vscan e |> vtop --limit=0").mode == 0
+        && query(in "vscan e |> vtop --limit=65537").mode == 0
+        && query(in "vscan e |> vtop --limit=-1").mode == 0
+        && query(in "vscan e |> vtop --limit=3 --limit=5").mode == 0
+        && query(in "vscan e |> vtop --reverse").mode == 0
+        && query(in "vscan e |> vtop --tail --tail").mode == 0
+}
+
+fn wire(in line: Str) -> Option[Wire] {
+    let mut records = [0u8; 192];
+    let n = scan(in line.as_bytes(), inout records[0..192]);
+    request(in line.as_bytes(), in records[0..192], n)
+}
+
+fn wire_cases() -> bool {
+    let local = grants(true, false, false, 0);
+    let Option::Some(a) = wire(in "prism vwire --little --offset=8") else {
+        return false;
+    };
+    let Option::Some(b) = wire(
+        in "prism vpatch --width=8 --offset=0 --value=18446744073709551615"
+    ) else {
+        return false;
+    };
+    let Option::Some(c) = wire(in "prism vwire --format=hex |> frame put") else {
+        return false;
+    };
+    a.mode == NUMBER
+        && a.width == 4
+        && a.little == 1
+        && a.offset == 8
+        && b.mode == PATCH
+        && b.width == 8
+        && b.value == u64::MAX
+        && b.little == 0
+        && c.mode == HEX
+        && c.replace
+        && wire(in "prism vwire --format=unhex").unwrap_or(c).mode == UNHEX
+        && wire(in "prism vwire --format=frame |> frame put").unwrap_or(c).mode == ENVELOPE
+        && wire(in "prism vwire --format=raw --offset=1").is_none()
+        && wire(in "prism vwire --offset=-1").is_none()
+        && wire(in "prism vwire --offset=1048577").is_none()
+        && wire(in "prism vwire --width=3").is_none()
+        && wire(in "prism vwire --value=0").is_none()
+        && wire(in "prism vwire --little --little").is_none()
+        && wire(in "prism vwire --offset=0 --offset=1").is_none()
+        && wire(in "prism vwire --format=inspect |> frame put").is_none()
+        && wire(in "prism vwire --format=hex |>> frame put").is_none()
+        && wire(in "prism vwire --format=hex |> frame put file").is_none()
+        && wire(in "prism vpatch --offset=0 --width=1").is_none()
+        && wire(in "prism vpatch --width=1 --value=2").is_none()
+        && wire(in "prism vpatch --offset=0 --value=2").is_none()
+        && wire(in "prism vpatch --offset=0 --width=8 --value=18446744073709551616").is_none()
+        && offer(in "prism vw", local, 1, in "ire")
+        && offer(in "prism vp", grants(false, true, true, 1), 0, in "")
+        && offer(in "prism vwire --format=u", local, 2, in "unhex utf8")
+        && offer(in "prism vpatch --width=", local, 4, in "1 2 4 8")
+        && offer(in "prism vwire --width=2 --format=", local, 1, in "word")
+        && offer(in "prism vwire --format=hex --", local, 0, in "")
+        && offer(in "prism vpatch --width=4 --w", local, 0, in "")
+        && offer(in "prism vpatch --width=4 --v", local, 1, in "alue=")
+}
+
 pub fn main() -> u64 eff [] {
+    if !orders() {
+        return 7;
+    }
+    if !wire_cases() {
+        return 6;
+    }
     if !menus() {
         return 4;
     }

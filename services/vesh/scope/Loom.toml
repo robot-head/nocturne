@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2026"
 capability_ceiling = []
 [dependencies]
-"@nocturne/vesh" = { version = "^0.1", path = ".." }
+"@nocturne/vesh-lease" = { version = "^0.1", path = "../lease" }

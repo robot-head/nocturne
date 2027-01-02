@@ -1,0 +1,223 @@
+// Per-container byte queues. Both endpoints name the same ring. Closing
+// the writer preserves pending data, and only the last close frees a ring.
+// The supervisor's output view has private scratch space after both streams.
+use self::address::{code_at, data_at, ro_at, stack_at};
+use self::files::{PIPE_READ, PIPE_WRITE, base, opened};
+use self::pages::access;
+
+const STREAMS: u64 = 65536;
+const SIZE: u64 = 8192;
+const FAULT: u64 = 0xfffffffffffffff2;
+const AGAIN: u64 = 0xfffffffffffffff5;
+const BAD_FD: u64 = 0xfffffffffffffff7;
+const INVALID: u64 = 0xffffffffffffffea;
+const FULL: u64 = 0xffffffffffffffe8;
+const BROKEN: u64 = 0xffffffffffffffe0;
+
+fn get(in state: Slice[u64], i: u64) -> u64 {
+    state.try_get(i).unwrap_or(0)
+}
+
+pub fn vacant(in state: Slice[u64], first: u64) -> u64 {
+    let mut fd = first;
+    while fd < 19 && opened(in state, fd) {
+        fd = fd +% 1;
+    }
+    fd
+}
+
+fn endpoint(inout state: Slice[u64], fd: u64, kind: u64, index: u64, flags: u64) {
+    let row = base(fd);
+    let _kind = state.try_set(row, kind);
+    let _index = state.try_set(row +% 1, index);
+    self::files::set_flags(inout state, fd, flags);
+}
+
+pub fn create(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    flags: u64,
+    capacity: u64,
+) -> u64 {
+    if (flags & ~0x80800u64) != 0 {
+        return INVALID;
+    }
+    let r = vacant(in state, 3);
+    let w = vacant(in state, r +% 1);
+    if w >= 19 {
+        return FULL;
+    }
+    let mut ring = 96u64;
+    while ring < 112 && (get(in state, ring) != 0 || get(in state, ring +% 1) != 0) {
+        ring = ring +% 4;
+    }
+    if ring == 112 || capacity < STREAMS +% 4 *% SIZE {
+        return FULL;
+    }
+    if !access(in state, ptr, 8, true) {
+        return FAULT;
+    }
+    let pair = r | (w <<% 32);
+    let ok = if ptr >= stack_at(in state) {
+        stack.try_write_u64_le(ptr -% stack_at(in state), pair)
+    } else {
+        data.try_write_u64_le(ptr -% data_at(in state), pair)
+    };
+    if !ok {
+        return FAULT;
+    }
+    let _read = state.try_set(ring, r);
+    let _write = state.try_set(ring +% 1, w);
+    let _head = state.try_set(ring +% 2, 0);
+    let _length = state.try_set(ring +% 3, 0);
+    endpoint(inout state, r, PIPE_READ, ring, flags);
+    endpoint(inout state, w, PIPE_WRITE, ring, flags);
+    0
+}
+
+pub fn ready(in state: Slice[u64], fd: u64) -> u64 {
+    let row = base(fd);
+    let ring = get(in state, row +% 1);
+    let length = get(in state, ring +% 3);
+    if get(in state, row) == PIPE_READ {
+        let data = if length > 0 { 1u64 } else { 0u64 };
+        if get(in state, ring +% 1) == 0 {
+            data | 16
+        } else {
+            data
+        }
+    } else {
+        let space = if length < SIZE { 4u64 } else { 0u64 };
+        if get(in state, ring) == 0 {
+            space | 8
+        } else {
+            space
+        }
+    }
+}
+
+pub fn reserve(in state: Slice[u64], fd: u64, count: u64) -> u64 {
+    let ring = get(in state, base(fd) +% 1);
+    if get(in state, ring) == 0 {
+        return BROKEN;
+    }
+    if get(in state, ring +% 3) +| count > SIZE {
+        AGAIN
+    } else {
+        0
+    }
+}
+
+fn push(
+    in src: Slice[u8],
+    at: u64,
+    inout dst: Slice[u8],
+    ring: u64,
+    tail: u64,
+    count: u64,
+) -> bool {
+    if at > src.len() || count > src.len() -% at {
+        return false;
+    }
+    let mut i = 0u64;
+    while i < count {
+        let target = ring +% ((tail +% i) & (SIZE -% 1));
+        let _ok = dst.try_set(target, src.try_get(at +% i).unwrap_or(0));
+        i = i +% 1;
+    }
+    true
+}
+
+fn pop(in src: Slice[u8], ring: u64, head: u64, inout dst: Slice[u8], at: u64, count: u64) -> bool {
+    if at > dst.len() || count > dst.len() -% at {
+        return false;
+    }
+    let mut i = 0u64;
+    while i < count {
+        let source = ring +% ((head +% i) & (SIZE -% 1));
+        let _ok = dst.try_set(at +% i, src.try_get(source).unwrap_or(0));
+        i = i +% 1;
+    }
+    true
+}
+
+pub fn transfer(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    fd: u64,
+    ptr: u64,
+    count: u64,
+    writing: bool,
+) -> u64 {
+    let row = base(fd);
+    let ring = get(in state, row +% 1);
+    let kind = if writing { PIPE_WRITE } else { PIPE_READ };
+    if get(in state, row) != kind || ring < 96 || ring >= 112 || (ring & 3) != 0 {
+        return BAD_FD;
+    }
+    let head = get(in state, ring +% 2);
+    let length = get(in state, ring +% 3);
+    let start = STREAMS +% ((ring -% 96) >>% 2) *% SIZE;
+    if length > SIZE || start +% SIZE > output.len() {
+        return INVALID;
+    }
+    if count == 0 {
+        return 0;
+    }
+    let events = ready(in state, fd);
+    if writing {
+        if (events & 8) != 0 {
+            return BROKEN;
+        }
+        if (events & 4) == 0 || (count <= 4096 && count > SIZE -% length) {
+            return AGAIN;
+        }
+        let n = if count > SIZE -% length {
+            SIZE -% length
+        } else {
+            count
+        };
+        if !access(in state, ptr, n, false) {
+            return FAULT;
+        }
+        let tail = head +% length;
+        let ok = if ptr >= stack_at(in state) {
+            push(in stack, ptr -% stack_at(in state), inout output, start, tail, n)
+        } else if ptr >= data_at(in state) {
+            push(in data, ptr -% data_at(in state), inout output, start, tail, n)
+        } else if ptr >= ro_at(in state) {
+            push(in ro, ptr -% ro_at(in state), inout output, start, tail, n)
+        } else {
+            push(in code, ptr -% code_at(in state), inout output, start, tail, n)
+        };
+        if !ok {
+            return FAULT;
+        }
+        let _new = state.try_set(ring +% 3, length +% n);
+        return n;
+    }
+    if length == 0 {
+        return if (events & 16) == 0 { AGAIN } else { 0 };
+    }
+    let n = if count > length { length } else { count };
+    if !access(in state, ptr, n, true) {
+        return FAULT;
+    }
+    let ok = if ptr >= stack_at(in state) {
+        pop(in output, start, head, inout stack, ptr -% stack_at(in state), n)
+    } else {
+        pop(in output, start, head, inout data, ptr -% data_at(in state), n)
+    };
+    if !ok {
+        return FAULT;
+    }
+    let _to = state.try_set(ring +% 2, (head +% n) & (SIZE -% 1));
+    let _new = state.try_set(ring +% 3, length -% n);
+    n
+}

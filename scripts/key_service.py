@@ -19,6 +19,7 @@ SIGNATURE, ENCAPSULATION, NONCE, TAG = 3309, 1088, 12, 16
 PUBLIC_SIGN, PUBLIC_KEM = 1952, 1184
 BUNDLE = 4+PUBLIC_SIGN+PUBLIC_KEM
 CONTEXT = b"Nocturne/NVLT/sign/v1"
+MAX_IDENTITIES = 64
 
 
 def valid_name(label):
@@ -146,10 +147,31 @@ def execute(fd, action, name, data):
     raise PermissionError()
 
 
+def identities(fd):
+    """Only public identifiers leave the provider. No paths or key labels."""
+    info = os.fstat(fd)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise PermissionError()
+    labels = []
+    with os.scandir(fd) as entries:
+        for index, entry in enumerate(entries):
+            if index >= 1024:
+                raise ValueError()
+            if entry.name.endswith(".nvk") and valid_name(entry.name[:-4]):
+                if len(labels) >= MAX_IDENTITIES:
+                    raise ValueError()
+                labels.append(entry.name[:-4])
+    public = {identifier(execute(fd, "public", name, b"")) for name in labels}
+    return b"".join(sorted(public))
+
+
 def main():
     import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     fd = int(sys.argv[1])
+    if sys.argv[2:] == ["--identities"]:
+        sys.stdout.buffer.write(identities(fd))
+        return
     stream = sys.stdin.buffer
     code, n, length = REQUEST.unpack(stream.read(REQUEST.size))
     if code >= len(ACTIONS) or n > 63 or length > LIMIT+HEADER.size+SIGNATURE:

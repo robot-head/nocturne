@@ -1,0 +1,18 @@
+@sentinel_packed
+pub type FdSlotId = {
+    fd: u32 | fd != u32::MAX
+};
+
+// Check a raw ABI word before narrowing. Upper bits must not change
+// which descriptor the handler designates.
+pub fn admits(fd: u64) -> bool {
+    fd < 0xffffffff
+}
+
+pub fn slot(fd: u32) -> Option[FdSlotId] {
+    if fd != u32::MAX {
+        Option::Some(fd)
+    } else {
+        Option::None
+    }
+}

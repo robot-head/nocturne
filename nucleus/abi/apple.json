@@ -1,0 +1,333 @@
+{
+  "abi": "vesper.native.export-abi/2",
+  "library": "apple",
+  "types": {},
+  "functions": [
+    {
+      "name": "admit",
+      "symbol": "vesper_apple_admit",
+      "params": [
+        {
+          "name": "packet",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "address",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "image",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "length",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "arena",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "size",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "controller",
+      "symbol": "vesper_apple_controller",
+      "params": [
+        {
+          "name": "packet",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "cap",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "limit",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "plan",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "irq",
+      "symbol": "vesper_apple_irq",
+      "params": [
+        {
+          "name": "plan",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "slots",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        },
+        {
+          "name": "request",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "response",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "layout",
+      "symbol": "vesper_apple_layout",
+      "params": [
+        {
+          "name": "boot",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "claims",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "dst",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "register_map",
+      "symbol": "vesper_apple_register_map",
+      "params": [
+        {
+          "name": "packet",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "shootdown",
+      "symbol": "vesper_apple_shootdown",
+      "params": [
+        {
+          "name": "sender",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "receiver",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "asid",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "va",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "command",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    }
+  ],
+  "runtime": {
+    "seq_new": "vesper_apple_seq_new",
+    "seq_free": "vesper_apple_seq_free",
+    "live_allocations": "vesper_apple_live_allocations"
+  }
+}

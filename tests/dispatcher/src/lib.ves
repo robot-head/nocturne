@@ -1,5 +1,14 @@
-use @nocturne/dispatcher::{BUDGET, MESSAGE, Tasks, serving, start, step};
-use @nocturne/nucleus::arch::{CALL, Event, LOAD_FAULT, RV64, TICK};
+use @nocturne/dispatcher::{
+    BUDGET,
+    MESSAGE,
+    PEER_CONTEXT,
+    Tasks,
+    serving,
+    start,
+    start_with_reflection,
+    step,
+};
+use @nocturne/nucleus::arch::{ARM64, CALL, Event, LOAD_FAULT, RV64, TICK, X64};
 use @nocturne/nucleus::trap::{AGAIN, CONSOLE, NETWORK, RETYPE, USER_PC, WINDOW};
 
 fn deliver(inout t: Tasks, cause: u64) -> u64 {
@@ -52,6 +61,8 @@ fn live() -> bool {
         || t.service.words[10] != 13
         || call(inout t, 4, 1, 65) != AGAIN
         || t.service.words[10] != 13
+        || call(inout t, 4, 6, 0) != AGAIN
+        || t.service.words[10] != 13
         || call(inout t, 3, 129, 1) != AGAIN
         || t.service.words[10] != 13
         || call(inout t, 3, 129, 5) != AGAIN
@@ -81,6 +92,9 @@ fn live() -> bool {
         && t.client.words[9] == 12
         && t.client.ticks == 2
         && t.service.ticks == 1
+        && call(inout t, 4, 6, 1) == AGAIN
+        && t.client.words[10] == 22
+        && call(inout t, 4, 6, 0) == CONSOLE
         && call(inout t, 4, 1, 65) == CONSOLE
 }
 
@@ -153,8 +167,192 @@ fn broker() -> bool {
     step(inout t, event, 129, false) == AGAIN && t.client.words[10] == 13
 }
 
+fn reflection(isa: u8) -> bool {
+    let mut t = start_with_reflection(4096, 4096, USER_PC +% 8);
+    if deliver(inout t, TICK) != AGAIN
+        || serving(in t)
+        || call(inout t, 1, 0, 3) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 7, 1) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 5, 0x5ffff8) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 5, 0x5ffff0) != AGAIN
+        || !serving(in t)
+        || t.service.words[2] != 0x5ffff0
+        || t.service.words[32] != USER_PC +% 8
+        || deliver(inout t, TICK) != AGAIN
+        || !serving(in t)
+    {
+        return false;
+    }
+    // The peer's native exit encoding is an ordinary reflected call.
+    t.service.words[17] = 4;
+    t.service.words[10] = 3;
+    t.service.words[11] = u64::MAX;
+    let event = Event { isa, pc: USER_PC +% 8, cause: CALL, fault: 0, user: true };
+    let expected = if isa == RV64 {
+        USER_PC +% 12
+    } else {
+        USER_PC +% 8
+    };
+    if step(inout t, event, 129, true) != AGAIN
+        || serving(in t)
+        || t.client.words[10] != (MESSAGE | 1)
+        || t.service.words[32] != expected
+        || call(inout t, 5, 7, 11) != AGAIN
+        || t.client.words[10] != u64::MAX
+        || call(inout t, 5, 7, 32) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 3, 8) != AGAIN
+        || t.client.words[10] != 13
+        || deliver(inout t, TICK) != AGAIN
+        || serving(in t)
+    {
+        return false;
+    }
+    t.client.words[17] = 5;
+    t.client.words[10] = 6;
+    t.client.words[11] = MESSAGE -% 13;
+    if step(inout t, event, 0, false) != AGAIN
+        || !serving(in t)
+        || (isa == ARM64 && t.service.words[0] != 0 -% 13)
+        || (isa != ARM64 && t.service.words[10] != 0 -% 13)
+    {
+        return false;
+    }
+    deliver(inout t, LOAD_FAULT) == AGAIN
+        && !serving(in t)
+        && t.client.words[10] == 32
+        && call(inout t, 5, 5, 0) == AGAIN
+        && t.client.words[10] == 32
+}
+
+fn reflected_timeout() -> bool {
+    let mut t = start_with_reflection(4096, 4096, USER_PC);
+    if call(inout t, 5, 5, 0x5ff000) != AGAIN || !serving(in t) {
+        return false;
+    }
+    for _i in 0..BUDGET {
+        if !serving(in t) || deliver(inout t, TICK) != AGAIN {
+            return false;
+        }
+    }
+    let mut bad = start_with_reflection(4096, 4096, USER_PC +% 4096);
+    !serving(in t)
+        && t.client.words[10] == 110
+        && call(inout bad, 5, 5, 0x5ff000) == AGAIN
+        && bad.client.words[10] == 13
+        && !serving(in bad)
+}
+
+fn loans() -> bool {
+    let mut t = start_with_reflection(4096, 4096, USER_PC);
+    if call(inout t, 5, 9, 0x540001) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 5, 0x5ff000) != AGAIN
+        || !serving(in t)
+        || deliver(inout t, CALL) != AGAIN
+        || serving(in t)
+    {
+        return false;
+    }
+    for i in 0u64..64 {
+        let va = 0x540000 +% i *% 4096;
+        if call(inout t, 5, 9, va | 2) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 9, va | 5) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 9, va | 1) != 15
+            || call(inout t, 5, 9, va | 3) != 15
+            || call(inout t, 5, 9, va) != 15
+        {
+            return false;
+        }
+    }
+    call(inout t, 5, 9, 0x580003) == AGAIN && t.client.words[10] == 13 && !serving(in t)
+}
+
+fn banks() -> bool {
+    let mut t = start_with_reflection(4096, 4096, USER_PC);
+    let spec = (0x520001u64 <<% 24) | 0x5e0000;
+    if call(inout t, 5, 10, (1u64 <<% 48) | spec) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 5, 0x5ff000) != AGAIN
+        || !serving(in t)
+    {
+        return false;
+    }
+    t.service.words[4] = 123;
+    t.service.words[9] = 987;
+    if deliver(inout t, CALL) != AGAIN || serving(in t) {
+        return false;
+    }
+    let bad = [
+        spec,
+        1u64 <<% 48,
+        (4u64 <<% 48) | spec,
+        (1u64 <<% 48) | 0x580100,
+        (1u64 <<% 48) | (0x600001u64 <<% 24) | 0x5f0000,
+    ];
+    for j in 0..5 {
+        if call(inout t, 5, 10, bad[j]) != AGAIN || t.client.words[10] != 13 {
+            return false;
+        }
+    }
+    for i in 1u64..4 {
+        if call(inout t, 5, 11, i) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 10, (i <<% 48) | spec) != PEER_CONTEXT
+            || t.client.words[10] != ((0x520001u64 <<% 8) | 16 | ((i -% 1) <<% 2) | i)
+            || t.service.words[4] != 0x520000
+            || t.service.words[2] != 0x5e0000
+            || t.service.words[9] != 986 +% i
+            || call(inout t, 5, 11, 0) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 5, 0) != AGAIN
+            || !serving(in t)
+        {
+            return false;
+        }
+        t.service.words[9] = 987 +% i;
+        if deliver(inout t, CALL) != AGAIN || serving(in t) {
+            return false;
+        }
+    }
+    for i in 0u64..3 {
+        let next = 2 -% i;
+        if call(inout t, 5, 10, (next <<% 48) | spec) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 12, next) != PEER_CONTEXT
+            || t.client.words[10] != (((next +% 1) <<% 2) | next)
+            || t.service.words[9] != 987 +% next
+            || call(inout t, 5, 5, next) != AGAIN
+            || !serving(in t)
+            || t.service.words[10] != next
+            || deliver(inout t, CALL) != AGAIN
+            || serving(in t)
+            || call(inout t, 5, 11, next +% 1) != AGAIN
+            || t.client.words[10] != 13
+        {
+            return false;
+        }
+    }
+    t.service.words[2] == 0x5ff000 && t.service.words[4] == 123
+}
+
 fn main() -> u64 {
-    if broker() && live() && failure() && timeout() {
+    if broker()
+        && live()
+        && failure()
+        && timeout()
+        && reflection(RV64)
+        && reflection(ARM64)
+        && reflection(X64)
+        && reflected_timeout()
+        && loans()
+        && banks()
+    {
         42
     } else {
         1

@@ -19,8 +19,8 @@ On Linux x86-64 use glibc 2.38 or newer, Git, curl, Python 3.12 and a C
 toolchain. The [RV64 guide](nucleus/rv64/README.md) lists the assembler
 and emulator requirements. The full test suite also needs OVMF and
 Binutils for [UEFI boot](nucleus/uefi/), the
-[Python dependencies](tools/requirements.txt), Git LFS for the Vesper
-sources and the tools in the [proof guide](proofs/README.md).
+[Python dependencies](tools/requirements.txt) and the tools in the
+[proof guide](proofs/README.md).
 
 ```sh
 VESPER=$(sh scripts/build-vesper.sh) || exit 1
@@ -37,17 +37,34 @@ installer reads the matching release's `SHA256SUMS`. If publication is still
 pending, use `sh scripts/build-vesper.sh --locked` to explicitly select the
 recorded release. Set `NOCTURNE_CACHE` to change the cache directory.
 
-For development, `--source` fetches the checkout and LFS seed. The optional
-`--from-source` mode also invokes Bazelisk as `bazel` on `//:vesper_shipped`
-(24 GiB reservation). Either mode accepts `--locked`. An existing `VESPER`
-path works too. The tests run locally.
+Actions resolves one compiler for the whole boot matrix. When a new
+wave is still being published, it checks the first-parent history of
+Vesper main for the nearest tagged release at or above the recorded
+wave. The job summary identifies both revisions. To reproduce this
+policy run `python3 scripts/vesper_release.py --published`. An ambiguous
+tag, missing checksum or failed download stops the build. The default
+`sh scripts/build-vesper.sh` always requires an exact match at main.
 
-For import-free components such as [Atelier](atelier/) checks and
-[Forge](nucleus/forge/) macros, the builder normally uses the CLI.
-To reuse a locally bootstrapped second-pass compiler, set
-`VESPER_STAGE2` to the [matching Wasm file](proofs/README.md). The build
-checks its SHA-256 and upstream source revision before cache lookup.
-Native workers continue to use `VESPER`.
+For a historical rebuild, open [Boot images](https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml),
+choose **Run workflow** on `main` and enter a published tag such as
+`wave-205` in **vesper_wave**. Leave it blank for the newest published
+release. The rebuild selector accepts only a unique wave tag in the
+latest 64 first-parent commits of Vesper main. To reproduce that
+selection locally, run `python3 scripts/vesper_release.py --rebuild wave-205`.
+Use the returned executable path as `VESPER`. The release resolver never
+accepts a user-supplied compiler URL.
+
+For development, `--source` fetches a checkout for package sources and Lean
+models. The proof exporter uses the same published compiler as the images.
+Only the optional `--from-source` mode downloads the bootstrap seed with
+Git LFS and invokes Bazelisk as `bazel` on `//:vesper_shipped` (24 GiB
+reservation). Either mode accepts `--locked`. An existing `VESPER` path
+works too.
+
+Native workers, import-free components such as [Atelier](atelier/)
+checks and [Forge](nucleus/forge/) macros, and the source receipt
+exporter all use `VESPER`. A leftover `VESPER_STAGE2` setting is
+ignored. Worker cache keys include the compiler digest.
 
 ### Check and update the distribution
 
@@ -129,6 +146,23 @@ Try `prism sysinfo`, `help` and `exit`. The serial ZIP also includes
 Look for `TG0=16KiB` before the prompt. This variant uses the same shell
 and isolated worker with no device grants.
 
+For [five-level x86-64 paging](nucleus/ports/#five-level-paging), run
+`sh x86_64/boot-la57.sh` in the serial ZIP. Both the boot message and
+`prism sysinfo` should report `PML5`. The default launcher uses `PML4`.
+
+Run `sh aarch64/boot-m1n1.sh` from the serial ZIP to exercise the
+firmware handoff. QEMU loads a stage-1 fixture and a separate raw
+payload. Look for `m1n1 fixture` above the Vesh prompt. Add `--sprr`
+to check client and worker permission changes against the active page
+tables. The Apple register bank is simulated. These files are for QEMU
+virt only.
+
+For Apple bring-up, `bin/nocturne build aarch64 --m4` builds two
+[experimental raw T8132 payloads](nucleus/apple/#raw-console-payload).
+The separate [SPRR variant](nucleus/apple/#permission-remapping)
+requires exclusive control of the permission registers. Both require an
+authenticated m1n1 handoff. Physical M4 boot remains unverified.
+
 For the graphical edition, extract
 the display ZIP into a separate directory. Type in the QEMU window with
 a US keyboard layout or in the terminal where you started QEMU. Try
@@ -171,7 +205,9 @@ configures this automatically in QEMU.
 The [workflow](.github/workflows/boot-images.yml) runs on pushes to
 `main` and on manual dispatch. It builds and boots each image, verifies
 the task ABI and checks the extracted launchers and volume grants in QEMU
-before uploading. GitHub retains the ZIPs for up to 30 days.
+before uploading. The Actions summary and the ZIP's `nocturne/README.txt`
+record the selected Vesper wave, full commit and compiler archive SHA-256.
+GitHub retains the ZIPs for up to 30 days.
 
 ### Build from a checkout
 
@@ -188,6 +224,7 @@ printf 'evening star' | bin/oxbow build/evening.raw put greeting
 printf 'oxbow load greeting\nprism vscan e\n' | bin/nocturne run riscv64 --volume build/evening.raw
 printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
 printf 'prism sysinfo\n' | bin/nocturne run aarch64 --arm16
+printf 'prism sysinfo\n' | bin/nocturne run x86_64 --la57
 printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run aarch64 --volume build/evening.raw --write-volume
 printf 'oxbow get copy\n' | bin/nocturne run x86_64 --volume build/evening.raw
 bin/oxbow build/evening.raw get copy
@@ -225,6 +262,14 @@ printf 'prism net-cap\nprism fetch "http://127.0.0.1:8000/"\nvscan star |>> vrel
 For a signed deployment, [package and boot a machine through
 Astral](astral/#booting-a-signed-machine). Its system profile pins the
 board, user programs, hart count, display, broker origin and volume access.
+
+For Linux workloads, [Aegis](aegis/) imports local OCI layouts into
+an Astral store and reads individual image pages. On all three QEMU
+system emulators, `bin/aegis run` boots [a static Linux process](aegis/#static-linux-on-nocturne)
+or [a musl PIE with its own loader](aegis/#dynamic-musl) on Nocturne for Tier 1. For Tier 2
+give it a matching Linux kernel with `--kernel`. Direct QEMU can also
+attach a signed [compute channel](aegis/#compute-channels-in-linux)
+using scripted device queues and two host Vulkan kernels.
 
 All three serial boards can mount the same Oxbow image one at a time.
 The guest gets read-only access by default. Adding `--write-volume` grants write access to the whole image.

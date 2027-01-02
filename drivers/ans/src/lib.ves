@@ -1,0 +1,399 @@
+// Single-flight T8132 ANS, with an untrusted 16-byte CQE and trusted
+// reset / NVMMU / DART acknowledgements. The platform owns all mappings.
+// No device packet can supply a host address or release a Nucleus loan.
+use @nocturne/block-transport::NvmeSqeWire;
+use @nocturne/rtkit::receipt;
+
+pub const REJECT: u64 = 0;
+pub const CONFIGURE: u64 = 1;
+pub const POST_ADMIN: u64 = 2;
+pub const POST_IO: u64 = 3;
+pub const POLL: u64 = 4;
+pub const INVALIDATE_TCB: u64 = 5;
+pub const RING_HEAD: u64 = 6;
+pub const UNMAP: u64 = 7;
+pub const DONE: u64 = 8;
+pub const RESET: u64 = 9;
+pub const REAP: u64 = 10;
+pub const INSTALL_IO: u64 = 11;
+
+pub const CQE: u64 = 1;
+pub const TCB_STATUS: u64 = 2;
+pub const HEAD_SET: u64 = 3;
+pub const DART_FENCE: u64 = 4;
+pub const TIMEOUT: u64 = 5;
+pub const RESET_DONE: u64 = 6;
+pub const IO_BASES_SET: u64 = 7;
+
+pub const FLUSH: u64 = 0;
+pub const WRITE: u64 = 1;
+pub const READ: u64 = 2;
+pub const CREATE: u64 = 3;
+
+const CREATE_CQ: u64 = 1;
+const CREATE_SQ: u64 = 2;
+const ONLINE: u64 = 3;
+const WAIT_CQE: u64 = 4;
+const WAIT_TCB: u64 = 5;
+const WAIT_HEAD: u64 = 6;
+const WAIT_DART: u64 = 7;
+const WAIT_RESET: u64 = 8;
+const WAIT_DRAIN: u64 = 9;
+const CLOSED: u64 = 10;
+const WAIT_IO: u64 = 11;
+const PAGE: u64 = 16384;
+
+// State words 0..8 are phase, domain, epoch, stream, queue area, DART
+// aperture, namespace, capacity, write grant. 9..13 are command serial,
+// last DMA cid, active IOVA, hardware tag and the expected CQ head.
+fn word(in words: Slice[u64], i: u64) -> u64 {
+    words.try_get(i).unwrap_or(0)
+}
+
+fn set(inout words: Slice[u64], i: u64, n: u64) {
+    let _ok = words.try_set(i, n);
+}
+
+fn span(base: u64, size: u64) -> bool {
+    base != 0 && (base & 16383) == 0 && base <= 0x1000000000 -% size
+}
+
+fn apart(a: u64, n: u64, b: u64, m: u64) -> bool {
+    a +% n <= b || b +% m <= a
+}
+
+fn reg(inout plan: Slice[u64], index: u64, address: u64, value: u64) {
+    set(inout plan, index *% 2, address);
+    set(inout plan, index *% 2 +% 1, value);
+}
+
+// Only the completed Chorus projection passes a power receipt and epoch.
+// The setup plan uses six distinct pages for ASQ, ACQ, I/O SQ, I/O CQ,
+// admin TCBs and I/O TCBs. The last two writes follow both CREATEs.
+pub fn attach(
+    inout state: Slice[u64],
+    in grant: Slice[u64],
+    in ready: Slice[u8],
+    inout plan: Slice[u64],
+) -> u64 {
+    let scratch = word(in grant, 3);
+    let queues = word(in grant, 4);
+    let data = word(in grant, 5);
+    let ns = word(in grant, 6);
+    if state.len() != 16
+        || word(in state, 0) != 0
+        || grant.len() != 11
+        || ready.len() != 16
+        || plan.len() != 20
+        || word(in grant, 0) == 0
+        || word(in grant, 1) == 0
+        || word(in grant, 2) > 255
+        || word(in grant, 1) != ready.try_read_u64_le(8).unwrap_or(0)
+        || !span(scratch, 0x300000)
+        || !span(queues, 6 *% PAGE)
+        || !span(data, 16 *% PAGE)
+        || !apart(scratch, 0x300000, queues, 6 *% PAGE)
+        || !apart(scratch, 0x300000, data, 16 *% PAGE)
+        || !apart(queues, 6 *% PAGE, data, 16 *% PAGE)
+        || ns == 0
+        || ns >= 0xffffffff
+        || word(in grant, 7) == 0
+        || word(in grant, 8) > 1
+        || word(in grant, 9) != 12
+        || word(in grant, 10) != 0xde71ce55
+    {
+        return REJECT;
+    }
+    let mut seal = [0u8; 8];
+    for i in 0u64..8 {
+        seal[i] = ready.try_get(i).unwrap_or(0);
+    }
+    if receipt(in seal[0..8]) == 0 {
+        return REJECT;
+    }
+    for i in 0u64..16 {
+        set(inout state, i, 0);
+    }
+    set(inout state, 0, CREATE_CQ);
+    for i in 1u64..4 {
+        set(inout state, i, word(in grant, i -% 1));
+    }
+    for i in 4u64..9 {
+        set(inout state, i, word(in grant, i));
+    }
+    reg(inout plan, 0, 0x24908, 1);
+    reg(inout plan, 1, 0x1210, 0x3f003f);
+    reg(inout plan, 2, 0x28100, 63);
+    reg(inout plan, 3, 0x28108, queues +% 4 *% PAGE);
+    reg(inout plan, 4, 0x28110, queues +% 5 *% PAGE);
+    reg(inout plan, 5, 0x28, queues);
+    reg(inout plan, 6, 0x30, queues +% PAGE);
+    reg(inout plan, 7, 0x24, 0x3f003f);
+    reg(inout plan, 8, 0x1208, queues +% 3 *% PAGE);
+    reg(inout plan, 9, 0x1200, queues +% 2 *% PAGE);
+    CONFIGURE
+}
+
+// Apple places a 64-bit result before a reserved word. There is no
+// device-supplied SQ head or SQ id. Use the selected CQ and its phase.
+wire struct AnsCqe {
+    result: u64le,
+    const reserved: u32le = 0,
+    tag: u16le,
+    status: u16le,
+}
+
+fn identity(in state: Slice[u64], in request: Slice[u64]) -> bool {
+    word(in request, 0) == word(in state, 1)
+        && word(in request, 1) == word(in state, 2)
+        && word(in request, 2) == word(in state, 3)
+}
+
+// Descriptor projection: domain, epoch, stream, cid, slot, IOVA,
+// direction, donated bytes. Oxbow supplies op, first 4 KiB LBA and count.
+fn permitted(in state: Slice[u64], in request: Slice[u64]) -> bool {
+    let phase = word(in state, 0);
+    let op = word(in request, 8);
+    let first = word(in request, 9);
+    let count = word(in request, 10);
+    if phase == CREATE_CQ || phase == CREATE_SQ || (phase == ONLINE && op == FLUSH) {
+        for i in 3u64..8 {
+            if word(in request, i) != 0 {
+                return false;
+            }
+        }
+        return first == 0 && count == 0 && if phase == ONLINE {
+            word(in state, 8) == 1
+        } else {
+            op == CREATE
+        };
+    }
+    let cid = word(in request, 3);
+    let slot = word(in request, 4);
+    let capacity = word(in state, 7);
+    phase == ONLINE
+        && (op == READ || (op == WRITE && word(in state, 8) == 1))
+        && cid > word(in state, 10)
+        && cid <= 65535
+        && slot < 16
+        && word(in request, 5) == word(in state, 5) +% slot *% PAGE
+        && word(in request, 6) == op
+        && word(in request, 7) == PAGE
+        && count != 0
+        && count <= 4
+        && first < capacity
+        && count <= capacity -% first
+}
+
+fn encode(
+    inout bytes: Slice[u8],
+    inout tcb: Slice[u8],
+    op: u64,
+    tag: u64,
+    ns: u64,
+    addr: u64,
+    lba: u64,
+    nlb: u64,
+) -> Result[bool, WireLayoutError] {
+    let (inout sqe, in _rest) = bytes.split_wire_mut[NvmeSqeWire]()?;
+    sqe.opcode = op as% u8;
+    sqe.flags = 0;
+    sqe.cid = tag as% u16;
+    sqe.nsid = ns as% u32;
+    sqe.command = 0;
+    sqe.metadata = 0;
+    sqe.prp1 = addr;
+    sqe.prp2 = 0;
+    sqe.lba = lba;
+    sqe.count_flags = nlb as% u32;
+    sqe.hints = 0;
+    sqe.tags = 0;
+    // Clear the entire 128-byte NVMMU slot, including the IV and tail.
+    for i in 0u64..16 {
+        let _ok = tcb.try_write_u64_le(i *% 8, 0);
+    }
+    let flags = if addr == 0 {
+        0u8
+    } else if (op & 1) == 1 {
+        2u8
+    } else {
+        1u8
+    };
+    Result::Ok(
+        tcb.try_set(1, flags)
+            && tcb.try_set(2, tag as% u8)
+            && tcb.try_write_u32_le(4, nlb as% u32)
+            && tcb.try_write_u64_le(24, addr)
+    )
+}
+
+// The tag is a linear TCB index, distinct from the Nucleus cid. Each
+// hardware queue advances its own 64-entry head and phase. Only one
+// command may be live across both queues.
+pub fn submit(
+    inout state: Slice[u64],
+    in request: Slice[u64],
+    inout sqe: Slice[u8],
+    inout tcb: Slice[u8],
+) -> u64 {
+    if state.len() != 16
+        || request.len() != 11
+        || sqe.len() != 64
+        || tcb.len() != 128
+        || !identity(in state, in request)
+        || word(in state, 9) == u64::MAX
+        || !permitted(in state, in request)
+    {
+        return REJECT;
+    }
+    let phase = word(in state, 0);
+    let admin = phase != ONLINE;
+    let serial = word(in state, 9);
+    let position = if admin { serial } else { serial -% 2 };
+    let tag = position & 63;
+    let iova = word(in request, 5);
+    let count = word(in request, 10);
+    let nlb = if count == 0 { 0u64 } else { count -% 1 };
+    let encoded = if admin {
+        let cq = phase == CREATE_CQ;
+        let op = if cq { 5u64 } else { 1u64 };
+        let base = word(in state, 4) +% if cq { 3 *% PAGE } else { 2 *% PAGE };
+        let flags = if cq { 1u64 } else { 0x10001u64 };
+        encode(inout sqe, inout tcb, op, tag, 0, base, (flags <<% 32) | 0x3f0001, 0)
+    } else {
+        encode(
+            inout sqe,
+            inout tcb,
+            word(in request, 8),
+            tag,
+            word(in state, 6),
+            iova,
+            word(in request, 9),
+            nlb,
+        )
+    };
+    let Result::Ok(true) = encoded else {
+        return REJECT;
+    };
+    set(inout state, 0, WAIT_CQE);
+    set(inout state, 9, serial +% 1);
+    if iova != 0 {
+        set(inout state, 10, word(in request, 3));
+    }
+    set(inout state, 11, iova);
+    set(inout state, 12, tag);
+    set(inout state, 13, position & 127);
+    (tag <<% 8) | if admin { POST_ADMIN } else { POST_IO }
+}
+
+fn fail(inout state: Slice[u64]) -> u64 {
+    set(inout state, 0, WAIT_RESET);
+    RESET
+}
+
+fn completion(inout state: Slice[u64], in packet: Slice[u8]) -> u64 {
+    if packet.len() != 16 {
+        return fail(inout state);
+    }
+    // A stale phase refers to the preceding lap. Its other bytes may
+    // still be in flight, so never interpret them as current evidence.
+    let phase = if word(in state, 13) < 64 { 1u16 } else { 0u16 };
+    if (packet.try_read_u16_le(14).unwrap_or(0) & 1) != phase {
+        return POLL;
+    }
+    let Result::Ok(entry) = packet.view_wire_checked[AnsCqe]() else {
+        return fail(inout state);
+    };
+    if (entry.tag :> u64) != word(in state, 12) || entry.status != phase || entry.result != 0 {
+        return fail(inout state);
+    }
+    set(inout state, 0, WAIT_TCB);
+    INVALIDATE_TCB
+}
+
+fn after_head(inout state: Slice[u64]) -> u64 {
+    let serial = word(in state, 9);
+    if serial == 1 {
+        set(inout state, 0, CREATE_SQ);
+        return DONE;
+    }
+    if serial == 2 {
+        set(inout state, 0, WAIT_IO);
+        return INSTALL_IO;
+    }
+    if word(in state, 11) != 0 {
+        set(inout state, 0, WAIT_DART);
+        return UNMAP;
+    }
+    set(inout state, 0, ONLINE);
+    DONE
+}
+
+fn drained(inout state: Slice[u64]) -> u64 {
+    set(inout state, 0, CLOSED);
+    REAP
+}
+
+// Acks carry domain, epoch, stream, serial, event, tag, value, status.
+// Only CQE consumes device bytes. Evidence for a different operation is
+// rejected without changing custody, even after the tag has wrapped.
+pub fn advance(inout state: Slice[u64], in ack: Slice[u64], in packet: Slice[u8]) -> u64 {
+    let event = word(in ack, 4);
+    let value = word(in ack, 6);
+    let status = word(in ack, 7);
+    let phase = word(in state, 0);
+    if state.len() != 16
+        || ack.len() != 8
+        || !identity(in state, in ack)
+        || word(in ack, 3) != word(in state, 9)
+        || word(in ack, 5) != word(in state, 12)
+        || (event != CQE && !packet.is_empty())
+    {
+        return REJECT;
+    }
+    if event == TIMEOUT && ((phase >= WAIT_CQE && phase <= WAIT_RESET) || phase == WAIT_IO) {
+        return fail(inout state);
+    }
+    if event == CQE && phase == WAIT_CQE && value == 0 && status == 0 {
+        return completion(inout state, in packet);
+    }
+    let next = (word(in state, 13) +% 1) & 63;
+    if event == TCB_STATUS && phase == WAIT_TCB && value == 0 {
+        if status != 0 {
+            return fail(inout state);
+        }
+        set(inout state, 0, WAIT_HEAD);
+        return RING_HEAD | (next <<% 8);
+    }
+    if event == HEAD_SET && phase == WAIT_HEAD && value == next && status == 0 {
+        return after_head(inout state);
+    }
+    if event == IO_BASES_SET
+        && phase == WAIT_IO
+        && value == word(in state, 4) +% 2 *% PAGE
+        && status == word(in state, 4) +% 3 *% PAGE
+    {
+        set(inout state, 0, ONLINE);
+        return DONE;
+    }
+    if event == RESET_DONE && phase == WAIT_RESET && value == 0 && status == 0 {
+        if word(in state, 11) == 0 {
+            return drained(inout state);
+        }
+        set(inout state, 0, WAIT_DRAIN);
+        return UNMAP;
+    }
+    if event == DART_FENCE
+        && (phase == WAIT_DART || phase == WAIT_DRAIN)
+        && value == word(in state, 11)
+        && status == word(in state, 10)
+    {
+        set(inout state, 11, 0);
+        if phase == WAIT_DRAIN {
+            return drained(inout state);
+        }
+        set(inout state, 0, ONLINE);
+        return DONE;
+    }
+    REJECT
+}

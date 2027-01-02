@@ -9,7 +9,7 @@ from glass_pump import Pump
 
 U32, I32, P = c.c_uint32, c.c_int32, c.c_void_p
 RGBA32 = 0x16762004 if sys.byteorder == "little" else 0x16462004
-KEYS = {40: "return", 41: "escape", 42: "backspace", 43: "tab", 58: "f1", 65: "f8",
+KEYS = {40: "return", 41: "escape", 42: "backspace", 43: "tab", 58: "f1", 59: "f2", 65: "f8",
         68: "f11", 69: "f12", 74: "home", 75: "pageup", 76: "delete", 77: "end",
         78: "pagedown", 79: "right", 80: "left", 81: "down", 82: "up", 88: "return"}
 
@@ -110,9 +110,17 @@ class Host:
                     d.resize(width, height)
             elif event == 3:
                 self.repaint()
+            elif event == 12:
+                d.host_active = True
+                d.sync_linux()
             elif event == 13:
+                d.host_active = False
+                d.sync_linux()
                 self.keys = 0
                 d.drag = None
+                if d.shell.panel:
+                    d.shell.close()
+                    d.changed()
                 if d.desk.seat.xray:
                     d.attention()
             # SDL emits one SDL_QUIT for the last window. Treating the
@@ -123,9 +131,10 @@ class Host:
             self.keys = mods
             key = KEYS.get(scan, chr(symbol).lower() if 32 <= symbol <= 126 else None)
             if (kind == 0x300 and key is not None and
-                    not (raw[13] and (scan in (58, 68, 69) or (mods & 0x3c0 and key != "backspace")))):
-                d.key(key, ctrl=bool(mods & 0xc0), shift=bool(mods & 3), alt=bool(mods & 0x300))
-        elif kind == 0x303 and not self.keys & 0x3c0:
+                    not (raw[13] and (scan in (58, 68, 69) or (mods & 0xfc0 and key != "backspace")))):
+                d.key(key, ctrl=bool(mods & 0xc0), shift=bool(mods & 3),
+                      alt=bool(mods & 0x300), meta=bool(mods & 0xc00))
+        elif kind == 0x303 and not self.keys & 0xfc0:
             d.text(bytes(raw[12:44]).split(b"\0", 1)[0].decode("utf-8", "replace"))
         elif kind in (0x400, 0x401, 0x402):
             if kind != 0x400 and raw[16] != 1:
@@ -139,14 +148,14 @@ class Host:
             x, y = self.mouse
             d.scroll(max(0, x), max(0, y), max(-100, min(100, amount * (3 if flipped else -3))))
 
-    def run(self, desktop):
+    def run(self, desktop, *, presenter=None):
         event = (c.c_ubyte*64)()
-        with Pump() as pump:
+        with Pump(presenter) as pump:
             while not desktop.quit:
                 pump.poll(desktop, self.latch)
                 if desktop.tick():
                     pump.submit(desktop)
-                timeout = 4 if pump.flight else 20 if desktop.console.busy else 160
+                timeout = 4 if pump.flight else 8 if desktop.animating else 20 if desktop.console.busy else 160
                 if self.WaitEventTimeout(event, timeout):
                     self.dispatch(desktop, event)
                     # A high-rate pointer must not starve scanout.

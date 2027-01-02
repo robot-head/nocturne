@@ -1,0 +1,95 @@
+use @nocturne/stage2::{Stage2, dispatch};
+use @nocturne/stage2::vmx::{ADVANCE, FEATURE, IN_DWORD, STOP, ZERO_MSR, action, cpuid};
+
+// A legal transcript has one install per extent, one entry,
+// then descending remove/fence pairs. No other event is accepted.
+struct Audit {
+    base: u64,
+    count: u64,
+    code: u64,
+    step: u64,
+    end: u64,
+}
+
+fn run(arch: u64, base: u64, mib: u64, count: u64, code: u64) -> bool {
+    let end = if count == 0 { 0u64 } else { (count *% 3) +% 1 };
+    let start = Audit { base, count, code, end, step: 0 };
+    handle Stage2 state a = start in {
+        dispatch(arch, mib)
+    } with {
+        return (rc, a) => rc == a.code && a.step == a.end,
+        install(slot, address, a, k) => {
+            let ok = a.step == slot && slot < a.count && address == a.base +% (slot <<% 25);
+            let mut next = a;
+            next.step = if ok { next.step +% 1 } else { 99 };
+            k((), sink next)
+        },
+        enter(a, k) => {
+            let rc = a.code;
+            let mut next = a;
+            next.step = if next.step == next.count && next.count > 0 {
+                next.step +% 1
+            } else {
+                99
+            };
+            k(rc, sink next)
+        },
+        remove(slot, a, k) => {
+            let ok = a.step > a.count && slot < a.count && a.end -% a.step == (slot +% 1) *% 2;
+            let mut next = a;
+            next.step = if ok { next.step +% 1 } else { 99 };
+            k((), sink next)
+        },
+        fence(address, vmid, a, k) => {
+            let left = a.end -% a.step;
+            let ok = a.step > a.count
+                && a.step < a.end
+                && (left & 1) == 1
+                && vmid == 1
+                && address
+                    == (if a.base == 0x2000000 { 0u64 } else { a.base }) +% ((left >>% 1) <<% 25);
+            let mut next = a;
+            next.step = if ok { next.step +% 1 } else { 99 };
+            k((), sink next)
+        },
+    }
+}
+
+pub fn main() -> u64 {
+    if !run(0, 0, 256, 0, 101)
+        || !run(4, 0, 256, 0, 101)
+        || !run(2, 0, 32, 0, 101)
+        || !run(1, 0, 513, 0, 101)
+        || !run(3, 0, 65, 0, 101)
+        || !run(2, 0, 544, 0, 101)
+    {
+        return 1;
+    }
+    if !run(2, 0x42000000, 256, 8, 0)
+        || !run(2, 0x42000000, 512, 16, 7)
+        || !run(1, 0x82000000, 64, 2, 0)
+        || !run(3, 0x2000000, 96, 3, 8)
+    {
+        return 2;
+    }
+    if (cpuid(1, 2, 0xffffffff) & 0x1c000020) != 0
+        || cpuid(0, 0, 0xffff) != 4
+        || cpuid(7, 1, 0xffff) != 0
+        || cpuid(1, 1, 0xffffffff) != 0x1ffff
+        || cpuid(1, 5, 6) != 0
+    {
+        return 3;
+    }
+    if action(10, 0, 2) != FEATURE
+        || action(12, 0, 2) != STOP
+        || action(12, 0, 0x202) != ADVANCE
+        || action(31, 0, 2) != ZERO_MSR
+        || action(30, 0xb, 2) != IN_DWORD
+        || action(30, 0x10, 2) != 0
+        || action(48, 0, 2) != 0
+        || action(0x80000021, 0, 2) != 0
+    {
+        return 4;
+    }
+    42
+}

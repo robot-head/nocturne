@@ -27,6 +27,8 @@ network:
 #define QUEUE_BYTES 4096
 
 .globl vtd_window
+.globl nvme_wait
+nvme_wait:
 vtd_window:
     jmp stop_bad_mapping
 

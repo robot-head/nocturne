@@ -26,7 +26,7 @@ SECTIONS {
         *(.bss .bss.* .sbss .sbss.* COMMON)
         . = ALIGN(4096);
         tables = .;
-        . += 12 * 4096;
+        . += 13 * 4096;
         bss_end = .;
         stack_guard = .;
         . += 4096;

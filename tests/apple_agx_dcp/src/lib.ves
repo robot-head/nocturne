@@ -1,0 +1,89 @@
+use @nocturne/apple-agx-dcp::{
+    FENCED,
+    FLAG,
+    POST,
+    READY,
+    REAP,
+    RESET,
+    RESET_DONE,
+    RESUME,
+    TIMEOUT,
+    UNMAP,
+    compute,
+    dispatch,
+    event,
+    event_head,
+};
+
+fn ack(inout state: Slice[u64], op: u64, stamp: u64, in data: Slice[u8]) -> u64 {
+    let key = [3u64, 9, 2, 0x124000, 1, stamp, op];
+    event(inout state, in key[0..7], in data)
+}
+
+fn run(abort: bool) -> bool {
+    let mut state = [0u64; 22];
+    let grant = [
+        3u64, 9, 2, 1, 94, 0x400000, 0x100000, 0x104000, 0x108000, 0x10c000, 0x110000, 0x114000,
+        0x118000, 0x11c000, 0x120000, 0x124000,
+    ];
+    let seal = [1u8, 0, 0, 0, 12, 11, 32, 33, 9, 0, 0, 0, 0, 0, 0, 0];
+    let loan = [3u64, 9, 2, 0x124000, 1, 4096];
+    let mut views = [0u8; 192];
+    let mut command = [0xffu8; 48];
+    let mut publish = [0u64; 7];
+    views[81] = 5;
+    if compute(inout state [0..22], in grant[0..16], in seal[0..16]) != READY
+        || dispatch(
+            inout state [0..22],
+            in loan[0..6],
+            in views[0..192],
+            inout command[0..48],
+            inout publish[0..7],
+        )
+            != POST
+        || command[0] != 2
+        || command[6] != 16
+        || command[12] != 1
+        || command[16] != 94
+        || command[20] != 1
+        || command[47] != 0
+        || publish[1] != 0x10c000
+        || publish[3] != 1
+        || publish[4] != 256
+        || publish[5] != 0x83000000000006
+        || publish[6] != 33
+        || ack(inout state [0..22], FENCED, 256, in views[0..0]) != 0
+    {
+        return false;
+    }
+    let mut data = [0u8; 272];
+    data[6] = 0x42;
+    data[8] = 32;
+    data[16] = 1;
+    data[31] = 0x40;
+    data[73] = 1;
+    data[80] = 1;
+    data[128] = 1;
+    data[144] = 1;
+    data[161] = 5;
+    data[176] = 1;
+    data[208] = 1;
+    data[256] = 1;
+    if ack(inout state [0..22], FLAG, 0, in data[0..272]) != 0 {
+        return false;
+    }
+    if abort {
+        ack(inout state [0..22], TIMEOUT, 256, in views[0..0]) == RESET
+            && ack(inout state [0..22], FENCED, 256, in views[0..0]) == 0
+            && ack(inout state [0..22], RESET_DONE, 256, in views[0..0]) == UNMAP
+            && ack(inout state [0..22], FENCED, 256, in views[0..0]) == REAP
+    } else {
+        ack(inout state [0..22], FLAG, 256, in data[0..272]) == UNMAP
+            && event_head(in state [0..22]) == 1
+            && ack(inout state [0..22], FENCED, 256, in views[0..0]) == RESUME
+    }
+}
+
+fn main() -> u64 {
+    if run(false) && run(true) && self::disp::run() { 42 } else { 1 }
+}

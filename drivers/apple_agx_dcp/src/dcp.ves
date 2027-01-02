@@ -1,0 +1,407 @@
+// DCP disp0-service, iBoot 13.3+ layer layout. The board owns the AFK
+// bootstrap, discovery of the service channel, and cache maintenance.
+// It gives us an idle pair of exclusive 4 KiB rings, a TX and RX page,
+// and three independent scanout mappings. No physical address crosses IPC.
+use self::{
+    FLAG,
+    FENCED,
+    PAGE,
+    POLL,
+    POST,
+    READY,
+    REAP,
+    RESET,
+    RESET_DONE,
+    RESUME,
+    TIMEOUT,
+    UNMAP,
+    VBLANK,
+};
+use self::common::{clear, put32, put64, read32, ready, region, set, word};
+
+const WORDS: u64 = 27;
+const SERIAL: u64 = 17;
+const SWAP: u64 = 18;
+const FRONT: u64 = 19;
+const BACK: u64 = 20;
+const TX: u64 = 21;
+const RX: u64 = 22;
+const SEQ: u64 = 23;
+const TICK: u64 = 24;
+const DUE: u64 = 25;
+const DRAINED: u64 = 26;
+const IDLE: u64 = 1;
+const BEGIN: u64 = 15;
+const LAYER: u64 = 16;
+const END: u64 = 18;
+const LATCH: u64 = 19;
+const RELEASE: u64 = 20;
+const STOP: u64 = 21;
+const DRAIN: u64 = 22;
+const DEAD: u64 = 23;
+
+wire struct EpicReplyWire {
+    const magic: u32le = 0x20504f49,
+    const size: u32le = 70,
+    channel: u32le,
+    const kind: u32le = 4,
+    const version: u8 = 2,
+    seq: u16le,
+    const pad: u8 = 0,
+    const reserved: u32le = 0,
+    timestamp: u64le,
+    const length: u32le = 30,
+    const sub_version: u8 = 4,
+    const category: u8 = 0x20,
+    const service: u16le = 0xc0,
+    sub_timestamp: u64le,
+    const subseq: u16le = 0,
+    const flags: u16le = 0,
+    const inline_len: u32le = 0,
+    const status: u32le = 0,
+    rx: u64le,
+    tx: u64le,
+    rx_bytes: u32le,
+    tx_bytes: u32le,
+    const cookies: u16le = 0,
+}
+
+fn stop(inout state: Slice[u64]) -> u64 {
+    set(inout state, 0, STOP);
+    RESET
+}
+
+fn aperture(i: u64, size: u64) -> u64 {
+    if i == 8 {
+        0x300000
+    } else if i >= 13 {
+        size
+    } else {
+        PAGE
+    }
+}
+
+fn grants(in grant: Slice[u64]) -> bool {
+    let hz = word(in grant, 4);
+    let width = word(in grant, 5);
+    let height = word(in grant, 6);
+    let stride = word(in grant, 7);
+    if grant.len() != 16
+        || word(in grant, 0) > 255
+        || word(in grant, 1) == 0
+        || word(in grant, 2) == 0
+        || word(in grant, 3) >= 8
+        || hz < 24
+        || hz > 120
+        || width == 0
+        || width > 4096
+        || height == 0
+        || height > 4096
+        || stride < width *% 4
+        || stride > 16384
+        || (stride & 63) != 0
+    {
+        return false;
+    }
+    let size = (stride *% height +% 16383) & 0xffffffffffffc000;
+    for i in 8u64..16 {
+        let base = word(in grant, i);
+        let bytes = aperture(i, size);
+        if !region(base, bytes) {
+            return false;
+        }
+        for j in 8u64..i {
+            let other = word(in grant, j);
+            if base < other +% aperture(j, size) && other < base +% bytes {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn next(ptr: u64) -> u64 {
+    (ptr +% 128) & 4095
+}
+
+// Two AFK headers with independently aligned reader and writer fields.
+// For a single outstanding command, an acquired reply must follow both
+// the consumption of TX and publication of exactly one entry on RX.
+fn pointers(in rings: Slice[u8], tx: u64, rx: u64, pending: bool) -> bool {
+    rings.len() == 384
+        && tx < 4096
+        && rx < 4096
+        && ((tx | rx) & 127) == 0
+        && read32(in rings, 0) == 4096
+        && read32(in rings, 64) == tx
+        && read32(in rings, 128) == tx
+        && read32(in rings, 192) == 4096
+        && read32(in rings, 256) == rx
+        && read32(in rings, 320) == if pending { next(rx) } else { rx }
+}
+
+pub fn attach(
+    inout state: Slice[u64],
+    in grant: Slice[u64],
+    in proof: Slice[u8],
+    in rings: Slice[u8],
+) -> u64 {
+    let tx = read32(in rings, 64);
+    let rx = read32(in rings, 256);
+    if state.len() != WORDS
+        || word(in state, 0) != 0
+        || !grants(in grant)
+        || !ready(in proof, 0x2320)
+        || proof.try_read_u64_le(8) != Option::Some(word(in grant, 1))
+        || !pointers(in rings, tx, rx, false)
+    {
+        return 0;
+    }
+    for i in 1u64..SERIAL {
+        set(inout state, i, word(in grant, i -% 1));
+    }
+    for i in SERIAL..WORDS {
+        set(inout state, i, 0);
+    }
+    set(inout state, TX, tx);
+    set(inout state, RX, rx);
+    set(inout state, 0, IDLE);
+    READY
+}
+
+fn layer(inout body: Slice[u8], in state: Slice[u64]) {
+    let width = word(in state, 6);
+    let height = word(in state, 7);
+    put64(inout body, 28, word(in state, BACK));
+    put32(inout body, 40, word(in state, 8));
+    put32(inout body, 60, 1);
+    put32(inout body, 160, 1);
+    put32(inout body, 164, width);
+    put32(inout body, 168, height);
+    put32(inout body, 172, 1);
+    put32(inout body, 176, 2);
+    put32(inout body, 180, 1);
+    put32(inout body, 196, width);
+    put32(inout body, 200, height);
+    put32(inout body, 212, width);
+    put32(inout body, 216, height);
+}
+
+fn bytes(op: u64) -> u64 {
+    if op == BEGIN {
+        16
+    } else if op == LAYER {
+        232
+    } else {
+        28
+    }
+}
+
+// 8 bytes of board-owned offsets, two ASC lanes, one padded EPIC entry,
+// and the maximum command body. Unused bytes must never leak an old frame.
+fn post(inout state: Slice[u64], op: u64, inout packet: Slice[u8]) -> u64 {
+    let tx = word(in state, TX);
+    let seq = word(in state, SEQ) +% 1;
+    let size = bytes(op);
+    clear(inout packet);
+    put32(inout packet, 0, tx);
+    put32(inout packet, 4, word(in state, RX));
+    put64(inout packet, 8, 0xa2000000000000 | next(tx));
+    put64(inout packet, 16, 0x23);
+    put32(inout packet, 24, 0x20504f49);
+    put32(inout packet, 28, 70);
+    put32(inout packet, 32, word(in state, 4));
+    put32(inout packet, 36, 3);
+    put32(inout packet, 40, 2 | (seq <<% 8));
+    put32(inout packet, 56, 30);
+    put32(inout packet, 60, 0x00c03004);
+    put64(inout packet, 84, word(in state, 11));
+    put64(inout packet, 92, word(in state, 10));
+    put32(inout packet, 100, PAGE);
+    put32(inout packet, 104, size);
+    put32(inout packet, 152, op);
+    put32(inout packet, 156, size);
+    if op == LAYER {
+        layer(inout packet[152..384], in state);
+    }
+    set(inout state, TX, next(tx));
+    set(inout state, SEQ, seq);
+    set(inout state, 0, op);
+    POST
+}
+
+fn owner(in state: Slice[u64], in key: Slice[u64]) -> bool {
+    word(in key, 0) == word(in state, 1)
+        && word(in key, 1) == word(in state, 2)
+        && word(in key, 2) == word(in state, 3)
+}
+
+// The compositor rotates the three donations by serial. A display
+// session is retired before the 16-bit AFK request sequence can wrap.
+pub fn flip(
+    inout state: Slice[u64],
+    in key: Slice[u64],
+    in rings: Slice[u8],
+    inout packet: Slice[u8],
+) -> u64 {
+    let serial = word(in state, SERIAL);
+    let addr = word(in key, 4);
+    let due = word(in key, 6);
+    let tick = word(in state, TICK);
+    let hz = word(in state, 5);
+    if state.len() != WORDS
+        || word(in state, 0) != IDLE
+        || word(in state, SEQ) > 65532
+        || key.len() != 7
+        || !owner(in state, in key)
+        || word(in key, 3) != serial +% 1
+        || addr != word(in state, 14 +% serial % 3)
+        || addr == word(in state, FRONT)
+        || word(in key, 5) != word(in state, 8) *% word(in state, 7)
+        || due <= tick
+        || due == u64::MAX
+        || hz == 0
+        || due -% tick < 1000000000 / hz
+        || packet.len() != 384
+        || !pointers(in rings, word(in state, TX), word(in state, RX), false)
+    {
+        return 0;
+    }
+    set(inout state, SERIAL, serial +% 1);
+    set(inout state, BACK, addr);
+    set(inout state, DUE, due);
+    post(inout state, BEGIN, inout packet)
+}
+
+// The caller supplies the ASC notification, acquired ring headers,
+// a padded entry and the first 28 bytes of the zero-filled response.
+fn reply(inout state: Slice[u64], op: u64, in data: Slice[u8], inout packet: Slice[u8]) -> u64 {
+    let rx = word(in state, RX);
+    let size: u64 = if op == BEGIN { 28 } else { 8 };
+    if data.len() != 556
+        || packet.len() != 384
+        || data.try_read_u64_le(0) != Option::Some(0x85000000000000)
+        || data.try_read_u64_le(8) != Option::Some(0x23)
+        || !pointers(in data[16..400], word(in state, TX), rx, true)
+    {
+        return stop(inout state);
+    }
+    let Result::Ok(msg) = data[400..486].view_wire_checked[EpicReplyWire]() else {
+        return stop(inout state);
+    };
+    if widen_u64(msg.channel) != word(in state, 4)
+        || (msg.seq as% u64) != word(in state, SEQ)
+        || msg.rx != word(in state, 11)
+        || msg.tx != word(in state, 10)
+        || widen_u64(msg.rx_bytes) != size
+        || widen_u64(msg.tx_bytes) != bytes(op)
+        || read32(in data, 528) != op
+        || read32(in data, 532) != size
+    {
+        return stop(inout state);
+    }
+    set(inout state, RX, next(rx));
+    if op == BEGIN {
+        let swap = read32(in data, 548);
+        if swap <= word(in state, SWAP) {
+            return stop(inout state);
+        }
+        set(inout state, SWAP, swap);
+        return post(inout state, LAYER, inout packet);
+    }
+    if op == LAYER {
+        return post(inout state, END, inout packet);
+    }
+    clear(inout packet);
+    put32(inout packet, 0, word(in state, SWAP));
+    put32(inout packet, 4, next(rx));
+    set(inout state, 0, LATCH);
+    POLL
+}
+
+// Latch and DART receipts are supplied independently of the ASC. The
+// command reply alone cannot make any previously visible page writable.
+fn latched(inout state: Slice[u64]) -> u64 {
+    set(inout state, FRONT, word(in state, BACK));
+    set(inout state, BACK, 0);
+    set(inout state, 0, IDLE);
+    RESUME
+}
+
+fn reset_drain(inout state: Slice[u64], addr: u64) -> u64 {
+    let count = word(in state, DRAINED);
+    // Three individual surfaces, then the four AFK control pages as a unit.
+    let index: u64 = if count == 3 { 10 } else { 14 +% count };
+    if addr != word(in state, index) {
+        return 0;
+    }
+    if count == 3 {
+        set(inout state, 0, DEAD);
+        return REAP;
+    }
+    set(inout state, DRAINED, count +% 1);
+    UNMAP
+}
+
+// key = stream, epoch, plane, serial, operation, IOVA, swap id, tick ns
+pub fn advance(
+    inout state: Slice[u64],
+    in key: Slice[u64],
+    in data: Slice[u8],
+    inout packet: Slice[u8],
+) -> u64 {
+    if state.len() != WORDS || key.len() != 8 || !owner(in state, in key) {
+        return 0;
+    }
+    let phase = word(in state, 0);
+    let serial = word(in state, SERIAL);
+    let op = word(in key, 4);
+    let addr = word(in key, 5);
+    let swap = word(in key, 6);
+    let tick = word(in key, 7);
+    let prior = phase == RELEASE && op == FENCED;
+    if word(in key, 3) != if prior {
+        serial -% 1
+    } else {
+        serial
+    }
+    {
+        return 0;
+    }
+    if op == FLAG && (phase == BEGIN || phase == LAYER || phase == END) {
+        return reply(inout state, phase, in data, inout packet);
+    }
+    if !data.is_empty() {
+        return 0;
+    }
+    if op == TIMEOUT && phase >= IDLE && phase < STOP {
+        return stop(inout state);
+    }
+    if op == RESET_DONE && phase == STOP {
+        set(inout state, 0, DRAIN);
+        return UNMAP;
+    }
+    if op == FENCED && phase == DRAIN && swap == 0 && tick == 0 {
+        return reset_drain(inout state, addr);
+    }
+    if swap != word(in state, SWAP) {
+        return 0;
+    }
+    if op == VBLANK
+        && phase == LATCH
+        && addr == word(in state, BACK)
+        && tick >= word(in state, DUE)
+        && tick < u64::MAX
+    {
+        set(inout state, TICK, tick);
+        if word(in state, FRONT) == 0 {
+            return latched(inout state);
+        }
+        set(inout state, 0, RELEASE);
+        return UNMAP;
+    }
+    if prior && addr == word(in state, FRONT) && tick == word(in state, TICK) {
+        return latched(inout state);
+    }
+    0
+}

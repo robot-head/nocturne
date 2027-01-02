@@ -772,7 +772,7 @@ fn serve_initial(
     if clean && action == EXIT { 0 } else { 111 }
 }
 
-use self::dma::{Descriptor, Ring, submit};
+use self::dma::{Descriptor, Ring, submit, submit_16k};
 use self::escrow::deliver;
 
 // The caller has no access to a borrowed frame between these two moves.
@@ -787,8 +787,47 @@ linear struct ReturnedDma {
     notification: u64,
 }
 
+// The four contiguous 4 KiB donations stay indivisible across a DART
+// transfer. Only the terminal continuation can hand the frame back.
+linear struct DmaTransfer16K {
+    frame: PhysFrame16K,
+    descriptor: Descriptor,
+}
+
+linear struct ReturnedDma16K {
+    frame: PhysFrame16K,
+    notification: u64,
+}
+
+fn lend_dma_16k(
+    inout ring.{entries, live, serial, base, key, stopping, bell, quad}: Ring,
+    sink frame: PhysFrame16K,
+    direction: u8,
+) -> Result[DmaTransfer16K, PhysFrame16K] {
+    if (frame.rights & direction) != direction {
+        return Result::Err(frame);
+    }
+    match submit_16k(inout ring, frame.pfn_16k, direction) {
+        Option::Some(descriptor) => Result::Ok(DmaTransfer16K { frame, descriptor }),
+        Option::None => Result::Err(frame),
+    }
+}
+
+fn finish_dma_16k(
+    inout ring: Ring,
+    sink loan: DmaTransfer16K,
+) -> Result[ReturnedDma16K, DmaTransfer16K] eff [IoReap @<= 1, EscrowMem @<= 24] {
+    match deliver(inout ring, loan.descriptor.id) {
+        Option::Some(notification) => {
+            let DmaTransfer16K { frame, descriptor: _ } = loan;
+            Result::Ok(ReturnedDma16K { frame, notification })
+        },
+        Option::None => Result::Err(loan),
+    }
+}
+
 fn lend_dma(
-    inout ring.{entries, live, serial, base, key, stopping, bell}: Ring,
+    inout ring.{entries, live, serial, base, key, stopping, bell, quad}: Ring,
     sink frame: PhysFrame4K,
     bytes: u64,
     direction: u8,

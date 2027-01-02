@@ -3,12 +3,12 @@
 // their identity from a user register.
 .macro vector_context
     movq %cr3, %rax
-    subq $tables, %rax
+    subq $(tables + ROOT_OFFSET), %rax
     jz 1f
-    cmpq $32768, %rax
+    cmpq $(1 << ROOT_SHIFT), %rax
     jne stop_bad_mapping
 1:
-    shrq $6, %rax
+    shrq $(ROOT_SHIFT - 9), %rax
 .endm
 
 .pushsection .data,"aw"

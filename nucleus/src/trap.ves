@@ -3,7 +3,7 @@
 // On RV64 the last four slots are sepc, sstatus, scause and stval.
 use self::arch::{ARM64, CALL, Event, LOAD_FAULT, RV64, STORE_FAULT, TICK, X64, rv64_event};
 use self::{SyscallOp, decode_syscall};
-use self::task::MAX_TEXT;
+use self::task::{MAX_TEXT, executable, peer_base, valid_peer};
 
 pub const USER_PC: u64 = 0x400000;
 pub const STACK_TOP: u64 = 0x600000;
@@ -28,6 +28,9 @@ const DENIED: u64 = 13;
 const INVALID: u64 = 22;
 const BAD_ADDRESS: u64 = 14;
 const CB: u64 = 4;
+// Read-only console sub-operation. Only the paired client can query
+// the boot profile. No address, device identity or grant is returned.
+pub const BOARD_QUERY: u64 = 6;
 
 pub struct UserContext {
     pub words: [u64; 36],
@@ -53,10 +56,22 @@ fn stop(inout ctx.{exit_code}: UserContext, code: u64) -> u64 {
     EXIT
 }
 
-fn valid_pc(isa: u8, pc: u64, text: u64) -> bool {
+pub fn valid_pc(isa: u8, pc: u64, text: u64) -> bool {
     if text > MAX_TEXT || pc < USER_PC || pc >= USER_PC +% text {
         return false;
     }
+    aligned_pc(isa, pc)
+}
+
+pub fn valid_peer_pc(isa: u8, pc: u64, word: u64) -> bool {
+    let base = peer_base(word);
+    valid_peer(word, true, isa == RV64, 4096)
+        && pc >= base
+        && executable(word, pc -% base)
+        && aligned_pc(isa, pc)
+}
+
+fn aligned_pc(isa: u8, pc: u64) -> bool {
     if isa == RV64 {
         (pc & 1) == 0
     } else if isa == ARM64 {
@@ -183,6 +198,9 @@ pub fn deliver_with_link(
                 return reply(inout ctx, ctx.ticks);
             }
             if arg == 1 || arg == 2 {
+                return CONSOLE;
+            }
+            if linked && arg == BOARD_QUERY && value == 0 && ctx.words[12] == 0 {
                 return CONSOLE;
             }
             if arg == 3 {

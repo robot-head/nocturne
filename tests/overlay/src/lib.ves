@@ -1,6 +1,16 @@
 use @nocturne/nucleus::{EXECUTE, READ, WRITE};
-use @nocturne/nucleus::arch::{ARM64, RV64, X64};
-use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, restricted, selected};
+use @nocturne/nucleus::arch::{ARM64, RV64, X64, apple_m4_geometry, descriptor};
+use @nocturne/nucleus::mmu::PtePerms;
+use @nocturne/nucleus::overlay::{
+    SPRR_KERNEL,
+    enter_overlay,
+    enter_sprr,
+    leave_overlay,
+    restricted,
+    selected,
+    sprr_index,
+    sprr_window,
+};
 
 fn all_keys(isa: u8, slots: u8) -> bool {
     let mut n = 1u8;
@@ -63,7 +73,82 @@ fn scope() -> bool {
     access == Option::Some(0x50000007) && prior == 0x17 && final_mask == 7
 }
 
+fn sprr() -> bool {
+    let Option::Some(geometry) = apple_m4_geometry(4, 1, false) else {
+        return false;
+    };
+    for access in 0u8..8 {
+        let r = access == READ;
+        let rw = access == (READ | WRITE);
+        let rx = access == (READ | EXECUTE);
+        for slot in 0..2 {
+            let perms = PtePerms { rights: access, user: slot == 1 };
+            let leaf = descriptor(geometry, 0x3ffffffff, perms, 0);
+            if leaf.is_some() != (r || rw || rx) {
+                return false;
+            }
+            let bits = leaf.unwrap_or(0);
+            let window = sprr_window(bits);
+            if window.is_some() != (rw && perms.user) {
+                return false;
+            }
+            if bits != 0 {
+                let index = sprr_index(bits);
+                let guard = enter_sprr(0, 0);
+                let mask = selected(in guard).unwrap_or(0);
+                let _prior = leave_overlay(sink guard);
+                let own = if perms.user { mask } else { SPRR_KERNEL };
+                let other = if perms.user { SPRR_KERNEL } else { mask };
+                let required = if r {
+                    2u64
+                } else if rw {
+                    3u64
+                } else {
+                    1u64
+                };
+                if ((own >>% (index *% 4)) & 15) != required
+                    || ((other >>% (index *% 4)) & 15) != 0
+                {
+                    return false;
+                }
+            }
+        }
+        let guard = enter_sprr(access, 0);
+        let mask = selected(in guard);
+        let outer = mask.unwrap_or(0);
+        let nested = enter_sprr(0, outer);
+        let private = selected(in nested).unwrap_or(0);
+        let saved = leave_overlay(sink nested);
+        let restored = leave_overlay(sink guard);
+        if saved != outer
+            || restored != 0
+            || mask.is_some() != (access == 0 || r || rw)
+            || private != 0x2010000030000000
+            || (r && outer != 0x2010000032000000)
+            || (rw && outer != 0x2010000033000000)
+        {
+            return false;
+        }
+    }
+    let mapped = 0x0060000000400f43u64;
+    let Option::Some(frame) = sprr_window(mapped) else {
+        return false;
+    };
+    for bit in 0u32..64 {
+        if sprr_window(mapped ^ (1u64 <<% bit)).is_some() != (bit >= 14 && bit < 48) {
+            return false;
+        }
+    }
+    frame == 0x0040000000400f43
+        && sprr_index(frame) == 6
+        && sprr_index(0x60000000000407) == 3
+        && sprr_index(0x40000000000783) == 10
+}
+
 pub fn main() -> u64 {
+    if !sprr() {
+        return 3;
+    }
     if !all_keys(ARM64, 7) || !all_keys(X64, 15) || !scope() {
         return 1;
     }

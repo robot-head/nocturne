@@ -63,14 +63,7 @@ pub linear struct JobHandle {
     task: Task,
 }
 
-pub copy struct Settlement {
-    pub parent: u64,
-    pub job_id: u64,
-    pub domain: u64,
-    pub status: u64,
-    pub commit: bool,
-    pub epoch: u64,
-}
+pub use @nocturne/vesh-lease::Settlement;
 
 pub linear enum Progress {
     Pending(JobHandle),

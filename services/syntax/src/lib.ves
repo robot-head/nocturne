@@ -247,6 +247,8 @@ const EDGE: u32 = 112;
 const TIME: u32 = 113;
 const LIMIT: u64 = 32;
 const K_PRISM: u64 = 0x6d73697270; // prism
+const K_CRUCIBLE: u64 = 0x656c626963757263; // crucible
+const K_SEPARATOR: u64 = 0x2d2d; // --
 const K_TRY: u64 = 0x797274; // try
 const K_SPAWN: u64 = 0x6e77617073; // spawn
 const K_LET: u64 = 0x74656c; // let
@@ -407,17 +409,31 @@ fn command(
     if !name(in raw, in tokens, c) {
         return false;
     }
+    let devbox = keyword(in raw, in tokens, c) == K_CRUCIBLE;
     bump(inout c);
     if !grants(in raw, in tokens, inout tree, inout c) {
         return false;
     }
     let mut positional = false;
+    let mut guest = false;
     loop {
         let k = next(in tokens, c);
         if timed && keyword(in raw, in tokens, c) == K_WITHIN {
             break;
         }
-        if k == FLAG {
+        // Keep the separator in the AST. An interpolated string cannot
+        // change the boundary, and flags after it are literal guest words.
+        if k == FLAG
+            && (guest || (devbox && positional && keyword(in raw, in tokens, c) == K_SEPARATOR))
+        {
+            let tag = if guest { ARGUMENT } else { OPTION };
+            let word = open_node(inout tree, inout c, tag);
+            bump(inout c);
+            if !close_node(inout tree, c, word) {
+                return false;
+            }
+            guest = true;
+        } else if k == FLAG {
             if positional || end(in tokens, c) -% start(in tokens, c) < 3 {
                 return false;
             }

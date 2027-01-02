@@ -9,7 +9,7 @@ import struct
 import subprocess
 import tempfile
 
-from capsule_layout import MAX_TEXT, PAGE, STACK_TOP, WINDOW, load_size
+from capsule_layout import MAX_TEXT, PAGE, STACK_TOP, WINDOW, load_size, valid_peer
 from rv64 import ROOT, SPLASH, VESPER, require, zig
 
 PORTS = ROOT / "nucleus/ports"
@@ -28,7 +28,8 @@ def compile_board(work, arch, *, quiet=False):
                     "--simple", "-o", obj], check=True,
                    stdout=subprocess.DEVNULL if quiet else None)
     abi = json.loads(interface.read_bytes())
-    expected = {"vesper_hal_boot_entry": 1, "vesper_hal_prepare": 6, "vesper_hal_tile_entry": 1}
+    expected = {"vesper_hal_boot_entry": 1, "vesper_hal_prepare": 6,
+                "vesper_hal_prepare_m4": 10, "vesper_hal_tile_entry": 1}
     scalar = {"kind": "scalar", "name": "u64"}
     require(abi["abi"] == "vesper.native.export-abi/2", "unsupported export interface")
     for f in abi["functions"]:
@@ -40,7 +41,7 @@ def compile_board(work, arch, *, quiet=False):
     return obj
 
 
-def audit(image, arch, capsule=False, peer=False):
+def segments_for(image, arch, capsule=False, peer=False):
     machine, base, user = LAYOUTS[arch]
     data = image.read_bytes()
     magic, kind, isa, version, pc, phoff, _, _, _, size, count = struct.unpack_from(
@@ -66,6 +67,12 @@ def audit(image, arch, capsule=False, peer=False):
                     "invalid user load range")
         segments.append((pa, data[offset:offset + file_size]))
         previous = pa + mem_size
+    return segments, previous
+
+
+def audit(image, arch, capsule=False, peer=False):
+    segments, previous = segments_for(image, arch, capsule, peer)
+    _, base, _ = LAYOUTS[arch]
     if arch == "x86_64":
         # Multiboot v1 loads a flat image by physical address. Use only
         # the audited load ranges and explicitly zero the gaps.
@@ -86,13 +93,28 @@ def audit(image, arch, capsule=False, peer=False):
 
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
-         network=False, keyboard=False, firmware=False, arm16=False):
+         network=False, keyboard=False, firmware=False, arm16=False, entry_objects=(), reflect=0,
+         apple=None, sprr=False, la57=False):
+    require(not la57 or (arch == "x86_64" and not firmware),
+            "LA57 requires the x86-64 Multiboot entry")
+    require(not sprr or apple is not None, "SPRR requires an Apple handoff")
     require(not arm16 or (arch == "aarch64" and not (disk or network or display or keyboard or firmware)),
             "16 KiB TTBR0 requires the serial AArch64 board without devices")
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
-    objects = []
+    if apple is not None:
+        require(apple in ("t8132", "virt", "virt-el2") and entry_objects and arm16 and
+                init and peer and text and not (negative or reflect), "invalid m1n1 console")
+    else:
+        require(not entry_objects or (arm16 and not init and not negative),
+                "the m1n1 handoff check requires the 16 KiB init board")
+    objects = list(entry_objects)
+    if reflect:
+        require(valid_peer(peer, reflect, arm16=arm16)
+                and (arch == "x86_64" or reflect % 4 == 0)
+                and not (disk or display or network or keyboard or firmware or negative or entry_objects),
+                "reflection requires an aligned entry and a serial capsule pair")
     if firmware:
         import uefi
         require(arch == "x86_64" and peer and not (display or network or keyboard or negative),
@@ -113,8 +135,22 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     for name in ("start", "disk", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
+        if reflect:
+            args.append(f"-DNOCTURNE_REFLECT={reflect}")
         if arm16:
             args.append("-DNOCTURNE_ARM16")
+        if la57:
+            args.append("-DNOCTURNE_PML5")
+        if apple is not None and name == "start":
+            args.append("-DNOCTURNE_M4")
+            if sprr:
+                args.append("-DNOCTURNE_SPRR")
+            if apple != "t8132":
+                args.append("-DNOCTURNE_M4_VIRT")
+            if apple == "virt-el2":
+                args.append("-DNOCTURNE_TEST_EL2")
+        elif entry_objects and name == "start":
+            args.append("-D_start=resume_board")
         if firmware and name == "start":
             args.append("-DNOCTURNE_UEFI")
             if disk:
@@ -131,8 +167,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             if firmware:
                 args.append("-DNOCTURNE_NVME")
         if peer:
-            require(init is not None and 0 < peer <= MAX_TEXT, "invalid capsule pair")
-            args.append(f"-DWORKER_TEXT={peer}")
+            require(init is not None and valid_peer(peer, reflect, arm16=arm16), "invalid capsule pair")
+            args.append(f"-DWORKER_TEXT={peer:#x}")
         if init is not None:
             require(0 < text <= MAX_TEXT and not negative, "invalid capsule parameters")
             args.append(f"-DCAPSULE_TEXT={text}")
@@ -152,15 +188,75 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     return audit(image, arch, bool(text), bool(peer))
 
 
-def boot_arm(image, cpu, negative, *, arm16=False):
+def supervisor_events(trace, nested, timer):
+    """A successful SME2 guard goes through both an SVC and a real timer."""
+    kinds = re.findall(r"Taking exception \d+ \[([^]]+)\] on CPU 0\n\.\.\.from EL1 to EL1", trace)
+    expected = ["SVC", timer] if nested else []
+    # IRQ and FIQ need not update ESR_EL1. A timer may still show the
+    # preceding SVC's syndrome, even when it interrupted a different PC.
+    svc = re.findall(r"\[SVC\] on CPU 0\n\.\.\.from EL1 to EL1\n\.\.\.with ESR ([^\n]+)", trace)
+    interrupted = re.findall(r"\.\.\.from EL1 to EL1\n(?:\.\.\.[^\n]*\n)*?\.\.\.with ELR (0x\w+)", trace)
+    resumed = re.findall(r"Exception return from AArch64 EL1 to AArch64 EL1 PC (0x\w+)", trace)
+    require(kinds == expected and trace.count("...from EL1 to EL1") == len(expected)
+            and svc == (["0x15/0x5600005a"] if nested else [])
+            and len(interrupted) == len(expected) and interrupted == resumed,
+            f"unexpected EL1h sequence {kinds!r}: {svc!r}, {interrupted!r} -> {resumed!r}")
+    return len(expected)
+
+
+def run_arm(image, cpu, stage1=None):
     trace = image.with_suffix(".trace")
     qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")
+    boot = (["-kernel", stage1, "-device", f"loader,file={image}"] if stage1
+            else ["-kernel", image])
     result = subprocess.run([qemu, "-machine", "virt,gic-version=3", "-cpu", cpu,
                              "-m", "128M", "-nic", "none", "-monitor", "none", "-nographic",
-                             "-serial", "stdio", "-kernel", image, "-d", "int,guest_errors",
+                             "-serial", "stdio", *boot, "-d", "int,guest_errors",
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, check=True)
+    return result, trace
+
+
+def damaged_tiles(image):
+    """Omit one bank restore in a disposable copy of the checked kernel."""
+    segments, _ = segments_for(image, "aarch64")
+    code = segments[0][1]
+    raw = image.read_bytes()
+    start = raw.index(code)
+    # LDR ZA[W12,0], LDR ZT0, LDR Z31 and LDR P15 from the spill area.
+    # ZT0 also occurs in the initial product, before the ZA restore.
+    pos = 0
+    for name, op in (("za", 0xe1000120), ("zt0", 0xe11f8120), ("z31", 0x85835d3f),
+                     ("p15", 0x85811d2f)):
+        word = struct.pack("<I", op)
+        require(code.count(word, pos) == 1, f"expected a single {name} restore")
+        pos = code.index(word, pos)
+        require(pos % 4 == 0, "unaligned tile instruction")
+        broken = bytearray(raw)
+        struct.pack_into("<I", broken, start+pos, 0xd503201f)  # NOP
+        test = image.with_name(f"no-{name}.elf")
+        test.write_bytes(broken)
+        result, trace = run_arm(test, "max")
+        log = trace.read_text()
+        require(result.stdout.endswith(b"Translation  TG0=16KiB  TTBR0=48bit\n!")
+                and "to AArch64 EL0" not in log and "handled as PSCI" in log,
+                f"missing {name} restore went undetected")
+        if name in ("za", "zt0"):
+            require(log.count("...from EL1 to EL1") == log.count("0x5600005a") == 1
+                    and "[IRQ]" not in log, f"incorrect {name} refusal point")
+        else:
+            supervisor_events(log, True, "IRQ")
+    print("AArch64 caught missing ZA, ZT0, Z31 and P15 restores before EL0")
+
+
+def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
+    result, trace = run_arm(image, cpu, stage1)
     prefix = SPLASH.read_bytes() + b"Nocturne  AArch64 EL1  GICv3\n"
+    if damaged:
+        require(stage1 and result.stdout == b"!" and "from EL0" not in trace.read_text(),
+                "corrupt handoff did not stop before EL0")
+        print("AArch64 declined damaged firmware handoff before EL0")
+        return
     if arm16 and cpu == "cortex-a72":
         require(result.stdout == b"!" and "from EL0" not in trace.read_text(),
                 "unsupported translation granule reached user mode")
@@ -186,10 +282,9 @@ def boot_arm(image, cpu, negative, *, arm16=False):
     require(set(traps) <= {"SVC", "IRQ", "Data Abort", "Hypervisor Call"}
             and traps.count("Hypervisor Call") == 1 and "handled as PSCI call" in events,
             "unexpected EL1 trap or shutdown")
-    traps_el1 = int(nested is not None)
-    require(events.count("...from EL0 to EL1") == len(traps) - 1 - traps_el1
-            and events.count("...from EL1 to EL1") == traps_el1
-            and events.count("0x5600005a") == traps_el1, "unexpected supervisor trap")
+    traps_el1 = supervisor_events(events, nested is not None, "IRQ")
+    require(events.count("...from EL0 to EL1") == len(traps) - 1 - traps_el1,
+            "unexpected supervisor trap")
     faults = [(int(esr, 16), int(far, 16)) for esr, far in re.findall(
         r"with ESR 0x24/0x(\w+)\n\.\.\.with FAR 0x(\w+)", events)]
     wanted = ([(0x9200000f, 0x9000000)] if negative else
@@ -198,7 +293,8 @@ def boot_arm(image, cpu, negative, *, arm16=False):
     require(faults == wanted and traps.count("Data Abort") == len(wanted),
             f"unexpected data aborts {faults!r}")
     if not negative:
-        require(traps.count("IRQ") > 0 and traps.count("SVC") > 50, "missing IRQ or syscall")
+        require(traps.count("IRQ") > int(nested is not None) and traps.count("SVC") > 50,
+                "missing EL0 IRQ or syscall")
     mode = "POR_EL0" if active else "separate mapping"
     if arm16:
         mode += ", 16 KiB"
@@ -208,7 +304,7 @@ def boot_arm(image, cpu, negative, *, arm16=False):
     return int(nested[1]) if nested else 0
 
 
-def boot_x86(image, cpu, negative):
+def boot_x86(image, cpu, negative, *, la57=False):
     trace = image.with_suffix(".trace")
     qemu = os.environ.get("QEMU_X86_64", "qemu-system-x86_64")
     result = subprocess.run([qemu, "-machine", "pc", "-cpu", cpu, "-m", "128M", "-nic",
@@ -217,7 +313,12 @@ def boot_x86(image, cpu, negative):
                              "isa-debug-exit,iobase=0xf4,iosize=0x04", "-d", "int,guest_errors",
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE)
-    prefix = SPLASH.read_bytes() + b"Nocturne  x86-64  IDT  PML4\n"
+    if la57 and cpu == "qemu64":
+        require(result.returncode == 67 and not result.stdout, "accepted LA57 without CPU support")
+        print("x86_64 declined five-level boot on qemu64 before enabling paging")
+        return
+    levels = 5 if la57 else 4
+    prefix = SPLASH.read_bytes() + f"Nocturne  x86-64  IDT  PML{levels}\n".encode()
     pku = cpu == "max"
     if pku:
         prefix += b"Isolation  PKRU\n"
@@ -234,6 +335,8 @@ def boot_x86(image, cpu, negative):
         r"v=0e e=(\w+) i=0 .*? CR2=(\w+)", events)]
     wanted = [(5, 0x100000)] if negative else [(4, WINDOW), (7, 0x400000),
                                                    (37 if pku else 4, WINDOW + PAGE)]
+    if la57 and not negative:
+        wanted.append((4, (1 << 48) + 0x400000))
     irq = events.count("v=20 e=0000 i=0")
     calls = events.count("v=80 e=0000 i=1")
     require(faults == wanted and len(traps) == irq + calls + len(wanted),
@@ -241,7 +344,7 @@ def boot_x86(image, cpu, negative):
     if not negative:
         require(irq > 0 and calls > 50, "missing IRQ or syscall")
     mode = "PKRU" if pku else "separate mapping"
-    print(f"x86_64 {cpu} ({mode}) passed, {irq} timer IRQs, {len(faults)} expected faults")
+    print(f"x86_64 {cpu} (PML{levels}, {mode}) passed, {irq} timer IRQs, {len(faults)} expected faults")
 
 
 def main():
@@ -249,18 +352,21 @@ def main():
     parser.add_argument("mode", choices=["build", "test"])
     parser.add_argument("arch", choices=LAYOUTS)
     parser.add_argument("--arm16", action="store_true", help="build for a 16 KiB translation granule")
+    parser.add_argument("--la57", action="store_true", help="build with five-level x86-64 paging")
     parser.add_argument("-o", type=Path)
     args = parser.parse_args()
     if args.arm16 and (args.arch != "aarch64" or args.mode != "build"):
         parser.error("--arm16 requires build aarch64")
+    if args.la57 and (args.arch != "x86_64" or args.mode != "build"):
+        parser.error("--la57 requires build x86_64")
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         board = compile_board(work, args.arch)
         if args.mode == "build":
-            suffix = "-16k" if args.arm16 else ""
+            suffix = "-16k" if args.arm16 else "-la57" if args.la57 else ""
             image = args.o or ROOT / f"build/nocturne-{args.arch}{suffix}.elf"
             image.parent.mkdir(exist_ok=True, parents=True)
-            bootable = link(work, args.arch, image, board, False, arm16=args.arm16)
+            bootable = link(work, args.arch, image, board, False, arm16=args.arm16, la57=args.la57)
             print(f"Built {bootable}")
             return
         for bad in (False, True):
@@ -274,12 +380,17 @@ def main():
                 if not bad:
                     boot_arm(large, "cortex-a72", bad, arm16=True)
                     if svl:
+                        damaged_tiles(large)
                         for cap, flags in ((128, "sme256=off,sme512=off"), (256, "sme512=off"), (0, "sme=off")):
                             require(boot_arm(large, "max,"+flags, False, arm16=True) == cap,
                                     "incorrect streaming vector length or feature fallback")
             else:
                 for cpu in ("qemu64", "max"):
                     boot_x86(bootable, cpu, bad)
+                large = link(work, args.arch, image, board, bad, la57=True)
+                boot_x86(large, "max", bad, la57=True)
+                if not bad:
+                    boot_x86(large, "qemu64", False, la57=True)
 
 
 if __name__ == "__main__":

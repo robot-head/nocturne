@@ -14,6 +14,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--volume", type=int, help="require this nonzero volume ID")
+    parser.add_argument("--ans-model", nargs=3, metavar=("STORE", "ROOT", "HANDOFF"),
+                        help="run the mounted operation through a scripted M4 ANS controller")
     actions = parser.add_subparsers(dest="op", required=True)
     create = actions.add_parser("new", help="create a fresh image exclusively")
     create.add_argument("--blocks", type=int, default=1024)
@@ -27,6 +29,8 @@ def main():
         if op in ("rename", "reflink"):
             action.add_argument("target")
     args = parser.parse_args()
+    if args.ans_model and args.op in ("new", "verify"):
+        parser.error("--ans-model needs an existing exclusive mount")
     if args.op == "new":
         print(format_volume(args.image, blocks=args.blocks, volume=args.volume))
         return
@@ -34,7 +38,12 @@ def main():
         from oxbow_recovery import verify
         print(json.dumps(verify(args.image, args.volume).info()))
         return
-    with Volume(args.image, volume=args.volume) as fs:
+    if args.ans_model:
+        from ans import model
+        mount = model(args.image, args.volume, *args.ans_model)
+    else:
+        mount = Volume(args.image, volume=args.volume)
+    with mount as fs:
         if args.op == "info":
             print(json.dumps({"volume": fs.volume, "blocks": fs.blocks,
                               "generation": fs.generation, "checkpoint": fs.checkpoint_generation}))

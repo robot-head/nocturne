@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from capsule_layout import MAX_TEXT, PAGE, WINDOW, load_size
+from capsule_layout import MAX_TEXT, PAGE, WINDOW, load_size, peer_base, valid_peer
 
 ROOT = Path(__file__).resolve().parent.parent
 SPLASH = ROOT / "brand/boot.txt"
@@ -78,9 +78,16 @@ def audit(image, capsule=False, peer=False):
 
 
 def link(work, harts, init, image, disk=False, text=0, peer=0, *, display=False, network=False,
-         keyboard=False):
+         keyboard=False, reflect=0):
     objects = [work / "rv64.o"]
     options = [f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}"]
+    if reflect:
+        require(valid_peer(peer, reflect, rv64=True) and reflect % 2 == 0
+                and harts == 1 and not (disk or display or network or keyboard),
+                "reflection requires an aligned entry and a serial capsule pair")
+        options.append(f"-DNOCTURNE_REFLECT={reflect}")
+        if not peer_base(peer):
+            options.append("-DNOCTURNE_LOW")
     if keyboard:
         import guest_keyboard
         require(display and peer > 0, "keyboard requires the graphical console")
@@ -97,8 +104,8 @@ def link(work, harts, init, image, disk=False, text=0, peer=0, *, display=False,
         options.append("-DNOCTURNE_DISPLAY")
         objects.extend(driver(work, "riscv64", keyboard=keyboard))
     if peer:
-        require(0 < text <= MAX_TEXT and 0 < peer <= MAX_TEXT, "invalid capsule pair")
-        options.append(f"-DWORKER_TEXT={peer}")
+        require(0 < text <= MAX_TEXT and valid_peer(peer, reflect, rv64=True), "invalid capsule pair")
+        options.append(f"-DWORKER_TEXT={peer:#x}")
     if text:
         require(0 < text <= MAX_TEXT, "invalid capsule size")
         options.append(f"-DCAPSULE_TEXT={text}")

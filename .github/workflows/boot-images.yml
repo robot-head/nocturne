@@ -8,6 +8,11 @@ on:
       - '**.pdf'
       - '**.typ'
   workflow_dispatch:
+    inputs:
+      vesper_wave:
+        description: 'Optional published wave for a rebuild (for example wave-205). Blank uses the newest release on main.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -17,7 +22,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  toolchain:
+    name: Resolve the published Vesper wave
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      selection: ${{ steps.wave.outputs.selection }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: wave
+        env:
+          REBUILD_WAVE: ${{ inputs.vesper_wave }}
+        run: |
+          set -euo pipefail
+          python3 scripts/test_vesper_release.py
+          policy=(--published)
+          if [[ -n "$REBUILD_WAVE" ]]; then policy=(--rebuild "$REBUILD_WAVE"); fi
+          selection=$(python3 scripts/vesper_release.py "${policy[@]}" --print-selection)
+          echo "selection=$selection" >> "$GITHUB_OUTPUT"
+          echo "Vesper release \`$selection\`" >> "$GITHUB_STEP_SUMMARY"
+
   images:
+    needs: toolchain
     name: QEMU / ${{ matrix.edition }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -74,14 +102,20 @@ jobs:
           zig version
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
 
-      - name: Verify the published Vesper compiler at main
+      - name: Install and verify the selected Vesper release
+        env:
+          RELEASE: ${{ needs.toolchain.outputs.selection }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/test_vesper_release.py
-          compiler="$(sh scripts/build-vesper.sh)"
+          compiler=$(python3 scripts/vesper_release.py --selection "$RELEASE")
           echo "VESPER=$compiler" >> "$GITHUB_ENV"
-          echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
+          echo "NOCTURNE_VESPER_RELEASE=$RELEASE" >> "$GITHUB_ENV"
+          echo "Vesper release \`$RELEASE\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the m1n1 handoff in AArch64 QEMU
+        if: matrix.edition == 'serial'
+        run: python3 scripts/apple_boot.py
 
       - name: Build and boot RV64, AArch64 and x86-64
         if: matrix.edition != 'uefi'
@@ -114,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           boards="RV64, AArch64, x86-64"
-          if [[ "$EDITION" == serial ]]; then boards="RV64, AArch64 (4 and 16 KiB), x86-64"; fi
+          if [[ "$EDITION" == serial ]]; then boards="RV64, AArch64 (4 KiB, 16 KiB and m1n1 fixture), x86-64 (PML4 and PML5)"; fi
           if [[ "$EDITION" == uefi ]]; then boards="x86-64 · OVMF"; fi
           {
             echo "### $EDITION · $boards"

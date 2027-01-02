@@ -1,0 +1,327 @@
+// Level-triggered epoll with round-robin delivery. Registrations belong to
+// descriptor lifetimes. Close removes all references before fd reuse.
+use self::address::{code_at, data_at, ro_at, stack_at};
+use self::files::{EPOLL, PIPE_READ, PIPE_WRITE, URING, base, kind, opened};
+use self::pages::access;
+use self::pipes::{ready, vacant};
+
+const FIRST: u64 = 128;
+const COUNT: u64 = 32;
+const BAD_FD: u64 = 0xfffffffffffffff7;
+const FAULT: u64 = 0xfffffffffffffff2;
+const INVALID: u64 = 0xffffffffffffffea;
+const ONESHOT: u64 = 0x40000000;
+const DISARMED: u64 = 0x100000000;
+
+copy struct Event {
+    mask: u64,
+    key: u64,
+}
+
+fn value(in state: Slice[u64], i: u64) -> u64 {
+    state.try_get(i).unwrap_or(0)
+}
+
+pub fn new(inout state: Slice[u64], flags: u64) -> u64 {
+    if (flags & ~0x80000u64) != 0 {
+        return INVALID;
+    }
+    let fd = vacant(in state, 3);
+    if fd == 19 {
+        return 0 -% 24;
+    }
+    let _ok = state.try_set(base(fd), EPOLL);
+    self::files::set_flags(inout state, fd, flags);
+    fd
+}
+
+pub fn forget(inout state: Slice[u64], fd: u64) {
+    for i in 0u64..32 {
+        let slot = FIRST +% 4 *% i;
+        if value(in state, slot) == fd || value(in state, slot +% 1) == fd {
+            for j in 0u64..4 {
+                let _ok = state.try_set(slot +% j, 0);
+            }
+        }
+    }
+}
+
+fn load(in src: Slice[u8], at: u64, size: u64) -> Option[Event] {
+    let Option::Some(mask) = src.try_read_u32_le(at) else {
+        return Option::None;
+    };
+    let Option::Some(key) = src.try_read_u64_le(at +% size -% 8) else {
+        return Option::None;
+    };
+    Option::Some(Event { mask: mask :> u64, key })
+}
+
+// x86-64 packs epoll_event, whereas the generic ABI aligns data to 8.
+fn stride(in state: Slice[u64]) -> u64 {
+    if value(in state, 0) == 3 { 12 } else { 16 }
+}
+
+pub fn control(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    ep: u64,
+    op: u64,
+    fd: u64,
+    ptr: u64,
+) -> u64 {
+    if !opened(in state, ep) || !opened(in state, fd) {
+        return BAD_FD;
+    }
+    if ep == fd || kind(in state, ep) != EPOLL || op < 1 || op > 3 {
+        return INVALID;
+    }
+    let tag = kind(in state, fd);
+    if tag != PIPE_READ && tag != PIPE_WRITE && tag != URING {
+        return 0 -% 1;
+    }
+    let mut empty = 0u64;
+    let mut found = 0u64;
+    for i in 0u64..32 {
+        let slot = FIRST +% i *% 4;
+        let owner = value(in state, slot);
+        if owner == 0 && empty == 0 {
+            empty = slot;
+        }
+        if owner == ep && value(in state, slot +% 1) == fd {
+            found = slot;
+        }
+    }
+    if op != 1 && found == 0 {
+        return 0 -% 2;
+    }
+    if op == 2 {
+        let _ok = state.try_set(found, 0);
+        return 0;
+    }
+    if op == 1 && found != 0 {
+        return 0 -% 17;
+    }
+    let slot = if op == 1 { empty } else { found };
+    if slot == 0 {
+        return 0 -% 28;
+    }
+    let size = stride(in state);
+    if !access(in state, ptr, size, false) {
+        return FAULT;
+    }
+    let r = if ptr >= stack_at(in state) {
+        load(in stack, ptr -% stack_at(in state), size)
+    } else if ptr >= data_at(in state) {
+        load(in data, ptr -% data_at(in state), size)
+    } else if ptr >= ro_at(in state) {
+        load(in ro, ptr -% ro_at(in state), size)
+    } else {
+        load(in code, ptr -% code_at(in state), size)
+    };
+    let Option::Some(event) = r else {
+        return FAULT;
+    };
+    if (event.mask & ~0x4000215du64) != 0 {
+        return INVALID;
+    }
+    let _ep = state.try_set(slot, ep);
+    let _fd = state.try_set(slot +% 1, fd);
+    let _mask = state.try_set(slot +% 2, event.mask);
+    let _key = state.try_set(slot +% 3, event.key);
+    0
+}
+
+fn interested(in state: Slice[u64], slot: u64) -> u64 {
+    let mask = value(in state, slot +% 2);
+    if (mask & DISARMED) != 0 {
+        return 0;
+    }
+    let fd = value(in state, slot +% 1);
+    let active = if kind(in state, fd) == URING {
+        value(in state, 122)
+    } else {
+        ready(in state, fd)
+    };
+    (active | ((active & 5) <<% 6)) & (mask | 24)
+}
+
+fn store(inout dst: Slice[u8], at: u64, size: u64, mask: u64, key: u64) -> bool {
+    if at > dst.len() || size > dst.len() -% at {
+        return false;
+    }
+    dst.try_write_u32_le(at, mask as% u32) && dst.try_write_u64_le(at +% size -% 8, key)
+}
+
+pub fn wait(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ep: u64,
+    addr: u64,
+    limit: u64,
+    timeout: u64,
+) -> u64 {
+    if !opened(in state, ep) {
+        return BAD_FD;
+    }
+    let size = stride(in state);
+    if kind(in state, ep) != EPOLL || limit == 0 || limit *| size > 0x7fffffff {
+        return INVALID;
+    }
+    let next = base(ep) +% 1;
+    let cursor = value(in state, next);
+    let mut delivered = 0u64;
+    let mut i = 0u64;
+    while i < COUNT && delivered < limit {
+        let index = (cursor +% i) & (COUNT -% 1);
+        let slot = FIRST +% index *% 4;
+        i = i +% 1;
+        if value(in state, slot) != ep {
+            continue;
+        }
+        let mask = interested(in state, slot);
+        if mask == 0 {
+            continue;
+        }
+        let ptr = addr +| delivered *% size;
+        let key = value(in state, slot +% 3);
+        let ok = access(in state, ptr, size, true) && if ptr >= stack_at(in state) {
+            store(inout stack, ptr -% stack_at(in state), size, mask, key)
+        } else {
+            store(inout data, ptr -% data_at(in state), size, mask, key)
+        };
+        if !ok {
+            return if delivered == 0 { FAULT } else { delivered };
+        }
+        let request = value(in state, slot +% 2);
+        if (request & ONESHOT) != 0 {
+            let _disabled = state.try_set(slot +% 2, request | DISARMED);
+        }
+        let _cursor = state.try_set(next, (index +% 1) & (COUNT -% 1));
+        delivered = delivered +% 1;
+    }
+    if delivered == 0 {
+        if (timeout & 0x80000000) != 0 {
+            return 0 -% 11;
+        }
+        self::time::advance(inout state, (timeout & 0xffffffff) *% 1000000, false);
+    }
+    delivered
+}
+
+// Polling an epoll fd must not consume a one-shot event or rotate it.
+fn active_set(in state: Slice[u64], ep: u64) -> bool {
+    for i in 0u64..32 {
+        let slot = FIRST +% i *% 4;
+        if value(in state, slot) == ep && interested(in state, slot) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn available(in state: Slice[u64], fd: u64) -> u64 {
+    if fd >= 0x80000000 {
+        return 0;
+    }
+    if !opened(in state, fd) {
+        return 32;
+    }
+    if fd == 0 {
+        return 1;
+    }
+    if fd <= 2 {
+        return if value(in state, 5 +% fd) < 32768 {
+            4
+        } else {
+            8
+        };
+    }
+    let tag = kind(in state, fd);
+    if tag == URING {
+        return value(in state, 122);
+    }
+    if tag == PIPE_READ || tag == PIPE_WRITE {
+        return ready(in state, fd);
+    }
+    if tag == EPOLL {
+        return if active_set(in state, fd) { 1 } else { 0 };
+    }
+    // A regular file always polls ready even if an actual write is denied.
+    5
+}
+
+fn scan(in state: Slice[u64], inout dst: Slice[u8], at: u64, count: u64) -> u64 {
+    if at > dst.len() || count *% 8 > dst.len() -% at {
+        return FAULT;
+    }
+    let mut matches = 0u64;
+    let mut i = 0u64;
+    while i < count {
+        let slot = at +% i *% 8;
+        let row = dst.try_read_u64_le(slot).unwrap_or(0);
+        let mask = (row >>% 32) & 0xffff;
+        let active = available(in state, row & 0xffffffff);
+        let bits = (active | ((active & 5) <<% 6)) & (mask | 56);
+        if bits != 0 {
+            matches = matches +% 1;
+        }
+        let _ok = dst.try_write_u64_le(slot, (row & 0xffffffffffff) | (bits <<% 48));
+        i = i +% 1;
+    }
+    matches
+}
+
+pub fn poll(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    count: u64,
+    timeout: u64,
+    precise: bool,
+) -> u64 {
+    if count > 64 {
+        return INVALID;
+    }
+    let infinite = if precise {
+        timeout == 0
+    } else {
+        (timeout & 0x80000000) != 0
+    };
+    let ns = if infinite {
+        0u64
+    } else if precise {
+        self::time::duration(in state, in code, in ro, in data, in stack, timeout)
+    } else {
+        (timeout & 0xffffffff) *% 1000000
+    };
+    if ns > 0x7fffffffffffffff {
+        return ns;
+    }
+    if !access(in state, ptr, count *% 8, true) {
+        return FAULT;
+    }
+    let n = if count == 0 {
+        0u64
+    } else if ptr >= stack_at(in state) {
+        scan(in state, inout stack, ptr -% stack_at(in state), count)
+    } else {
+        scan(in state, inout data, ptr -% data_at(in state), count)
+    };
+    if n == 0 {
+        if infinite {
+            return 0 -% 11;
+        }
+        self::time::advance(inout state, ns, false);
+        if precise {
+            let _left = self::time::report(in state, inout data, inout stack, timeout, 0, false);
+        }
+    }
+    n
+}

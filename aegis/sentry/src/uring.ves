@@ -1,0 +1,394 @@
+// Linux io_uring ABI, single issuer. Only the peer sees the 64-byte
+// SQEs and 16-byte CQEs. The private cursor copies cannot be forged by
+// editing a shared header. The peer stays stopped for each enter call.
+use self::address::{arena, arena_end, data_at, stack_at};
+use self::files::{URING, base, kind};
+use self::pages::{access, shared};
+use self::pipes::vacant;
+
+const FD: u64 = 112;
+const SQ: u64 = 113;
+const CQ: u64 = 114;
+const RINGS: u64 = 115;
+const SQES: u64 = 116;
+const HEAD: u64 = 117;
+const TAIL: u64 = 118;
+const RETIRED: u64 = 119;
+const DETACHED: u64 = 120;
+const EVENTS: u64 = 122;
+const INVALID: u64 = 0xffffffffffffffea;
+const FAULT: u64 = 0xfffffffffffffff2;
+const BAD_FD: u64 = 0xfffffffffffffff7;
+const BUSY: u64 = 0xfffffffffffffff0;
+const UNSUPPORTED: u64 = 0xffffffffffffffa1;
+const MASK: u64 = 0xffffffff;
+const INDEX: u64 = 64;
+const RESULTS: u64 = 256;
+
+fn get(in state: Slice[u64], i: u64) -> u64 {
+    state.try_get(i).unwrap_or(0)
+}
+
+fn set(inout state: Slice[u64], i: u64, value: u64) {
+    let _ok = state.try_set(i, value);
+}
+
+fn u32_at(in data: Slice[u8], off: u64) -> u64 {
+    widen_u64(data.try_read_u32_le(off).unwrap_or(0xffffffff))
+}
+
+fn put(inout data: Slice[u8], off: u64, value: u64) {
+    let _ok = data.try_write_u32_le(off, value as% u32);
+}
+
+fn round(value: u64) -> u64 {
+    let mut size = 1u64;
+    while size < value {
+        size = size *% 2;
+    }
+    size
+}
+
+fn parameters(inout dst: Slice[u8], at: u64, entries: u64) -> u64 {
+    if at > dst.len() || 120 > dst.len() -% at {
+        return FAULT;
+    }
+    let flags = u32_at(in dst, at +% 8);
+    if (flags & ~24u64) != 0
+        || entries == 0
+        || (entries > 32 && (flags & 16) == 0)
+        || u32_at(in dst, at +% 28) != 0
+        || u32_at(in dst, at +% 32) != 0
+        || u32_at(in dst, at +% 36) != 0
+    {
+        return INVALID;
+    }
+    let sq = if entries > 32 { 32u64 } else { round(entries) };
+    let mut cq = sq *% 2;
+    if (flags & 8) != 0 {
+        let requested = u32_at(in dst, at +% 4);
+        if requested < sq || (requested > 64 && (flags & 16) == 0) {
+            return INVALID;
+        }
+        cq = if requested > 64 {
+            64u64
+        } else {
+            round(requested)
+        };
+    }
+    // SINGLE_MMAP, SUBMIT_STABLE and RW_CUR_POS.
+    let fields = [
+        sq, cq, flags, 0, 0, 13, 0, 0, 0, 0,
+        0, 4, 8, 12, 16, 20, INDEX, 0, 0, 0,
+        24, 28, 32, 36, 40, RESULTS, 44, 0, 0, 0,
+    ];
+    for i in 0..30 {
+        put(inout dst, at +% i *% 4, fields[i]);
+    }
+    sq | (cq <<% 32)
+}
+
+pub fn setup(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    entries: u64,
+    ptr: u64,
+) -> u64 {
+    let fd = vacant(in state, 3);
+    if fd == 19 || get(in state, FD) != 0 {
+        return 0 -% 24;
+    }
+    if !access(in state, ptr, 120, true) {
+        return FAULT;
+    }
+    let result = if ptr >= stack_at(in state) {
+        parameters(inout stack, ptr -% stack_at(in state), entries)
+    } else {
+        parameters(inout data, ptr -% data_at(in state), entries)
+    };
+    if result > 0x7fffffffffffffff {
+        return result;
+    }
+    set(inout state, base(fd), URING);
+    self::files::set_flags(inout state, fd, 0x80000);
+    set(inout state, FD, fd);
+    set(inout state, SQ, result & MASK);
+    set(inout state, CQ, result >>% 32);
+    fd
+}
+
+fn valid(in state: Slice[u64], fd: u64) -> bool {
+    kind(in state, fd) == URING && get(in state, FD) == fd
+}
+
+pub fn mapping(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    fd: u64,
+    size: u64,
+    prot: u64,
+    flags: u64,
+    offset: u64,
+) -> u64 {
+    let sq = get(in state, SQ);
+    let cq = get(in state, CQ);
+    let rings = offset == 0 || offset == 0x8000000;
+    let slot = if rings { RINGS } else { SQES };
+    let needed = if rings { RESULTS +% cq *% 16 } else { sq *% 64 };
+    if !valid(in state, fd)
+        || (flags != 1 && flags != 0x8001)
+        || prot != 3
+        || (!rings && offset != 0x10000000)
+        || size < needed
+        || size > get(in state, 16)
+    {
+        return INVALID;
+    }
+    if get(in state, slot) != 0 || get(in state, DETACHED) != 0 {
+        return BUSY;
+    }
+    let ptr = shared(inout state, inout data);
+    if ptr < arena(in state) || ptr >= arena_end(in state) {
+        return ptr;
+    }
+    if rings {
+        let at = ptr -% data_at(in state);
+        put(inout data, at +% 8, sq -% 1);
+        put(inout data, at +% 12, sq);
+        put(inout data, at +% 32, cq -% 1);
+        put(inout data, at +% 36, cq);
+    }
+    set(inout state, slot, ptr);
+    ptr
+}
+
+fn supported(code: u64) -> bool {
+    code == 0 || code == 1 || code == 2 || code == 22 || code == 23
+}
+
+fn probe(inout dst: Slice[u8], off: u64, n: u64) -> u64 {
+    let bytes = 16 +% n *% 8;
+    if off > dst.len() || bytes > dst.len() -% off {
+        return FAULT;
+    }
+    for i in 0u64..bytes {
+        if dst.try_get(off +% i) != Option::Some(0) {
+            return INVALID;
+        }
+    }
+    let count = if n < 24 { n } else { 24u64 };
+    put(inout dst, off, 23 | (count <<% 8));
+    for i in 0u64..count {
+        let flags = if supported(i) { 0x10000u64 } else { 0u64 };
+        put(inout dst, off +% 16 +% i *% 8, i | flags);
+    }
+    0
+}
+
+pub fn registration(
+    in state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    fd: u64,
+    op: u64,
+    ptr: u64,
+    n: u64,
+) -> u64 {
+    if !valid(in state, fd) {
+        return BAD_FD;
+    }
+    if op != 8 {
+        return UNSUPPORTED;
+    }
+    if n > 256 {
+        return INVALID;
+    }
+    if !access(in state, ptr, 16 +% n *% 8, true) {
+        return FAULT;
+    }
+    if ptr >= stack_at(in state) {
+        probe(inout stack, ptr -% stack_at(in state), n)
+    } else {
+        probe(inout data, ptr -% data_at(in state), n)
+    }
+}
+
+// Visibility of the completion queue is sampled before poll or epoll.
+// All next counters are u32 serials, including across wraparound.
+copy struct Cursors {
+    ready: u64,
+    pending: u64,
+    retired: u64,
+}
+
+fn cursors(in state: Slice[u64], in data: Slice[u8]) -> Option[Cursors] {
+    let at = get(in state, RINGS) -% data_at(in state);
+    let entries = get(in state, SQES) -% data_at(in state);
+    let sq = get(in state, SQ);
+    let cq = get(in state, CQ);
+    let head = get(in state, HEAD);
+    let tail = get(in state, TAIL);
+    let retired = get(in state, RETIRED);
+    if at < 0x20000
+        || at > data.len()
+        || data.len() -% at < 4096
+        || entries < 0x20000
+        || entries > data.len()
+        || data.len() -% entries < 4096
+        || sq == 0
+        || sq > 32
+        || cq < sq
+        || cq > 64
+        || u32_at(in data, at) != head
+        || u32_at(in data, at +% 28) != tail
+        || u32_at(in data, at +% 8) != sq -% 1
+        || u32_at(in data, at +% 12) != sq
+        || u32_at(in data, at +% 32) != cq -% 1
+        || u32_at(in data, at +% 36) != cq
+    {
+        return Option::None;
+    }
+    let ready = (u32_at(in data, at +% 4) -% head) & MASK;
+    let seen = u32_at(in data, at +% 24);
+    let buffered = (tail -% retired) & MASK;
+    let consumed = (seen -% retired) & MASK;
+    if ready > sq || buffered > cq || consumed > buffered {
+        return Option::None;
+    }
+    Option::Some(Cursors { ready, pending: buffered -% consumed, retired: seen })
+}
+
+pub fn refresh(inout state: Slice[u64], in data: Slice[u8]) {
+    if get(in state, FD) == 0 {
+        return;
+    }
+    let mut events = 0u64;
+    if get(in state, DETACHED) != 0 {
+        events = 8;
+    } else if get(in state, RINGS) != 0 && get(in state, SQES) != 0 {
+        let Option::Some(cursor) = cursors(in state, in data) else {
+            set(inout state, EVENTS, 8);
+            return;
+        };
+        set(inout state, RETIRED, cursor.retired);
+        if cursor.pending != 0 {
+            events = 1;
+        }
+        if cursor.ready < get(in state, SQ) && cursor.pending < get(in state, CQ) {
+            events = events | 4;
+        }
+    }
+    set(inout state, EVENTS, events);
+}
+
+pub copy struct Work {
+    pub code: u64,
+    pub fd: u64,
+    pub offset: u64,
+    pub addr: u64,
+    pub size: u64,
+    pub user: u64,
+    pub error: u64,
+}
+
+pub struct Batch {
+    pub count: u64,
+    entries: [Work; 32],
+}
+
+fn decode(in data: Slice[u8], off: u64) -> Work {
+    let operation = u32_at(in data, off);
+    let code = operation & 255;
+    let mut error = 0u64;
+    if !supported(code) {
+        error = UNSUPPORTED;
+    } else if operation != code
+        || u32_at(in data, off +% 28) != 0
+        || data.try_read_u64_le(off +% 40) != Option::Some(0)
+        || data.try_read_u64_le(off +% 48) != Option::Some(0)
+        || data.try_read_u64_le(off +% 56) != Option::Some(0)
+    {
+        error = INVALID;
+    }
+    Work {
+        code,
+        fd: u32_at(in data, off +% 4),
+        offset: data.try_read_u64_le(off +% 8).unwrap_or(0),
+        addr: data.try_read_u64_le(off +% 16).unwrap_or(0),
+        size: u32_at(in data, off +% 24),
+        user: data.try_read_u64_le(off +% 32).unwrap_or(0),
+        error,
+    }
+}
+
+// Snapshot the selected SQEs before any operation writes to a guest
+// buffer. A bad indirection rejects the batch without performing I/O.
+pub fn acquire(
+    inout state: Slice[u64],
+    in data: Slice[u8],
+    fd: u64,
+    submit: u64,
+    minimum: u64,
+    flags: u64,
+    sig: u64,
+) -> Result[Batch, u64] {
+    if !valid(in state, fd) {
+        return Result::Err(BAD_FD);
+    }
+    let sq = get(in state, SQ);
+    let cq = get(in state, CQ);
+    if flags > 1 || sig != 0 || minimum > cq || submit > MASK {
+        return Result::Err(INVALID);
+    }
+    let Option::Some(cursor) = cursors(in state, in data) else {
+        return Result::Err(INVALID);
+    };
+    let room = cq -% cursor.pending;
+    let offered = if submit < cursor.ready {
+        submit
+    } else {
+        cursor.ready
+    };
+    let count = if room < offered { room } else { offered };
+    if count == 0 && offered != 0 {
+        return Result::Err(BUSY);
+    }
+    if count == 0 && flags == 1 && minimum > cursor.pending {
+        return Result::Err(0 -% 11);
+    }
+    let empty = Work { code: 0, fd: 0, offset: 0, addr: 0, size: 0, user: 0, error: 0 };
+    let mut entries = [empty; 32];
+    let head = get(in state, HEAD);
+    let array = get(in state, RINGS) -% data_at(in state) +% INDEX;
+    let base = get(in state, SQES) -% data_at(in state);
+    for i in 0u64..count {
+        let index = (head +% i) & (sq -% 1);
+        let slot = u32_at(in data, array +% index *% 4);
+        if slot >= sq {
+            return Result::Err(INVALID);
+        }
+        entries[i & 31] = decode(in data, base +% slot *% 64);
+    }
+    set(inout state, RETIRED, cursor.retired);
+    Result::Ok(Batch { count, entries })
+}
+
+pub fn item(in batch: Batch, index: u64) -> Work {
+    batch.entries[index & 31]
+}
+
+pub fn complete(inout state: Slice[u64], inout data: Slice[u8], user: u64, result: u64) {
+    let at = get(in state, RINGS) -% data_at(in state);
+    let tail = get(in state, TAIL);
+    let off = at +% RESULTS +% (tail & (get(in state, CQ) -% 1)) *% 16;
+    let _user = data.try_write_u64_le(off, user);
+    put(inout data, off +% 8, result);
+    put(inout data, off +% 12, 0);
+    let head = (get(in state, HEAD) +% 1) & MASK;
+    let next = (tail +% 1) & MASK;
+    set(inout state, HEAD, head);
+    set(inout state, TAIL, next);
+    put(inout data, at, head);
+    put(inout data, at +% 28, next);
+}

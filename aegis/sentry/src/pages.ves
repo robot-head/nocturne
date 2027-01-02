@@ -1,0 +1,299 @@
+// The kernel can bind only private, non-executable frames in this arena.
+// The user supervisor owns the placement policy, zeroes fresh pages and
+// checks every syscall memory reference independently of its own RW alias.
+use self::address::{arena, arena_end, data_at};
+const BYTES: u64 = 0x40000;
+const INVALID: u64 = 0xffffffffffffffea;
+const DENIED: u64 = 0xfffffffffffffff3;
+const NO_MEMORY: u64 = 0xfffffffffffffff4;
+const BAD_FD: u64 = 0xfffffffffffffff7;
+const EXISTS: u64 = 0xffffffffffffffef;
+
+fn get(in state: Slice[u64], index: u64) -> u64 {
+    state.try_get(index).unwrap_or(0)
+}
+
+fn page_shift(page: u64) -> u32 {
+    if page == 4096 { 12 } else { 14 }
+}
+
+fn mask(first: u64, count: u64) -> u64 {
+    if count == 64 {
+        return u64::MAX;
+    }
+    ((1u64 <<% (count as% u32)) -% 1) <<% (first as% u32)
+}
+
+fn covers(ptr: u64, bytes: u64, va: u64, page: u64) -> bool {
+    va != 0 && ptr < va +% page && va < ptr +| bytes
+}
+
+// Only the ring protocol may write a control page through a supervisor
+// alias. The guest can of course edit its own queues between traps.
+fn control(in state: Slice[u64], ptr: u64, bytes: u64) -> bool {
+    let page = get(in state, 16);
+    covers(ptr, bytes, get(in state, 115), page) || covers(ptr, bytes, get(in state, 116), page)
+}
+
+pub fn access(in state: Slice[u64], ptr: u64, length: u64, write: bool) -> bool {
+    if state.len() == 308 && write && length != 0 {
+        // The second ELF header, code and constants sit inside the data
+        // span. They are never writable. A successful mprotect also
+        // closes the corresponding GNU RELRO prefix through this alias.
+        let bits = get(in state, 307);
+        let program = if (bits & 2) != 0 {
+            get(in state, 306)
+        } else {
+            get(in state, 304)
+        };
+        if (ptr < program && ptr +| length > 0x500000)
+            || ((bits & 1) != 0 && ptr < get(in state, 305) && ptr +| length > data_at(in state))
+        {
+            return false;
+        }
+    }
+    if length == 0 || ptr >= arena_end(in state) || ptr +| length <= arena(in state) {
+        return true;
+    }
+    let page = get(in state, 16);
+    if (page != 4096 && page != 16384)
+        || ptr +| length > arena_end(in state)
+        || (write && control(in state, ptr, length))
+    {
+        return false;
+    }
+    let start = if ptr > arena(in state) {
+        ptr -% arena(in state)
+    } else {
+        0u64
+    };
+    let first = start >>% page_shift(page);
+    let last = (ptr +% length -% arena(in state) -% 1) >>% page_shift(page);
+    let request = mask(first, last -% first +% 1);
+    let granted = if write {
+        get(in state, 19)
+    } else {
+        get(in state, 18)
+    };
+    (granted & request) == request
+}
+
+fn free(in_use: u64, count: u64, capacity: u64) -> Option[u64] {
+    let mut i = 0u64;
+    while i +% count <= capacity {
+        if (mask(i, count) & in_use) == 0 {
+            return Option::Some(i);
+        }
+        i = i +% 1;
+    }
+    Option::None
+}
+
+fn change(inout state: Slice[u64], addr: u64, count: u64, pages: u64, rights: u64, remove: bool) {
+    let present = get(in state, 17) & ~pages;
+    let read = get(in state, 18) & ~pages;
+    let write = get(in state, 19) & ~pages;
+    let _have = state.try_set(17, if remove { present } else { present | pages });
+    let _read = state.try_set(18, if rights == 0 { read } else { read | pages });
+    let _write = state.try_set(19, if rights == 3 { write | pages } else { write });
+    let _base = state.try_set(20, addr | rights);
+    let _count = state.try_set(21, count);
+}
+
+fn fill(inout data: Slice[u8], in input: Slice[u8], at: u64, n: u64, src: u64, size: u64) {
+    let mut i = 0u64;
+    while i < n {
+        let value = if i < size {
+            input.try_get(src +% i).unwrap_or(0)
+        } else {
+            0u8
+        };
+        let _ok = data.try_set(at +% i, value);
+        i = i +% 1;
+    }
+}
+
+fn position(in state: Slice[u64], addr: u64, page: u64, length: u64) -> bool {
+    addr >= arena(in state)
+        && addr < arena_end(in state)
+        && (addr & (page -% 1)) == 0
+        && length <= arena_end(in state) -% addr
+}
+
+fn allocate(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    in input: Slice[u8],
+    addr: u64,
+    length: u64,
+    rights: u64,
+    flags: u64,
+    fd: u64,
+    offset: u64,
+    page: u64,
+) -> u64 {
+    // MAP_PRIVATE, optional ANONYMOUS, FIXED or FIXED_NOREPLACE.
+    // Linux treats MAP_STACK as an advisory flag.
+    if (flags & 3) != 2 || (flags & ~0x120032u64) != 0 || (offset & (page -% 1)) != 0 {
+        return INVALID;
+    }
+    let total = length >>% page_shift(page);
+    let used = get(in state, 17);
+    let fixed = (flags & 0x100010) != 0;
+    let mut first = 0u64;
+    if fixed {
+        if !position(in state, addr, page, length) {
+            return INVALID;
+        }
+        first = (addr -% arena(in state)) >>% page_shift(page);
+        if (flags & 0x100000) != 0 && (used & mask(first, total)) != 0 {
+            return EXISTS;
+        }
+        if control(in state, addr, length) {
+            return 0 -% 16;
+        }
+    } else {
+        let Option::Some(row) = free(used, total, BYTES >>% page_shift(page)) else {
+            return NO_MEMORY;
+        };
+        first = row;
+    }
+    let mut src = 0u64;
+    let mut bytes = 0u64;
+    if (flags & 32) == 0 {
+        if fd < 3 || fd >= 19 {
+            return BAD_FD;
+        }
+        let slot = 32 +% (fd -% 3) *% 4;
+        let size = get(in state, slot +% 2);
+        if get(in state, slot) == 0 || get(in state, slot) >= 65536 {
+            return BAD_FD;
+        }
+        if offset >= size || length -% page >= size -% offset {
+            return INVALID;
+        }
+        src = get(in state, slot +% 1) +| offset;
+        bytes = size -% offset;
+        if src > input.len() || bytes > input.len() -% src {
+            return INVALID;
+        }
+    } else if offset != 0 {
+        return INVALID;
+    }
+    let va = arena(in state) +% first *% page;
+    fill(inout data, in input, va -% data_at(in state), length, src, bytes);
+    change(inout state, va, total, mask(first, total), rights, false);
+    va
+}
+
+// No host mapping is involved. One private, zero-filled arena leaf is
+// shared by the personality and its stopped Linux peer.
+pub fn shared(inout state: Slice[u64], inout data: Slice[u8]) -> u64 {
+    let page = get(in state, 16);
+    if (page != 4096 && page != 16384) || data.len() != arena_end(in state) -% data_at(in state) {
+        return INVALID;
+    }
+    let empty = [0u8; 1];
+    allocate(inout state, inout data, in empty[0..0], 0, page, 3, 34, 0, 0, page)
+}
+
+pub fn update(
+    inout state: Slice[u64],
+    in frame: Slice[u64],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    op: u64,
+    addr: u64,
+    size: u64,
+    prot: u64,
+) -> u64 {
+    let page = get(in state, 16);
+    if (page != 4096 && page != 16384)
+        || size == 0
+        || data.len() != arena_end(in state) -% data_at(in state)
+    {
+        return INVALID;
+    }
+    if size > BYTES {
+        return NO_MEMORY;
+    }
+    let length = (size +% page -% 1) & ~(page -% 1);
+    let remove = op == 215;
+    let rights = if remove { 0u64 } else { prot };
+    if rights != 0 && rights != 1 && rights != 3 {
+        return DENIED;
+    }
+    if op == 222 {
+        let isa = get(in state, 0);
+        let flags = if isa == 3 {
+            6u64
+        } else if isa == 2 {
+            3u64
+        } else {
+            13u64
+        };
+        let arg = if isa == 1 { 14u64 } else { 4u64 };
+        let fd = get(in frame, arg);
+        if (get(in frame, flags) & 32) == 0
+            && self::files::kind(in state, fd) == self::files::URING
+        {
+            return self::uring::mapping(
+                inout state,
+                inout data,
+                fd,
+                size,
+                rights,
+                get(in frame, flags),
+                get(in frame, arg +% 1),
+            );
+        }
+        return allocate(
+            inout state,
+            inout data,
+            in input,
+            addr,
+            length,
+            rights,
+            get(in frame, flags),
+            fd,
+            get(in frame, arg +% 1),
+            page,
+        );
+    }
+    if op == 226 && rights == 1 && state.len() == 308 && addr < arena(in state) {
+        let program = addr == get(in state, 304);
+        let stop = get(in state, if program { 306u64 } else { 305u64 });
+        if (!program && addr != data_at(in state)) || addr +| length != stop {
+            return INVALID;
+        }
+        let bit = if program { 2u64 } else { 1u64 };
+        let bits = get(in state, 307);
+        let _protect = state.try_set(307, bits | bit);
+        let _base = state.try_set(20, addr | 1);
+        let _count = state.try_set(21, length >>% page_shift(page));
+        return 0;
+    }
+    if !position(in state, addr, page, length) {
+        return INVALID;
+    }
+    let count = length >>% page_shift(page);
+    let pages = mask((addr -% arena(in state)) >>% page_shift(page), count);
+    if !remove && (get(in state, 17) & pages) != pages {
+        return NO_MEMORY;
+    }
+    if control(in state, addr, length) {
+        if !remove && rights != 3 {
+            return 0 -% 16;
+        }
+        if remove {
+            for i in 115u64..117 {
+                if covers(addr, length, get(in state, i), page) {
+                    let _detach = state.try_set(i, 0);
+                    let _closed = state.try_set(120, 1);
+                }
+            }
+        }
+    }
+    change(inout state, addr, count, pages, rights, remove);
+    0
+}

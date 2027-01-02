@@ -1326,7 +1326,7 @@ python3 riscv64/volume.py my.oxbow --write-volume</pre>
       <div class="req-grid">
         <div class="req-item">
           <div class="req-title">Host OS &amp; C runtime</div>
-          <div class="req-spec">Linux x86-64 · glibc 2.38+<br>Host C toolchain &amp; linker<br>Git, Git LFS, curl</div>
+          <div class="req-spec">Linux x86-64 · glibc 2.38+<br>Host C toolchain &amp; linker<br>Git, curl, Python 3.12</div>
         </div>
         <div class="req-item">
           <div class="req-title">Python &amp; Zig</div>
@@ -1368,13 +1368,13 @@ ln -sf "$(python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file_
           <div class="step-head">
             <div class="step-num"><span class="step-badge">2</span><span>Bootstrap the SHA-256 verified Vesper compiler</span></div>
           </div>
-          <p style="margin:0 0 12px;color:var(--ink-sec);font-size:14px"><code>scripts/build-vesper.sh</code> resolves published Vesper waves and verifies SHA-256 checksums before unpacking into <code>${NOCTURNE_CACHE:-~/.cache/nocturne}</code>. Pass <code>--locked</code> to pin exact revision <code>0a8d588426680a69e41ece3ce2015af12d829984</code> (<code>wave-204</code>), <code>--source</code> to fetch the LFS Stage 2 checkout, or <code>--from-source</code> to build <code>//:vesper_shipped</code> with Bazelisk (24 GiB reservation).</p>
+          <p style="margin:0 0 12px;color:var(--ink-sec);font-size:14px"><code>scripts/build-vesper.sh</code> resolves published Vesper waves and verifies SHA-256 checksums before unpacking into <code>${NOCTURNE_CACHE:-~/.cache/nocturne}</code>. Pass <code>--locked</code> to pin exact revision <code>0edb92b8b5c9d3b46ac82c56bf057b2e5b8a2312</code> (<code>wave-206</code>), <code>--source</code> to fetch package and proof sources, or <code>--from-source</code> to build <code>//:vesper_shipped</code> with Git LFS and Bazelisk (24 GiB reservation).</p>
           <div class="code-box">
             <div class="code-head">
               <span>Fetch verified Vesper binary &amp; matching standard library checkout</span>
               <button type="button" class="copy-btn" data-copy-target="src-step-2">Copy</button>
             </div>
-            <pre id="src-step-2"># Use latest Vesper main release wave, or add --locked for wave-204 pin
+            <pre id="src-step-2"># Use latest Vesper main release wave, or add --locked for wave-206 pin
 VESPER=$(sh scripts/build-vesper.sh --locked) || exit 1
 export VESPER
 
@@ -1522,7 +1522,7 @@ python3 scripts/manuscript.py</pre>
             </tr>
             <tr>
               <td><strong>Pinned Vesper release</strong></td>
-              <td>Linux x86-64 compiler bootstrap (<code>wave-204</code>)</td>
+              <td>Linux x86-64 published compiler (<code>wave-206</code>)</td>
               <td><code>a70f89fadcf361aabe1252979cc35949b024c092dfa00a6f459ecb65be26e00d</code></td>
               <td><a href="https://github.com/robot-head/vesper/releases">Vesper releases ↗</a></td>
             </tr>

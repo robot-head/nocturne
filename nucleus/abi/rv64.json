@@ -121,10 +121,12 @@
         "install_pte",
         "keyboard",
         "network",
+        "peer_context",
         "pmp_exchange",
         "queue_address",
         "queue_load",
         "queue_store",
+        "reflection_entry",
         "select_space",
         "timebase",
         "worker_text"

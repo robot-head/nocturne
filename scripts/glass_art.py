@@ -78,9 +78,49 @@ def icon(scene, name, x, y, size, paint=MOON, weight=None):
     def ring(a, b, radius):
         circle(scene, x+s*a, y+s*b, radius*s, paint, stroke=weight)
 
-    if name == "terminal":
+    if name == "loupe":
+        ring(10, 10, 7)
+        line((15, 15), (21, 21))
+        star(scene, x+10*s, y+10*s, 4*s, paint)
+    elif name == "terminal":
         line((3, 5), (10, 12), (3, 19))
         line((12, 19), (21, 19))
+    elif name == "linux":
+        line((2, 4), (22, 4), (22, 20), (2, 20), (2, 4))
+        line((2, 8), (22, 8))
+        line((6, 11), (9, 14), (6, 17))
+        line((12, 17), (18, 17))
+    elif name == "scope":
+        ring(12, 12, 9.5)
+        ring(12, 12, 5.5)
+        line((12, 12), (19, 5))
+        circle(scene, x+12*s, y+12*s, s*1.7, paint)
+        circle(scene, x+6*s, y+16*s, s*1.35, paint)
+    elif name == "key":
+        ring(8, 8, 5.5)
+        ring(8, 8, 1.4)
+        line((12, 12), (21, 21), (22, 18))
+        line((17, 17), (20, 14))
+    elif name == "folder":
+        line((2, 19), (2, 5), (9, 5), (12, 8), (22, 8), (22, 19), (2, 19))
+        line((3, 11), (21, 11))
+    elif name == "file":
+        line((5, 21), (5, 3), (14, 3), (19, 8), (19, 21), (5, 21))
+        line((14, 3), (14, 8), (19, 8))
+        line((8, 14), (16, 14))
+    elif name == "columns":
+        for i in (3, 10, 17):
+            line((i, 3), (i+4, 3), (i+4, 21), (i, 21), (i, 3))
+    elif name == "grid":
+        for i in (3, 14):
+            for j in (3, 14):
+                line((i, j), (i+7, j), (i+7, j+7), (i, j+7), (i, j))
+    elif name == "branch":
+        ring(6, 5, 3)
+        ring(6, 19, 3)
+        ring(18, 8, 3)
+        line((6, 8), (6, 16))
+        line((6, 13), (12, 13), (16, 10))
     elif name == "editor":
         line((4, 20), (5.5, 14.5), (17.4, 2.6), (21.4, 6.6), (9.5, 18.5), (4, 20))
         line((14.8, 5.4), (18.6, 9.2))
@@ -131,38 +171,5 @@ def icon(scene, name, x, y, size, paint=MOON, weight=None):
             line((4, offset), (20, offset))
     elif name == "play":
         line((6, 4), (20, 12), (6, 20), (6, 4))
-    elif name == "cartograph":
-        line((3, 4), (21, 4), (21, 20), (3, 20), (3, 4))
-        line((9, 4), (9, 20))
-        line((15, 4), (15, 20))
-        line((5, 9), (7, 9))
-        line((11, 13), (13, 13))
-    elif name == "observatory":
-        ring(12, 12, 9.5)
-        line((5, 13), (9, 13), (11, 7), (14, 17), (16, 12), (19, 12))
-    elif name == "keystone":
-        ring(8.5, 12, 4.5)
-        line((13, 12), (21, 12))
-        line((18, 12), (18, 16))
-        line((21, 12), (21, 15))
-    elif name == "loupe":
-        ring(10.5, 10.5, 6.8)
-        line((15.5, 15.5), (21, 21))
-        line((8, 10.5), (13, 10.5))
-        line((10.5, 8), (10.5, 13))
-    elif name == "palette":
-        line((4, 7), (20, 7))
-        line((4, 12), (16, 12))
-        line((4, 17), (12, 17))
-        ring(18, 16, 2.5)
-    elif name == "pill":
-        line((7, 7), (17, 7))
-        line((7, 17), (17, 17))
-        scene.path(arc(x+7*s, y+12*s, 5*s, math.pi/2, 3*math.pi/2), paint, stroke=weight)
-        scene.path(arc(x+17*s, y+12*s, 5*s, -math.pi/2, math.pi/2), paint, stroke=weight)
-    elif name == "tile":
-        line((3, 4), (11, 4), (11, 20), (3, 20), (3, 4))
-        line((14, 4), (21, 4), (21, 11), (14, 11), (14, 4))
-        line((14, 14), (21, 14), (21, 20), (14, 20), (14, 14))
     else:
         raise ValueError("unknown window icon")

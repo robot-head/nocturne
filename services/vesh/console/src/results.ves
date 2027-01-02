@@ -1,7 +1,7 @@
 // Borrow a complete NCD1 frame for the duration of one synchronous
 // presentation. Neither the shell nor the worker passes a pixel address.
 use @nocturne/conduit-plot::series;
-use @nocturne/vesh-query::{GRID, Query, accepts, column, needs_lines};
+use @nocturne/vesh-query::{GRID, LAST, LINE_DESC, Query, REVERSE, accepts, column, needs_lines};
 use self::serial::{number, put, say};
 use self::sys::initial::{frame_byte, present};
 
@@ -13,7 +13,7 @@ const LENGTH: u64 = 0x35cde36e24309aa4;
 const LINE: u64 = 0x4ca3384840ffeb2d;
 const TIL: u64 = 0x314c4954;
 
-fn header(inout packet: Slice[u8], kind: u16, schema: u64, rows: u64, bytes: u64) -> bool {
+pub fn header(inout packet: Slice[u8], kind: u16, schema: u64, rows: u64, bytes: u64) -> bool {
     packet.try_write_u32_be(0, 0x4e434431)
         && packet.try_write_u16_le(4, kind)
         && packet.try_write_u64_le(6, schema)
@@ -24,6 +24,43 @@ fn header(inout packet: Slice[u8], kind: u16, schema: u64, rows: u64, bytes: u64
 
 fn hit(in hits: Slice[u64], i: u64) -> u64 {
     (hits.try_get(i >>% 6).unwrap_or(0) >>% ((i & 63) as% u32)) & 1
+}
+
+// A literal has one width, so the MATCH bitmap is already stably sorted
+// by all three keys. For descending line order visit lines from the end
+// but walk forward inside each one, including its terminating LF.
+pub fn ordered(in hits: Slice[u64], n: u64, count: u64, q: Query) eff [Ffi[InitialTask]] {
+    let mut left = if count < q.limit { count } else { q.limit };
+    let mut skip = if q.mode == LAST { count -% left } else { 0u64 };
+    say(in "matches=");
+    number(left);
+    let mut end = n;
+    while end != 0 && left != 0 {
+        let mut start = 0u64;
+        if q.mode == LINE_DESC {
+            start = end -% 1;
+            while start > 0 && frame_byte(start -% 1) != 10 {
+                start = start -% 1;
+            }
+        }
+        for j in start..end {
+            let i = if q.mode == REVERSE { n -% j -% 1 } else { j };
+            if hit(in hits, i) != 0 {
+                if skip > 0 {
+                    skip = skip -% 1;
+                    continue;
+                }
+                put(32);
+                number(i);
+                left = left -% 1;
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+        end = start;
+    }
+    put(10);
 }
 
 // The bitmap includes overlapping starts. A hit at a newline belongs
@@ -49,15 +86,7 @@ pub fn report(in hits: Slice[u64], n: u64, width: u64, q: Query) eff [Ffi[Initia
         }
     }
     if list {
-        say(in "matches=");
-        number(count);
-        for j in 0..n {
-            if hit(in kept[0..64], j) != 0 {
-                put(32);
-                number(j);
-            }
-        }
-        put(10);
+        ordered(in kept[0..64], n, count, q);
         return;
     }
     put(123);

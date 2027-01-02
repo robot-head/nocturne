@@ -6,6 +6,7 @@ from struct import Struct, unpack_from
 import local_library
 
 ROW = Struct("<8Q")
+LENS = Struct("<4Q")
 LIMIT = 32
 OFFSCREEN = (1 << 64)-1
 
@@ -20,6 +21,7 @@ class Layer:
     height: int
     host: int = 1
     parent: int | None = None
+    lens: tuple[int, int, int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class Transaction:
 def engine():
     return local_library.load("vesperglass/layout", "layout", {
         "compose": ("u64", "u64", "u64", "u64", "words", "word_buffer"),
+        "compose_lenses": ("u64", "u64", "u64", "u64", "words", "words", "word_buffer"),
     }, ("vesperglass",))
 
 
@@ -57,12 +60,18 @@ def compose(width, height, layers, *, pointer=None):
     if len(layers) > LIMIT:
         raise ValueError("too many donations")
     data = bytearray(len(layers)*ROW.size)
+    contracts = bytearray(len(layers)*LENS.size)
     for i, layer in enumerate(layers):
         ref = 0 if layer.parent is None else 1+word(layer.parent)
         fields = layer.owner, layer.host, ref, layer.z, layer.x, layer.y, layer.width, layer.height
         ROW.pack_into(data, ROW.size*i, *map(word, fields))
+        if layer.lens is not None:
+            if len(layer.lens) != 4 or not layer.lens[0]:
+                raise ValueError("missing lens schema")
+            LENS.pack_into(contracts, LENS.size*i, *map(word, layer.lens))
     result = bytearray(len(data)+8)
-    n = engine().call("compose", word(width), word(height), word(x), word(y), bytes(data), result)
+    n = engine().call("compose_lenses", word(width), word(height), word(x), word(y),
+                      bytes(data), bytes(contracts), result)
     if n != len(layers)+1:
         raise PermissionError("display transaction rejected")
     selected, = unpack_from("<Q", result)

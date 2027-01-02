@@ -3,6 +3,8 @@ from subprocess import SubprocessError
 
 from glass_art import MOON, TEAL
 from glass_chrome import FAINT, MUTED, RULE, TEXT, VIOLET, cell, label, mono
+from glass_lens import Lens
+from glass_manager import Rect
 from glass_spine import window
 from glass_terminal import printable
 
@@ -18,29 +20,50 @@ def fit(text, n):
 
 
 class Grid:
-    def __init__(self, table, worker):
+    def __init__(self, table, worker, preferences=None):
         self.table, self.worker = table, worker
         self.row = self.col = self.top = self.left = 0
         self.rows = self.cols = 1
         self.width = len(table.layout.names)
+        self.lens = None
+        self.columns = tuple(range(self.width))
+        if preferences is not None and self.width <= 16:
+            self.lens = Lens(preferences, table.layout, required=1, modes=2, default=1)
+            self._project()
         self.geometry = None
         self.plotting = False
         self.plot_bounds = None
+        self.anchor = self.band = None
         self.selected = self.failed = False
         self.visible = True
         self.version = 1
+
+    def _project(self):
+        self.columns = tuple(i for i in range(len(self.table.layout.names)) if self.lens.mask >> i & 1)
+        self.width = len(self.columns)
+
+    def reshape(self, mode, detail, toggle):
+        if self.table.pending or self.table.closed:
+            raise ValueError("table unavailable during a change")
+        source = self.columns[self.col]
+        self.lens.reshape(mode, detail, toggle)
+        self._project()
+        self.cols = min(self.cols, self.width)
+        self.show(True)
+        self._move(self.row, self.columns.index(source) if source in self.columns else 0, select=False)
 
     def show(self, visible):
         self.visible = visible
         self.plotting = False
         self.plot_bounds = self.geometry = None
+        self.anchor = self.band = None
         self.selected = False
         self.version += 1
 
     def selection(self):
         if not self.visible or not self.selected or self.table.closed or self.table.pending:
             return ""
-        return printable(str(self.table.value(self.row, self.col))[:4096])
+        return printable(str(self.table.value(self.row, self.columns[self.col]))[:4096])
 
     def _reveal(self):
         self.top = max(0, min(self.table.count-self.rows, self.row,
@@ -52,6 +75,7 @@ class Grid:
         if self.col != col:
             self.plotting = False
             self.plot_bounds = None
+            self.anchor = self.band = None
         self.row = min(max(row, 0), self.table.count-1)
         self.col = min(max(col, 0), self.width-1)
         self.selected = select
@@ -59,17 +83,19 @@ class Grid:
         self.version += 1
 
     def _sort(self, col):
-        if self.table.sort(self.worker, col):
+        if self.table.sort(self.worker, self.columns[col]):
             self.plotting = False
             self.plot_bounds = None
+            self.anchor = self.band = None
             self.failed = False
             self._move(0, col, select=False)
 
     def toggle_plot(self):
-        if not self.plotting and not self.table.plot(self.worker, self.col):
+        if not self.plotting and not self.table.plot(self.worker, self.columns[self.col]):
             return False
         self.plotting = not self.plotting
         self.geometry = self.plot_bounds = None
+        self.anchor = self.band = None
         self.selected = self.failed = False
         self.version += 1
         return True
@@ -90,6 +116,10 @@ class Grid:
         return True
 
     def key(self, key):
+        if key == "escape" and self.band:
+            self.anchor = self.band = None
+            self.version += 1
+            return True
         if key == "escape" and self.plotting:
             return self.toggle_plot()
         if key == "escape":
@@ -117,12 +147,27 @@ class Grid:
         self._move(self.row+amount, self.col)
 
     def pointer(self, phase, x, y):
+        if phase in ("move", "up") and self.anchor:
+            area, start = self.anchor
+            if self.plot_bounds != area:
+                self.anchor = self.band = None
+            elif abs(y-start) >= 4:
+                from glass_brush import Band
+                self.band = Band.select(area, start, y)
+            else:
+                self.band = None
+            if phase == "up":
+                self.anchor = None
+            self.version += 1
+            return
         if phase == "down" and self.plot_bounds:
             area = self.plot_bounds
+            self.anchor = self.band = None
             if area.back(x, y):
                 self.toggle_plot()
             elif (row := area.pick(x, y)) is not None:
                 self._move(row, self.col)
+                self.anchor = (area, y)
             return
         if phase != "down" or self.geometry is None:
             return
@@ -143,14 +188,49 @@ class Grid:
             if row < min(self.top+self.rows, self.table.count):
                 self._move(row, col)
 
+    def _detail(self, scene, box):
+        x, y, w, h = box.x, box.y, box.w, box.h
+        view = self.lens.detail if self.lens else 0
+        if view == 1 and w >= 505:
+            cut = max(254, w*2//3)
+            focus = Rect(x+cut, y, w-cut, h)
+            box = Rect(x, y, cut-1, h)
+        elif view == 2 and h >= 269:
+            cut = max(154, h*2//3)
+            focus = Rect(x, y+cut, w, h-cut)
+            box = Rect(x, y, w, cut-1)
+        elif view == 3:
+            focus, box = box, None
+        else:
+            return box
+        x, y, w, h = focus.x, focus.y, focus.w, focus.h
+        scene.rect(x, y, w, h, "142334")
+        with scene.clip(x, y, w, h):
+            label(scene, x+16, y+25, f"Record {self.row+1:,}", MOON, 14, 1)
+            line = y+55
+            capacity = max(1, (h-38)//39)
+            first = min(self.width-capacity, self.col) if self.width >= capacity else 0
+            for i in range(first, min(first+capacity, self.width)):
+                col = self.columns[i]
+                title = self.table.layout.names[col]
+                value = printable(str(self.table.value(self.row, col))[:4096])
+                mono(scene, x+16, line, fit(title, (w-30)//8), TEAL if i == self.col else MUTED, 12)
+                mono(scene, x+16, line+17, fit(value, (w-30)//8), MOON, 13)
+                line += 39
+        return box
+
     def paint(self, scene, box, active):
         x, y, w, h = box.x, box.y, box.w, box.h
         scene.rect(x, y, w, h, "0c1520")
         self.geometry = self.plot_bounds = None
         if self.plotting and self.table.chart is not None:
             from glass_plot import paint
-            self.plot_bounds = paint(scene, box, self.table, self.row, active)
+            self.plot_bounds = paint(scene, box, self.table, self.row, active, band=self.band)
             return
+        box = self._detail(scene, box)
+        if box is None:
+            return
+        x, y, w, h = box.x, box.y, box.w, box.h
         if w < 210 or h < HEAD+ROW+FOOT:
             label(scene, x+12, y+22, "Esc  ·  Transcript", TEAL, 12)
             return
@@ -178,12 +258,12 @@ class Grid:
             label(scene, x+w-110, y+22, "Esc   Transcript", MUTED, 12)
         scene.rect(x, y+33, w, HEAD-33, "172636")
         mono(scene, x+16, y+53, "#", FAINT, 12)
-        names = t.layout.names
+        names = tuple(t.layout.names[i] for i in self.columns)
         for col in range(self.left, self.left+self.cols):
             at = x+gutter+(col-self.left)*stride
             text = fit(names[col], int((stride-32)//cell(12)))
             mono(scene, at+8, y+53, text, TEAL if self.col == col else TEXT, 12)
-            if t.sorted_by and t.sorted_by[0] == col:
+            if t.sorted_by and t.sorted_by[0] == self.columns[col]:
                 mono(scene, at+stride-20, y+53, "↓" if t.sorted_by[1] else "↑", TEAL, 14)
         scene.rect(x+gutter+(self.col-self.left)*stride, y+HEAD-2, stride, 2, TEAL)
         limit = int((stride-18)//cell(13))
@@ -198,7 +278,7 @@ class Grid:
                 chosen = (r, col) == (self.row, self.col)
                 if chosen and active:
                     scene.rect(at, line+1, stride-1, ROW-2, "235265", 3)
-                value = t.value(r, col)
+                value = t.value(r, self.columns[col])
                 is_text = isinstance(value, str)
                 text = fit(printable(value[:limit+1]) if is_text else str(value), limit)
                 pos = at+8 if is_text else at+stride-10-cell(13)*len(text)
@@ -220,6 +300,6 @@ class Grid:
             label(scene, x+w-209, foot+22, "Ctrl+P   Plot", TEAL, 12, 1)
         mono(scene, x+14, foot+22, fit(names[self.col], min(14, (w-137)//8)), MUTED, 12)
         if w >= 355:
-            value = str(t.value(self.row, self.col))
+            value = str(t.value(self.row, self.columns[self.col]))
             chars = int((w-(359 if offer else 260))//cell(12))
             mono(scene, x+132, foot+22, fit(printable(value[:chars+1]), chars), MOON, 12)

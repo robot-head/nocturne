@@ -39,6 +39,12 @@ class Engines(unittest.TestCase):
             self.assertEqual(reply.data, b"*")
             self.assertEqual(guest.dispatch(4, b"*"), reply)
             self.assertTrue(0 < reply.remaining < 250)
+            turns = [(4, b"*", 0)]*2
+            results = list(guest.series(turns, instructions=500))
+            self.assertEqual([r.data for r in results], [b"*", b"T"])
+            self.assertEqual(guest.dispatch(4, b"*"), reply)
+            with self.assertRaises(Refused):
+                list(guest.series(turns, instructions=250-reply.remaining))
             with patch.object(guest, "receipt", replace(guest.receipt, binding="0"*64)):
                 with self.assertRaises(Refused):
                     guest.dispatch(4, b"*")

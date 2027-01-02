@@ -1,7 +1,7 @@
-"""A deterministic MBR disk with one read-only-at-boot FAT16 EFI partition.
+"""A deterministic disk with one read-only-at-boot FAT16 EFI partition.
 
-The fixed profile fits 8,167 clusters. There are three directories and two
-short file names. No filesystem utilities, privileges or loop devices.
+The fixed profile fits 8,167 clusters. Use an MBR for the standard launcher
+or wrap this partition in GPT for an A/B trial. Neither path needs loop devices.
 """
 import struct
 
@@ -21,6 +21,13 @@ LIMIT = (DISK-DATA)//CLUSTER+2
 def assemble(loader, board):
     if not 0 < len(loader) <= 48*1024 or len(board) != 0x540000:
         raise ValueError("invalid firmware inputs")
+    return _fat16(loader, [(b"NOCTURNEBIN", board)])
+
+
+def _fat16(loader, files):
+    """Pack the boot app and the internal, fixed-name Nocturne files."""
+    if not 0 < len(loader) <= 48*1024 or not 1 <= len(files) <= 4:
+        raise ValueError("invalid EFI directory")
     disk = bytearray(DISK)
     # The firmware uses LBA. Use saturated CHS values for the ESP.
     struct.pack_into("<I", disk, 440, 0x4e4f4354)
@@ -65,8 +72,11 @@ def assemble(loader, board):
         entry(cluster, 1, b"..         ", parent)
     entry(3, 2, b"BOOTX64 EFI", 5, len(loader))
     first = chain(5, loader)
-    entry(4, 2, b"NOCTURNEBIN", first, len(board))
-    chain(first, board)
+    for index, (name, raw) in enumerate(files, 2):
+        if not raw:
+            raise ValueError("empty boot file")
+        entry(4, index, name, first, len(raw))
+        first = chain(first, raw)
     mirror = FAT+FAT_SECTORS*SECTOR
     disk[mirror:ROOT] = disk[FAT:mirror]
     return bytes(disk)

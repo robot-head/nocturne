@@ -3,7 +3,6 @@ from subprocess import SubprocessError
 
 from glass_art import MOON, TEAL, icon
 from glass_chrome import BODY, FAINT, GREEN, MUTED, RULE, TEXT, WARM, cell, inset, label, mono
-from glass_constellation import DomainKind
 from glass_manager import Rect
 from glass_render import Scene
 from glass_terminal import printable
@@ -16,15 +15,13 @@ FOOT = 28
 
 
 class LumenApp:
+    provenance = "b9abfa"
     label, domain, icon, accent = "Lumen", "@nocturne/lumen", "lumen", ACCENT
-    domain_kind = DomainKind.LUMEN_WEB
 
     def __init__(self, wallet, args):
         self.browser = Browser(wallet, args)
         self.view = self.address = self.drag = self.press = None
         self.editing = self.all_text = False
-        self.show_capsules = False
-        self.extracted_doc = ""
         self.url = self.message = ""
         self.point = self.start = self.shift = 0
         self.revision = 1
@@ -39,6 +36,9 @@ class LumenApp:
     def close(self):
         self.browser.close()
 
+    def plot_anchor(self):
+        return self.browser.root
+
     @property
     def note(self):
         if self.browser.busy:
@@ -47,6 +47,8 @@ class LumenApp:
         return printable(root.page.title)[:72] if root else ""
 
     def badge(self):
+        if self.editing and (folder := self.browser.loader.folder_label(self.url)):
+            return "Read only   "+folder
         if not self.browser.root:
             return "Lumen   No page open"
         site = self.browser.root
@@ -54,7 +56,7 @@ class LumenApp:
             detail = "TLS verified"
         elif site.origin.startswith("http://"):
             detail = "Loopback HTTP"
-        elif site.origin.startswith("oxbow:"):
+        elif site.origin.startswith(("oxbow:", "oxbow+")):
             detail = "Read only"
         else:
             detail = "Local"
@@ -99,6 +101,16 @@ class LumenApp:
     def paste(self, document):
         return self.insert(document.text)
 
+    def accept_directory(self, child):
+        if self.editing or self.browser.busy or self.browser.pending:
+            raise ValueError("Finish the current Lumen navigation first")
+        self.url = self.browser.loader.attach(child)
+        self.start = self.point = len(self.url)
+        self.editing = True
+        self.all_text = False
+        self.touch()
+        return "Read-only folder. Esc to leave X-Ray, Enter to list or type a path."
+
     def insert(self, text):
         if not self.editing or self.browser.busy or type(text) is not str:
             return False
@@ -119,12 +131,6 @@ class LumenApp:
             self._reset()
         elif ctrl and key == "l":
             self.select_url()
-        elif ctrl and key == "b":
-            self.show_capsules = not self.show_capsules
-        elif ctrl and key == "e" and b.root:
-            self.extracted_doc = b.root.page.text()[:65536]
-            self.all_text = True
-            self.message = f"Extracted {len(self.extracted_doc)} B zero-JS WorkspaceDoc (F12 to transfer)"
         elif ctrl and key == "r":
             b.history_step(0)
         elif ctrl and key == "h":
@@ -245,35 +251,12 @@ class LumenApp:
             if self.editing and active and clock:
                 scene.rect(x+32+(self.point-self.shift)*step, y+6, 1.4, 18, TEAL)
 
-    def _capsule_tree(self, scene, rail):
-        b = self.browser
-        scene.rect(rail.x, rail.y, rail.w, rail.h, "0e1824")
-        scene.rect(rail.x + rail.w - 1, rail.y, 1, rail.h, RULE)
-        label(scene, rail.x + 12, rail.y + 22, "ORIGIN CAPSULES", ACCENT, 11, 1)
-        origins = []
-        if b.root:
-            origins.append((b.root.origin, 24, 0.32))
-        for i, item in enumerate(b.history[-5:]):
-            origin = item if isinstance(item, str) else getattr(item, "origin", str(item))
-            if all(o[0] != origin for o in origins):
-                origins.append((origin, 12 + i * 4, 0.14 + i * 0.05))
-        for idx, (origin, ram_mib, fuel) in enumerate(origins[:6]):
-            ry = rail.y + 36 + idx * 46
-            if ry + 42 > rail.y + rail.h:
-                break
-            inset(scene, Rect(rail.x + 8, ry, rail.w - 16, 40), "142333", ACCENT if idx == 0 else RULE, 6)
-            mono(scene, rail.x + 14, ry + 16, printable(origin)[:20], MOON if idx == 0 else TEXT, 10.5)
-            mono(scene, rail.x + 14, ry + 32, f"{ram_mib} MiB · Fuel {int(fuel*100)}%", MUTED, 10)
-
     def paint(self, scene, rect, active, clock):
         b = self.browser
         if not b.root:
             return
         self._toolbar(scene, rect, active, clock)
-        rail_w = 188 if self.show_capsules and rect.w >= 540 else 0
-        if rail_w:
-            self._capsule_tree(scene, Rect(rect.x, rect.y+LOCATION, rail_w, rect.h-LOCATION-FOOT))
-        self.view = view = Rect(rect.x+rail_w, rect.y+LOCATION, rect.w-rail_w, rect.h-LOCATION-FOOT)
+        self.view = view = Rect(rect.x, rect.y+LOCATION, rect.w, rect.h-LOCATION-FOOT)
         b.width = view.w
         page = Scene(scene.width, scene.height)
         failed = False

@@ -12,6 +12,7 @@ check_package services/vesh/query
 replay_package tests/vesh-query
 replay_package tests/vesh-stream
 replay_package tests/vesh
+check_package services/vesh/lease
 check_package services/vesh/scope
 replay_package tests/epoch
 mkdir -p "$scratch/tests"

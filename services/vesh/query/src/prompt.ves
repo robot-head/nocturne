@@ -3,8 +3,11 @@
 use @nocturne/preview-lane::candidates64;
 use @nocturne/vesh-syntax::scan;
 use self::{
+    BY,
     EQUAL,
     FLAG,
+    FLIP,
+    LIMIT,
     OFFER_COUNT,
     OFFER_FIELD,
     OFFER_OP,
@@ -14,10 +17,12 @@ use self::{
     TILE,
     WORD,
     is_word,
+    order,
     remaining,
     spelling,
     token,
 };
+use self::wire::{FORMAT, LITTLE, OFFSET, VALUE, WIDTH, wire_flags};
 
 const MAPPED: u64 = 1;
 const DISPLAY: u64 = 2;
@@ -90,7 +95,9 @@ fn prism(inout menu: Menu) {
     add(inout menu, in "service", COMMAND, MAPPED);
     add(inout menu, in "sysinfo", COMMAND, 0);
     add(inout menu, in "unlink", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "vpatch", COMMAND, MAPPED);
     add(inout menu, in "vscan", COMMAND, MAPPED);
+    add(inout menu, in "vwire", COMMAND, MAPPED);
     add(inout menu, in "xmv", COMMAND, MAPPED | WRITE);
 }
 
@@ -138,6 +145,49 @@ fn fields(inout menu: Menu, quoted: bool) {
     }
 }
 
+fn wire_menu(inout menu: Menu, in raw: Slice[u8], in records: Slice[u8], n: u64) {
+    if n >= 4 && token(in records, n -% 1).kind == EQUAL {
+        let name = token(in records, n -% 2);
+        let options = wire_flags(in raw, in records, n -% 2);
+        if name.kind != FLAG {
+            return;
+        }
+        if (options & FORMAT) != 0 && spelling(in raw, name, in "--format") {
+            if n == 4 {
+                add(inout menu, in "frame", PARAM, MAPPED);
+                add(inout menu, in "hex", PARAM, MAPPED);
+                add(inout menu, in "inspect", PARAM, MAPPED);
+                add(inout menu, in "raw", PARAM, MAPPED);
+                add(inout menu, in "unhex", PARAM, MAPPED);
+                add(inout menu, in "utf8", PARAM, MAPPED);
+            }
+            add(inout menu, in "word", PARAM, MAPPED);
+        } else if (options & WIDTH) != 0 && spelling(in raw, name, in "--width") {
+            add(inout menu, in "1", PARAM, MAPPED);
+            add(inout menu, in "2", PARAM, MAPPED);
+            add(inout menu, in "4", PARAM, MAPPED);
+            add(inout menu, in "8", PARAM, MAPPED);
+        }
+        return;
+    }
+    let flags = wire_flags(in raw, in records, n);
+    if (flags & FORMAT) != 0 {
+        add(inout menu, in "--format=", PARAM, MAPPED);
+    }
+    if (flags & LITTLE) != 0 {
+        add(inout menu, in "--little", PARAM, MAPPED);
+    }
+    if (flags & OFFSET) != 0 {
+        add(inout menu, in "--offset=", PARAM, MAPPED);
+    }
+    if (flags & VALUE) != 0 {
+        add(inout menu, in "--value=", PARAM, MAPPED);
+    }
+    if (flags & WIDTH) != 0 {
+        add(inout menu, in "--width=", PARAM, MAPPED);
+    }
+}
+
 fn context(
     inout menu: Menu,
     in raw: Slice[u8],
@@ -169,6 +219,11 @@ fn context(
         }
         return COMMAND;
     }
+    let tool = token(in records, 1);
+    if prefixed && (is_word(in raw, tool, in "vwire") || is_word(in raw, tool, in "vpatch")) {
+        wire_menu(inout menu, in raw, in records, n);
+        return PARAM;
+    }
     let pipe = if prefixed { 3u64 } else { 2u64 };
     if n <= pipe || !is_word(in raw, token(in records, pipe -% 2), in "vscan") {
         return 0;
@@ -185,6 +240,7 @@ fn context(
         add(inout menu, in "conduit", BY_TILE, MAPPED | DISPLAY);
         add(inout menu, in "vrel", BY_TILE | BY_ROW, MAPPED);
         add(inout menu, in "vsort", BY_TILE | BY_ROW, MAPPED);
+        add(inout menu, in "vtop", BY_TILE | BY_ROW, MAPPED);
         return if kind == TILE { BY_TILE } else { BY_ROW };
     }
     let verb = token(in records, pipe +% 1);
@@ -202,8 +258,31 @@ fn context(
         } else {
             flags(inout menu, remaining(in raw, in records, start, n));
         }
-    } else if n == start && is_word(in raw, verb, in "vsort") {
-        add(inout menu, in "--reverse", PARAM, MAPPED);
+    } else if is_word(in raw, verb, in "vsort") || is_word(in raw, verb, in "vtop") {
+        let top = is_word(in raw, verb, in "vtop");
+        let value = n >= start +% 2 && token(in records, n -% 1).kind == EQUAL;
+        let end = if value { n -% 2 } else { n };
+        let (_, allowed) = order(in raw, in records, start, end, top);
+        if value {
+            let flag = token(in records, end);
+            if (allowed & BY) != 0 && flag.kind == FLAG && spelling(in raw, flag, in "--by") {
+                fields(inout menu, cursor == raw.len() || raw.try_get(cursor).unwrap_or(0) == 64);
+            }
+        } else {
+            if (allowed & BY) != 0 {
+                add(inout menu, in "--by=", PARAM, MAPPED);
+            }
+            if (allowed & LIMIT) != 0 {
+                add(inout menu, in "--limit=", PARAM, MAPPED);
+            }
+            if (allowed & FLIP) != 0 {
+                if top {
+                    add(inout menu, in "--tail", PARAM, MAPPED);
+                } else {
+                    add(inout menu, in "--reverse", PARAM, MAPPED);
+                }
+            }
+        }
     } else if n == start && kind == TILE && is_word(in raw, verb, in "conduit") {
         add(inout menu, in "--grid", PARAM, MAPPED | DISPLAY);
         add(inout menu, in "--plot", PARAM, MAPPED | DISPLAY);

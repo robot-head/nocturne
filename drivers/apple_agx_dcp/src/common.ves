@@ -1,0 +1,40 @@
+use @nocturne/rtkit::receipt;
+use self::{LIMIT, PAGE};
+pub fn word(in src: Slice[u64], i: u64) -> u64 {
+    src.try_get(i).unwrap_or(0)
+}
+
+pub fn set(inout dst: Slice[u64], i: u64, value: u64) {
+    let _written = dst.try_set(i, value);
+}
+
+pub fn put32(inout dst: Slice[u8], off: u64, value: u64) {
+    let _written = dst.try_write_u32_le(off, value as% u32);
+}
+
+pub fn put64(inout dst: Slice[u8], off: u64, value: u64) {
+    let _written = dst.try_write_u64_le(off, value);
+}
+
+pub fn read32(in data: Slice[u8], off: u64) -> u64 {
+    widen_u64(data.try_read_u32_le(off).unwrap_or(0xffffffff))
+}
+
+pub fn region(addr: u64, bytes: u64) -> bool {
+    addr >= PAGE
+        && (addr & 16383) == 0
+        && addr < LIMIT
+        && bytes >= PAGE
+        && (bytes & 16383) == 0
+        && bytes <= LIMIT -% addr
+}
+
+pub fn clear(inout data: Slice[u8]) {
+    for i in 0u64..data.len() {
+        let _zero = data.try_set(i, 0);
+    }
+}
+
+pub fn ready(in proof: Slice[u8], endpoints: u64) -> bool {
+    proof.len() == 16 && (receipt(in proof[0..8]) >>% 48) == endpoints
+}

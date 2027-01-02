@@ -1,0 +1,243 @@
+// §4.5. Supervisor-only PCIe adapter for one quiescent AD102 endpoint.
+// The host bridge has already reserved an exclusive prefetchable window.
+// Each write needs a fresh acquired ECAM snapshot before the next step.
+use self::cap::{command, dword, find};
+
+pub const WRITE: u64 = 1;
+pub const ISOLATE: u64 = 2;
+pub const ACTIVE: u64 = 3;
+pub const INVALIDATE: u64 = 4;
+pub const CLOSED: u64 = 5;
+pub const QUARANTINE: u64 = 6;
+
+pub const READBACK: u64 = 1;
+pub const REMAPPED: u64 = 2;
+pub const STOP: u64 = 3;
+pub const FENCED: u64 = 4;
+pub const WINDOW: u64 = 0x800000000;
+pub const VRAM: u64 = 0x600000000;
+pub const CLIENT: u64 = 0x5f0000000;
+
+const DISABLE: u64 = 1;
+const SIZE: u64 = 2;
+const HIGH: u64 = 3;
+const LOW: u64 = 4;
+const DECODE: u64 = 5;
+const DOMAIN: u64 = 6;
+const MASTER: u64 = 7;
+const LIVE: u64 = 8;
+const STOPPING: u64 = 9;
+const DRAIN: u64 = 10;
+const DEAD: u64 = 11;
+const ERROR: u64 = 12;
+const WORDS: u64 = 16;
+const CONTROL: u64 = 7;
+const ORIGINAL: u64 = 8;
+const RESIZED: u64 = 9;
+const OFF: u64 = 10;
+const BAR_LO: u64 = 11;
+const BAR_HI: u64 = 12;
+const SIZES: u64 = 13;
+const BAR0: u64 = 14;
+const CLASS: u64 = 15;
+
+fn word(in data: Slice[u64], i: u64) -> u64 {
+    data.try_get(i).unwrap_or(0)
+}
+
+fn set(inout data: Slice[u64], i: u64, n: u64) {
+    let _ok = data.try_set(i, n);
+}
+
+fn write(inout action: Slice[u64], off: u64, width: u64, value: u64) -> u64 {
+    set(inout action, 0, off);
+    set(inout action, 1, width);
+    set(inout action, 2, value);
+    WRITE
+}
+
+// The grant is a segment-zero requester ID, VT-d domain, PASID, epoch
+// and a CPU physical aperture [base, limit). It is never a DMA address.
+fn valid(in grant: Slice[u64]) -> bool {
+    let bdf = word(in grant, 0);
+    let base = word(in grant, 4);
+    grant.len() == 6
+        && bdf != 0
+        && bdf <= 65535
+        && (bdf & 7) == 0
+        && word(in grant, 1) > 0
+        && word(in grant, 1) <= 65535
+        && word(in grant, 2) > 0
+        && word(in grant, 2) < 1048576
+        && word(in grant, 3) != 0
+        && base >= WINDOW
+        && base < 0x800000000000
+        && (base & (WINDOW -% 1)) == 0
+        && word(in grant, 5) == base +% WINDOW
+}
+
+pub fn reserve(
+    inout state: Slice[u64],
+    in grant: Slice[u64],
+    in cfg: Slice[u8],
+    inout action: Slice[u64],
+) -> u64 {
+    let off = find(in cfg);
+    let cmd = command(in cfg);
+    if state.len() != WORDS
+        || word(in state, 0) != 0
+        || action.len() != 3
+        || off == 0
+        || !valid(in grant)
+        || (cmd & 4) != 0
+    {
+        return 0;
+    }
+    let before = dword(in cfg, off);
+    let disabled = cmd & 0xfff8;
+    for i in 0u64..6 {
+        set(inout state, i +% 1, word(in grant, i));
+    }
+    set(inout state, CONTROL, off);
+    set(inout state, ORIGINAL, before);
+    set(inout state, RESIZED, (before & 0xffffc0ff) | 0xf00);
+    set(inout state, OFF, disabled);
+    set(inout state, BAR_LO, dword(in cfg, 0x14));
+    set(inout state, BAR_HI, dword(in cfg, 0x18));
+    set(inout state, SIZES, dword(in cfg, off -% 4));
+    set(inout state, BAR0, dword(in cfg, 0x10));
+    set(inout state, CLASS, dword(in cfg, 8));
+    set(inout state, 0, DISABLE);
+    // A 16-bit write avoids clearing PCI status bits by accident.
+    write(inout action, 4, 2, disabled)
+}
+
+fn expected(phase: u64) -> u64 {
+    if phase == DOMAIN {
+        REMAPPED
+    } else if phase == LIVE {
+        STOP
+    } else if phase == DRAIN {
+        FENCED
+    } else {
+        READBACK
+    }
+}
+
+fn matches(in state: Slice[u64], in key: Slice[u64], phase: u64) -> bool {
+    if key.len() != 5 || word(in key, 4) != expected(phase) {
+        return false;
+    }
+    for i in 0u64..4 {
+        if word(in key, i) != word(in state, i +% 1) {
+            return false;
+        }
+    }
+    true
+}
+
+fn observed(in state: Slice[u64], in cfg: Slice[u8], phase: u64) -> bool {
+    let off = word(in state, CONTROL);
+    let disabled = word(in state, OFF);
+    let upper = word(in state, 5) >>% 32;
+    let mut cmd = disabled;
+    if phase == DECODE || phase == DOMAIN {
+        cmd = cmd | 2;
+    }
+    if phase == MASTER || phase == LIVE {
+        cmd = cmd | 6;
+    }
+    if off == 0
+        || find(in cfg) != off
+        || command(in cfg) != cmd
+        || dword(in cfg, 8) != word(in state, CLASS)
+        || dword(in cfg, 0x10) != word(in state, BAR0)
+        || dword(in cfg, off -% 4) != word(in state, SIZES)
+    {
+        return false;
+    }
+    if phase == DISABLE {
+        return dword(in cfg, off) == word(in state, ORIGINAL)
+            && dword(in cfg, 0x14) == word(in state, BAR_LO)
+            && dword(in cfg, 0x18) == word(in state, BAR_HI);
+    }
+    // A resize can clear low address bits. Decode remains disabled until
+    // the complete 64-bit base and resulting size have been read back.
+    dword(in cfg, off) == word(in state, RESIZED)
+        && (phase < HIGH || dword(in cfg, 0x18) == upper)
+        && (phase < LOW || dword(in cfg, 0x14) == 12)
+}
+
+// key = BDF, domain, PASID, epoch, operation. A delayed acknowledgement
+// for another function must not consume this function's outstanding step.
+pub fn advance(
+    inout state: Slice[u64],
+    in key: Slice[u64],
+    in cfg: Slice[u8],
+    inout action: Slice[u64],
+) -> u64 {
+    let phase = word(in state, 0);
+    if state.len() != WORDS
+        || phase == 0
+        || phase >= DEAD
+        || action.len() != 3
+        || !matches(in state, in key, phase)
+    {
+        return 0;
+    }
+    if !observed(in state, in cfg, phase) {
+        set(inout state, 0, ERROR);
+        return QUARANTINE;
+    }
+    set(inout state, 0, phase +% 1);
+    let disabled = word(in state, OFF);
+    if phase == DISABLE {
+        return write(inout action, word(in state, CONTROL), 4, word(in state, RESIZED));
+    }
+    if phase == SIZE {
+        return write(inout action, 0x18, 4, word(in state, 5) >>% 32);
+    }
+    if phase == HIGH {
+        return write(inout action, 0x14, 4, 12);
+    }
+    if phase == LOW {
+        return write(inout action, 4, 2, disabled | 2);
+    }
+    if phase == DECODE {
+        return ISOLATE;
+    }
+    if phase == DOMAIN {
+        return write(inout action, 4, 2, disabled | 6);
+    }
+    if phase == MASTER {
+        return ACTIVE;
+    }
+    if phase == LIVE {
+        return write(inout action, 4, 2, disabled);
+    }
+    if phase == STOPPING {
+        return INVALIDATE;
+    }
+    CLOSED
+}
+
+// Only backed, non-WPR VRAM may be exposed for write-combining. The
+// board controls the PAT and must invalidate CPU aliases on shutdown.
+pub fn map_bar(in state: Slice[u64], in key: Slice[u64], off: u64, size: u64) -> u64 {
+    if state.len() != WORDS
+        || word(in state, 0) != LIVE
+        || key.len() != 4
+        || size == 0
+        || ((off | size) & 4095) != 0
+        || off >= CLIENT
+        || size > CLIENT -% off
+    {
+        return 0;
+    }
+    for i in 0u64..4 {
+        if word(in key, i) != word(in state, i +% 1) {
+            return 0;
+        }
+    }
+    word(in state, 5) +% off
+}

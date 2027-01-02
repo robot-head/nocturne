@@ -1,0 +1,37 @@
+use @nocturne/constellation::{neighbor, reshape, tile};
+
+pub fn main() -> u64 {
+    let mut boxes = [0u64; 33];
+    if tile(1500, 800, inout boxes[0..6]) != 6
+        || neighbor(in boxes[0..6], 0, 3) != 3
+        || neighbor(in boxes[0..6], 2, 1) != 4
+        || neighbor(in boxes[0..6], 5, 2) != 5
+        || neighbor(in boxes[0..6], 5, 0) != 4
+        || neighbor(in boxes[0..6], 5, 3) != 0
+    {
+        return 1;
+    }
+    if tile(644, 200, inout boxes[0..2]) != 2
+        || boxes[0] != ((320u64 <<% 32) | (200u64 <<% 48))
+        || boxes[1] != (boxes[0] | 324)
+    {
+        return 2;
+    }
+    if tile(643, 200, inout boxes[0..2]) != 0
+        || tile(4096, 4096, inout boxes[0..33]) != 0
+        || tile(1600, 190, inout boxes[0..1]) != 0
+        || tile(0, 0, inout boxes[0..0]) != 0
+        || neighbor(in boxes[0..2], 2, 0) != 0
+    {
+        return 3;
+    }
+    let contract = 0xf700010007u64;
+    if reshape(42, contract, 42, 7, 0x90004) != 0x90003
+        || reshape(42, contract, 41, 7, 4) != 0
+        || reshape(42, contract, 42, 7, 1) != 0
+        || reshape(42, contract, 42, 7, 0x30000) != 0
+    {
+        return 4;
+    }
+    42
+}

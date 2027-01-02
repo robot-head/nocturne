@@ -1,0 +1,22 @@
+// Public profile state only. A profile number is local to its ledger.
+// This view grants no right to switch a head or use a signing key.
+use @nocturne/seat::{confirmed};
+
+pub fn compare(prior: u64, current: u64, policy: u64, inout diff: Slice[u64]) -> u64 {
+    if diff.len() != 3 || ((prior | current) & ~policy) != 0 {
+        return 0;
+    }
+    let _ = diff.try_set(0, current & ~prior);
+    let _ = diff.try_set(1, prior & ~current);
+    let _ = diff.try_set(2, prior & current);
+    1
+}
+
+// The trusted compositor supplies both serials. The seat's single
+// word comparison has ConstTime @== 1. No key bytes enter this view.
+pub fn visible(expected: u64, current: u64, xray: u64, granted: u64) -> u64 {
+    if expected == 0 || xray != 1 || granted != 1 {
+        return 0;
+    }
+    if confirmed(expected, current) { 1 } else { 0 }
+}

@@ -73,19 +73,22 @@ the Sv48 shift and VPN bounds, both disjoint cuckoo banks, physical
 address assembly and exclusion of live and retiring translation slots.
 
 ~~~sh
+VESPER=$(sh scripts/build-vesper.sh --locked) || exit 1
+export VESPER
 sh scripts/vesper-source.sh
 python3 scripts/source_receipts.py --out evidence
 python3 scripts/source_receipts.py --replay evidence
 python3 scripts/test_source_receipts.py
 ~~~
 
-Use Lean 4.37.1 and the Wasmtime 51.0.1 CLI. The first build can take
-a while. Each run uses the pinned Vesper source tree to build the
-kernel-audit exporter and the Lean certificate modules. By default it
-builds Stage 2 twice from the Git LFS seed. To reuse an existing second
-pass, set VESPER_STAGE2 to the absolute path of the raw Wasm component.
-Its SHA-256 must match [the compiler pin](../tools/receipt-stage2.sha256).
-The pin belongs to the revision in tools/vesper.rev.
+Use Lean 4.37.1 and the Wasmtime 51.0.1 CLI. Each run uses the pinned
+Vesper sources for the kernel-audit exporter and the Lean certificate
+modules. The published compiler builds the exporter directly with
+`vesper build --target wasm32-wasip2`. This can take several minutes.
+The exporter uses the same `VESPER` binary as the kernel and workers.
+The [Linux archive pin](../tools/vesper-linux.json) records its wave,
+main revision and checksum. The build ignores `VESPER_STAGE2` so an
+older bootstrap component cannot silently change the verifier.
 
 The verifier receives each actual straight-line expression with its
 adjacent verification clauses. Named constants are expanded only from
@@ -127,8 +130,9 @@ and quiescence under the [pod assumptions](../pod/README.md).
 [Machine.lean](Machine.lean) models the exact VPKG capability bits used
 by the [machine checker](../astral/machine/). The theorems cover the two
 independent ceilings, volume access, display and broker DMA, keyboard
-authority and its display prerequisite, origin and
-service identity, unchanged privileges for a compiled service, SIMD, board parameters,
+authority and its display prerequisite, origin, service and boot method
+identity, the serial x86-64 UEFI restriction, unchanged privileges for
+a compiled service, SIMD, board parameters,
 equality of both task images under zero expansion and invalidation of a
 live decision on a generation change. The model assumes authenticated
 profile lookup and correct byte comparison. It does not prove that the

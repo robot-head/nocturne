@@ -5,7 +5,7 @@ import tomllib
 from types import MappingProxyType
 
 from astral_profile import Realisation, satisfies
-from calculus import MAX_VERSION, MAX_KEY, MAX_EDGES, Package, Requirement, resolve
+from calculus import MAX_VERSION, MAX_KEY, MAX_EDGES, Package, Requirement, native, resolve, words
 from castore import canonical
 from castore_hash import digest
 
@@ -186,7 +186,7 @@ def load(tree, *, policy=ALL_CAPS, stamp=0):
     doc = read_document(tree, b"Loom.toml")
     lock = read_document(tree, b"Loom.lock")
     fields(doc, ("package", "astral"), ("dependencies",))
-    fields(lock, ("format",), ("dependencies", "files", "proof"))
+    fields(lock, ("format",), ("dependencies", "files", "proof", "firmware"))
     check(type(lock["format"]) is int and lock["format"] == 1)
     package, config = doc["package"], doc["astral"]
     fields(package, ("name", "version", "edition", "capability_ceiling"))
@@ -227,6 +227,10 @@ def load(tree, *, policy=ALL_CAPS, stamp=0):
               if not row.directory and (path.endswith(PROTECTED) or row.mode & 4)}
     if entry:
         needed.add(entry)
+    if "firmware" in lock:
+        from astral_firmware import layout
+        check(not needed, "host executable in firmware package")
+        needed = layout(tree, doc, lock)
     check(needed == pinned.keys(), "executable or foreign file is not locked")
     if kind == "sysroot":
         # These are read-only development inputs. They cannot be activated as
@@ -234,7 +238,7 @@ def load(tree, *, policy=ALL_CAPS, stamp=0):
         check(not bits and not doc.get("dependencies") and not config.get("features"))
         check(all(e.mode == (13 if e.directory else 1) for e in tree.index.entries.values()),
               "sysroot contains writable or executable files")
-    else:
+    elif "firmware" not in lock:
         check(kind in NATIVE or needed == ({entry} if entry else set()), "unprivileged native payload")
     model = text = None
     if kind in NATIVE:
@@ -252,7 +256,7 @@ def load(tree, *, policy=ALL_CAPS, stamp=0):
                     tuple(startup), edges, stubs, MappingProxyType(pinned), model, text)
 
 
-def closure(root, lookup, policy):
+def _locked_graph(root, lookup):
     """Load only exact requested roots. Refuse shadowing and cycles."""
     pending = [(root, False)]
     active, known, names = set(), {}, {}
@@ -287,5 +291,20 @@ def closure(root, lookup, policy):
             check(child.name == e.name and child.version == e.pinned, "lock identity mismatch")
             edges.append(Requirement(slots[e.root], e.low, e.high, e.grant))
         graph.append(Package(slots[item.root], item.version, item.identity.cbom, tuple(edges)))
-    check(resolve(policy, graph) == slots[root])
+    return order, graph, slots[root]
+
+
+def inventory(root, lookup, policy):
+    """Only aggregate counts for an inspector. No selection or admission result."""
+    order, graph, target = _locked_graph(root, lookup)
+    check(native(policy, words(graph)) == target+1)
+    bits = 0
+    for item in order:
+        bits |= item.identity.cbom
+    return len(order), bits
+
+
+def closure(root, lookup, policy):
+    order, graph, target = _locked_graph(root, lookup)
+    check(resolve(policy, graph) == target)
     return tuple(order)

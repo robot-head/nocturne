@@ -1,426 +1,458 @@
-"""Cartograph (@nocturne/cartograph): Semantic & provenance file explorer (§10.5).
+"""Cartograph uses one granted Oxbow directory and Prism's tiled directory schema."""
+from time import monotonic
 
-Implements Meridian 3-axis malleability (MillerColumns, AoSoAGrid, SpatialGraph,
-VectorPlot + InlinePeek/SplitRight/SplitBottom/CanvasFocus), Sculpin visual
-filtering emitting live `|> vrel` queries, an Oxbow epoch time-slider, and
-FsSemisolate batch-rename staging into StagedFeedforwardPills.
-"""
-from dataclasses import dataclass
-from pathlib import Path
-
-from glass_art import MOON, TEAL, circle, segment
-from glass_chrome import (
-    FAINT, GREEN, MUTED, RULE, TEXT, VIOLET, WARM, cell, inset, label, mono,
-)
-from glass_constellation import (
-    DetailPlacement, DomainKind, LensView, MeridianLensSpec, OverviewLayout,
-    SculptedFilterOp,
-)
+from cartograph import Explorer
+import glass_chrome as ui
+from glass_art import MOON, TEAL, circle, icon, segment
+from glass_grid import fit
+from glass_lens import LAYOUTS
 from glass_manager import Rect
 from glass_terminal import printable
+from oxbow import DIR
+from vesh_plan import DIR_ROWS
+from wallet import RO
+
+GOLD = "efbe79"
+ROW = 30
 
 
-@dataclass(frozen=True, slots=True)
-class Entry:
-    path: str
-    name: str
-    folder: str
-    kind: str
-    size: int
-    epoch: int
-    parent_epoch: int
-    digest: str
-    cap_tag: str
+def title(raw):
+    return printable(raw.decode("utf-8", "backslashreplace"))
 
 
-DEFAULT_ENTRIES = (
-    Entry("vesperglass/src/lib.ves", "lib.ves", "vesperglass", "vesper", 8062, 42, 39, "8a4f2c11", "RO"),
-    Entry("vesperglass/constellation/src/lib.ves", "constellation.ves", "vesperglass", "vesper", 6735, 44, 42, "d91e5b04", "RW"),
-    Entry("vesperglass/seat/src/lib.ves", "seat.ves", "vesperglass", "vesper", 5412, 41, 38, "3c7b90ae", "RO"),
-    Entry("vesperglass/layout/src/lib.ves", "layout.ves", "vesperglass", "vesper", 3840, 40, 38, "51f0a8c2", "RO"),
-    Entry("aegis/oci-runtime.ves", "oci-runtime.ves", "aegis", "vesper", 14220, 43, 41, "e4c81290", "RW"),
-    Entry("aegis/linux-abi-sentry.ves", "linux-abi-sentry.ves", "aegis", "vesper", 11880, 43, 40, "a19d447b", "RO"),
-    Entry("crucible/wayland-bridge.ves", "wayland-bridge.ves", "crucible", "vesper", 9420, 44, 43, "7b02ef19", "RW"),
-    Entry("examples/evening/src/lib.ves", "evening.ves", "examples", "vesper", 2480, 39, 36, "94d120fa", "RO"),
-    Entry("docs/nocturne.pdf", "nocturne.pdf", "docs", "pdf", 184320, 44, 43, "c0ffee42", "RO"),
-    Entry("docs/cover.png", "cover.png", "docs", "image", 92410, 44, 42, "19ab8830", "RO"),
-)
+class Cartograph:
+    label, domain, icon, accent = "Cartograph", "@nocturne/cartograph", "folder", GOLD
 
-LAYOUT_NAMES = {
-    OverviewLayout.MILLER_COLUMNS: "Miller",
-    OverviewLayout.AOSOA_GRID: "16-Lane Grid",
-    OverviewLayout.SPATIAL_GRAPH: "CoW Lineage",
-    OverviewLayout.VECTOR_PLOT: "Vector Plot",
-}
-
-DETAIL_NAMES = {
-    DetailPlacement.INLINE_PEEK: "Peek",
-    DetailPlacement.SPLIT_RIGHT: "Split Right",
-    DetailPlacement.SPLIT_BOTTOM: "Split Bottom",
-    DetailPlacement.CANVAS_FOCUS: "Canvas",
-}
-
-
-def scan_directory(root: Path, limit: int = 48) -> tuple[Entry, ...]:
-    items = []
-    if not root.is_dir():
-        return DEFAULT_ENTRIES
-    epoch = 44
-    for p in sorted(root.rglob("*")):
-        if len(items) >= limit:
-            break
-        if not p.is_file() or any(part.startswith(".") or part == "build" for part in p.parts):
-            continue
-        rel = p.relative_to(root).as_posix()
-        folder = p.parent.relative_to(root).as_posix() if p.parent != root else "."
-        ext = p.suffix.lstrip(".") or "data"
-        kind = "vesper" if ext == "ves" else "python" if ext == "py" else ext
-        size = p.stat().st_size
-        digest = f"{(hash(rel) & 0xffffffff):08x}"
-        items.append(Entry(rel, p.name, folder, kind, size, epoch, max(1, epoch - 2), digest, "RO"))
-    return tuple(items) or DEFAULT_ENTRIES
-
-
-class CartographApp:
-    label, domain, icon, accent = "Cartograph", "@nocturne/cartograph", "cartograph", TEAL
-    domain_kind = DomainKind.NATIVE_VESPER
-
-    def __init__(self, wallet=None, root: Path | None = None, *, tray=None):
-        self.wallet = wallet
-        self.tray = tray
-        self.entries = scan_directory(root) if root is not None else DEFAULT_ENTRIES
-        self.max_epoch = max(e.epoch for e in self.entries)
-        self.min_epoch = min(e.epoch for e in self.entries)
-        self.epoch_cursor = self.max_epoch
-        self.lens = LensView(
-            spec=MeridianLensSpec(
-                maru_ia_schema_hash="maru:oxbow.v1",
-                projected_hot_mask=0b1111,
-                overview_mode=OverviewLayout.MILLER_COLUMNS,
-                detail_mode=DetailPlacement.SPLIT_RIGHT,
-            ),
-            filter_op=SculptedFilterOp("size", 2, min_threshold=0, sort_descending=True),
-        )
-        self.folder_index = 0
-        self.row_index = 0
-        self.scroll_offset = 0
-        self.counter = 1
+    def __init__(self, wallet, preferences, launch):
+        self.wallet, self.preferences, self.launch = wallet, preferences, launch
+        self.model = None
+        self.rev = self.top = self.row = self.next_check = 0
+        self.rows = 1
+        self.targets = []
+        self.minimum = self.brush = self.prefix = None
         self.message = ""
-        self._hit_targets = []
+
+    def open(self):
+        if self.model is None and self.wallet.rights & RO == RO:
+            self.model = Explorer(self.wallet, self.preferences)
+        self.touch()
+
+    @property
+    def lens(self):
+        return self.model.lens if self.model else None
 
     @property
     def note(self):
-        return f"{LAYOUT_NAMES[self.lens.spec.overview_mode]} · Oxbow Gen {self.epoch_cursor}"
-
-    def version(self):
-        return self.counter
-
-    def _touch(self):
-        self.counter += 1
-
-    def poll(self):
-        return False
+        if not self.model:
+            return "No directory granted"
+        return f"Oxbow   /   {self.model.source.generation}"
 
     def badge(self):
-        base = self.wallet.badge() if self.wallet and hasattr(self.wallet, "badge") else "Oxbow RO"
-        return f"{base}   Epoch {self.epoch_cursor}   {self.lens.spec.maru_ia_schema_hash}"
+        return self.model.wallet.badge() if self.model else "[cwd:none]"
 
-    def filtered(self) -> list[Entry]:
-        op = self.lens.filter_op
-        rows = [
-            e for e in self.entries
-            if e.epoch <= self.epoch_cursor
-            and e.size >= op.min_threshold
-            and (not op.contains or op.contains.lower() in e.path.lower() or op.contains.lower() in e.kind.lower())
-        ]
-        key_fn = {
-            "name": lambda e: e.name.lower(),
-            "size": lambda e: e.size,
-            "epoch": lambda e: e.epoch,
-            "kind": lambda e: e.kind,
-        }.get(op.column_name, lambda e: e.size)
-        rows.sort(key=key_fn, reverse=op.sort_descending)
-        return rows
+    def version(self):
+        return self.rev
 
-    def folders(self) -> list[str]:
-        seen = []
-        for e in self.filtered():
-            if e.folder not in seen:
-                seen.append(e.folder)
-        return seen
+    def touch(self, first=False):
+        if first:
+            self.row = self.top = 0
+        self.rev += 1
+        self.targets.clear()
 
-    def selected_entry(self) -> Entry | None:
-        rows = self.filtered()
-        if not rows:
-            return None
-        self.row_index = max(0, min(self.row_index, len(rows) - 1))
-        return rows[self.row_index]
-
-    def vrel_query(self) -> str:
-        return self.lens.filter_op.to_vrel(f"oxbow.gen({self.epoch_cursor})")
-
-    def has_selection(self):
-        return self.selected_entry() is not None
-
-    def selection(self, at):
-        if at != self.version():
-            return ""
-        item = self.selected_entry()
-        if item is None:
-            return ""
-        return f"{item.path}  # {self.vrel_query()}"
-
-    def paste(self, document):
-        return self.insert(document.text)
-
-    def insert(self, text):
-        cleaned = printable(text).strip()
-        if not cleaned or len(cleaned) > 48:
+    def poll(self):
+        m = self.model
+        if not m or not m.live or self.brush or self.prefix is not None or monotonic() < self.next_check:
             return False
-        op = self.lens.filter_op
-        new_op = SculptedFilterOp(
-            op.column_name, op.column_slot, op.min_threshold, op.max_threshold,
-            contains=cleaned, sort_descending=op.sort_descending,
-        )
-        self.lens.reshape_without_copy(filter_op=new_op)
-        self.row_index = 0
-        self._touch()
+        self.next_check = monotonic()+0.4
+        if m.wallet._cwd.image.generation == m.source.generation:
+            return False
+        try:
+            before = self.current()
+            inode = m.source.batch.value(before, "inode") if before is not None else None
+            m.refresh()
+            self.row = next((i for i, j in enumerate(m.order)
+                             if m.source.batch.value(j, "inode") == inode), 0)
+        except (ValueError, OSError):
+            # A replaced grant must not make its successor visible.
+            self.model = None
+        self.touch()
         return True
 
-    def scroll(self, amount):
-        rows = self.filtered()
-        if rows:
-            self.row_index = max(0, min(len(rows) - 1, self.row_index + amount))
-            self._touch()
+    def current(self):
+        m = self.model
+        return m.order[self.row] if m and 0 <= self.row < len(m.order) else None
 
-    def cycle_overview(self):
-        order = tuple(OverviewLayout)
-        nxt = order[(order.index(self.lens.spec.overview_mode) + 1) % len(order)]
-        self.lens.reshape_without_copy(overview=nxt)
-        self._touch()
+    def has_selection(self):
+        return self.current() is not None
 
-    def cycle_detail(self):
-        order = tuple(DetailPlacement)
-        nxt = order[(order.index(self.lens.spec.detail_mode) + 1) % len(order)]
-        self.lens.reshape_without_copy(detail=nxt)
-        self._touch()
+    def selection(self, at):
+        return title(self.model.path(self.current())) if at == self.rev and self.has_selection() else ""
 
-    def toggle_size_filter(self):
-        op = self.lens.filter_op
-        nxt = 0 if op.min_threshold >= 8192 else (4096 if op.min_threshold == 0 else 8192)
-        self.lens.reshape_without_copy(
-            filter_op=SculptedFilterOp("size", 2, min_threshold=nxt, contains=op.contains, sort_descending=op.sort_descending)
-        )
-        self.row_index = 0
-        self._touch()
+    def directory(self, at):
+        if at != self.rev or not self.has_selection():
+            raise PermissionError("Folder selection expired")
+        return self.model.directory(self.current())
 
-    def toggle_sort(self):
-        op = self.lens.filter_op
-        self.lens.reshape_without_copy(
-            filter_op=SculptedFilterOp(op.column_name, op.column_slot, op.min_threshold, op.max_threshold,
-                                       contains=op.contains, sort_descending=not op.sort_descending)
-        )
-        self._touch()
+    def offer_label(self):
+        if self.has_selection() and self.model.source.batch.value(self.current(), "mode") & DIR:
+            if not self.model.live:
+                return "Historical folder   /   No grant"
+            return "Drag read-only folder   /   "+self.selection(self.rev)
+        return "Drag selected name" if self.has_selection() else "No selection"
 
-    def stage_batch_rename(self):
-        rows = self.filtered()
-        if not rows or self.tray is None:
-            self.message = "No matching entries to stage"
-            self._touch()
-            return None
-        targets = tuple(e.path for e in rows[:4])
-        pill = self.tray.stage(
-            task_label=f"Cartograph batch rename ({len(targets)} files)",
-            source_app=self.label,
-            changed_files=targets,
-            required_caps=("FsSemisolate", "Oxbow.Write"),
-            diff_summary=f"Apply vrel tag suffix across {len(targets)} Oxbow entries at Gen {self.epoch_cursor}",
-        )
-        self.message = f"Staged {pill.pill_id} in Semisolate tray (F12 to commit)"
-        self._touch()
-        return pill
-
-    def key(self, key, ctrl, shift):
-        if key == "tab":
-            self.cycle_overview()
-            return True
-        if key == "d" and ctrl:
-            self.cycle_detail()
-            return True
-        if key == "s" and not ctrl:
-            self.toggle_sort()
-            return True
-        if key == "f" and not ctrl:
-            self.toggle_size_filter()
-            return True
-        if key == "r" and ctrl:
-            self.stage_batch_rename()
-            return True
-        if key == "backspace":
-            op = self.lens.filter_op
-            if op.contains:
-                self.lens.reshape_without_copy(
-                    filter_op=SculptedFilterOp(op.column_name, op.column_slot, op.min_threshold,
-                                               contains="", sort_descending=op.sort_descending)
-                )
-                self._touch()
-                return True
-        if key in ("left", "right") and ctrl:
-            step = -1 if key == "left" else 1
-            self.epoch_cursor = max(self.min_epoch, min(self.max_epoch, self.epoch_cursor + step))
-            self._touch()
-            return True
-        if key in ("up", "down"):
-            self.scroll(-1 if key == "up" else 1)
-            return True
+    def paste(self, document):
         return False
 
-    def pointer(self, phase, x, y, *, ctrl=False, shift=False):
+    def insert(self, text):
+        if self.prefix is not None:
+            if "/" in text or printable(text) != text or len((self.prefix+text).encode()) > 40:
+                raise ValueError("Prefix must fit a single Oxbow filename")
+            self.prefix += text
+            self.touch()
+            return True
+        if self.minimum is None or not text.isascii() or not text.isdecimal():
+            return False
+        value = self.minimum+text
+        if len(value) > 20 or int(value) >= 1 << 64:
+            raise ValueError("threshold must fit in a u64")
+        self.minimum = value
+        self.touch()
+        return True
+
+    def reshape(self, mode, detail, toggle):
+        before = self.current()
+        self.model.reshape(mode, detail, toggle)
+        self.row = self.model.order.index(before) if before in self.model.order else 0
+        self.touch()
+
+    def scroll(self, amount):
+        if self.model:
+            self.row = max(0, min(len(self.model.order)-1, self.row+amount))
+            self.touch()
+
+    def activate(self):
+        m, index = self.model, self.current()
+        if index is None:
+            return
+        if not m.enter(index):
+            self.launch(("file", (m.path(index), m.source.batch.value(index, "inode"))))
+            return
+        self.touch(first=True)
+
+    def key(self, key, ctrl, shift):
+        m = self.model
+        if not m:
+            return False
+        if self.prefix is not None:
+            if key == "return":
+                self.launch(("rename", self.prefix))
+                self.prefix = None
+            elif key == "escape":
+                self.prefix = None
+            elif key == "backspace":
+                self.prefix = self.prefix[:-1]
+            self.touch()
+            return True
+        if self.minimum is not None:
+            if key == "return":
+                m.filter(m.column, int(self.minimum or "0"), m.reverse)
+                self.minimum = None
+                self.touch(first=True)
+            elif key == "escape":
+                self.minimum = None
+            elif key == "backspace":
+                self.minimum = self.minimum[:-1]
+            self.touch()
+            return True
+        if ctrl and key == "return":
+            self.launch(("command", m.pipeline()))
+        elif key == "f2" or (ctrl and shift and key == "r"):
+            if not m.live:
+                raise ValueError("Return to the live directory to rename files")
+            self.prefix = ""
+            self.touch()
+            return True
+        elif ctrl and key == "r":
+            m.refresh()
+        elif ctrl and key == "f":
+            self.minimum = ""
+        elif key == "escape":
+            m.filter(m.column, 0, m.reverse)
+        elif key in ("return", "right"):
+            self.activate()
+            return True
+        elif key in ("backspace", "left"):
+            m.parent()
+        elif key in ("[", "]"):
+            m.seek(max(0, min(len(m.history)-1, m.at+(-1 if key == "[" else 1))))
+        elif key == "tab":
+            self.reshape((m.lens.mode+(-1 if shift else 1)) % 3, m.lens.detail, 0)
+            return True
+        elif key in ("up", "down", "pageup", "pagedown", "home", "end"):
+            self.scroll({"up": -1, "down": 1, "pageup": -self.rows, "pagedown": self.rows,
+                         "home": -31, "end": 31}[key])
+            return True
+        else:
+            return False
+        self.touch(first=True)
+        return True
+
+    def pointer(self, phase, x, y, *, ctrl=False, shift=False, twice=False):
+        m = self.model
+        if not m:
+            return
+        if self.brush:
+            r, limit = self.brush
+            amount = max(0, min(r.w-1, x-r.x))*limit//(r.w-1)
+            m.filter(m.column, amount, m.reverse)
+            if phase == "up":
+                self.brush = None
+            self.touch(first=True)
+            return
         if phase != "down":
             return
-        for rect, action, payload in self._hit_targets:
-            if rect.has(x, y):
-                if action == "overview":
-                    self.lens.reshape_without_copy(overview=payload)
-                elif action == "row":
-                    self.row_index = payload
-                elif action == "epoch":
-                    self.epoch_cursor = payload
-                elif action == "stage":
-                    self.stage_batch_rename()
-                self._touch()
+        if self.prefix is not None:
+            return
+        for r, action, value in self.targets:
+            if not r.has(x, y):
+                continue
+            self.minimum = None
+            if action == "row":
+                self.row = value
+                if twice:
+                    self.activate()
+                else:
+                    self.touch()
                 return
+            if action == "sort":
+                m.filter(value, m.minimum if m.column == value else 0,
+                         m.column == value and not m.reverse)
+            elif action == "mode":
+                self.reshape(value, m.lens.detail, 0)
+                return
+            elif action == "seek":
+                m.seek(value)
+            elif action == "parent":
+                m.refresh(value)
+            elif action == "command":
+                self.key("return", True, False)
+                return
+            elif action == "brush":
+                self.brush = (r, value)
+                self.pointer("move", x, y)
+                return
+            else:
+                self.key(action, False, False)
+                return
+            self.touch(first=True)
+            return
 
     def paint(self, scene, box, active, clock):
+        self.targets.clear()
         x, y, w, h = box.x, box.y, box.w, box.h
-        self._hit_targets = []
         scene.rect(x, y, w, h, "0c1520")
+        if not self.model:
+            icon(scene, "folder", x+23, y+21, 33, GOLD)
+            ui.label(scene, x+23, y+83, "Open a granted directory", MOON, 18, 1)
+            ui.mono(scene, x+23, y+114, "--image DISK --cwd DIRECTORY", ui.MUTED, 12)
+            return
+        m = self.model
+        if w < 306 or h < 158:
+            ui.label(scene, x+14, y+28, "F11   Expand Cartograph", TEAL, 13)
+            return
+        self._header(scene, box)
+        footer = 56 if h >= 250 else 32
+        available = Rect(x, y+78, w, h-78-footer)
+        if m.lens.detail == 1 and w >= 661:
+            split = min(298, w//3)
+            self._detail(scene, Rect(x+w-split, y+78, split, available.h))
+            available = Rect(x, y+78, w-split-1, available.h)
+        elif m.lens.detail == 2 and available.h >= 248:
+            split = min(146, available.h//2)
+            self._detail(scene, Rect(x, y+h-footer-split, w, split))
+            available = Rect(x, y+78, w, available.h-split)
+        elif m.lens.detail == 3:
+            self._detail(scene, available)
+            self._footer(scene, box, footer)
+            return
+        with scene.clip(available.x, available.y, available.w, available.h):
+            if m.lens.mode == 2:
+                self._lineage(scene, available)
+            else:
+                self._directory(scene, available)
+        self._footer(scene, box, footer)
 
-        # Top Meridian Lens + Oxbow Time-Slider bar
-        top_h = 40
-        scene.rect(x, y, w, top_h, "142130")
-        scene.rect(x, y + top_h - 1, w, 1, RULE)
-        bx = x + 12
-        for mode in OverviewLayout:
-            name = LAYOUT_NAMES[mode]
-            bw = max(66, len(name) * 7 + 18)
-            rect = Rect(bx, y + 7, bw, 26)
-            selected = self.lens.spec.overview_mode == mode
-            inset(scene, rect, "1c3d4a" if selected else "101b27", TEAL if selected else RULE, 7)
-            label(scene, rect.x + 9, rect.y + 17, name, MOON if selected else MUTED, 11.5, 1)
-            self._hit_targets.append((rect, "overview", mode))
-            bx += bw + 6
-        if w >= 560:
-            slider_x = max(bx + 12, x + w - 210)
-            label(scene, slider_x, y + 24, f"Oxbow Gen {self.epoch_cursor}", WARM, 12, 1)
-            bar_x = slider_x + 96
-            bar_w = max(50, x + w - bar_x - 16)
-            scene.rect(bar_x, y + 18, bar_w, 4, RULE, 2)
-            span = max(1, self.max_epoch - self.min_epoch)
-            frac = (self.epoch_cursor - self.min_epoch) / span
-            scene.rect(bar_x, y + 18, max(4, bar_w * frac), 4, WARM, 2)
-            circle(scene, bar_x + bar_w * frac, y + 20, 5, MOON)
+    def _header(self, s, b):
+        x, y, w = b.x, b.y, b.w
+        m = self.model
+        s.rect(x, y, w, 78, "122030")
+        icon(s, "back", x+15, y+12, 17, TEAL if m.source.address else ui.FAINT)
+        self.targets.append((Rect(x+5, y+3, 36, 34), "backspace", None))
+        span = 91 if w >= 695 else 32
+        start = x+w-12-3*span
+        location = "cwd"+("/"+title(m.source.address) if m.source.address else "")
+        ui.mono(s, x+49, y+26, fit(location, (start-x-59)//9), MOON, 14)
+        for i, name in enumerate(LAYOUTS[:3]):
+            r = Rect(start+i*span, y+7, span-3, 28)
+            active = i == m.lens.mode
+            if active:
+                s.rect(r.x, r.y, r.w, r.h, "1d404d", 7)
+            ink = TEAL if active else ui.MUTED
+            icon(s, ("columns", "grid", "branch")[i], r.x+7, y+14, 15, ink, 1.3)
+            if span > 32:
+                ui.label(s, r.x+27, y+25, name, ink, 12, 1)
+            self.targets.append((r, "mode", i))
+        if self.prefix is not None:
+            s.rect(x+11, y+42, w-22, 29, "223447", 6)
+            tail = 161 if w >= 544 else 0
+            limit = (w-46-tail)//8
+            text = "Prefix   "+self.prefix+"|"
+            ui.mono(s, x+20, y+61, text[-limit:], GOLD, 13)
+            if tail:
+                ui.label(s, x+w-tail-5, y+61, "Enter    Stage file moves", TEAL, 12, 1)
+            return
+        threshold = str(m.minimum) if self.minimum is None else self.minimum+"|"
+        width = min(max(112, 70+len(threshold)*8), w-132)
+        ui.mono(s, x+16, y+62, m.field+" ≥ "+threshold, TEAL if self.minimum is not None else ui.TEXT, 12)
+        limit = max((m.source.batch.value(i, m.field) for i in range(m.source.batch.count)), default=0)
+        tail = 171 if w >= 620 else 55
+        slider = Rect(x+width+10, y+43, w-tail-width-12, 27)
+        if slider.w >= 50 and limit:
+            mid = slider.y+14
+            dx = round((slider.w-1)*min(1, m.minimum/limit))
+            s.rect(slider.x, mid-1, slider.w, 3, ui.RULE, 1.5)
+            if dx:
+                s.rect(slider.x, mid-1, dx, 3, TEAL, 1.5)
+            circle(s, slider.x+dx, mid, 5, TEAL)
+            self.targets.append((slider, "brush", limit))
+        x0 = x+w-tail+10
+        icon(s, "terminal", x0, y+48, 17, TEAL)
+        if w >= 620:
+            ui.label(s, x0+25, y+61, "Prepare in GlassTerm", TEAL, 12, 1)
+        self.targets.append((Rect(x0-3, y+43, tail-13, 26), "command", None))
 
-        # Body area: Overview + optional Detail pane
-        foot_h = 34
-        body_y = y + top_h
-        body_h = max(60, h - top_h - foot_h)
-        rows = self.filtered()
-        entry = self.selected_entry()
+    def _detail(self, s, b):
+        m, index = self.model, self.current()
+        x, y, w, h = b.x, b.y, b.w, b.h
+        s.rect(x, y, w, h, "142334")
+        if index is None:
+            return
+        with s.clip(x, y, w, h):
+            row = m.batch.row(index)
+            ui.label(s, x+17, y+26, fit(title(m.path(index)), (w-38)//9), MOON, 14, 1)
+            fields = [f"{n}    {row[n]}" for n in m.lens.columns if n != "path"]
+            fields.append(f"Shared with    {m.source.peers[index].bit_count()}")
+            for j, text in enumerate(fields):
+                ui.mono(s, x+17, y+56+21*j, text, ui.MUTED, 12)
 
-        split_right = self.lens.spec.detail_mode == DetailPlacement.SPLIT_RIGHT and w >= 520
-        detail_w = min(240, w // 3) if split_right else 0
-        main_w = w - detail_w
+    def _visible(self, height):
+        m = self.model
+        self.rows = max(1, height//ROW)
+        self.top = min(max(0, len(m.order)-self.rows), self.row,
+                       max(self.top, self.row-self.rows+1))
+        return m.order[self.top:self.top+self.rows]
 
-        mode = self.lens.spec.overview_mode
-        if mode == OverviewLayout.MILLER_COLUMNS:
-            col1_w = min(150, main_w // 3)
-            scene.rect(x + col1_w, body_y, 1, body_h, RULE)
-            for i, folder in enumerate(self.folders()[:max(1, (body_h - 16) // 24)]):
-                fy = body_y + 10 + i * 24
-                active_f = entry is not None and entry.folder == folder
-                if active_f:
-                    scene.rect(x + 6, fy, col1_w - 12, 22, "183140", 5)
-                mono(scene, x + 14, fy + 15, printable(folder)[:16], TEAL if active_f else MUTED, 12)
-            list_x = x + col1_w + 8
-            list_w = main_w - col1_w - 14
-            for i, item in enumerate(rows[:max(1, (body_h - 16) // 26)]):
-                ry = body_y + 10 + i * 26
-                row_rect = Rect(list_x, ry, list_w, 24)
-                chosen = i == self.row_index
-                if chosen:
-                    scene.rect(row_rect.x, row_rect.y, row_rect.w, row_rect.h, "1d3c4c", 5)
-                mono(scene, list_x + 8, ry + 16, printable(item.name)[:24], MOON if chosen else TEXT, 12.5)
-                size_str = f"{item.size:,} B"
-                mono(scene, list_x + list_w - len(size_str) * cell(11.5) - 10, ry + 16, size_str, MUTED, 11.5)
-                self._hit_targets.append((row_rect, "row", i))
-        elif mode == OverviewLayout.AOSOA_GRID:
-            # 16-lane TiledSeq columnar table view
-            scene.rect(x, body_y, main_w, 24, "162637")
-            mono(scene, x + 12, body_y + 16, "ENTRY", TEAL, 11.5)
-            mono(scene, x + main_w // 2, body_y + 16, "SIZE", TEAL, 11.5)
-            mono(scene, x + main_w - 110, body_y + 16, "GEN / CAP", TEAL, 11.5)
-            for i, item in enumerate(rows[:max(1, (body_h - 30) // 24)]):
-                ry = body_y + 26 + i * 24
-                row_rect = Rect(x + 4, ry, main_w - 8, 22)
-                if i == self.row_index:
-                    scene.rect(row_rect.x, row_rect.y, row_rect.w, row_rect.h, "1d3c4c", 4)
-                elif i % 2:
-                    scene.rect(row_rect.x, row_rect.y, row_rect.w, row_rect.h, "101c2a", 2)
-                mono(scene, x + 12, ry + 15, printable(item.path)[:28], MOON if i == self.row_index else TEXT, 12)
-                mono(scene, x + main_w // 2, ry + 15, f"{item.size:,}", WARM, 12)
-                mono(scene, x + main_w - 110, ry + 15, f"g{item.epoch} · {item.cap_tag}", GREEN if item.cap_tag == "RW" else MUTED, 11.5)
-                self._hit_targets.append((row_rect, "row", i))
-        elif mode == OverviewLayout.SPATIAL_GRAPH:
-            # Copy-on-Write Oxbow lineage graph
-            nodes = rows[:6]
-            for i, item in enumerate(nodes):
-                nx = x + 44 + (i % 3) * max(110, (main_w - 100) // 3)
-                ny = body_y + 52 + (i // 3) * 86
-                if i > 0:
-                    px = x + 44 + ((i - 1) % 3) * max(110, (main_w - 100) // 3)
-                    py = body_y + 52 + ((i - 1) // 3) * 86
-                    segment(scene, [(px + 42, py + 18), (nx, ny + 18)], "335669", 1.5)
-                card = Rect(nx, ny, 108, 42)
-                chosen = i == self.row_index
-                inset(scene, card, "183344" if chosen else "12202f", TEAL if chosen else RULE, 8)
-                mono(scene, nx + 8, ny + 17, printable(item.name)[:13], MOON, 11)
-                mono(scene, nx + 8, ny + 33, f"g{item.parent_epoch}→g{item.epoch}", VIOLET, 10.5)
-                self._hit_targets.append((card, "row", i))
-        else:
-            # VectorPlot distribution of entry sizes
-            max_sz = max((e.size for e in rows), default=1)
-            bar_area_h = max(40, body_h - 46)
-            for i, item in enumerate(rows[:10]):
-                bw = max(16, (main_w - 40) // max(1, min(len(rows), 10)) - 8)
-                bx = x + 20 + i * (bw + 8)
-                bh = max(6, int(bar_area_h * item.size / max_sz))
-                by = body_y + body_h - 24 - bh
-                chosen = i == self.row_index
-                scene.rect(bx, by, bw, bh, TEAL if chosen else "285b6e", 3)
-                self._hit_targets.append((Rect(bx, body_y + 12, bw, body_h - 24), "row", i))
+    def _directory(self, s, b):
+        m = self.model
+        x, y, w, h = b.x, b.y, b.w, b.h
+        columns = m.lens.mode == 0
+        if columns and w >= 570:
+            parent_w = min(234, w//4)
+            s.rect(x, y, parent_w, h, "101b29")
+            ui.label(s, x+15, y+22, "Locations", ui.MUTED, 12, 1)
+            places = (b"", *m.source.parents)
+            for i, path in enumerate(places[:max(0, (h-30)//ROW)]):
+                r = Rect(x+6, y+33+i*ROW, parent_w-12, ROW-2)
+                if m.source.address == path:
+                    s.rect(r.x, r.y, r.w, r.h, "1c3342", 6)
+                icon(s, "folder", r.x+8, r.y+6, 16, GOLD)
+                name = title(path.rpartition(b"/")[2]) or "cwd"
+                ui.label(s, r.x+32, r.y+19, fit(name, (parent_w-56)//8), ui.TEXT, 13)
+                self.targets.append((r, "parent", path))
+            x += parent_w
+            w -= parent_w
+        names = ["size"] if columns else [n for n in ("size", "inode", "mode", "depth")
+                                          if n in m.lens.columns]
+        names = names[:max(1, (w-164)//100)]
+        step = min(134, max(86, w//5))
+        file_w = w-len(names)*step
+        s.rect(x, y, w, 31, "172536")
+        ui.label(s, x+17, y+21, "Name", ui.MUTED, 12, 1)
+        for j, name in enumerate(names):
+            px = x+file_w+j*step
+            selected = name == m.field
+            ui.label(s, px+10, y+21, name.title(), TEAL if selected else ui.MUTED, 12, 1)
+            if selected:
+                dy = 2 if m.reverse else -2
+                segment(s, ((px+52, y+16-dy), (px+56, y+16+dy), (px+60, y+16-dy)), TEAL, 1.5)
+            self.targets.append((Rect(px, y, step, 32), "sort", DIR_ROWS.names.index(name)))
+        shown = self._visible(h-34)
+        if not shown:
+            ui.label(s, x+17, y+60, "No matching entries" if m.minimum else "Empty directory", ui.MUTED)
+        for j, index in enumerate(shown):
+            r = Rect(x, y+33+j*ROW, w, ROW)
+            focus = self.row == self.top+j
+            if focus or j % 2:
+                s.rect(r.x, r.y, r.w, r.h, "193c4a" if focus else "101c2a")
+            if focus:
+                s.rect(x, r.y, 3, ROW, TEAL)
+            folder = m.source.batch.value(index, "mode") & DIR
+            icon(s, "folder" if folder else "file", x+16, r.y+7, 16, GOLD if folder else ui.MUTED)
+            name = title(m.path(index).rpartition(b"/")[2])
+            with s.clip(x+38, r.y, file_w-41, ROW):
+                ui.label(s, x+42, r.y+20, fit(name, max(4, (file_w-49)//8)), MOON, 13, int(focus))
+            for i, n in enumerate(names):
+                raw = str(m.batch.value(index, n))
+                ui.mono(s, x+file_w+i*step+10, r.y+19, fit(raw, (step-15)//8), ui.TEXT, 12)
+            self.targets.append((r, "row", self.top+j))
 
-        if split_right and entry is not None:
-            dx = x + main_w
-            scene.rect(dx, body_y, detail_w, body_h, "101b29")
-            scene.rect(dx, body_y, 1, body_h, RULE)
-            label(scene, dx + 14, body_y + 24, "PROVENANCE", TEAL, 11.5, 1, 0.8)
-            mono(scene, dx + 14, body_y + 48, printable(entry.name)[:24], MOON, 13)
-            mono(scene, dx + 14, body_y + 70, f"Size    {entry.size:,} B", TEXT, 12)
-            mono(scene, dx + 14, body_y + 90, f"Epoch   Gen {entry.epoch} (← {entry.parent_epoch})", WARM, 12)
-            mono(scene, dx + 14, body_y + 110, f"Digest  {entry.digest}", MUTED, 11.5)
-            mono(scene, dx + 14, body_y + 130, f"Cap     {entry.cap_tag}", GREEN if entry.cap_tag == "RW" else TEAL, 12)
-            btn = Rect(dx + 14, body_y + 152, detail_w - 28, 28)
-            inset(scene, btn, "1a3545", WARM, 7)
-            label(scene, btn.x + 10, btn.y + 18, "Stage Batch Rename", WARM, 11.5, 1)
-            self._hit_targets.append((btn, "stage", None))
+    def _lineage(self, s, b):
+        m = self.model
+        x, y, w, h = b.x, b.y, b.w, b.h
+        ui.label(s, x+17, y+22, "Shared Oxbow pages", ui.MUTED, 12, 1)
+        index = self.current()
+        if index is None:
+            ui.label(s, x+17, y+59, "No matching entries", ui.MUTED)
+            return
+        shown = self._visible(h-34)
+        selected = m.source.peers[index]
+        mid = y+48+(self.row-self.top)*ROW
+        trunk = x+min(118, w//4)
+        for j, other in enumerate(shown):
+            py = y+48+j*ROW
+            if 1 << other & selected:
+                segment(s, ((x+26, mid), (x+26, py), (trunk, py)), GOLD, 2)
+        segment(s, ((x+26, mid), (trunk, mid)), TEAL, 2)
+        circle(s, x+26, mid, 6, TEAL)
+        for j, other in enumerate(shown):
+            py = y+48+j*ROW
+            color = TEAL if other == index else GOLD if selected >> other & 1 else ui.FAINT
+            circle(s, trunk, py, 5, color)
+            name = title(m.path(other).rpartition(b"/")[2])
+            with s.clip(trunk+12, py-14, x+w-trunk-82, ROW):
+                ui.label(s, trunk+16, py+5, name, MOON if other == index else ui.TEXT, 13, 1)
+            ui.mono(s, x+w-58, py+5, str(m.source.peers[other].bit_count()), color, 13)
+            self.targets.append((Rect(x, py-14, w, ROW), "row", self.top+j))
 
-        # Bottom Sculpin live |> vrel synthesis bar
-        fy = y + h - foot_h
-        scene.rect(x, fy, w, foot_h, "121f2d")
-        scene.rect(x, fy, w, 1, RULE)
-        vrel = self.vrel_query()
-        max_chars = max(12, int((w - 140) // cell(11.5)))
-        mono(scene, x + 12, fy + 21, vrel[:max_chars], TEAL, 11.5)
-        if w >= 360:
-            mono(scene, x + w - 122, fy + 21, "Tab  Lens · Ctrl+R", MUTED, 11)
+    def _footer(self, s, b, h):
+        m = self.model
+        y = b.y+b.h-h
+        x, w = b.x, b.w
+        s.rect(x, y, w, h, "132130")
+        ui.label(s, x+14, y+20, f"{len(m.order)} entries", ui.MUTED, 12)
+        state = "Live" if m.live else "Read only"
+        ui.mono(s, x+101, y+20, f"{state}   {m.source.generation}", TEAL if m.live else GOLD, 12)
+        if w >= 508:
+            start = x+265
+            span = min(w-305, 380)
+            s.rect(start, y+14, span, 2, "324858", 1)
+            n = len(m.history)
+            for i in range(n):
+                at = start+span-round((n-1-i)*span/max(1, n-1))
+                circle(s, at, y+15, 5 if i == m.at else 3, TEAL if i == m.at else ui.MUTED)
+                self.targets.append((Rect(at-10, y+3, 20, 24), "seek", i))
+        if h > 32:
+            text = "Ctrl+F  Filter    F2  Rename    Tab  View    [ ]  History    Enter  Open    Super+M  Reshape"
+            if self.prefix is not None:
+                text = "Enter  Stage filtered files    Esc  Cancel    Folders stay in place"
+            ui.mono(s, x+14, y+43, fit(text, (w-28)//7), ui.MUTED, 11)

@@ -26,6 +26,7 @@ class Table:
         self.order = range(0)
         self.sorted_by = self.pending = None
         self.chart = None
+        self.command = None
         self.closed = False
 
     def append(self, lane, frame, batch):

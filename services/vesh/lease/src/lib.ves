@@ -1,0 +1,39 @@
+// A lexical staging lease. The owner keeps the physical Oxbow root
+// pinned until the returned epoch is atomically installed or discarded.
+pub copy struct Settlement {
+    pub parent: u64,
+    pub job_id: u64,
+    pub domain: u64,
+    pub status: u64,
+    pub commit: bool,
+    pub epoch: u64,
+}
+
+pub linear + lifo struct FsSemisolate {
+    domain: u64,
+    job_id: u64,
+    parent: u64,
+    staged: u64,
+}
+
+pub fn begin(domain: u64, job_id: u64, parent: u64, staged: u64) -> FsSemisolate {
+    FsSemisolate { domain, job_id, parent, staged }
+}
+
+pub fn settle(sink layer: FsSemisolate, result: Settlement) -> u64 {
+    let FsSemisolate { domain, job_id, parent, staged } = layer;
+    if domain != 0
+        && job_id != 0
+        && staged > parent
+        && result.commit
+        && result.status == 0
+        && result.domain == domain
+        && result.job_id == job_id
+        && result.parent == parent
+        && result.epoch == staged
+    {
+        staged
+    } else {
+        parent
+    }
+}

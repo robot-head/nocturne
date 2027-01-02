@@ -37,8 +37,10 @@ sh scripts/test-rv64.sh
 sh scripts/test-ports.sh
 sh scripts/test-firmware.sh
 sh scripts/test-uefi.sh
+python3 scripts/test_astral_uefi.py
 NOCTURNE_MACHINE_REPLAY=1 sh scripts/test-console.sh
 sh scripts/test-astral.sh
+sh scripts/test-aegis.sh
 sh scripts/test-proofs.sh
 sh scripts/test-glass.sh
 sh scripts/test-documents.sh

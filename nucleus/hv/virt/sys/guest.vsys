@@ -1,0 +1,8 @@
+sys module guest capability GuestBoard;
+
+link system "nocturne_stage2";
+
+fn guest_install(slot: u64, address: u64);
+fn guest_enter() -> u64;
+fn guest_remove(slot: u64);
+fn guest_fence(address: u64, vmid: u64);

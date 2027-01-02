@@ -1,0 +1,129 @@
+// §9.5. One boot donation, one resident CPU and VMID 1. Keep one
+// MmuEngine ownership record at the head of each disjoint 32 MiB span.
+// Linux manages its own stage-one execute permissions inside the span.
+use @nocturne/engines::{Invalidation, MmuEngine, RadixCursor, Sv48Radix, VSpace, create};
+use @nocturne/nucleus::{READ, WRITE};
+use @nocturne/nucleus::arch::{ARM64, RV64, X64};
+use @nocturne/nucleus::mmu::{PtePerms, RADIX};
+
+const EXTENT: u64 = 0x2000000;
+const BAD_CAP: u64 = 101;
+const BAD_MAP: u64 = 102;
+const BAD_CLOSE: u64 = 103;
+
+pub linear effect Stage2 {
+    fn install(slot: u64, address: u64);
+    fn enter() -> u64;
+    fn remove(slot: u64);
+    fn fence(address: u64, vmid: u64);
+}
+
+pub linear struct GuestVmCap {
+    base: u64,
+    guest: u64,
+    count: u64,
+    space: VSpace,
+}
+
+fn donate(arch: u64, mib: u64) -> Option[GuestVmCap] {
+    if mib < 64 || mib > 512 || (mib & 31) != 0 {
+        return Option::None;
+    }
+    let base = if arch == (ARM64 :> u64) {
+        0x42000000u64
+    } else if arch == (RV64 :> u64) {
+        0x82000000u64
+    } else if arch == (X64 :> u64) {
+        0x2000000u64
+    } else {
+        return Option::None;
+    };
+    use model Sv48Radix;
+    let mut space = match create(base, 1, RADIX) {
+        Option::None => {
+            return Option::None;
+        },
+        Option::Some(s) => s,
+    };
+    if !space.join(0) {
+        return Option::None;
+    }
+    // Linux on PC needs low guest addresses for its boot protocol.
+    let guest = if arch == (X64 :> u64) { 0u64 } else { base };
+    Option::Some(GuestVmCap { base, guest, count: mib >>% 5, space })
+}
+
+fn drain(inout s: VSpace, sink token: Invalidation) eff [Stage2] {
+    use model Sv48Radix;
+    let mut pending = token;
+    let req = s.request(in pending);
+    Stage2::fence(req.address, req.asid :> u64);
+    let _done = s.acknowledge(inout pending, req, 0);
+    match s.flush_shootdown(sink pending) {
+        Option::None => {
+            return;
+        },
+        Option::Some(rest) => {
+            drain(inout s, sink rest);
+        },
+    };
+}
+
+fn revoke(inout s: VSpace, slot: u64, cursor: RadixCursor) -> bool eff [Stage2] {
+    use model Sv48Radix;
+    Stage2::remove(slot);
+    match s.unmap_leaf(cursor) {
+        Option::None => false,
+        Option::Some(pending) => {
+            drain(inout s, sink pending);
+            true
+        },
+    }
+}
+
+fn launch(sink vm: GuestVmCap) -> u64 eff [Stage2] {
+    use model Sv48Radix;
+    let GuestVmCap { base, guest, count, space } = vm;
+    let mut s = space;
+    let perms = PtePerms { rights: READ | WRITE, user: false };
+    let first = match s.map_leaf(guest, base >>% 12, perms) {
+        Option::Some(v) => v,
+        Option::None => {
+            return BAD_MAP;
+        },
+    };
+    Stage2::install(0, base);
+    let mut slots = [first; 16];
+    let mut n = 1u64;
+    while n < count {
+        let address = base +% (n *% EXTENT);
+        let cur = match s.map_leaf(guest +% (n *% EXTENT), address >>% 12, perms) {
+            Option::Some(v) => v,
+            Option::None => {
+                break;
+            },
+        };
+        slots[n & 15] = cur;
+        Stage2::install(n, address);
+        n = n +% 1;
+    }
+    let mut rc = if n == count { Stage2::enter() } else { BAD_MAP };
+    while n != 0 {
+        n = n -% 1;
+        if !revoke(inout s, n, slots[n & 15]) {
+            rc = BAD_CLOSE;
+        }
+    }
+    if s.ready_to_close() && s.resident() == 0 {
+        rc
+    } else {
+        BAD_CLOSE
+    }
+}
+
+pub fn dispatch(arch: u64, mib: u64) -> u64 eff [Stage2] {
+    match donate(arch, mib) {
+        Option::Some(vm) => launch(sink vm),
+        Option::None => BAD_CAP,
+    }
+}

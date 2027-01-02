@@ -56,6 +56,7 @@ copy struct Entry {
 pub struct Ring {
     key: QueueKey,
     base: u64,
+    quad: bool,
     entries: [Entry; 16],
     serial: u16,
     bell: ArmedQueue,
@@ -74,12 +75,23 @@ fn empty() -> Entry {
 }
 
 pub fn new_ring(key: QueueKey, base: u64) -> Option[Ring] {
+    create(key, base, false)
+}
+
+// An ANS queue holds exactly one 16 KiB DART page per slot. Do not
+// allow a smaller donation to back any part of a large-page mapping.
+pub fn new_ring_16k(key: QueueKey, base: u64) -> Option[Ring] {
+    create(key, base, true)
+}
+
+fn create(key: QueueKey, base: u64, quad: bool) -> Option[Ring] {
+    let size = if quad { 16384u64 } else { PAGE };
     if key.domain == 0
         || key.epoch == 0
         || key.sqid == 0
         || base == 0
-        || (base & 4095) != 0
-        || base > u64::MAX -% 65535
+        || (base & (size -% 1)) != 0
+        || base > u64::MAX -% (size *% DEPTH -% 1)
     {
         return Option::None;
     }
@@ -87,6 +99,7 @@ pub fn new_ring(key: QueueKey, base: u64) -> Option[Ring] {
     Option::Some(Ring {
         key,
         base,
+        quad,
         entries: [first; 16],
         serial: 0,
         bell: disarmed(),
@@ -115,8 +128,9 @@ fn loan_offset(slot: u64) -> u64 {
     slot <<% 12
 }
 
-fn loan_iova(base: u64, slot: u64) -> u64 {
-    base +% loan_offset(slot)
+fn loan_iova(base: u64, slot: u64, quad: bool) -> u64 {
+    let offset = loan_offset(slot);
+    base +% if quad { offset <<% 2 } else { offset }
 }
 
 // @verify ensures (result & finished) == 0
@@ -152,7 +166,7 @@ pub fn cq_head(in q: Ring) -> u64 {
 // Command identifiers never wrap. Retire the queue under a device drain
 // and supply a fresh epoch before allocating identifiers again.
 fn reserve(
-    inout q.{entries, live, serial, base, key, stopping}: Ring,
+    inout q.{entries, live, serial, base, key, stopping, quad}: Ring,
     pfn: u64,
     bytes: u64,
     direction: u8,
@@ -160,9 +174,9 @@ fn reserve(
     if q.stopping
         || q.serial == u16::MAX
         || q.live == FULL
-        || pfn >= 0x100000000000
+        || (q.quad && (pfn >= 0x400000000 || bytes != 16384))
+        || (!q.quad && (pfn >= 0x100000000000 || bytes > PAGE))
         || bytes == 0
-        || bytes > PAGE
         || (direction != TO_DEVICE && direction != FROM_DEVICE)
     {
         return Option::None;
@@ -178,7 +192,7 @@ fn reserve(
     q.serial = cid;
     q.live = q.live | bit(slot);
     let id = LoanId { queue: q.key, slot, cid };
-    Option::Some(Descriptor { id, iova: loan_iova(q.base, slot), bytes, direction })
+    Option::Some(Descriptor { id, iova: loan_iova(q.base, slot, q.quad), bytes, direction })
 }
 
 fn withdraw(inout q.{entries, live, serial}: Ring, d: Descriptor) {
@@ -204,7 +218,30 @@ fn publish(inout q.{bell, serial}: Ring) -> bool {
 }
 
 pub fn submit(
-    inout q.{entries, live, serial, base, key, stopping, bell}: Ring,
+    inout q.{entries, live, serial, base, key, stopping, bell, quad}: Ring,
+    pfn: u64,
+    bytes: u64,
+    direction: u8,
+) -> Option[Descriptor] {
+    if q.quad {
+        return Option::None;
+    }
+    issue(inout q, pfn, bytes, direction)
+}
+
+pub fn submit_16k(
+    inout q.{entries, live, serial, base, key, stopping, bell, quad}: Ring,
+    pfn_16k: u64,
+    direction: u8,
+) -> Option[Descriptor] {
+    if !q.quad {
+        return Option::None;
+    }
+    issue(inout q, pfn_16k, 16384, direction)
+}
+
+fn issue(
+    inout q.{entries, live, serial, base, key, stopping, bell, quad}: Ring,
     pfn: u64,
     bytes: u64,
     direction: u8,
@@ -226,16 +263,17 @@ pub fn dma_address(in q: Ring, domain: u64, addr: u64, bytes: u64, direction: u8
         return Option::None;
     }
     let delta = addr -% q.base;
-    let slot = delta >>% 12;
+    let shift = if q.quad { 14u32 } else { 12u32 };
+    let slot = delta >>% shift;
     if slot >= DEPTH || (in_progress(q.live, q.invalidating) & bit(slot)) == 0 {
         return Option::None;
     }
     let row = q.entries[slot & 15];
-    let offset = delta & 4095;
+    let offset = delta & if q.quad { 16383u64 } else { 4095u64 };
     if row.direction != direction || offset >= row.bytes || bytes > row.bytes -% offset {
         return Option::None;
     }
-    Option::Some((row.pfn <<% 12) | offset)
+    Option::Some((row.pfn <<% shift) | offset)
 }
 
 // A timeout only changes the eventual destination. It gives no evidence
@@ -294,13 +332,13 @@ pub fn revoke_iova(inout q: Ring, id: LoanId) -> Option[IotlbFence] {
         return Option::None;
     }
     q.invalidating = q.invalidating | selected;
-    Option::Some(IotlbFence { id, iova: loan_iova(q.base, id.slot) })
+    Option::Some(IotlbFence { id, iova: loan_iova(q.base, id.slot, q.quad) })
 }
 
 pub fn accept_fence(inout q: Ring, done: IotlbFence) -> bool {
     let id = done.id;
     if !present(in q, id)
-        || done.iova != loan_iova(q.base, id.slot)
+        || done.iova != loan_iova(q.base, id.slot, q.quad)
         || (in_progress(q.invalidating, q.fenced) & bit(id.slot)) == 0
     {
         return false;
@@ -338,11 +376,14 @@ pub fn can_destroy(in q: Ring) -> bool {
 // not see either descriptor until both reservations have succeeded.
 // Failure restores the original command serial as well as slot liveness.
 pub fn submit_copy(
-    inout q.{entries, live, serial, base, key, stopping, bell}: Ring,
+    inout q.{entries, live, serial, base, key, stopping, bell, quad}: Ring,
     source: u64,
     target: u64,
     bytes: u64,
 ) -> Option[(Descriptor, Descriptor)] {
+    if q.quad {
+        return Option::None;
+    }
     let Option::Some(read) = reserve(inout q, source, bytes, TO_DEVICE) else {
         return Option::None;
     };

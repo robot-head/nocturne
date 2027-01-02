@@ -39,6 +39,22 @@ QEMU max CPU. Look for TG0=16KiB before the prompt. This variant runs
 the same shell and worker without device grants. The default boot.sh
 and volume.py launchers use 4 KiB pages.
 """
+    if any(p.name == "boot-m1n1.sh" for p in arches.get("aarch64", ())):
+        usage += """
+Use 'sh aarch64/boot-m1n1.sh' to try the firmware handoff in QEMU virt.
+The stage-1 fixture starts a relocated 16 KiB kernel and a 24 MHz timer.
+Pass --sprr to check the supervisor's permission-mask changes against
+the live page tables using a simulated Apple register bank. QEMU enforces
+standard Arm page permissions in both cases.
+It uses a simulated device tree, GIC and PL011. These files are only
+for QEMU. Never install them as Apple firmware or an iBoot payload.
+"""
+    if any(p.name == "boot-la57.sh" for p in arches.get("x86_64", ())):
+        usage += """
+For five-level paging, run 'sh x86_64/boot-la57.sh' with the QEMU max
+CPU. Look for PML5 at boot and in 'prism sysinfo'. The default boot.sh
+and volume.py launchers continue to use PML4.
+"""
     if graphical:
         edition = "Display"
         keyboards = [name for name in graphical if any(
@@ -80,7 +96,11 @@ an empty prompt.
   prism sysinfo
   frame put "evening star"
   prism vscan e
+  vscan e |> vtop --by=@offset --limit=1
   vscan e |>> vrel --field=@offset --ge=2 --count --sum=offset
+  prism vwire --format=hex
+  prism vpatch --offset=0 --width=1 --value=69
+  prism vwire --width=1
   prism pulse-top
   frame unmap
   prism ps-cap
@@ -115,6 +135,21 @@ def _entry(archive, name, data, executable=False):
     archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
 
 
+def compiler_info():
+    """Keep CI's verified release with the download, including the EFI disk."""
+    selection = os.environ.get("NOCTURNE_VESPER_RELEASE")
+    if selection is None:
+        return ""
+    from vesper_release import read_selection
+    release = read_selection(selection)
+    compiler = Path(os.environ.get("VESPER", "")).resolve()
+    if compiler.name != "vesper" or compiler.parent.name != f"{release.folder}-{release.sha256}":
+        raise ValueError("Vesper compiler does not match the selected release")
+    return (f"\nBuilt with Vesper {release.tag}\n"
+            f"Vesper revision  {release.revision}\n"
+            f"Linux x86-64 compiler archive SHA-256  {release.sha256}\n")
+
+
 def pack(output, images, *, readme=None):
     """Fail before replacing a prior archive if any boot artifact changed."""
     output = Path(output)
@@ -124,7 +159,8 @@ def pack(output, images, *, readme=None):
     with TemporaryDirectory(dir=output.parent) as tmp:
         target = Path(tmp)/"release.zip"
         with ZipFile(target, "w") as archive:
-            _entry(archive, "README.txt", (guide(images) if readme is None else readme).encode())
+            instructions = guide(images) if readme is None else readme
+            _entry(archive, "README.txt", (instructions + compiler_info()).encode())
             for arch, files in images.items():
                 manifest = files[-1]
                 if manifest.name != "SHA256SUMS":
@@ -134,7 +170,8 @@ def pack(output, images, *, readme=None):
                     data = path.read_bytes()
                     expected.append(f"{sha256(data).hexdigest()}  {path.name}\n")
                     _entry(archive, arch+"/"+path.name, data,
-                           path.name in ("volume.py", "boot.sh", "boot-16k.sh", "boot.py"))
+                           path.name in ("volume.py", "boot.sh", "boot-16k.sh", "boot-m1n1.sh",
+                                         "boot-la57.sh", "boot.py"))
                 contents = "".join(expected).encode()
                 if manifest.read_bytes() != contents:
                     raise ValueError(f"{arch} images changed during packaging")

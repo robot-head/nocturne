@@ -136,8 +136,12 @@ pub fn uefi(in map: Slice[u8], stride: u64, inout dst: Slice[u8]) -> u64 {
     count *% WIRE
 }
 
-use self::acpi::{direct_unit, entries, function_page, xsdt};
-use self::vtd::{initialize, transfer};
+use self::acpi::{direct_unit, entries, function_page, route_units, xsdt};
+use self::vtd::{initialize, routes, transfer};
+
+pub fn interrupts(inout table: Slice[u64], mode: u64) -> u64 {
+    routes(inout table, mode)
+}
 
 pub fn domain(inout table: Slice[u64], base: u64, queue: u64) -> u64 {
     initialize(inout table, base, queue)
@@ -149,6 +153,10 @@ pub fn window(inout table: Slice[u64], root: u64, queue: u64, mode: u64) -> u64 
 
 pub fn remapper(in data: Slice[u8], bdf: u64) -> u64 {
     direct_unit(in data, bdf)
+}
+
+pub fn remappers(in data: Slice[u8], bdf: u64, inout registers: Slice[u64]) -> u64 {
+    route_units(in data, bdf, inout registers)
 }
 
 pub fn ecam(in data: Slice[u8], segment: u64, bdf: u64) -> u64 {

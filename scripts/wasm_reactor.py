@@ -1,10 +1,10 @@
-"""Import-free Wasmtime compatibility lane for prebuilt, single-use reactors.
+"""Import-free Wasmtime compatibility lane for prebuilt, isolated reactors.
 
 The proof checks the descriptor and image binding. Cranelift and the
 Wasmtime execution engine are trusted in this lane. No serialized compiled
 module, success flag, linker or WASI context is accepted from a caller.
 """
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
 
 from blake3 import blake3
@@ -65,30 +65,43 @@ class Reactor:
         self.close()
 
     def dispatch(self, kind, data, prefix=0):
-        require(self._resources and type(data) is bytes and 0 < len(data) <= MAX_INPUT)
-        require(type(prefix) is int and 0 <= prefix <= len(data))
-        require(type(kind) is int and 0 < kind <= 255)
+        with closing(self.series([(kind, data, prefix)], instructions=self.descriptor.limits.fuel)) as replies:
+            return next(replies)
+
+    def series(self, commands, *, instructions):
+        """One instance per stream. Each turn and the complete stream are fuel-bounded."""
+        require(self._resources and type(instructions) is int and 1 <= instructions <= 1 << 33)
         self._check()
         try:
             with wasm.Store(self._engine) as store:
                 limit = self.descriptor.limits
                 store.set_limits(memory_size=limit.pages*PAGE, table_elements=limit.slots,
                                  instances=1, tables=1, memories=1)
-                store.set_fuel(limit.fuel)
+                store.set_fuel(min(limit.fuel, instructions))
                 exports = wasm.Instance(store, self._module, []).exports(store)
                 if self._initialize:
                     exports["_initialize"](store)
                 memory = exports["memory"]
-                source = exports["address"](store, 0)
-                target = exports["address"](store, 1)
-                capacity = memory.data_len(store)
-                require(0 <= source <= capacity-len(data) and 0 <= target < capacity)
-                require(memory.write(store, data, source) == len(data))
-                size = exports["decode"](store, kind, len(data), prefix)
-                require(0 < size <= MAX_REPLY and target+size <= memory.data_len(store))
-                require(target+size <= source or source+len(data) <= target)
-                payload = bytes(memory.read(store, target, target+size))
-                require(len(payload) == size)
-                return Reply(payload, store.get_fuel())
+                instructions -= min(limit.fuel, instructions)-store.get_fuel()
+                for turn, (kind, data, prefix) in enumerate(commands):
+                    require(turn < 65536 and instructions > 0)
+                    require(self._resources and type(data) is bytes and 0 < len(data) <= MAX_INPUT)
+                    require(type(prefix) is int and 0 <= prefix <= len(data))
+                    require(type(kind) is int and 0 < kind <= 255)
+                    quantum = min(limit.fuel, instructions)
+                    store.set_fuel(quantum)
+                    source = exports["address"](store, 0)
+                    target = exports["address"](store, 1)
+                    capacity = memory.data_len(store)
+                    require(0 <= source <= capacity-len(data) and 0 <= target < capacity)
+                    require(memory.write(store, data, source) == len(data))
+                    size = exports["decode"](store, kind, len(data), prefix)
+                    require(0 < size <= MAX_REPLY and target+size <= memory.data_len(store))
+                    require(target+size <= source or source+len(data) <= target)
+                    payload = bytes(memory.read(store, target, target+size))
+                    require(len(payload) == size)
+                    remaining = store.get_fuel()
+                    instructions -= quantum-remaining
+                    yield Reply(payload, remaining)
         except (wasm.WasmtimeError, wasm.Trap, IndexError):
             raise Refused() from None

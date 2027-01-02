@@ -1,0 +1,438 @@
+// §10.4. One donated tile mapping per queue. The Nucleus owns the
+// underlying PhysFrame. The driver only sees a bound descriptor and a
+// release-ordered doorbell write. Completion never implies invalidation.
+use @nocturne/nucleus::dma::{
+    Completion,
+    Descriptor,
+    IotlbFence,
+    QueueKey,
+    Ring,
+    TO_DEVICE,
+    accept_cqe,
+    accept_drain,
+    accept_fence,
+    dma_address,
+    expected_phase,
+    new_ring,
+    new_ring_16k,
+    revoke_iova,
+    stop_queue,
+    submit,
+    submit_16k,
+};
+use @nocturne/nucleus::escrow::deliver;
+use @nocturne/apple-agx-dcp::{
+    FENCED,
+    FLAG,
+    POST,
+    READY,
+    REAP,
+    RESET,
+    RESET_DONE,
+    RESUME,
+    TIMEOUT,
+    UNMAP,
+    compute,
+    dispatch,
+    event,
+    event_head,
+};
+use @nocturne/nv-gpfifo::encode;
+
+pub const AD102: u64 = 0xc9c0;
+pub const AGX: u64 = 0xa616;
+const PAGE: u64 = 4096;
+const QUAD: u64 = 16384;
+const LAST: u64 = 0xfffffffe;
+
+// A private, idle mapping. Its owner is free to return it to Strata.
+// The cookie distinguishes separate resources on the same device.
+pub linear struct VelloTileArena {
+    key: QueueKey,
+    engine: u64,
+    cookie: u64,
+    pfn: u64,
+    iova: u64,
+    stamp: u64,
+    ring: Ring,
+    agx: [u64; 22],
+    bound: bool,
+}
+
+pub linear struct TilePass {
+    arena: VelloTileArena,
+    command: Command,
+    encoded: bool,
+    resetting: bool,
+    stopped: bool,
+    released: bool,
+}
+
+linear + pinned struct DeviceDoorbell {
+    engine: u64,
+    cookie: u64,
+    stamp: u64,
+}
+
+pub copy struct Command {
+    pub dma: Descriptor,
+    pub engine: u64,
+    pub cookie: u64,
+    pub stamp: u64,
+    pub bytes: u64,
+}
+
+pub copy struct Signal {
+    pub engine: u64,
+    pub cookie: u64,
+    pub stamp: u64,
+    pub queue: QueueKey,
+    pub cid: u16,
+}
+
+fn same(key: QueueKey, other: QueueKey) -> bool {
+    key.domain == other.domain && key.epoch == other.epoch && key.sqid == other.sqid
+}
+
+// These are trusted mappings from the board adapter, never client addresses.
+pub fn attach(
+    engine: u64,
+    cookie: u64,
+    key: QueueKey,
+    iova: u64,
+    pfn: u64,
+) -> Option[VelloTileArena] {
+    if cookie == 0 || cookie > 0xffffffff || pfn == 0 {
+        return Option::None;
+    }
+    let q = if engine == AD102 && pfn < 0x100000000000 && iova < 0x8000000000 {
+        new_ring(key, iova)
+    } else if engine == AGX
+        && pfn < 0x400000000
+        && iova < 0x10000000000
+        && cookie <= 63
+        && key.domain <= 256
+        && key.sqid <= 4
+    {
+        new_ring_16k(key, iova)
+    } else {
+        return Option::None;
+    };
+    match q {
+        Option::Some(ring) => Option::Some(VelloTileArena {
+            key,
+            engine,
+            cookie,
+            pfn,
+            iova,
+            stamp: 0,
+            ring,
+            agx: [0u64; 22],
+            bound: engine == AD102,
+        }),
+        Option::None => Option::None,
+    }
+}
+
+// Stream and lane zero are legal on Apple hardware. The Nucleus reserves
+// zero for invalid grants, so these two queue fields use one-based values.
+pub fn bind_agx(
+    inout arena.{agx, bound, cookie, engine, iova, key}: VelloTileArena,
+    in grant: Slice[u64],
+    in proof: Slice[u8],
+) -> bool {
+    if arena.engine != AGX
+        || arena.bound
+        || grant.try_get(0) != Option::Some(arena.key.domain -% 1)
+        || grant.try_get(1) != Option::Some(arena.key.epoch)
+        || grant.try_get(2) != Option::Some(arena.cookie)
+        || grant.try_get(3) != Option::Some((arena.key.sqid as% u64) -% 1)
+        || grant.try_get(15) != Option::Some(arena.iova)
+        || compute(inout arena.agx[0..22], in grant, in proof) != READY
+    {
+        return false;
+    }
+    arena.bound = true;
+    true
+}
+
+pub fn detach(sink arena: VelloTileArena) -> u64 {
+    let VelloTileArena {
+        key: _,
+        engine: _,
+        cookie: _,
+        pfn,
+        iova: _,
+        stamp: _,
+        ring: _,
+        agx: _,
+        bound: _,
+    } = arena;
+    pfn
+}
+
+fn arm(inout bell.{engine, stamp}: DeviceDoorbell) {
+    let stride = if bell.engine == AGX { 256u64 } else { 1u64 };
+    bell.stamp = bell.stamp +% stride;
+}
+
+fn write(sink bell: DeviceDoorbell, dma: Descriptor, bytes: u64) -> Command {
+    let DeviceDoorbell { engine, cookie, stamp } = bell;
+    Command { dma, engine, cookie, stamp, bytes }
+}
+
+// Return the intact arena on any unpublished failure. Only a valid
+// descriptor can reach the one-shot device notification.
+pub fn kick(sink tile: VelloTileArena, bytes: u64) -> Result[TilePass, VelloTileArena] {
+    let mut arena = tile;
+    let quad = arena.engine == AGX;
+    let size = if quad { QUAD } else { PAGE };
+    let stride = if quad { 256u64 } else { 1u64 };
+    if !arena.bound
+        || bytes == 0
+        || bytes > size
+        || (bytes & 15) != 0
+        || arena.stamp > LAST -% stride
+    {
+        return Result::Err(arena);
+    }
+    let pfn = arena.pfn;
+    let reservation = if quad {
+        submit_16k(inout arena.ring, pfn, TO_DEVICE)
+    } else {
+        submit(inout arena.ring, pfn, PAGE, TO_DEVICE)
+    };
+    let Option::Some(dma) = reservation else {
+        return Result::Err(arena);
+    };
+    let mut bell = DeviceDoorbell {
+        engine: arena.engine,
+        cookie: arena.cookie,
+        stamp: arena.stamp,
+    };
+    arm(inout bell);
+    let command = write(sink bell, dma, bytes);
+    arena.stamp = command.stamp;
+    Result::Ok(TilePass {
+        arena,
+        command,
+        encoded: false,
+        resetting: false,
+        stopped: false,
+        released: false,
+    })
+}
+
+pub fn command(in pass: TilePass) -> Command {
+    pass.command
+}
+
+// The preinstalled tile source page at base + PAGE must refer to this
+// queue's IOVA. The control plane supplies the bound channel object.
+pub fn encode_ad102(
+    inout pass.{command, resetting, encoded}: TilePass,
+    in grant: Slice[u64],
+    base: u64,
+    mapped_iova: u64,
+    inout push: Slice[u8],
+    inout fifo: Slice[u8],
+) -> bool {
+    let cmd = pass.command;
+    if cmd.engine != AD102
+        || pass.resetting
+        || pass.encoded
+        || cmd.dma.iova != mapped_iova
+        || grant.try_get(2) != Option::Some(cmd.cookie)
+    {
+        return false;
+    }
+    if encode(in grant, base, cmd.bytes, cmd.stamp, inout push, inout fifo) != 2 {
+        return false;
+    }
+    pass.encoded = true;
+    true
+}
+
+pub fn encode_agx(
+    inout pass.{arena.agx, encoded, command, resetting}: TilePass,
+    in queues: Slice[u8],
+    inout packet: Slice[u8],
+    inout publish: Slice[u64],
+) -> bool {
+    let cmd = pass.command;
+    if cmd.engine != AGX || pass.resetting || pass.encoded {
+        return false;
+    }
+    let key = cmd.dma.id.queue;
+    let loan = [
+        key.domain -% 1,
+        key.epoch,
+        cmd.cookie,
+        cmd.dma.iova,
+        cmd.dma.id.cid as% u64,
+        cmd.bytes,
+    ];
+    if dispatch(inout pass.arena.agx[0..22], in loan[0..6], in queues, inout packet, inout publish)
+        != POST
+    {
+        return false;
+    }
+    pass.encoded = true;
+    publish.try_get(4) == Option::Some(cmd.stamp)
+}
+
+pub fn agx_cursor(in pass: TilePass) -> u64 {
+    if pass.command.engine == AGX && pass.encoded && !pass.resetting {
+        event_head(in pass.arena.agx[0..22])
+    } else {
+        256
+    }
+}
+
+fn observe(inout pass.{arena.agx, command, encoded}: TilePass, op: u64, in data: Slice[u8]) -> u64 {
+    let cmd = pass.command;
+    let q = cmd.dma.id.queue;
+    // A reset can also cancel a prepared transfer before queue publication.
+    let reserved = if pass.encoded { 0u64 } else { 1u64 };
+    let cid = (cmd.dma.id.cid as% u64) -% reserved;
+    let stamp = cmd.stamp -% reserved *% 256;
+    let key = [q.domain -% 1, q.epoch, cmd.cookie, cmd.dma.iova, cid, stamp, op];
+    event(inout pass.arena.agx[0..22], in key[0..7], in data)
+}
+
+fn control(inout pass.{arena.agx, command, encoded}: TilePass, op: u64) -> u64 {
+    let empty = [0u8; 1];
+    observe(inout pass, op, in empty[0..0])
+}
+
+pub fn mapped(in pass: TilePass) -> bool {
+    let a = pass.arena.iova;
+    let domain = pass.arena.key.domain;
+    let size = pass.command.dma.bytes;
+    dma_address(in pass.arena.ring, domain, a, size, TO_DEVICE).is_some()
+}
+
+fn authentic(in pass: TilePass, s: Signal) -> bool {
+    let c = pass.command;
+    same(c.dma.id.queue, s.queue)
+        && c.dma.id.cid == s.cid
+        && c.engine == s.engine
+        && c.cookie == s.cookie
+        && c.stamp == s.stamp
+}
+
+// Invoke only after the engine-specific queue has validated the stamp.
+// Once reset starts even the proper completion cannot resume the client.
+pub fn signal(inout pass: TilePass, observed: Signal) -> Option[IotlbFence] {
+    if pass.command.engine != AD102 {
+        return Option::None;
+    }
+    release(inout pass, observed)
+}
+
+pub fn agx_event(inout pass: TilePass, in data: Slice[u8]) -> Option[IotlbFence] {
+    if pass.command.engine != AGX || pass.resetting || pass.released || !pass.encoded {
+        return Option::None;
+    }
+    let action = observe(inout pass, FLAG, in data);
+    if action == RESET {
+        let _reset = reset(inout pass);
+        return Option::None;
+    }
+    if action != UNMAP {
+        return Option::None;
+    }
+    let c = pass.command;
+    let s = Signal {
+        engine: c.engine,
+        cookie: c.cookie,
+        stamp: c.stamp,
+        queue: c.dma.id.queue,
+        cid: c.dma.id.cid,
+    };
+    release(inout pass, s)
+}
+
+fn release(inout pass: TilePass, observed: Signal) -> Option[IotlbFence] {
+    if pass.resetting || pass.released || !pass.encoded || !authentic(in pass, observed) {
+        return Option::None;
+    }
+    let phase = expected_phase(in pass.arena.ring);
+    let cqe = Completion { queue: observed.queue, cid: observed.cid, phase, status: 0 };
+    let id = pass.command.dma.id;
+    if !accept_cqe(inout pass.arena.ring, cqe) {
+        return Option::None;
+    }
+    pass.released = true;
+    revoke_iova(inout pass.arena.ring, id)
+}
+
+pub fn reset(
+    inout pass.{
+        arena.ring.cancelled,
+        arena.ring.live,
+        arena.ring.stopping,
+        arena.agx,
+        command,
+        encoded,
+        resetting
+    }: TilePass
+) -> bool {
+    if pass.resetting || !stop_queue(inout pass.arena.ring) {
+        return false;
+    }
+    if pass.command.engine == AGX {
+        let _stopped = control(inout pass, TIMEOUT);
+    }
+    pass.resetting = true;
+    true
+}
+
+pub fn drained(inout pass: TilePass, observed: Signal) -> Option[IotlbFence] {
+    if !pass.resetting
+        || pass.stopped
+        || !authentic(in pass, observed)
+        || (pass.command.engine == AGX && control(inout pass, RESET_DONE) != UNMAP)
+        || !accept_drain(inout pass.arena.ring, observed.queue)
+    {
+        return Option::None;
+    }
+    pass.stopped = true;
+    let id = pass.command.dma.id;
+    if pass.released {
+        return Option::Some(IotlbFence { id, iova: pass.command.dma.iova });
+    }
+    pass.released = true;
+    revoke_iova(inout pass.arena.ring, id)
+}
+
+// An absent or stale fence returns the same linear pass. Only the
+// IOMMU adapter can report a completed invalidation. The Nucleus
+// escrow handler resumes the waiter or reaps one cancelled transfer.
+pub fn collect(sink pending: TilePass, done: IotlbFence) -> Result[Option[VelloTileArena], TilePass]
+    eff [IoReap @<= 1, EscrowMem @<= 24] {
+    let mut pass = pending;
+    if !pass.released
+        || (pass.resetting && !pass.stopped)
+        || !accept_fence(inout pass.arena.ring, done)
+    {
+        return Result::Err(pass);
+    }
+    if pass.command.engine == AGX {
+        let expected = if pass.resetting { REAP } else { RESUME };
+        if control(inout pass, FENCED) != expected {
+            return Result::Err(pass);
+        }
+    }
+    let id = pass.command.dma.id;
+    let Option::Some(value) = deliver(inout pass.arena.ring, id) else {
+        return Result::Err(pass);
+    };
+    let TilePass { arena, command: _, encoded: _, resetting: _, stopped: _, released: _ } = pass;
+    if value == 0 {
+        let _retired = detach(sink arena);
+        Result::Ok(Option::None)
+    } else {
+        Result::Ok(Option::Some(arena))
+    }
+}

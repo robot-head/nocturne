@@ -1,0 +1,98 @@
+// §10.5. Cartograph sees only file descriptors selected by the Prism
+// directory grant. No physical address, path or shell text can select
+// the field of a generated relation.
+use @nocturne/vesperglass::shell::{SculptedFilterOp};
+
+fn append(inout dst: Slice[u8], offset: u64, in text: Str) -> u64 {
+    let bytes = text.as_bytes();
+    for i in 0..bytes.len() {
+        if !dst.try_set(offset +% i, bytes.try_get(i).unwrap_or(0)) {
+            return u64::MAX;
+        }
+    }
+    offset +% bytes.len()
+}
+
+fn field(inout dst: Slice[u8], start: u64, slot: u8) -> u64 {
+    if slot == 0 {
+        append(inout dst, start, in "inode")
+    } else if slot == 1 {
+        append(inout dst, start, in "size")
+    } else if slot == 2 {
+        append(inout dst, start, in "mode")
+    } else {
+        append(inout dst, start, in "depth")
+    }
+}
+
+fn decimal(inout dst: Slice[u8], start: u64, number: u64) -> u64 {
+    let mut value = number;
+    let mut digits = [0u8; 20];
+    let mut count = 0u64;
+    while count == 0 || value != 0 {
+        digits[count % 20] = (48 +% value % 10) as% u8;
+        count = count +% 1;
+        value = value / 10;
+    }
+    for i in 0..count {
+        if !dst.try_set(start +% i, digits[(count -% i -% 1) % 20]) {
+            return u64::MAX;
+        }
+    }
+    start +% count
+}
+
+// The longest suffix fits in 96 bytes. Return only a complete UTF-8
+// suffix. A caller supplies the directory grant separately.
+pub fn sculpt(slot: u64, threshold: u64, descending: u64, inout dst: Slice[u8]) -> u64 {
+    if slot > 3 || descending > 1 || dst.len() < 96 {
+        return 0;
+    }
+    let op = SculptedFilterOp {
+        column_slot: slot as% u8,
+        min_threshold: threshold,
+        sort_descending: descending == 1,
+    };
+    let a = append(inout dst, 0, in " |>> vrel --field=@");
+    let b = field(inout dst, a, op.column_slot);
+    let c = append(inout dst, b, in " --ge=");
+    let d = decimal(inout dst, c, op.min_threshold);
+    let e = append(inout dst, d, in " |>> vsort --by=");
+    let end = field(inout dst, e, op.column_slot);
+    let length = if op.sort_descending {
+        append(inout dst, end, in " --reverse")
+    } else {
+        end
+    };
+    if length <= dst.len() { length } else { 0 }
+}
+
+// Each visible file has at most eight (block number, checksum) tokens.
+// Zero padding is not a relation. Each result is an adjacency mask over
+// the granted directory only, with no block IDs in the returned data.
+pub fn lineage(in pages: Slice[u64], inout peers: Slice[u64]) -> u64 {
+    let n = peers.len();
+    if n > 31 || pages.len() != 8 *% n {
+        return 0;
+    }
+    for i in 0..n {
+        let mut joined = 0u64;
+        for j in 0..n {
+            if i != j {
+                for a in 0..8 {
+                    let token = pages.try_get(8 *% i +% a).unwrap_or(0);
+                    if token != 0 {
+                        for b in 0..8 {
+                            if token == pages.try_get(8 *% j +% b).unwrap_or(0) {
+                                joined = joined | (1u64 <<% (j as% u32));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let _ = peers.try_set(i, joined);
+    }
+    n +% 1
+}

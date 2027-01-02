@@ -1,0 +1,25 @@
+use @nocturne/keystone::{compare, visible};
+
+pub fn main() -> u64 {
+    let mut diff = [0u64; 3];
+    if compare(3, 5, 7, inout diff[0..3]) != 1
+        || diff[0] != 4
+        || diff[1] != 2
+        || diff[2] != 1
+        || compare(3, 5, 6, inout diff[0..3]) != 0
+        || compare(0, 1, 1, inout diff[0..2]) != 0
+        || diff[0] != 4
+    {
+        return 1;
+    }
+    if visible(8, 8, 1, 1) != 1
+        || visible(0, 0, 1, 1) != 0
+        || visible(2, 1, 1, 1) != 0
+        || visible(2, 2, 0, 1) != 0
+        || visible(2, 2, 1, 0) != 0
+        || visible(2, 2, 2, 1) != 0
+    {
+        return 2;
+    }
+    42
+}

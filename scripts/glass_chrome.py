@@ -76,76 +76,89 @@ def wallpaper(scene):
 
 
 def spaces(width):
-    start = width//2-54
-    return [Rect(start+36*i, 8, 33, 28) for i in range(SPACES)]
+    left, gap = (132, 24) if width >= 1100 else (38, 19)
+    return [Rect(left+gap*i, 3, gap-2, TOP-6) for i in range(SPACES)]
+
+
+def overview(width):
+    return Rect(3, 0, 119 if width >= 1100 else 31, TOP)
 
 
 def shield(width):
-    return Rect(width-(265 if width >= 800 else 157), 5, 87, 34)
+    return Rect(width-157, 2, 91, TOP-4)
 
 
-def palette_button(width):
-    return Rect(width - (386 if width >= 980 else 280), 7, 108, 30)
+def tray(width):
+    w = 114 if width >= 760 else 80
+    return Rect(shield(width).x-w-8, 3, w, TOP-6)
 
 
-def tray_button(width):
-    return Rect(width - (524 if width >= 1120 else 396), 7, 128, 30)
+def palette(width):
+    w = 224 if width >= 1400 else (130 if width >= 1100 else 83)
+    return Rect(max(width//2-w//2, spaces(width)[-1].x+64), 3, w, TOP-6)
 
 
-def bar(scene, desk, apps, now=None, *, tray=None, frame_ms=None):
+def origin(app):
+    return getattr(app, "provenance", TEAL)
+
+
+def bar(scene, desk, apps, now=None, *, staged=None):
     w = scene.width
     now = now or datetime.now().astimezone()
     current = desk.front
     dark = "0c1520"
     scene.rect(0, 0, w, TOP, dark)
     scene.rect(0, TOP-1, w, 1, "203343")
-    emblem(scene, 15, 6, 31, dark)
-    label(scene, 54, 28, "Nocturne", MOON, 16, 1, .2)
-    if current and w >= 780:
-        from glass_constellation import domain_halo
-        scene.rect(153, 14, 1, 16, "334450")
-        circle(scene, 166, 22, 3.5, domain_halo(apps[current]))
-        label(scene, 177, 28, apps[current].label, MUTED, 14, 1)
+    emblem(scene, 8, 2, 24, dark)
+    if w >= 1100:
+        label(scene, 41, 19, "Nocturne", MOON, 14, 1, .2)
+        scene.rect(120, 6, 1, 16, "334450")
     for i, box in enumerate(spaces(w)):
         active = desk.space == i
         if active:
-            scene.rect(box.x, box.y, box.w, box.h, "1d3e48", 8)
-        mono(scene, box.x+9, 26.5, f"0{i+1}", TEAL if active else MUTED, 12.5)
+            scene.rect(box.x, box.y, box.w, box.h, "1d3e48", 6)
+        x = box.x+box.w/2
+        mono(scene, x-3.7, 18.5, str(i+1), TEAL if active else MUTED, 12)
         if not active and any(s.space == i and not s.hidden for s in desk.windows.values()):
-            circle(scene, box.x+16, 34, 1.4, TEAL)
-    # Semisolate Feedforward Tray pill (when tray has staged items or wide bar)
-    pending = tray.pending if tray is not None else []
-    if w >= 1120 and (pending or tray is not None):
-        tb = tray_button(w)
-        glow = bool(pending)
-        inset(scene, tb, "242b1d" if glow else "101b27", WARM if glow else "263949", 8)
-        icon(scene, "pill", tb.x+7, tb.y+7, 16, WARM if glow else MUTED, 1.5)
-        text = f"{len(pending)} Staged" if glow else "Semisolate"
-        mono(scene, tb.x+28, tb.y+19, text, WARM if glow else MUTED, 11.5)
-    # Super+K / Ctrl+K Omni-Palette trigger
-    if w >= 980:
-        pb = palette_button(w)
-        inset(scene, pb, "101d2b", "2a4052", 8)
-        icon(scene, "palette", pb.x+7, pb.y+7, 16, TEAL, 1.5)
-        mono(scene, pb.x+28, pb.y+19, "Ctrl+K", MUTED, 11.5)
-    # 120 Hz frame-time sparkline (when wide enough)
-    if w >= 1280 and frame_ms:
-        sx = spaces(w)[-1].x + 50
-        samples = frame_ms[-12:]
-        for idx, ms in enumerate(samples):
-            bh = max(3, min(18, round(ms * 2.2)))
-            clr = TEAL if ms <= 8.33 else WARM
-            scene.rect(sx + idx * 5, 31 - bh, 3, bh, clr, 1)
+            circle(scene, x, 23, 1.25, TEAL)
+    command = palette(w)
+    scene.rect(command.x, 3, command.w, command.h, "182939", 7)
+    icon(scene, "search", command.x+8, 7, 13, MUTED, 1.4)
+    label(scene, command.x+28, 18, "Find" if w < 1400 else "Find an app or action", TEXT, 11.5)
+    if w >= 1100:
+        mono(scene, command.x+command.w-58, 18, "Super K", MUTED, 11)
+    x = spaces(w)[-1].x+38
+    if current:
+        app = apps[current]
+        left = command.x-x-10
+        icon(scene, app.icon, x, 6, 16, origin(app), 1.5)
+        if left >= 32+len(app.label)*8:
+            label(scene, x+22, 18.5, app.label, MOON, 12.5, 1)
+        x = command.x+command.w+16
+        end = tray(w).x-6 if staged else shield(w).x-(125 if w >= 1300 else 8)
+        if end-x > 100:
+            size = min((end-x-20)//7, 60)
+            badge = app.badge()
+            if len(badge) > size:
+                badge = badge[:size-1]+"…"
+            scene.rect(x, 4, min(len(badge)*7+18, end-x), 20, "172a35", 9)
+            mono(scene, x+8, 18, badge, origin(app), 11)
     b = shield(w)
     color = TEAL if desk.seat.xray else MUTED
     if desk.seat.xray:
-        scene.rect(b.x, b.y, b.w, b.h, "173b48", 8)
-    icon(scene, "xray", b.x+6, 13, 18, color)
-    label(scene, b.x+30, 27, "X-Ray", color, 13, 1)
-    if w >= 800:
-        scene.rect(w-171, 14, 1, 16, "334450")
-        label(scene, w-154, 27, now.strftime("%a, %b %d"), TEXT, 13, 1)
-    mono(scene, w-58, 27, now.strftime("%H:%M"), MOON, 13.5)
+        scene.rect(b.x, b.y, b.w, b.h, "173b48", 7)
+    icon(scene, "xray", b.x+5, 6, 16, color)
+    label(scene, b.x+25, 18.5, "F12  X-Ray", color, 12, 1)
+    if staged:
+        r = tray(w)
+        scene.rect(r.x, r.y, r.w, r.h, "342f24", 7)
+        circle(scene, r.x+11, 14, 3.5, WARM)
+        text = f"Staged    {staged.count}" if w >= 760 else f"Draft  {staged.count}"
+        mono(scene, r.x+21, 18, text, WARM, 11)
+    elif w >= 1300:
+        label(scene, b.x-98, 18.5, now.strftime("%a, %b %d"), TEXT, 12, 1)
+    scene.rect(w-61, 6, 1, 16, "334450")
+    mono(scene, w-50, 18.5, now.strftime("%H:%M"), MOON, 12.5)
 
 
 def controls(r):
@@ -157,22 +170,31 @@ def body(r):
     return Rect(r.x+2, r.y+HEADER, r.w-4, r.h-HEADER-2)
 
 
-def window(scene, r, app, *, focus, xray, mouse, clock):
-    from glass_constellation import domain_halo, domain_tag
-    halo = domain_halo(app)
-    accent = app.accent
-    edge = halo if xray else ("526778" if focus else "304255")
-    shadow(scene, r, 15)
-    inset(scene, r, BODY, edge, 15, 2 if xray else 1)
+def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False, child=None, media_held=False):
+    accent = origin(app) if xray else app.accent
+    edge = accent if xray else ("526778" if focus else "304255")
+    if not tiled:
+        shadow(scene, r, 15)
+    trusted = getattr(app, "trusted_edge", None)
+    inset(scene, r, BODY, trusted or edge, 15, 2 if xray or trusted else 1)
     content = body(r)
+    if child:
+        _, slot = child
+        content = Rect(content.x, content.y, content.w, slot.y-content.y)
     with scene.clip(r.x+2, r.y+2, r.w-4, r.h-4, 13):
         with scene.clip(content.x, content.y, content.w, content.h):
-            app.paint(scene, content, focus and not xray, clock)
+            if media_held:
+                label(scene, content.x+18, content.y+45, "Focus this window to show media", MUTED, 13)
+            else:
+                app.paint(scene, content, focus and not xray, clock)
+        if child:
+            view, slot = child
+            view.paint(scene, slot)
         if xray:
             scene.rect(content.x, content.y, content.w, content.h, "050c18be")
         scene.rect(r.x+1, r.y+1, r.w-2, HEADER-1, "1c2b3b" if focus else "182432")
         scene.rect(r.x+1, content.y-1, r.w-2, 1, "2c3c4e")
-        icon(scene, app.icon, r.x+16, r.y+12, 20, halo if xray else accent, 1.8)
+        icon(scene, app.icon, r.x+16, r.y+12, 20, accent, 1.8)
         with scene.clip(r.x+46, r.y+5, r.w-158, HEADER-10):
             label(scene, r.x+46, r.y+27.5, app.label, MOON, 14.5, 1)
             if app.note and r.w > 375:
@@ -187,86 +209,16 @@ def window(scene, r, app, *, focus, xray, mouse, clock):
             # Opaque compositor pixels back the trusted identity. Client
             # ink cannot leak through either the type or its background.
             scene.rect(content.x, content.y, content.w, 119, "0c1925")
-            scene.rect(content.x, content.y+118, content.w, 1, halo)
+            scene.rect(content.x, content.y+118, content.w, 1, "2a3b4a")
             x, y = r.x+22, r.y+HEADER+36
-            icon(scene, "xray", x, y-19, 23, halo)
-            label(scene, x+34, y, f"{app.domain}  ·  {domain_tag(app)}", halo, 16, 1)
+            icon(scene, "xray", x, y-19, 23, accent)
+            label(scene, x+34, y, app.domain, accent, 17, 1)
             mono(scene, x, y+32, app.badge(), MOON, 13)
-            label(scene, x, y+64, "Selection ready" if app.has_selection() else "No selection", MUTED, 14)
-
-
-def omni_palette(scene, palette):
-    if not palette.open:
-        return
-    w = min(620, scene.width - 64)
-    matches = palette.matches()[:8]
-    h = 74 + max(1, len(matches)) * 42
-    x = (scene.width - w) // 2
-    y = max(TOP + 24, (scene.height - h) // 3)
-    scene.rect(0, 0, scene.width, scene.height, "040a1499")
-    inset(scene, Rect(x, y, w, h), "0e1926", TEAL, 14, 2)
-    icon(scene, "palette", x + 18, y + 18, 20, TEAL, 1.6)
-    prompt = palette.query if palette.query else "Type an app, lens, or Constellation action…"
-    mono(scene, x + 48, y + 33, prompt[:60], MOON if palette.query else FAINT, 14)
-    scene.rect(x + 14, y + 52, w - 28, 1, RULE)
-    if not matches:
-        label(scene, x + 20, y + 84, "No matching Constellation command", MUTED, 13)
-        return
-    for i, item in enumerate(matches):
-        ry = y + 60 + i * 42
-        sel = i == palette.selected
-        if sel:
-            scene.rect(x + 10, ry, w - 20, 36, "1b3546", 8)
-        label(scene, x + 22, ry + 16, item.title, MOON if sel else TEXT, 13, 1)
-        mono(scene, x + 22, ry + 31, item.subtitle[:58], MUTED, 11)
-        mono(scene, x + w - len(item.category) * 7 - 22, ry + 21, item.category, TEAL if sel else FAINT, 11)
-
-
-def feedforward_panel(scene, pill, *, xray):
-    if pill is None:
-        return
-    w = min(680, scene.width - 64)
-    h = 204
-    x = (scene.width - w) // 2
-    y = TOP + 56
-    inset(scene, Rect(x, y, w, h), "101f2d", WARM if not xray else TEAL, 14, 2)
-    icon(scene, "pill", x + 20, y + 20, 22, WARM if not xray else TEAL, 1.7)
-    label(scene, x + 52, y + 36, pill.task_label, MOON, 16, 1)
-    mono(scene, x + 20, y + 64, f"Source: {pill.source_app}   Epoch: {pill.semisolate_epoch}   Files: {pill.changed_files_count}", MUTED, 12)
-    mono(scene, x + 20, y + 86, f"Caps: {', '.join(pill.required_caps)}   Digest: {pill.digest[:14]}", TEAL, 12)
-    mono(scene, x + 20, y + 112, pill.diff_summary[:76], TEXT, 12)
-    scene.rect(x + 20, y + 144, w - 40, 1, RULE)
-    if xray:
-        mono(scene, x + 20, y + 174, "Ctrl+Enter   Commit Semisolate", TEAL, 13)
-    else:
-        mono(scene, x + 20, y + 174, "F12 then Ctrl+Enter   Commit", WARM, 13)
-    mono(scene, x + w - 162, y + 174, "Esc   Rewind", MUTED, 13)
-
-
-def overview_grid(scene, desk, apps):
-    """Meridian spatial overview zoom showing all open windows as cards."""
-    visible = desk.visible()
-    scene.rect(0, TOP, scene.width, scene.height - TOP, "060e18d8")
-    label(scene, 28, TOP + 34, f"Constellation 0{desk.space + 1} · Spatial Overview ({len(visible)} windows)", MOON, 16, 1)
-    if not visible:
-        label(scene, 28, TOP + 70, "No active windows in this Constellation", MUTED, 13)
-        return
-    cols = min(3, max(1, len(visible)))
-    card_w = min(420, (scene.width - 56 - (cols - 1) * 18) // cols)
-    card_h = 160
-    for i, owner in enumerate(visible):
-        app = apps[owner]
-        col, row = i % cols, i // cols
-        cx = 28 + col * (card_w + 18)
-        cy = TOP + 56 + row * (card_h + 18)
-        from glass_constellation import domain_halo, domain_tag
-        halo = domain_halo(app)
-        inset(scene, Rect(cx, cy, card_w, card_h), "101d2b", halo if owner == desk.front else RULE, 12, 2 if owner == desk.front else 1)
-        icon(scene, app.icon, cx + 16, cy + 16, 22, halo, 1.8)
-        label(scene, cx + 48, cy + 32, app.label, MOON, 15, 1)
-        mono(scene, cx + 16, cy + 66, app.domain, halo, 12)
-        mono(scene, cx + 16, cy + 92, domain_tag(app), MUTED, 12)
-        mono(scene, cx + 16, cy + 124, app.note[:42], TEXT, 11.5)
+            detail = ("Selection ready" if app.has_selection() else "No selection")
+            if hasattr(app, "offer_label"):
+                detail = app.offer_label()
+            with scene.clip(x, y+42, r.w-38, 30):
+                label(scene, x, y+64, detail, MUTED, 14)
 
 
 def dock_items(desk, apps):

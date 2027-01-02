@@ -1,23 +1,36 @@
-// QEMU virt with the M4 translation geometry. The GIC, PL011 and
-// physical timer are the virt board's devices. There is no Apple MMIO.
+// Arm 16 KiB translation geometry. The kernel link addresses are fixed.
+// On Apple the physical backing comes from the admitted m1n1 record.
 use @nocturne/engines::hal::{AppleM4Hal, Port};
 use @nocturne/nucleus::{EXECUTE, READ, WRITE};
 use @nocturne/nucleus::arch::{ArchHal, Flush};
 use @nocturne/nucleus::mmu::PtePerms;
-use @nocturne/nucleus::task::{MAX_TEXT, PEER_OFFSET, SLOT_PAGES, rights};
+use @nocturne/nucleus::overlay::sprr_window;
+use @nocturne/nucleus::task::{
+    MAX_TEXT,
+    PEER_OFFSET,
+    SLOT_PAGES,
+    alias_rights,
+    peer_loan,
+    peer_rights,
+    rights,
+    valid_peer,
+};
 use @nocturne/nucleus::trap::{ASID, USER_PC, WINDOW};
 use self::sys::board::{
     capsule_text,
     disk_capability,
     install,
+    invalidate,
     keyboard,
     network,
     overlay_supported,
+    reflection_entry,
     stop_bad_mapping,
     worker_text,
 };
 
 pub const ARM16: u64 = 0x102;
+pub const SPRR: u64 = 2;
 const PAGE: u64 = 16384;
 const IMAGE: u64 = 0x40200000;
 const KERNEL: u64 = 0x40080000;
@@ -38,9 +51,9 @@ fn root(base: u64, first: u64, user: u64) eff [Ffi[Board]] {
     link(base, first +% 2, USER_PC, user, 25);
 }
 
-fn device(address: u64) eff [Ffi[Board]] {
+fn device(address: u64, pa: u64) eff [Ffi[Board]] {
     // MAIR index one, Device-nGnRE, privileged RW, PXN and UXN.
-    install(5, (address >>% 14) & 2047, address | 0x60000000000407);
+    install(5, (address >>% 14) & 2047, pa | 0x60000000000407);
 }
 
 fn leaf(pa: u64, access: u8, user: bool) -> u64 {
@@ -50,29 +63,47 @@ fn leaf(pa: u64, access: u8, user: bool) -> u64 {
 }
 
 fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
-    if text > MAX_TEXT {
+    let reflect = table == 11 && reflection_entry() != 0;
+    if (table != 11 && text > MAX_TEXT)
+        || (table == 11 && !valid_peer(text, reflect, false, PAGE))
+    {
         return false;
     }
     for i in 0..SLOT_PAGES / 4 {
         // The text, RO and private arenas are independently aligned.
         // Zero padding may share a leaf only within a single arena.
         let mut access = 0u8;
-        for j in 0u64..4 {
-            let part = rights(text, i *% 4 +% j);
-            if part != 0 {
-                if access != 0 && access != part {
-                    return false;
+        if reflect && text > MAX_TEXT {
+            // Both permission boundaries start on a 16 KiB leaf.
+            // The ELF checker isolates the zero-filled executable
+            // tail up to its end. A trap PC must still be in code.
+            access = peer_rights(text, i *% 4);
+        } else {
+            for j in 0u64..4 {
+                let part = rights(text, i *% 4 +% j);
+                if part != 0 {
+                    if access != 0 && access != part {
+                        return false;
+                    }
+                    access = part;
                 }
-                access = part;
             }
         }
+        let off = i *% PAGE;
         if access != 0 {
-            let off = i *% PAGE;
             let bits = leaf(image +% off, access, true);
             if bits == 0 || USER_PC +% off == WINDOW {
                 return false;
             }
             install(table, ((USER_PC +% off) >>% 14) & 2047, bits);
+        }
+        let flags = alias_rights(access, USER_PC +% off);
+        if reflect && flags != 0 {
+            let alias = leaf(image +% off, flags, true);
+            if alias == 0 {
+                return false;
+            }
+            install(6, ((USER_PC +% PEER_OFFSET +% off) >>% 14) & 2047, alias);
         }
     }
     true
@@ -80,27 +111,102 @@ fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
 
 pub fn prepare_arm16(base: u64, start: u64, text: u64, ro: u64, guard: u64, end: u64) -> u64
     eff [Ffi[Board]] {
-    if start != KERNEL
-        || ((start | base | text | ro | guard | end) & 16383) != 0
+    if start != KERNEL || overlay_supported() != 0 {
+        return 1;
+    }
+    let result = prepare_space(base, start, text, ro, guard, end, IMAGE);
+    if result == 0 {
+        device(UART, UART);
+        device(GIC, GIC);
+        device(GIC +% 0xa0000, GIC +% 0xa0000);
+        device(GIC +% 0xb0000, GIC +% 0xb0000);
+    }
+    result
+}
+
+fn extent(pa: u64, size: u64) -> bool {
+    pa != 0
+        && size != 0
+        && ((pa | size) & 16383) == 0
+        && pa < 0x1000000000000
+        && size <= 0x1000000000000 -% pa
+}
+
+fn overlap(a: u64, n: u64, b: u64, m: u64) -> bool {
+    a < b +% m && b < a +% n
+}
+
+pub fn prepare_physical(
+    base: u64,
+    start: u64,
+    text: u64,
+    ro: u64,
+    guard: u64,
+    end: u64,
+    arena: u64,
+    aic: u64,
+    span: u64,
+    uart: u64,
+) -> u64 eff [Ffi[Board]] {
+    // The link has a 1.5 MiB supervisor slot and two padded capsule
+    // images. The latter are copied into a fresh pair of 2 MiB arenas.
+    let raw = 0x4c0000u64;
+    let pair = 0x400000u64;
+    let mode = overlay_supported();
+    if mode != 0 && mode != SPRR {
+        return 1;
+    }
+    if !extent(start, raw)
+        || !extent(arena, pair)
+        || !extent(aic, span)
+        || !extent(uart, PAGE)
+        || span > UART -% GIC
+        || overlap(start, raw, arena, pair)
+        || overlap(start, raw, aic, span)
+        || overlap(start, raw, uart, PAGE)
+        || overlap(arena, pair, aic, span)
+        || overlap(arena, pair, uart, PAGE)
+        || overlap(aic, span, uart, PAGE)
+        || reflection_entry() != 0
+        || capsule_text() == 0
+        || worker_text() == 0
+    {
+        return 1;
+    }
+    let result = prepare_space(base, start, text, ro, guard, end, arena);
+    if result == 0 {
+        device(UART, uart);
+        for i in 0..span / PAGE {
+            device(GIC +% i *% PAGE, aic +% i *% PAGE);
+        }
+    }
+    result
+}
+
+fn prepare_space(
+    base: u64,
+    start: u64,
+    text: u64,
+    ro: u64,
+    guard: u64,
+    end: u64,
+    image: u64,
+) -> u64 eff [Ffi[Board]] {
+    if ((start | base | text | ro | guard | end) & 16383) != 0
         || text <= start
         || ro < text
         || base < ro
         || base > guard
-        || guard -% base < 12 *% PAGE
+        || guard -% base < 13 *% PAGE
         || guard >= end
-        || end > IMAGE
+        || end -% start > IMAGE -% KERNEL
         || disk_capability() != 0
-        || overlay_supported() != 0
         || network(0, 0) != 0
         || keyboard(0) != 0
     {
         return 1;
     }
     root(base, 0, 6);
-    device(UART);
-    device(GIC);
-    device(GIC +% 0xa0000);
-    device(GIC +% 0xb0000);
     let mut va = start;
     while va < end {
         if va != guard {
@@ -115,30 +221,56 @@ pub fn prepare_arm16(base: u64, start: u64, text: u64, ro: u64, guard: u64, end:
             if bits == 0 {
                 return 2;
             }
-            install(4, (va >>% 14) & 2047, bits);
+            install(4, ((KERNEL +% (va -% start)) >>% 14) & 2047, bits);
         }
         va = va +% PAGE;
     }
     let client = capsule_text();
     let peer = worker_text();
-    if !task(6, IMAGE, client) {
+    if !task(6, image, client) {
         return 3;
     }
     if peer != 0 {
         root(base, 8, 11);
-        if client == 0 || !task(11, IMAGE +% PEER_OFFSET, peer) {
+        if client == 0 || !task(11, image +% PEER_OFFSET, peer) {
             return 3;
         }
     }
     0
 }
 
-pub fn window_arm16(logical: u64) eff [Ffi[Board]] {
-    let pa = IMAGE +% (WINDOW -% USER_PC);
+pub fn peer_arm16(word: u64) -> u64 eff [Ffi[Board]] {
+    if !peer_loan(worker_text(), word, PAGE) || reflection_entry() == 0 {
+        return 13;
+    }
+    let va = word & ~3u64;
+    let access = (word & 3) as% u8;
+    let index = (va >>% 14) & 2047;
+    let Option::Some(flush) = invalidate_arm16(va, 2) else {
+        return 13;
+    };
+    install(11, index, 0);
+    invalidate(flush.operand);
+    if access != 0 {
+        let bits = leaf(IMAGE +% PEER_OFFSET +% (va -% USER_PC), access, true);
+        if bits == 0 {
+            return 13;
+        }
+        install(11, index, bits);
+        invalidate(flush.operand);
+    }
+    0
+}
+
+pub fn window_arm16(logical: u64, donation: u64) eff [Ffi[Board]] {
+    let pa = donation <<% 12;
     let mut bits = 0u64;
     if logical != 0 {
         bits = leaf(pa, READ | WRITE, true);
-        if bits == 0 || logical != (((pa >>% 12) <<% 10) | 23) {
+        if overlay_supported() == SPRR {
+            bits = sprr_window(bits).unwrap_or(0);
+        }
+        if bits == 0 || !extent(pa, PAGE) || logical != ((donation <<% 10) | 23) {
             stop_bad_mapping();
             return;
         }

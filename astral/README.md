@@ -109,6 +109,72 @@ counterpart](calculus/src/lib.ves) must both accept the same ordered graph.
 The correspondence between the host's extracted graph and the source
 metadata remains part of the trusted adapter.
 
+## Coprocessor firmware
+
+Use the vault and publisher from [signed generations](#signed-generations).
+Firmware packages are inert `data` trees with an empty capability ceiling,
+no dependencies and no executable files. Each package's `Loom.lock`
+pins the Castore root of the `firmware/` directory and the BLAKE3 digest
+of every file. Pass the full package root from a trusted deployment
+record to `firmware-check`. Generation aliases cannot select firmware.
+These commands exercise the [driver checks](../drivers/firmware/) on
+the host. They neither flash a device nor establish an IOMMU mapping.
+
+For AD102, put locally obtained `gsp_ga10x.bin`, `fwsec-frts` and
+`bootloader` in `demo/ada`. Signing attests to the supplied bytes.
+Use firmware of known origin with the appropriate vendor authorization.
+This check does not validate NVIDIA's internal firmware signatures.
+
+~~~sh
+bin/astral init demo/x86 --arch x86_64 --publisher demo/builder.npb
+bin/astral firmware --target ad102 --source demo/ada --vault demo/keys \
+  --key builder > demo/ada.vpkg
+bin/prism --store demo/x86 astral import < demo/ada.vpkg
+bin/astral firmware-check --target ad102 --store demo/x86 --root "$root" \
+  --window 5 9 1 0x100000 0xC000000 --radix3
+~~~
+
+The example supplies domain 5, PASID 9, epoch 1 and a 192 MiB test
+aperture at 1 MiB. The Astral pager faults in the three files. The digest
+service measures the exact immutable bytes presented to the driver.
+The driver checks the pin and aperture before copying each file and
+clears the tail of its last 4 KiB page. The caller receives the complete
+set only after all three checks pass. With `--radix3`, the
+[AD102 driver](../drivers/#ad102-compute-channel) also constructs
+three-level tables for the GSP firmware and reports their root IOVA,
+page count and BLAKE3 digest. Reserve space at the end of the aperture
+for two index pages plus one leaf per 512 GSP pages. Omit this option
+to check just the staged files.
+
+For t8132 use `--arch aarch64` in a separate store. Collect an authorized
+snapshot in `demo/apple` with `ans.bin`, `agx.bin`, `dcp.bin` and a
+`handoff.toml` giving each DART stream and physical base. For example,
+this layout describes three non-overlapping test regions of 16 KiB each.
+
+~~~toml
+chip = 0x8132
+ans = { stream = 0, base = 0x10000 }
+agx = { stream = 1, base = 0x20000 }
+dcp = { stream = 2, base = 0x30000 }
+~~~
+
+~~~sh
+bin/astral init demo/arm --arch aarch64 --publisher demo/builder.npb
+bin/astral firmware --target t8132 --source demo/apple --vault demo/keys \
+  --key builder > demo/apple.vpkg
+bin/prism --store demo/arm astral import < demo/apple.vpkg
+bin/astral firmware-check --target t8132 --store demo/arm --root "$root" \
+  --source demo/independent-boot
+~~~
+
+Only the three 64-byte NFW1 descriptors enter the package. The second
+snapshot must come from an independent handoff in the same format.
+The driver checks each device role, stream, address, extent and digest
+against the observations. It never reads physical memory at addresses
+supplied by a package. Both targets enforce a 64 MiB limit per region.
+Run `python3 scripts/test_astral_firmware.py` to exercise both paths
+with synthetic data and disposable keys.
+
 ## Demand paging
 
 [Pager](../scripts/astral_pager.py) pins one file from an authenticated
@@ -243,6 +309,65 @@ Run `NOCTURNE_MACHINE_REPLAY=1 sh scripts/test-console.sh` for the
 end-to-end test, including independent publisher and owner denials and a
 failed rollback. The full local suite enables that replay.
 
+### Signed UEFI boot
+
+The x86-64 serial profile can also pin the actual PE32+ EFI application,
+the firmware ABI and the board image inside one signed generation. The
+signer and admission checker build them from the local checkout. A
+Multiboot profile and a UEFI profile have different signed recipes.
+Changing the boot method requires a new generation. The following
+example uses the publisher created above and a disposable Oxbow image.
+
+~~~sh
+bin/astral init boot-demo/efi --arch x86_64 --publisher boot-demo/builder.npb --allow-boot write
+bin/astral machine --from-source --arch x86_64 --uefi --access write \
+  --vault boot-demo/keys --key builder > boot-demo/uefi.vpkg
+bin/prism --store boot-demo/efi astral import < boot-demo/uefi.vpkg
+bin/prism --store boot-demo/efi astral switch 1
+bin/oxbow boot-demo/data.oxbow new --blocks 64
+bin/nocturne run x86_64 --uefi --store boot-demo/efi \
+  --volume boot-demo/data.oxbow --write-volume
+~~~
+
+The launcher rechecks both authenticated byte strings, assembles a
+private EFI partition and runs [OVMF](../nucleus/uefi/). Only the data
+image is writable. Omit the volume and use `diskless` for a machine
+without a storage grant. The profile also supports a signed worker
+service. Run `python3 scripts/test_astral_uefi.py` to check the signed
+boot, grant denials and NVMe persistence end to end.
+
+### A/B trials in QEMU
+
+Use the active generation above as the recovery slot. The following
+commands sign a second generation with a different worker and ask QEMU
+to run the [one-shot firmware trial](../nucleus/uefi/#one-shot-boot).
+
+~~~sh
+bin/astral machine --from-source --arch x86_64 --uefi --access write \
+  --service examples/vesh/slow.vesh --vault boot-demo/keys --key builder > boot-demo/trial.vpkg
+bin/prism --store boot-demo/efi astral import < boot-demo/trial.vpkg
+bin/astral switch 2 --store boot-demo/efi --uefi \
+  --volume boot-demo/data.oxbow --write-volume
+bin/nocturne run x86_64 --uefi --store boot-demo/efi --service examples/vesh/slow.vesh \
+  --volume boot-demo/data.oxbow --write-volume
+~~~
+
+Use the generation number or full root printed by the import. The host
+operator opens the owner-only store. Both boot options must pass fresh
+reproduction and proof checks in this checkout and must request exactly
+the given NVMe access. For two diskless machines omit both volume flags.
+User code never receives the store. The trial sends `prism sysinfo` and
+`exit` and requires the expected generation, user response and clean
+supervisor exit before publishing the profile to Oxbow. A successful
+switch includes `uefi.boot_next` and `uefi.fallback_root` in its receipt.
+To trial a rollback, select the previous generation with the same command.
+
+If OVMF falls back to the previous generation, the command reports
+recovery and returns status 3. If either image fails admission or the VM
+cannot finish its checks, the command returns status 2. The previous
+selection survives both cases. The profile transaction does not cover
+changes to a separately granted data disk. Use a disposable volume.
+
 ### Signed frame reductions
 
 This diskless profile uses the builder identity created above. It
@@ -363,6 +488,9 @@ a nonempty ceiling or a changed digest stops admission. The generation
 switch commits only after all members of the closure pass.
 
 ## Crucible workspaces
+
+For OCI image layouts see [Aegis](../aegis/). `astral oci-import` also
+uses a signed read-only sysroot. Linux modes live in the guest metadata.
 
 A workspace carries its normal Vesper 2026 Loom.toml and a Crucible v1
 Loom.lock. The lock pins the manifest bytes, all five Castore roots,

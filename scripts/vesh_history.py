@@ -17,7 +17,7 @@ REDACTED = "<Redacted>"
 GRANT = "[@Redacted]"
 VOCABULARY = frozenset({
     *TOOLS, *DISPOSITION, *LAYER_COMMANDS, *EDGES.values(), REDACTED, GRANT,
-    "sysinfo", "help", "exit", "history", "fork", "join", "concat", "pair", "spawn",
+    "sysinfo", "help", "exit", "history", "fork", "join", "concat", "pair", "spawn", "crucible",
     "within", "on_fail", "--stack", "--preview", "--json", "=", "{", "}", ";", ",",
     "<", ">", ">>", *(key for tool in TOOLS.values() for key in tool.flags),
 })
@@ -58,7 +58,7 @@ def shape(pipe):
         elif stage.name == "sysinfo":
             if stage.args["json"]:
                 yield "--json"
-        elif stage.name in DISPOSITION or stage.name in LAYER_COMMANDS:
+        elif stage.name in DISPOSITION or stage.name in LAYER_COMMANDS or stage.name == "crucible":
             yield REDACTED
     if pipe.read:
         yield "<"

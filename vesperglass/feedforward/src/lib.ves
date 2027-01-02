@@ -1,0 +1,130 @@
+// §10.5. A displayed proposal is inert. Only the trusted input port
+// can pair it with a fresh intent. Resolve that pair once, on the
+// same surface and the same Oxbow epoch, or rewind the private root.
+use @nocturne/seat::{Focus, Seat, UserActionIntent, approve_action, physical_action, watching};
+use @nocturne/vesh-lease::{Settlement, begin, settle};
+
+pub copy struct Preview {
+    pub target: Focus,
+    pub request: u64,
+    pub task_label_hash: u64,
+    pub parent: u64,
+    pub changed_files_count: u64,
+    pub required_cap_mask: u64,
+}
+
+pub struct Tray {
+    shown: Option[Preview],
+}
+
+pub fn empty() -> Tray {
+    Tray { shown: Option::None }
+}
+
+pub fn occupied(in tray: Tray) -> bool {
+    tray.shown.is_some()
+}
+
+pub fn discard(inout tray: Tray) {
+    tray.shown = Option::None;
+}
+
+fn matches(a: Preview, b: Preview) -> bool {
+    a.target.domain == b.target.domain
+        && a.target.serial == b.target.serial
+        && a.request == b.request
+        && a.task_label_hash == b.task_label_hash
+        && a.parent == b.parent
+        && a.changed_files_count == b.changed_files_count
+        && a.required_cap_mask == b.required_cap_mask
+}
+
+fn valid(p: Preview) -> bool {
+    // Lookup and read, plus truncate, create+truncate, or create+unlink.
+    // The latter is move-only. No network, store or administration bits.
+    let mask = p.required_cap_mask;
+    p.request != 0
+        && p.task_label_hash != 0
+        && p.target.domain != 0
+        && p.target.serial != 0
+        && p.parent != u64::MAX
+        && p.changed_files_count > 0
+        && p.changed_files_count <= 31
+        && (mask == 11 || mask == 15 || mask == 23)
+}
+
+pub fn present(inout tray: Tray, in seat: Seat, p: Preview) -> bool {
+    if !watching(in seat, p.target) || !valid(p) {
+        return false;
+    }
+    match tray.shown {
+        Option::Some(q) => matches(p, q),
+        Option::None => {
+            tray.shown = Option::Some(p);
+            true
+        },
+    }
+}
+
+// A lifo lease cannot be stored in an aggregate. Keep its epoch and
+// identity in the pill, and open the lease in the settlement scope.
+pub linear struct StagedFeedforwardPill {
+    proposal: Preview,
+}
+
+@must_inspect
+pub fn resolve_feedforward_pill(
+    inout seat.{attention, focus, id, last, locked, pending}: Seat,
+    sink pill: StagedFeedforwardPill,
+    sink user_confirm: UserActionIntent,
+    now: Preview,
+) -> u64 {
+    let StagedFeedforwardPill { proposal } = pill;
+    let semisolate = begin(
+        proposal.target.domain,
+        proposal.request,
+        proposal.parent,
+        proposal.parent +% 1,
+    );
+    let request = if matches(proposal, now) {
+        now.request
+    } else {
+        0
+    };
+    let commit = approve_action(inout seat, sink user_confirm, request);
+    settle(
+        sink semisolate,
+        Settlement {
+            parent: now.parent,
+            epoch: now.parent +% 1,
+            job_id: now.request,
+            domain: now.target.domain,
+            status: 0,
+            commit,
+        },
+    )
+}
+
+pub fn resolve(
+    inout tray: Tray,
+    inout seat.{attention, focus, id, input, last, locked, offered, pending}: Seat,
+    port: u64,
+    sequence: u64,
+    now: Preview,
+) -> bool {
+    let p = match tray.shown {
+        Option::Some(p) => p,
+        Option::None => {
+            return false;
+        },
+    };
+    discard(inout tray);
+    let ticket = match physical_action(inout seat, port, sequence, p.target, p.request) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let pill = StagedFeedforwardPill { proposal: p };
+    resolve_feedforward_pill(inout seat, sink pill, sink ticket, now) == p.parent +% 1
+}

@@ -31,6 +31,7 @@ class Pump:
         self.size = scene.width, scene.height
         self.mode = desk.desk.seat.xray
         self.review = getattr(desk, "review_frame", None)
+        self.guest = getattr(desk, "linux_frame", None)
         self.flight = self.worker.submit(self.presenter.render, scene, desk.desk.front,
                                          desk.damage, self._offer)
         return True
@@ -43,6 +44,8 @@ class Pump:
             current = False
         if self._latch(sink if current else None) and hasattr(desk, "presented"):
             desk.presented(self.review)
+            if self.guest is not None:
+                desk.linux_presented(self.guest)
         if self.flight.done():
             done, self.flight = self.flight, None
             result = done.result()

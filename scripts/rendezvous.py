@@ -10,6 +10,10 @@ class Protocol(IntEnum):
     ORIGIN = 3
     POD = 4
     HISTORY = 5
+    RTKIT = 6
+    GSP = 7
+    AGX = 8
+    DCP = 9
 
 
 @lru_cache(maxsize=1)

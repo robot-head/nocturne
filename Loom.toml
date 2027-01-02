@@ -2,14 +2,19 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.4ef9c9c78858060081e880154a3f0b189ec5c64fb5982a66d553a9c82daf84ca"
+version = "0.1.0+blake3.460f3a2c814dfab7bfc62e10396fa0facfe29004864b98c67e51bc6fd114dd82"
 edition = "2026"
-capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
+capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[GuestBoard]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
 
 [dependencies]
+"@nocturne/abandon-gpu-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/abandon-gpu-grant" = { version = "=0.1.0", effects = [] }
 "@nocturne/admission-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/aegis-gpu-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/agent-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/ans-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/apple-agx-dcp-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/arch-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/archive-tests" = { version = "=0.1.0", effects = ["Isa", "Pulse"] }
 "@nocturne/atelier-checker" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
@@ -22,16 +27,20 @@ forbid_unsafe_ffi = false
 "@nocturne/cadence-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/calculus-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/capsule-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/cartograph-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/cascade-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Isa", "Pulse"] }
 "@nocturne/castore-index-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/cells-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/chronicle-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/conduit-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/conduit-plot-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/constellation-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/content-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/control-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/copier-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/copier-worker" = { version = "=0.1.0", effects = ["Alloc", "Ffi[BatchPipe]"] }
+"@nocturne/coprocessor-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/dart-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/digest-tests" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/dispatch-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/dispatcher-check" = { version = "=0.1.0", effects = [] }
@@ -53,6 +62,7 @@ forbid_unsafe_ffi = false
 "@nocturne/epoch-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/evening" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/extent-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/feedforward-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/folio-page-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/foreign-origin" = { version = "=0.1.0", effects = [] }
 "@nocturne/forge" = { version = "=0.1.0", effects = ["Alloc"] }
@@ -62,6 +72,7 @@ forbid_unsafe_ffi = false
 "@nocturne/glass-terminal-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/goals-check" = { version = "=0.1.0", effects = ["Alloc", "Fail"] }
 "@nocturne/graft-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/guest-board" = { version = "=0.1.0", effects = ["Ffi[GuestBoard]"] }
 "@nocturne/guest-image-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/history-wire-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/html-check" = { version = "=0.1.0", effects = ["DetFloat", "Isa"] }
@@ -74,6 +85,7 @@ forbid_unsafe_ffi = false
 "@nocturne/layout-box-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/layout-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/lineage-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/linux-elf" = { version = "=0.1.0", effects = [] }
 "@nocturne/literal-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/lumen-envelope" = { version = "=0.1.0", effects = ["Alloc", "Ffi[DisplayPipe]"] }
 "@nocturne/lumen-gate" = { version = "=0.1.0", effects = [] }
@@ -83,11 +95,13 @@ forbid_unsafe_ffi = false
 "@nocturne/mmu-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/nic-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/nucleus-public-api" = { version = "=0.1.0", effects = [] }
+"@nocturne/nv-ad102-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/nvme-bus-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/origin-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/overlay-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/oxbow-inspect" = { version = "=0.1.0", effects = [] }
 "@nocturne/pager-check" = { version = "=0.1.0", effects = ["Alloc"] }
+"@nocturne/pcie-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/planes" = { version = "=0.1.0", effects = ["Ffi[DisplayPipe]"] }
 "@nocturne/pod-clock" = { version = "=0.1.0", effects = [] }
 "@nocturne/pod-cpu-check" = { version = "=0.1.0", effects = [] }
@@ -107,7 +121,7 @@ forbid_unsafe_ffi = false
 "@nocturne/prism-relation-tests" = { version = "=0.1.0", effects = ["DetFloat", "Isa", "Pulse"] }
 "@nocturne/prism-scan-tests" = { version = "=0.1.0", effects = ["Isa", "Pulse"] }
 "@nocturne/prism-tests" = { version = "=0.1.0", effects = [] }
-"@nocturne/prism-wire-tests" = { version = "=0.1.0", effects = ["Isa"] }
+"@nocturne/prism-wire-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/prism-worker" = { version = "=0.1.0", effects = ["Ffi[Worker]"] }
 "@nocturne/private-rejection" = { version = "=0.1.0", effects = [] }
 "@nocturne/private-view" = { version = "=0.1.0", effects = [] }
@@ -127,6 +141,7 @@ forbid_unsafe_ffi = false
 "@nocturne/reversed-overlay-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/rope-metrics-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Isa", "Pulse"] }
 "@nocturne/rope-nodes-check" = { version = "=0.1.0", effects = ["Alloc"] }
+"@nocturne/rtkit-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/rv64" = { version = "=0.1.0", effects = ["Ffi[Virt]"] }
 "@nocturne/sandbox-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/scan-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Isa", "Pulse"] }
@@ -141,13 +156,23 @@ forbid_unsafe_ffi = false
 "@nocturne/strata-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/style-check" = { version = "=0.1.0", effects = ["DetFloat", "Isa", "Pulse"] }
 "@nocturne/swap-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-aegis" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-apple" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-crucible-linux" = { version = "=0.1.0", effects = [] }
 "@nocturne/test-entries" = { version = "=0.1.0", effects = ["ConstTime", "FsRead"] }
 "@nocturne/test-fault" = { version = "=0.1.0", effects = ["Alloc", "Fail", "Isa", "Pulse"] }
+"@nocturne/test-keystone" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-loupe" = { version = "=0.1.0", effects = ["Isa"] }
+"@nocturne/test-observatory" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-sentry" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-stage2" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-wayland" = { version = "=0.1.0", effects = [] }
 "@nocturne/tiler" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Ffi[TilePipe]", "Isa", "Pulse"] }
 "@nocturne/tiles-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Isa", "Pulse"] }
 "@nocturne/trace-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/tree-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/tuner-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/uat-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/vault-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/vendor-phy" = { version = "=0.1.0", effects = ["Ffi[VendorPhy]"] }
 "@nocturne/vesh-check" = { version = "=0.1.0", effects = ["Alloc"] }

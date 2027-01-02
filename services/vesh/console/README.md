@@ -53,6 +53,13 @@ Its wallet changes after a successful mapping syscall. A volume and a
 broker grant are optional on each board. The shell has no process launch
 authority.
 
+`prism sysinfo` reports the [boot profile](../../../nucleus/ports/),
+translation page size and serial or display grant in the running guest.
+The standard launcher identifies itself as `virt`. The 16 KiB Arm
+launcher keeps that name and reports the larger page size. The m1n1
+fixture uses `m1n1` and the UEFI image uses `uefi`. The shell's editable
+frame stays limited to 4 KiB on every profile.
+
 Try these commands after the splash.
 
 ```text
@@ -79,7 +86,7 @@ A scan can cover the entire 4096-byte frame. The worker matches across
 seven-byte IPC packet boundaries and returns a bit mask of match endings
 per packet. The shell checks the mask positions and final count before it
 prints anything. Both `vscan` and `prism vscan` accept one row (`|>`) or
-tile (`|>>`) pipe to `vsort --reverse` or [`vrel`](../query/). Both
+tile (`|>>`) pipe to `vsort`, `vtop` or [`vrel`](../query/). All three
 consume the same offset set in the initial task. A relation accepts
 one unsigned comparison (`--eq`, `--gt`, `--ge` or `--lt`) paired
 with `--field`, a count, a sum, or a combination. The visible fields
@@ -87,6 +94,16 @@ are zero-based byte `offset`, byte `length` and one-based `line`.
 The `@` prefix is optional. The shell checks the complete query before
 contacting the worker. With no aggregate, a filter prints the selected
 offsets in order.
+
+`vtop` returns the first ten matches. Pass `--limit=N` (1 to 65536) to
+change the count or `--tail` to take the last matches in input order.
+With `--by`, it chooses the greatest keys first, or the least keys with
+`--tail`. `vsort` orders the whole set by increasing offset by default.
+It accepts `--by` and `--reverse`. Both tools keep ties in input order.
+For example, in a note containing two lines of `aaa`, the command
+`vscan aa |> vtop --by=@line --limit=3` prints `matches=3 4 5 0`.
+Each match has the same width, so even a reverse sort by length leaves
+the original sequence intact.
 
 ```text
 vesh> frame put ababa
@@ -156,6 +173,39 @@ automated session checks the exact response and worker reply counts, including
 rejected input, the [brand](../../../brand/) strokes, timer monotonicity and the state of
 the mapping. A live proof count requires an attestation service, so the
 serial card reports its absence.
+
+## Inspect and patch bytes
+
+`prism vwire` reads the current frame. With no arguments it validates
+the whole note as displayable UTF-8. Use `--format=raw` for an escaped
+preview of arbitrary bytes. The following example changes one byte and
+reads the same pair of bytes as a big-endian number.
+
+```text
+vesh> frame put ab
+2 bytes written
+vesh> prism vwire --format=hex
+6162
+vesh> prism vpatch --offset=0 --width=1 --value=65
+patched 1 byte at 0
+vesh> prism vwire --width=2
+{"offset":0,"width":2,"value":16738}
+vesh> frame show
+Ab
+```
+
+Word reads default to four bytes at offset zero. Set `--width` to
+1, 2, 4 or 8, use decimal byte offsets and values, and pass `--little`
+for little-endian reads or edits. A patch requires all three numbers
+and cannot extend the note. Both commands require a mapped frame.
+
+The formats `hex`, `unhex` and `frame` print an escaped preview unless
+you append `|> frame put`. This sink replaces the note only after the
+entire conversion succeeds and fits in 4096 bytes. For example,
+`prism vwire --format=frame |> frame put` wraps displayable text in a
+Conduit NCD1 envelope. Use `prism vwire --format=inspect` to validate
+the envelope and read its kind, schema, row count and payload size.
+To persist a change, save the note to a writable Oxbow volume.
 
 ## Edit a frame in Folio
 

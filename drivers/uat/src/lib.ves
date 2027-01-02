@@ -1,0 +1,201 @@
+// §10.4. G16G user aperture. Only TTBR0 is delegated. The paired
+// privileged TTBR1 and the firmware's own ASID are never parameters.
+// Grant = stream, epoch, context, table PA, then 10 VAs and 10 PAs.
+// The queue has a compact address allocation in one 32 MiB window.
+pub const PAGE: u64 = 16384;
+const TABLES: u64 = 3 *% PAGE;
+const TILE: u64 = 9;
+const DATA: u64 = 0xe0000000000c0b;
+const VALID_TABLE: u64 = 3;
+
+fn word(in g: Slice[u64], k: u64) -> u64 {
+    g.try_get(k).unwrap_or(0)
+}
+
+fn aligned(addr: u64) -> bool {
+    addr != 0 && addr < (1u64 <<% 42) && (addr & 16383) == 0
+}
+
+// Shared attribute, nG and AF. Read-only uses PXN with UXN clear on
+// Apple GPU data mappings. Shared writers additionally set UXN.
+pub fn descriptor(pa: u64, write: u64) -> u64 {
+    if !aligned(pa) || write > 1 {
+        return 0;
+    }
+    let flags = if write == 1 {
+        DATA
+    } else {
+        DATA & 0xffbfffffffffffff
+    };
+    pa | flags
+}
+
+fn va(in g: Slice[u64], index: u64) -> u64 {
+    word(in g, index +% 4)
+}
+
+fn pa(in g: Slice[u64], index: u64) -> u64 {
+    word(in g, index +% 14)
+}
+
+fn writable(index: u64) -> bool {
+    // Queue pointers, TX/RX cursors, RX packets and completion stamps.
+    index == 1 || index == 4 || index == 6 || index == 7 || index == 8
+}
+
+fn leaf(in g: Slice[u64], index: u64) -> u64 {
+    descriptor(pa(in g, index), if writable(index) { 1u64 } else { 0u64 })
+}
+
+pub fn root(in g: Slice[u64]) -> u64 {
+    let ctx = word(in g, 2);
+    let base = word(in g, 3);
+    if g.len() != 24
+        || word(in g, 0) > 255
+        || word(in g, 1) == 0
+        || ctx == 0
+        || ctx > 63
+        || !aligned(base)
+        || base +% TABLES > (1u64 <<% 42)
+    {
+        return 0;
+    }
+    for i in 0..10 {
+        let a = va(in g, i);
+        let b = pa(in g, i);
+        if !aligned(a)
+            || !aligned(b)
+            || a >>% 25 != va(in g, 0) >>% 25
+            || (b >= base && b < base +% TABLES)
+        {
+            return 0;
+        }
+        for j in 0..i {
+            if va(in g, j) == a || pa(in g, j) == b {
+                return 0;
+            }
+        }
+    }
+    (ctx <<% 48) | base | 1
+}
+
+fn p1(addr: u64) -> u64 {
+    ((addr >>% 36) & 63) *% 8
+}
+
+fn p2(addr: u64) -> u64 {
+    PAGE +% ((addr >>% 25) & 2047) *% 8
+}
+
+fn p3(addr: u64) -> u64 {
+    PAGE *% 2 +% ((addr >>% 14) & 2047) *% 8
+}
+
+fn load(in ram: Slice[u8], offset: u64) -> u64 {
+    ram.try_read_u64_le(offset).unwrap_or(0)
+}
+
+fn store(inout ram: Slice[u8], offset: u64, entry: u64) {
+    let _ok = ram.try_write_u64_le(offset, entry);
+}
+
+fn links(in ram: Slice[u8], in g: Slice[u64]) -> bool {
+    let base = word(in g, 3);
+    let addr = va(in g, 0);
+    ram.len() == TABLES
+        && load(in ram, p1(addr)) == ((base +% PAGE) | VALID_TABLE)
+        && load(in ram, p2(addr)) == ((base +% PAGE *% 2) | VALID_TABLE)
+}
+
+// Begin with dedicated table pages. Install all control pages but do
+// not expose the tile until the caller transfers its loan.
+pub fn install(inout ram: Slice[u8], in g: Slice[u64]) -> u64 {
+    let ttbr = root(in g);
+    if ram.len() != TABLES || ttbr == 0 {
+        return 0;
+    }
+    let mut pos = 0u64;
+    while pos < TABLES {
+        if load(in ram, pos) != 0 {
+            return 0;
+        }
+        pos = pos +% 8;
+    }
+    let base = word(in g, 3);
+    let addr = va(in g, 0);
+    store(inout ram, p1(addr), (base +% PAGE) | VALID_TABLE);
+    store(inout ram, p2(addr), (base +% PAGE *% 2) | VALID_TABLE);
+    for i in 0..TILE {
+        store(inout ram, p3(va(in g, i)), leaf(in g, i));
+    }
+    ttbr
+}
+
+// Change one PTE. A board must complete its ASID invalidation before
+// accepting the next doorbell or returning a frame. Return the TLBI
+// operand for the currently bound context.
+pub fn tile(inout ram: Slice[u8], in g: Slice[u64], ttbr: u64, bind: u64) -> u64 {
+    if ttbr == 0 || ttbr != root(in g) || !links(in ram, in g) || bind > 1 {
+        return 0;
+    }
+    let pos = p3(va(in g, TILE));
+    let current = load(in ram, pos);
+    let entry = leaf(in g, TILE);
+    if current != (if bind == 1 { 0u64 } else { entry }) {
+        return 0;
+    }
+    store(inout ram, pos, if bind == 1 { entry } else { 0u64 });
+    word(in g, 2) <<% 48
+}
+
+pub fn access(
+    in ram: Slice[u8],
+    in g: Slice[u64],
+    ttbr: u64,
+    addr: u64,
+    size: u64,
+    write: u64,
+) -> u64 {
+    if ttbr == 0
+        || ttbr != root(in g)
+        || !links(in ram, in g)
+        || size == 0
+        || size > PAGE
+        || write > 1
+    {
+        return 0;
+    }
+    for i in 0..10 {
+        let start = va(in g, i);
+        if start <= addr && addr -% start <= PAGE -% size {
+            if (write == 0 || writable(i)) && load(in ram, p3(addr)) == leaf(in g, i) {
+                return pa(in g, i) +% (addr -% start);
+            }
+            return 0;
+        }
+    }
+    0
+}
+
+// The caller has observed reset, cleared the GPU-region root and
+// completed its ASID invalidation. Only now return the table pages.
+pub fn retire(inout ram: Slice[u8], in g: Slice[u64], in receipt: Slice[u64]) -> u64 {
+    let ttbr = root(in g);
+    if ttbr == 0
+        || !links(in ram, in g)
+        || receipt.len() != 5
+        || word(in receipt, 0) != word(in g, 0)
+        || word(in receipt, 1) != word(in g, 1)
+        || word(in receipt, 2) != ttbr
+        || word(in receipt, 3) != 0
+        || word(in receipt, 4) != (word(in g, 2) <<% 48)
+    {
+        return 0;
+    }
+    let mut pos = 0u64;
+    while pos < TABLES {
+        store(inout ram, pos, 0);
+        pos = pos +% 8;
+    }
+    ttbr
+}

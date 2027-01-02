@@ -1,0 +1,19 @@
+[package]
+name = "aegis-unpack"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "guest.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+flate2 = { version = "=1.2.0", default-features = false, features = ["rust_backend"] }
+zstd = { version = "=0.13.3", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+panic = "abort"

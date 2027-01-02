@@ -90,6 +90,7 @@ copy enum Phase {
 
 pub struct Cycle {
     phase: Phase,
+    msix: bool,
     grant: u64,
     info: bool,
     op: Command,
@@ -105,6 +106,7 @@ pub struct Cycle {
 
 pub fn begin(grant: u64, frame: u64, base: u64, request: Option[Command], index: u64) -> Cycle {
     Cycle {
+        msix: false,
         phase: if permitted(grant, frame, base, request, index) {
             Phase::Begin
         } else {
@@ -122,6 +124,20 @@ pub fn begin(grant: u64, frame: u64, base: u64, request: Option[Command], index:
         outcome: ERROR,
         data: [0; 8],
     }
+}
+
+// Only a platform with a verified remapper and interrupt handlers uses
+// this mode. Submission doorbell replies must confirm the expected IRQ.
+pub fn begin_msix(
+    grant: u64,
+    frame: u64,
+    base: u64,
+    request: Option[Command],
+    index: u64,
+) -> Cycle {
+    let mut c = begin(grant, frame, base, request, index);
+    c.msix = true;
+    c
 }
 
 // Four administrative commands, then one I/O and an optional FLUSH.
@@ -174,6 +190,7 @@ fn post(stage: u64, base: u64, cid: u16) -> (Phase, Action) {
 pub fn advance(
     inout c.{
         phase,
+        msix,
         grant,
         info,
         op,
@@ -217,6 +234,9 @@ pub fn advance(
             c.cursor = c.cursor +% 8;
             if c.cursor < PAGES *% 4096 {
                 (Phase::Clear, Action::Store(c.cursor, 0))
+            } else if c.msix {
+                // INTMS is reserved while MSI-X is enabled.
+                (Phase::Sizes, Action::Write(AQA, 0x000f000f))
             } else {
                 (Phase::Masked, Action::Write(INTMS, 0xffffffff))
             }
@@ -269,7 +289,12 @@ pub fn advance(
                 (Phase::Post, Action::Store(sq +% 24, pointer))
             } else {
                 let args = if stage == 2 {
-                    0x1000f0001u64
+                    // PC, IEN and IV=1. Admin commands use IV=0.
+                    if c.msix {
+                        0x10003000f0001u64
+                    } else {
+                        0x1000f0001u64
+                    }
                 } else {
                     0x10001000f0001
                 };
@@ -277,7 +302,11 @@ pub fn advance(
             }
         },
         Phase::Posted => (Phase::Bell, Action::Write(bell, head)),
-        Phase::Bell => (Phase::Poll, Action::Time),
+        Phase::Bell => if c.msix && reply != 1 {
+            (Phase::Done, Action::Reset)
+        } else {
+            (Phase::Poll, Action::Time)
+        },
         Phase::Poll => {
             c.timer = reply;
             (Phase::CheckError, Action::Load(cq +% 8))

@@ -78,6 +78,12 @@ fn traps() -> bool {
     }
     ctx.words[34] = 8;
     ctx.words[17] = 4;
+    ctx.words[10] = 6;
+    ctx.words[11] = 0;
+    ctx.words[12] = 0;
+    if dispatch(inout ctx, 0, false) != AGAIN || ctx.words[10] != 22 {
+        return false;
+    }
     ctx.words[10] = 4;
     ctx.words[11] = USER_PC +% 3;
     if dispatch(inout ctx, 0, false) != AGAIN || ctx.words[10] != 22 || ctx.on_fault != 0 {
@@ -93,7 +99,7 @@ fn traps() -> bool {
     if dispatch(inout ctx, 0, false) != AGAIN
         || ctx.words[10] != 13
         || ctx.words[11] != WINDOW
-        || ctx.words[12] != USER_PC +% 8
+        || ctx.words[12] != USER_PC +% 12
         || ctx.words[32] != USER_PC +% 32
         || ctx.on_fault != 0
     {

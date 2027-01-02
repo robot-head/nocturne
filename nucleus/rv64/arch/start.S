@@ -282,8 +282,12 @@ board_flush:
 .globl install_pte
 install_pte:
     csrr t0, satp
+#ifdef NOCTURNE_REFLECT
+    bnez t0, .Lpeer_leaf
+#else
     bnez t0, fatal
-    li t0, 12
+#endif
+    li t0, 13
     bgeu a0, t0, fatal
     li t0, 512
     bgeu a1, t0, fatal
@@ -296,6 +300,58 @@ install_pte:
     bnez t1, fatal
     sd a2, 0(t0)
     ret
+
+#ifdef NOCTURNE_REFLECT
+// A reflected one-hart image may replace private arena pages or
+// drop W from an existing data leaf in a two-image layout.
+.Lpeer_leaf:
+    li t0, 11
+    bne a0, t0, fatal
+    li t0, 320
+    bltu a1, t0, .Lpeer_seal
+    addi t0, a1, -320
+    li t1, 64
+    bgeu t0, t1, fatal
+    beqz a2, .Lpeer_write
+    li t0, (0x80400000 >> 2)
+    slli t1, a1, 10
+    add t0, t0, t1
+    ori t0, t0, 211
+    ori t1, a2, 4
+    ori t0, t0, 4
+    bne t0, t1, fatal
+.Lpeer_write:
+    lla t0, tables
+    li t1, 11 * 4096
+    add t0, t0, t1
+    slli a1, a1, 3
+    add t0, t0, a1
+    sd a2, 0(t0)
+    fence rw, rw
+    ret
+.Lpeer_seal:
+    li t0, WORKER_TEXT
+    srli t0, t0, 62
+    li t1, 1
+    bne t0, t1, fatal
+    // Require the same private PFN, V|R|U|A|D and no execute bit.
+    li t0, (0x80400000 >> 2)
+    slli t1, a1, 10
+    add t0, t0, t1
+    ori t0, t0, 211
+    bne t0, a2, fatal
+    lla t0, tables
+    li t1, 11 * 4096
+    add t0, t0, t1
+    slli a1, a1, 3
+    add t0, t0, a1
+    ld t1, 0(t0)
+    andi t1, t1, -5
+    bne t1, a2, fatal
+    sd a2, 0(t0)
+    fence rw, rw
+    ret
+#endif
 
 .globl board_pte
 board_pte:
@@ -341,6 +397,15 @@ capsule_text:
 // Only hart zero enters U-mode. Other harts remain on the primary root
 // to acknowledge invalidations of the client's dynamic window.
 .text
+.globl reflection_entry
+reflection_entry:
+#ifdef NOCTURNE_REFLECT
+    li a0, NOCTURNE_REFLECT
+#else
+    li a0, 0
+#endif
+    ret
+
 .globl worker_text
 worker_text:
 #ifdef WORKER_TEXT

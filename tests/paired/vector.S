@@ -1,7 +1,7 @@
 // The client and service use different values. Verify initial state,
 // both halves of a vector, the last SIMD register, and rounding mode
 // after several preemptions, calls and fault upcalls.
-#ifdef DISPLAY_PROBE
+#if defined(DISPLAY_PROBE) || defined(REFLECT_PROBE)
 .text
 #ifdef __aarch64__
 .arch armv8-a+simd
@@ -85,6 +85,31 @@ vector_write:
     orl $0x037f, %edi
     movl %edi, -8(%rsp)
     fldcw -8(%rsp)
+    ret
+#elif defined(__riscv) && defined(REFLECT_PROBE)
+.globl vector_write
+vector_write:
+    fmv.d.x f0, a0
+    neg t0, a0
+    fmv.d.x f31, t0
+    slli t0, a0, 5
+    or t0, t0, a0
+    fscsr t0
+    ret
+.globl vector_read
+vector_read:
+    fmv.x.d t0, f0
+    bne t0, a0, 1f
+    fmv.x.d t0, f31
+    neg t1, a0
+    bne t0, t1, 1f
+    frcsr t0
+    slli t1, a0, 5
+    or t1, t1, a0
+    bne t0, t1, 1f
+    li a0, 1
+    ret
+1:  li a0, 0
     ret
 #endif
 #endif

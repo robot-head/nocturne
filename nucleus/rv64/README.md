@@ -40,7 +40,10 @@ this negative control. `QEMU_RV64` overrides the emulator path.
    PMP load access fault (5), distinct from a missing mapping (13).
 3. `arch/trap.S` switches via `sscratch`. The supervisor owns the register
    image, saved PC, cause, status and trap value. It initializes status on
-   every return, keeping FP and vector state disabled. Sstc interrupts
+   every return and keeps vector state disabled. Only ASID 2 in a
+   reflected pair enables F/D. On each trap the adapter saves all
+   32 floating-point registers and fcsr in a private bank, clears FS,
+   and restores the selected bank before returning to the peer. Sstc interrupts
    increment the task's tick count. Additional harts service fence requests.
 4. The `Machine` linear effect holds the register image in handler state.
    The initial task can derive one read/write capability. Mapping retains

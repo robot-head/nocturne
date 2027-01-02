@@ -1,0 +1,971 @@
+// §9.5. All Linux numbers, guest pointers, descriptors and results
+// stay in the unprivileged personality. The peer is stopped for this
+// entire call. The scoped slices belong to its supervisor.
+use self::address::{arena, code_at, data_at, ro_at, stack_at, stack_end};
+use @nocturne/aegis::fd::admits;
+use self::files::{PIPE_READ, PIPE_WRITE, base, close, fstat, kind, openat, opened, seek};
+use self::pages::{access, update};
+use self::pipes::{create, transfer};
+
+pub copy struct Request {
+    pub op: u64,
+    pub a: u64,
+    pub b: u64,
+    pub c: u64,
+}
+
+pub linear effect LinuxSyscall {
+    fn sys_dispatch(nr: u64, a0: u64, a1: u64, a2: u64) -> Request;
+}
+
+const ENOSYS: u64 = 0xffffffffffffffda;
+const EBADF: u64 = 0xfffffffffffffff7;
+const EFAULT: u64 = 0xfffffffffffffff2;
+const EACCES: u64 = 0xfffffffffffffff3;
+const EINVAL: u64 = 0xffffffffffffffea;
+const ENOSPC: u64 = 0xffffffffffffffe4;
+const X64: u64 = 3;
+const ARM: u64 = 2;
+const MAX_OUT: u64 = 32768;
+
+fn word(in values: Slice[u64], at: u64) -> u64 {
+    values.try_get(at).unwrap_or(0)
+}
+
+// Translate the x86-64 table explicitly. An unknown x86 number must
+// never accidentally select an unrelated asm-generic operation.
+fn generic(isa: u64, nr: u64) -> u64 {
+    if isa != X64 {
+        return nr;
+    }
+    match nr {
+        0 => 63,
+        1 => 64,
+        3 => 57,
+        5 => 80,
+        7 => 7,
+        8 => 62,
+        9 => 222,
+        10 => 226,
+        11 => 215,
+        12 => 214,
+        14 => 135,
+        16 => 29,
+        17 => 67,
+        19 => 65,
+        20 => 66,
+        24 => 124,
+        35 => 101,
+        39 => 172,
+        41 => 198,
+        53 => 199,
+        56 => 220,
+        60 => 93,
+        63 => 160,
+        72 => 25,
+        79 => 17,
+        96 => 169,
+        102 => 174,
+        104 => 176,
+        105 => 146,
+        106 => 144,
+        107 => 175,
+        108 => 177,
+        110 => 173,
+        118 => 148,
+        120 => 150,
+        158 => 158,
+        186 => 178,
+        202 => 98,
+        213 => 213,
+        218 => 96,
+        228 => 113,
+        229 => 114,
+        230 => 115,
+        231 => 94,
+        232 => 232,
+        233 => 21,
+        257 => 56,
+        271 => 73,
+        273 => 99,
+        281 => 22,
+        291 => 20,
+        293 => 59,
+        302 => 261,
+        425 => 425,
+        426 => 426,
+        427 => 427,
+        435 => 435,
+        _ => u64::MAX,
+    }
+}
+
+fn invoke(isa: u64, in frame: Slice[u64]) -> Request eff [LinuxSyscall] {
+    if isa == X64 {
+        if word(in frame, 10) == 22 {
+            return LinuxSyscall::sys_dispatch(293, word(in frame, 17), 0, 0);
+        }
+        if word(in frame, 10) == 2 {
+            return LinuxSyscall::sys_dispatch(
+                257,
+                0xffffff9c,
+                word(in frame, 17),
+                word(in frame, 1),
+            );
+        }
+        return LinuxSyscall::sys_dispatch(
+            word(in frame, 10),
+            word(in frame, 17),
+            word(in frame, 1),
+            word(in frame, 12),
+        );
+    }
+    if isa == ARM {
+        return LinuxSyscall::sys_dispatch(
+            word(in frame, 8),
+            word(in frame, 0),
+            word(in frame, 1),
+            word(in frame, 31),
+        );
+    }
+    LinuxSyscall::sys_dispatch(
+        word(in frame, 17),
+        word(in frame, 10),
+        word(in frame, 11),
+        word(in frame, 12),
+    )
+}
+
+fn includes(address: u64, size: u64, base: u64, limit: u64) -> bool {
+    address >= base && address -% base <= limit && size <= limit -% (address -% base)
+}
+
+fn copyout(in src: Slice[u8], at: u64, inout dst: Slice[u8], to: u64, size: u64) -> u64 {
+    if at > src.len() || size > src.len() -% at || to > dst.len() || size > dst.len() -% to {
+        return EFAULT;
+    }
+    let mut i = 0u64;
+    while i < size {
+        let _ok = dst.try_set(to +% i, src.try_get(at +% i).unwrap_or(0));
+        i = i +% 1;
+    }
+    size
+}
+
+fn input_read(
+    inout state: Slice[u64],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    fd: u64,
+    addr: u64,
+    count: u64,
+    offset: Option[u64],
+) -> u64 {
+    let row = base(fd);
+    let start = if fd == 0 {
+        0u64
+    } else {
+        word(in state, row +% 1)
+    };
+    let length = if fd == 0 {
+        input.len() -% word(in state, 15)
+    } else {
+        word(in state, row +% 2)
+    };
+    let slot = if fd == 0 { 8u64 } else { row +% 3 };
+    let pos = offset.unwrap_or(word(in state, slot));
+    if pos >= 0x8000000000000000 {
+        return EINVAL;
+    }
+    if pos >= length || count == 0 {
+        return 0;
+    }
+    let remaining = length -% pos;
+    let n = if count < remaining { count } else { remaining };
+    if !access(in state, addr, n, true) {
+        return EFAULT;
+    }
+    let result = if addr >= stack_at(in state) {
+        copyout(in input, start +| pos, inout stack, addr -% stack_at(in state), n)
+    } else {
+        copyout(in input, start +| pos, inout data, addr -% data_at(in state), n)
+    };
+    if result == n && offset.is_none() {
+        let _ok = state.try_set(slot, pos +% n);
+    }
+    result
+}
+
+fn emit(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    inout output: Slice[u8],
+    fd: u64,
+    addr: u64,
+    count: u64,
+) -> u64 {
+    if fd != 1 && fd != 2 {
+        return EBADF;
+    }
+    if count == 0 {
+        return 0;
+    }
+    let pos = word(in state, 5 +% fd);
+    if pos >= MAX_OUT {
+        return ENOSPC;
+    }
+    let n = if count < MAX_OUT -% pos {
+        count
+    } else {
+        MAX_OUT -% pos
+    };
+    let to = pos +% (fd -% 1) *% MAX_OUT;
+    if !access(in state, addr, n, false) {
+        return EFAULT;
+    }
+    let result = if addr >= stack_at(in state) {
+        copyout(in stack, addr -% stack_at(in state), inout output, to, n)
+    } else if addr >= data_at(in state) {
+        copyout(in data, addr -% data_at(in state), inout output, to, n)
+    } else if addr >= ro_at(in state) {
+        copyout(in ro, addr -% ro_at(in state), inout output, to, n)
+    } else {
+        copyout(in code, addr -% code_at(in state), inout output, to, n)
+    };
+    if result == n {
+        let _ok = state.try_set(5 +% fd, pos +% n);
+    }
+    result
+}
+
+copy struct Iovec {
+    base: u64,
+    count: u64,
+}
+
+fn load_word(
+    in state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    ptr: u64,
+) -> Option[u64] {
+    if ptr >= stack_at(in state) {
+        stack.try_read_u64_le(ptr -% stack_at(in state))
+    } else if ptr >= data_at(in state) {
+        data.try_read_u64_le(ptr -% data_at(in state))
+    } else if ptr >= ro_at(in state) {
+        ro.try_read_u64_le(ptr -% ro_at(in state))
+    } else if ptr >= code_at(in state) {
+        code.try_read_u64_le(ptr -% code_at(in state))
+    } else {
+        Option::None
+    }
+}
+
+// Snapshot the complete descriptor array before modifying guest memory.
+// A read into the iovec itself cannot redirect a later element.
+fn scatter(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    call: Request,
+    offset: Option[u64],
+) -> u64 {
+    if call.c > 64 {
+        return EINVAL;
+    }
+    let read = call.op == 65;
+    let tag = kind(in state, call.a);
+    let pipe = tag == PIPE_READ || tag == PIPE_WRITE;
+    if read != (call.a == 0 || (call.a >= 3 && tag != PIPE_WRITE)) {
+        return EBADF;
+    }
+    let mut desc = [Iovec { base: 0, count: 0 }; 64];
+    let mut i = 0u64;
+    let mut total = 0u64;
+    while i < call.c {
+        let at = call.b +| i *% 16;
+        if !access(in state, at, 16, false) {
+            return EFAULT;
+        }
+        let Option::Some(base) = load_word(in state, in code, in ro, in data, in stack, at) else {
+            return EFAULT;
+        };
+        let Option::Some(count) = load_word(
+            in state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            at +| 8,
+        ) else {
+            return EFAULT;
+        };
+        total = total +| count;
+        if total > 0x7fffffffffffffff {
+            return EINVAL;
+        }
+        desc[i & 63] = Iovec { base, count };
+        i = i +% 1;
+    }
+    if pipe && !read && total > 0 && total <= 4096 {
+        let check = self::pipes::reserve(in state, call.a, total);
+        if check != 0 {
+            return check;
+        }
+    }
+    let mut size = 0u64;
+    let mut j = 0u64;
+    while j < call.c {
+        let item = desc[j & 63];
+        let n = if pipe {
+            transfer(
+                inout state,
+                in code,
+                in ro,
+                inout data,
+                inout stack,
+                inout output,
+                call.a,
+                item.base,
+                item.count,
+                !read,
+            )
+        } else if read {
+            input_read(
+                inout state,
+                in input,
+                inout data,
+                inout stack,
+                call.a,
+                item.base,
+                item.count,
+                if offset.is_some() {
+                    Option::Some(offset.unwrap_or(0) +| size)
+                } else {
+                    Option::None
+                },
+            )
+        } else {
+            emit(
+                inout state,
+                in code,
+                in ro,
+                in data,
+                in stack,
+                inout output,
+                call.a,
+                item.base,
+                item.count,
+            )
+        };
+        if n > 0x7fffffffffffffff {
+            return if size == 0 { n } else { size };
+        }
+        size = size +% n;
+        if n < item.count {
+            return size;
+        }
+        j = j +% 1;
+    }
+    size
+}
+
+// Synchronous calls and io_uring share every descriptor and memory
+// operation. The only positional variants here are reads of a file.
+fn io(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    call: Request,
+    offset: Option[u64],
+) -> u64 {
+    let fd = call.a;
+    let tag = kind(in state, fd);
+    let pipe = tag == PIPE_READ || tag == PIPE_WRITE;
+    if offset.is_some() && (pipe || fd == 0) {
+        return 0 -% 29;
+    }
+    if call.op == 65 || call.op == 66 {
+        return scatter(
+            inout state,
+            in code,
+            in ro,
+            in input,
+            inout data,
+            inout stack,
+            inout output,
+            call,
+            offset,
+        );
+    }
+    if pipe {
+        return transfer(
+            inout state,
+            in code,
+            in ro,
+            inout data,
+            inout stack,
+            inout output,
+            fd,
+            call.b,
+            call.c,
+            call.op == 64,
+        );
+    }
+    if call.op == 64 {
+        return emit(
+            inout state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            inout output,
+            fd,
+            call.b,
+            call.c,
+        );
+    }
+    if fd == 1 || fd == 2 {
+        return EBADF;
+    }
+    input_read(inout state, in input, inout data, inout stack, fd, call.b, call.c, offset)
+}
+
+fn execute(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    entry: self::uring::Work,
+) -> u64 {
+    if entry.error != 0 || entry.code == 0 {
+        return entry.error;
+    }
+    let fd = entry.fd;
+    if !admits(fd) || !opened(in state, fd) {
+        return EBADF;
+    }
+    let tag = kind(in state, fd);
+    if tag == self::files::URING || tag == self::files::EPOLL {
+        return EINVAL;
+    }
+    let op: u64 = match entry.code {
+        1 => 65,
+        2 => 66,
+        22 => 63,
+        23 => 64,
+        _ => {
+            return ENOSYS;
+        },
+    };
+    let stream = fd <= 2 || tag == PIPE_READ || tag == PIPE_WRITE;
+    if stream && entry.offset != 0 && entry.offset != u64::MAX {
+        return 0 -% 29;
+    }
+    let offset = if stream || entry.offset == u64::MAX {
+        Option::None
+    } else {
+        Option::Some(entry.offset)
+    };
+    let call = Request { op, a: fd, b: entry.addr, c: entry.size };
+    io(inout state, in code, in ro, in input, inout data, inout stack, inout output, call, offset)
+}
+
+fn fourth(isa: u64, in frame: Slice[u64]) -> u64 {
+    let slot = if isa == ARM {
+        3u64
+    } else if isa == X64 {
+        6u64
+    } else {
+        13u64
+    };
+    word(in frame, slot)
+}
+
+fn sigprocmask(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    how: u64,
+    ptr: u64,
+    previous: u64,
+    size: u64,
+) -> u64 {
+    if size != 8 || (ptr != 0 && how > 2) {
+        return EINVAL;
+    }
+    let old = self::threads::blocked(in state);
+    let mut next = old;
+    if ptr != 0 {
+        if !access(in state, ptr, 8, false) {
+            return EFAULT;
+        }
+        let Option::Some(set) = load_word(in state, in code, in ro, in data, in stack, ptr) else {
+            return EFAULT;
+        };
+        next = if how == 0 {
+            old | set
+        } else if how == 1 {
+            old & ~set
+        } else {
+            set
+        };
+    }
+    if previous != 0 {
+        let ok = access(in state, previous, 8, true) && if previous >= stack_at(in state) {
+            stack.try_write_u64_le(previous -% stack_at(in state), old)
+        } else {
+            data.try_write_u64_le(previous -% data_at(in state), old)
+        };
+        if !ok {
+            return EFAULT;
+        }
+    }
+    self::threads::set_blocked(inout state, next);
+    0
+}
+
+// Snapshot the Linux clone_args struct before any TID stores. The
+// stack field is the lowest address, unlike the legacy clone argument.
+fn clone3(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    len: u64,
+) -> u64 {
+    if len > 88 {
+        return 0 -% 7;
+    }
+    if len != 64 && len != 80 && len != 88 {
+        return EINVAL;
+    }
+    if !access(in state, ptr, len, false) {
+        return EFAULT;
+    }
+    let mut args = [0u64; 11];
+    for i in 0..len / 8 {
+        let Option::Some(v) = load_word(
+            in state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            ptr +| i *% 8,
+        ) else {
+            return EFAULT;
+        };
+        if i < 11 {
+            args[i] = v;
+        }
+    }
+    // No pidfd, exit signal, target namespace IDs, detached child or cgroup.
+    if args[1] != 0
+        || args[4] != 0
+        || args[8] != 0
+        || args[9] != 0
+        || args[10] != 0
+        || (args[0] & 0x400000) != 0
+        || args[5] == 0
+        || args[6] < 16
+        || args[5] +| args[6] > stack_end(in state)
+    {
+        return EINVAL;
+    }
+    if !access(in state, args[5], args[6], true)
+        || (!includes(args[5], args[6], data_at(in state), data.len())
+            && !includes(args[5], args[6], stack_at(in state), stack.len()))
+    {
+        return EFAULT;
+    }
+    self::threads::spawn(
+        inout state,
+        inout data,
+        inout stack,
+        args[0],
+        args[5] +% args[6],
+        args[3],
+        args[2],
+        args[7],
+    )
+}
+
+fn service(
+    inout state: Slice[u64],
+    in frame: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    call: Request,
+) -> u64 {
+    let op = call.op;
+    let a = call.a;
+    let b = call.b;
+    let c = call.c;
+    let isa = word(in state, 0);
+    if op == 17 {
+        return self::process::cwd(in state, in input, inout data, inout stack, a, b);
+    }
+    if op == 25 {
+        return self::files::fcntl(inout state, a, b, c);
+    }
+    if op == 135 {
+        return sigprocmask(
+            inout state,
+            in code,
+            in ro,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
+    // Real, saved and effective identities are fixed by the OCI grant.
+    if op == 144 || op == 146 {
+        let id = word(in state, if op == 146 { 1u64 } else { 2u64 });
+        return if (a & 0xffffffff) == id { 0 } else { 0 -% 1 };
+    }
+    if op == 148 || op == 150 {
+        let id = word(in state, if op == 148 { 1u64 } else { 2u64 });
+        return self::process::ids(in state, inout data, inout stack, a, b, c, id);
+    }
+    if op == 160 {
+        return self::process::uname(in state, inout data, inout stack, a);
+    }
+    if op == 124 {
+        return 0;
+    }
+    if op == 220 {
+        let d = fourth(isa, in frame);
+        let e = word(in frame, if isa == 1 { 14u64 } else { 4u64 });
+        let tls = if isa == X64 { e } else { d };
+        let child = if isa == X64 { d } else { e };
+        return self::threads::spawn(inout state, inout data, inout stack, a, b, c, child, tls);
+    }
+    if op == 435 {
+        return clone3(inout state, in code, in ro, inout data, inout stack, a, b);
+    }
+    if op == 425 {
+        return self::uring::setup(inout state, inout data, inout stack, a, b);
+    }
+    if op == 427 {
+        return self::uring::registration(
+            in state,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
+    if op == 426 {
+        let sig = word(in frame, if isa == 1 { 14u64 } else { 4u64 });
+        let batch = match self::uring::acquire(
+            inout state,
+            in data,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+            sig,
+        ) {
+            Result::Ok(v) => v,
+            Result::Err(errno) => {
+                return errno;
+            },
+        };
+        for i in 0u64..batch.count {
+            let entry = self::uring::item(in batch, i);
+            let result = execute(
+                inout state,
+                in code,
+                in ro,
+                in input,
+                inout data,
+                inout stack,
+                inout output,
+                entry,
+            );
+            self::uring::complete(inout state, inout data, entry.user, result);
+        }
+        return batch.count;
+    }
+    if op == 7 || op == 73 || op == 22 || op == 232 {
+        self::uring::refresh(inout state, in data);
+    }
+    if op == 98 {
+        let mask = word(in frame, if isa == 1 { 15u64 } else { 5u64 });
+        return self::time::futex(
+            inout state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+            mask,
+        );
+    }
+    if op == 101 || (op >= 113 && op <= 115) || op == 169 {
+        return self::time::clock(inout state, in code, in ro, inout data, inout stack, op, a, b, c);
+    }
+    if op == 73 || (op == 7 && isa == X64) {
+        if op == 73 && fourth(isa, in frame) != 0 {
+            return ENOSYS;
+        }
+        return self::events::poll(
+            inout state,
+            in code,
+            in ro,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            op == 73,
+        );
+    }
+    if op == 20 {
+        return self::events::new(inout state, a);
+    }
+    if op == 213 && isa == X64 {
+        if a == 0 || a > 0x7fffffff {
+            return EINVAL;
+        }
+        return self::events::new(inout state, 0);
+    }
+    if op == 21 {
+        return self::events::control(
+            inout state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
+    if op == 22 || (op == 232 && isa == X64) {
+        if op == 22 && word(in frame, if isa == 1 { 14u64 } else { 4u64 }) != 0 {
+            return ENOSYS;
+        }
+        return self::events::wait(
+            inout state,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
+    if op == 93 || op == 94 {
+        self::threads::leave(inout state, inout data, inout stack, a, op == 94);
+        return 0;
+    }
+    if op == 56 {
+        return openat(inout state, in input, in code, in ro, in data, in stack, a, b, c);
+    }
+    if op == 59 {
+        return create(inout state, inout data, inout stack, a, b, output.len());
+    }
+    if op == 198 || op == 199 {
+        return EACCES;
+    }
+    if op == 158 && word(in state, 0) == X64 {
+        // ARCH_SET_FS. Only addresses inside the fixed user slot or
+        // zero can reach the architecture-specific thread register.
+        if a != 0x1002 {
+            return EINVAL;
+        }
+        if b >= stack_end(in state) || (b != 0 && b < code_at(in state)) {
+            return EACCES;
+        }
+        let _ok = state.try_set(14, b +% 1);
+        return 0;
+    }
+    if (op >= 62 && op <= 67) || op == 57 || op == 29 || op == 80 {
+        if !admits(a) || !opened(in state, a) {
+            return EBADF;
+        }
+        if op == 57 {
+            if a >= 3 {
+                self::events::forget(inout state, a);
+            }
+            return close(inout state, a);
+        }
+        if kind(in state, a) == self::files::EPOLL || kind(in state, a) == self::files::URING {
+            return EINVAL;
+        }
+        if op == 80 {
+            return fstat(in state, in input, inout data, inout stack, a, b);
+        }
+        if op == 62 {
+            return seek(inout state, a, b, c);
+        }
+        if op == 29 {
+            return 0 -% 25;
+        }
+        let offset = if op == 67 {
+            Option::Some(fourth(isa, in frame))
+        } else {
+            Option::None
+        };
+        return io(
+            inout state,
+            in code,
+            in ro,
+            in input,
+            inout data,
+            inout stack,
+            inout output,
+            call,
+            offset,
+        );
+    }
+    if op == 214 {
+        if a >= word(in state, 10) && a <= word(in state, 12) && a <= arena(in state) {
+            let _ok = state.try_set(11, a);
+        }
+        return word(in state, 11);
+    }
+    if op == 222 || op == 226 || op == 215 {
+        return update(inout state, in frame, in input, inout data, op, a, b, c);
+    }
+    if op == 96 {
+        if !access(in state, a, 4, true) {
+            return EFAULT;
+        }
+        if a != 0
+            && !includes(a, 4, data_at(in state), data.len())
+            && !includes(a, 4, stack_at(in state), stack.len())
+        {
+            return EFAULT;
+        }
+        return self::threads::set_clear(inout state, a);
+    }
+    if op == 178 {
+        self::threads::tid(in state)
+    } else if op == 172 {
+        1
+    } else if op == 173 {
+        0
+    } else if op == 174 || op == 175 {
+        word(in state, 1)
+    } else if op == 176 || op == 177 {
+        word(in state, 2)
+    } else {
+        ENOSYS
+    }
+}
+
+// Snapshot the original Linux register convention before any translation.
+// This is independent of how many arguments the handler interprets.
+fn remember(inout state: Slice[u64], in frame: Slice[u64], isa: u64) {
+    let slots = if isa == X64 {
+        [10u64, 17, 1, 12, 6, 4, 5]
+    } else if isa == ARM {
+        [8u64, 0, 1, 31, 3, 4, 5]
+    } else {
+        [17u64, 10, 11, 12, 13, 14, 15]
+    };
+    for i in 0u64..7 {
+        let _ok = state.try_set(23 +% i, word(in frame, slots[i]));
+    }
+}
+
+// ctx: ISA, uid, gid, call budget, sequence, status+1, out/err counts,
+// input cursor, descriptor flags, brk limits, program start, FS, grant size,
+// pages, pending leaves, virtual clock, Chronicle request and flag, data start.
+// Rows 32..95 are descriptors,
+// 96..111 are pipe queues, 112..127 hold one io_uring and its cursors,
+// 128..255 are epoll registrations. Rows 256..303 hold the cooperative
+// scheduler and four thread records (see threads.ves). For a pair of
+// ELF images only, 304..307 hold the program's first writable address,
+// the two RELRO ends and the monotonic sealing bits.
+pub fn dispatch(
+    inout state: Slice[u64],
+    in frame: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+) -> u64 {
+    let isa = word(in state, 0);
+    let seq = word(in state, 4);
+    if (state.len() != 304 && state.len() != 308)
+        || frame.len() != 32
+        || isa < 1
+        || isa > 3
+        || !self::address::views(in state, code.len(), ro.len(), data.len())
+        || stack.len() > 0x60000
+        || output.len() > 3 *% MAX_OUT
+        || input.len() > 65536
+        || word(in state, 15) > input.len()
+        || word(in state, 5) != 0
+        || seq >= word(in state, 3)
+    {
+        return EINVAL;
+    }
+    let _ok = state.try_set(4, seq +% 1);
+    if word(in state, 30) != 0 {
+        remember(inout state, in frame, isa);
+    }
+    self::time::advance(inout state, 1000, false);
+    self::threads::begin(inout state);
+    let call = handle LinuxSyscall in {
+        invoke(isa, in frame)
+    } with {
+        return value => value,
+        sys_dispatch(nr, a, b, c, resume) => {
+            resume(Request { op: generic(isa, nr), a, b, c })
+        },
+    };
+    let result = service(
+        inout state,
+        in frame,
+        in code,
+        in ro,
+        in input,
+        inout data,
+        inout stack,
+        inout output,
+        call,
+    );
+    self::threads::schedule(inout state, result);
+    result
+}

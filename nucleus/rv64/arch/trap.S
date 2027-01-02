@@ -1,5 +1,5 @@
-// LP64D calling convention. The supervisor and the initial task use
-// integer registers only. No general-purpose register leaks across sret.
+// LP64D calling convention. Only the reflected address space can use
+// the F/D state. The supervisor and the initial task run with FS off.
 .option nopic
 .option norelax
 .text
@@ -18,10 +18,27 @@ enter_user:
     mv t6, a0
     ld t0, 256(t6)
     csrw sepc, t0
-    // Only SPIE is initialized. In particular, clear SPP, SUM, MXR, FS
-    // and VS. Never restore status bits supplied by a user register.
+    // Clear SPP, SUM, MXR, FS and VS. Never restore status bits from U.
     li t0, 32
     csrw sstatus, t0
+#ifdef NOCTURNE_REFLECT
+    csrr t0, satp
+    srli t0, t0, 44
+    andi t0, t0, 3
+    li t1, 2
+    bne t0, t1, .Linteger
+    li t0, 0x6000
+    csrs sstatus, t0
+    lla t0, peer_fp
+    ld t1, 0(t0)
+    add t0, t0, t1
+    .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+    fld f\n, (8 + \n * 8)(t0)
+    .endr
+    ld t1, 264(t0)
+    fscsr t1
+.Linteger:
+#endif
     csrw sscratch, sp
     .irp n,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
     ld x\n, (\n * 8)(t6)
@@ -46,6 +63,22 @@ trap_entry:
     sd t0, 256(t6)
     csrr t0, sstatus
     sd t0, 264(t6)
+#ifdef NOCTURNE_REFLECT
+    li t1, 0x6000
+    and t0, t0, t1
+    beqz t0, .Lsaved
+    lla t0, peer_fp
+    ld t2, 0(t0)
+    add t0, t0, t2
+    .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+    fsd f\n, (8 + \n * 8)(t0)
+    .endr
+    frcsr t2
+    sd t2, 264(t0)
+    fscsr zero
+    csrc sstatus, t1
+.Lsaved:
+#endif
     csrr t0, stval
     sd t0, 280(t6)
     csrr t0, scause
@@ -61,6 +94,42 @@ trap_entry:
     addi sp, sp, 144
     li a0, 0
     ret
+
+// Hart zero owns the four FP images. The dispatcher selects a live
+// bank or requests inheritance from the interrupted thread. No guest
+// address or register can select the kernel storage for the images.
+.globl peer_context
+peer_context:
+#ifdef NOCTURNE_REFLECT
+    lla t0, peer_fp
+    ld t1, 0(t0)
+    srli t2, a0, 2
+    andi t2, t2, 3
+    slli t2, t2, 9
+    bne t1, t2, fatal
+    andi t2, a0, 3
+    slli t2, t2, 9
+    beq t1, t2, fatal
+    sd t2, 0(t0)
+    andi t3, a0, 16
+    beqz t3, 2f
+    add t1, t0, t1
+    add t2, t0, t2
+    li t3, 33
+1:  ld t4, 8(t1)
+    sd t4, 8(t2)
+    addi t1, t1, 8
+    addi t2, t2, 8
+    addi t3, t3, -1
+    bnez t3, 1b
+2:  ret
+.pushsection .bss,"aw",@nobits
+.balign 64
+peer_fp: .space 8 + 4 * 512
+.popsection
+#else
+    j fatal
+#endif
 
 .globl rearm_timer
 rearm_timer:
@@ -115,6 +184,12 @@ fail:
     sb t1, 0(t0)
     fence io, io
     li t0, 0x100000
+#ifdef NOCTURNE_LOW
+    csrr t1, satp
+    beqz t1, 1f
+    li t0, 0x10004000
+1:
+#endif
     li t1, 0x3333
     slli a0, a0, 16
     or t1, t1, a0

@@ -1,23 +1,59 @@
-"""Keyboard, selection and Vello surface for the Conduit / GlassTerm client."""
-from glass_art import TEAL, MOON, icon
+"""Keyboard, selection and Vello surface for the Conduit client."""
+from glass_art import TEAL, MOON, emblem, icon
 from glass_chrome import FAINT, MUTED, RED, TEXT, VIOLET, cell, label, mono
-from glass_constellation import DomainKind, SculptedFilterOp, TransclusionCard
 from glass_grid import Grid
-from glass_terminal import Console
+from glass_terminal import Console, Line
 from rv64 import ROOT
+from vesh_plan import Bindings, Compiler
+from wallet import RO
 
 CARD = tuple(row[:39] for row in (ROOT/"brand/sysinfo.txt").read_text().splitlines())
 GLYPH = tuple(row[:17].rstrip() for row in (ROOT/"brand/login.txt").read_text().splitlines())
 COLUMNS = 99
 
 
-class ConsoleApp:
-    label, domain, icon, accent = "Conduit", "@nocturne/conduit", "terminal", TEAL
-    domain_kind = DomainKind.NATIVE_VESPER
-    BRANCHES = ("vesh", "aegis:crucible-linux")
+def reflow(lines, columns):
+    """Collapse only a complete sysinfo card. Keep the source line indices."""
+    result, compact = list(lines), set()
+    login = lines[1:6]
+    if (len(login) == len(GLYPH) and lines[0].text == ""
+            and all(row.style == "output" and row.text.startswith(prefix)
+                    for row, prefix in zip(login, GLYPH))
+            and all(login[i].text == GLYPH[i] for i in (0, 3, 4))
+            and max(len(login[i].text) for i in (1, 2)) > columns):
+        system, mark, proof = login[1].text[19:].partition(" [")
+        host, dot, wallet = login[2].text[19:].partition("  •  ")
+        if mark and dot and system.startswith("Nocturne ") and host.startswith("vesh @ "):
+            facts = (system, "["+proof, host, wallet, "")
+            glyph = max(map(len, facts))+19 <= columns
+            for i, fact in enumerate(facts):
+                text = GLYPH[i].ljust(19)+fact if glyph else fact
+                result[i+1] = Line(text.rstrip(), "output")
+            compact.add(-1 if glyph else -2)
+    n = len(CARD)
+    for i, prompt in enumerate(lines):
+        if prompt.style != "prompt" or prompt.text.strip() not in ("prism sysinfo", "sysinfo"):
+            continue
+        rows = lines[i+1:i+1+n]
+        if (len(rows) != n or all(len(row.text) <= columns for row in rows)
+                or any(row.style != "output" or not row.text.startswith(prefix)
+                       for row, prefix in zip(rows, CARD))):
+            continue
+        compact.add(i)
+        for j, row in enumerate(rows):
+            style = ("account", "underline")[j] if j < 2 else "fact"
+            result[i+j+1] = Line(("     " if j < 2 else "")+row.text[39:], style)
+    return result, compact
 
-    def __init__(self, console: Console):
+
+class ConsoleApp:
+    label, domain, icon, accent = "GlassTerm", "@nocturne/conduit", "terminal", TEAL
+    note = "vesh"
+
+    def __init__(self, console: Console, preferences=None, *, open_source=None):
+        self.open_source = open_source
         self.console = console
+        self.preferences = preferences
         self.drag = self.chosen = None
         self.page = ()
         self.displayed = -1
@@ -26,66 +62,24 @@ class ConsoleApp:
         self.grid = None
         self.sources = {}
         self.waiting = False
-        self.branch_idx = 0
-
-    @property
-    def note(self):
-        return self.BRANCHES[self.branch_idx]
-
-    def toggle_branch(self):
-        self.branch_idx = (self.branch_idx + 1) % len(self.BRANCHES)
-        self.domain_kind = DomainKind.AEGIS_LINUX if self.branch_idx == 1 else DomainKind.NATIVE_VESPER
-        self.counter += 1
-        return self.note
-
-    def brushed_vrel(self):
-        """Synthesize a Sculpin |> vrel query from the active Conduit table/plot."""
-        if not self.grid or not self.grid.table:
-            return ""
-        t = self.grid.table
-        col = self.grid.col
-        name = t.layout.names[col]
-        val = t.value(self.grid.row, col)
-        threshold = val if isinstance(val, int) and val > 0 else 0
-        desc = bool(t.sorted_by and t.sorted_by[1])
-        return SculptedFilterOp(name, col, min_threshold=threshold, sort_descending=desc).to_vrel("conduit.stream")
-
-    def transclusion_card(self):
-        """Build a live ViewHolderCap TransclusionCard for pinning into Folio/Atelier."""
-        if self.grid and self.grid.table:
-            t = self.grid.table
-            col = self.grid.col
-            name = t.layout.names[col]
-            samples = []
-            for r in range(min(16, t.count)):
-                v = t.value(r, col)
-                if isinstance(v, (int, float)):
-                    samples.append(float(v))
-            return TransclusionCard(
-                card_id=f"conduit-col-{col}-{self.counter}",
-                source_app=self.label,
-                title=f"TIL1 · {name}",
-                vrel_query=self.brushed_vrel(),
-                samples=tuple(samples) or (1.0, 2.0, 1.5, 3.0),
-                unit="val",
-                epoch=self.counter,
-            )
-        return TransclusionCard(
-            card_id=f"conduit-live-{self.counter}",
-            source_app=self.label,
-            title=f"GlassTerm · {self.note}",
-            vrel_query="conduit.stream |> vrel sort tick asc",
-            samples=(4.1, 4.3, 4.0, 4.6, 4.2, 4.1, 4.4, 4.2),
-            unit="ms",
-            epoch=self.counter,
-        )
+        self.folders = []
+        self.compact = set()
 
     def _sync_table(self):
         current = self.console.table
         if current is not (self.grid.table if self.grid else None):
-            self.grid = Grid(current, self.console.worker) if current else None
+            self.grid = Grid(current, self.console.worker, self.preferences) if current else None
             self.chosen = self.drag = self.state = None
             self.page = ()
+
+    @property
+    def lens(self):
+        return self.grid.lens if self.grid and self.grid.visible else None
+
+    def reshape(self, mode, detail, toggle):
+        if self.lens is None:
+            raise ValueError("no active table")
+        self.grid.reshape(mode, detail, toggle)
 
     def _transcript(self):
         if self.grid and self.grid.visible:
@@ -120,7 +114,34 @@ class ConsoleApp:
         return changed or result is not None or self.console.tape.revision != self.displayed
 
     def badge(self):
-        return self.console.runtime.wallet.badge()
+        rt = self.console.runtime
+        if rt.bindings and not self.console.busy:
+            chips = [n+":r" for n in self.folders if n in rt.bindings.caps
+                     and rt.bindings.caps[n].rights == RO]
+            if chips:
+                return "["+" | ".join(chips)+"] "+rt.wallet.badge()
+        return rt.wallet.badge()
+
+    def accept_directory(self, child):
+        t = self.console
+        rt = t.runtime
+        if t.busy or rt.exit or t.line:
+            raise ValueError("GlassTerm needs an empty prompt for a directory")
+        if rt.wallet.rights & RO != RO or rt.mount is not child._cwd.image:
+            raise PermissionError("Directory outside the current Vesh session")
+        env = rt.bindings.copy() if rt.bindings else Bindings(caps={"cwd": rt.wallet})
+        label = next((f"drop{i}" for i in range(1, 9)
+                      if f"drop{i}" not in env.caps and f"drop{i}" not in env.values), None)
+        if not label:
+            raise ValueError("All eight directory slots are in use")
+        env.caps[label] = child.project(RO, RO, RO)
+        command = "lsd [@cwd="+label+"]"
+        Compiler(rt.wallet, env).compile(command)
+        if not self.insert(command):
+            return False
+        rt.bindings = env
+        self.folders.append(label)
+        return f"Granted {label} read only. Esc to leave X-Ray, Enter to list."
 
     def has_selection(self):
         if self.grid and self.grid.visible:
@@ -129,6 +150,17 @@ class ConsoleApp:
             return False
         tick, a, b = self.chosen
         return self.console.tape.revision == tick and a != b
+
+    def offers_plot(self):
+        self._sync_table()
+        grid = self.grid
+        return bool(grid and grid.visible and grid.plotting and not grid.table.closed
+                    and not grid.table.pending and grid.table.chart)
+
+    def offer_label(self):
+        if self.offers_plot():
+            return "Drag live plot to Folio or Lumen"
+        return "Selection ready" if self.has_selection() else "No selection"
 
     def selection(self, at):
         if self.version() != at or not self.has_selection():
@@ -139,6 +171,8 @@ class ConsoleApp:
         revision, a, b = self.chosen
         if revision != tick:
             return ""
+        if self.compact:
+            lines, _ = reflow(lines, self.wrap[0])
         (i, left), (j, right) = sorted((a, b))
         return "\n".join(lines[k].text[left if k == i else 0:right if k == j else None]
                          for k in range(i, j+1))
@@ -162,9 +196,6 @@ class ConsoleApp:
     def key(self, key, ctrl, shift):
         term = self.console
         self._sync_table()
-        if ctrl and key == "t":
-            self.toggle_branch()
-            return True
         if ctrl and key == "z":
             return term.suspend()
         if ctrl and key == "g" and self.grid:
@@ -173,6 +204,12 @@ class ConsoleApp:
             return True
         if ctrl and not shift and key == "p" and self.grid and self.grid.visible:
             return self.grid.toggle_plot()
+        if (ctrl and not shift and key == "return" and self.grid and self.grid.visible
+                and self.grid.plotting and self.grid.band):
+            from glass_brush import filtered
+            if term.line or term.busy:
+                raise ValueError("An empty prompt is required for a filter")
+            return self.insert(filtered(term.runtime, self.grid.table, self.grid.band))
         if key == "f8" and not ctrl and not shift and not (self.grid and self.grid.visible):
             return self._source(max(self.sources, default=-1))
         if self.grid and self.grid.visible and not ctrl:
@@ -211,10 +248,18 @@ class ConsoleApp:
         tick, lines = self.console.tape.snapshot()
         if tick != self.displayed:
             return False
-        start, end = self.sources[index]
+        source = self.sources[index]
+        if not isinstance(source, tuple):
+            if not self.open_source:
+                return False
+            self.open_source(source)
+            return True
+        start, end = source
         self.drag = None
         self.chosen = tick, (index-1, start), (index-1, end)
         columns, rows = self.wrap
+        if self.compact:
+            lines, _ = reflow(lines, columns)
         after = sum(1+max(0, len(line.text)-1)//self._width(line.style, columns)
                     for line in lines[index:])
         width = self._width("prompt", columns)
@@ -260,8 +305,10 @@ class ConsoleApp:
     def _rows(self, columns, height):
         term = self.console
         tick, lines = term.tape.snapshot()
-        if tick != self.displayed:
+        lines, compact = reflow(lines, columns)
+        if tick != self.displayed or compact != self.compact:
             self.chosen = self.drag = None
+        self.compact = compact
         self.displayed = tick
         self.wrap = columns, height
         self.sources = {i: line.source for i, line in enumerate(lines)
@@ -291,7 +338,17 @@ class ConsoleApp:
                 hi = min(len(text), k-offset) if i == end else len(text)
                 if hi > lo:
                     scene.rect(x+lo*advance, y-size, (hi-lo)*advance, size+5, "21495e", 1)
-        if style == "output" and text[:39] in CARD:
+        if style == "account":
+            if not offset:
+                emblem(scene, x, y-size, size*2.15, "0c1520")
+            mono(scene, x, y, text, MOON, size)
+        elif style == "underline":
+            mono(scene, x, y, text, TEAL, size)
+        elif style == "fact":
+            prefix = max(0, 10-offset)
+            mono(scene, x, y, text[:prefix], TEAL, size)
+            mono(scene, x+prefix*advance, y, text[prefix:], TEXT, size)
+        elif style == "output" and text[:39] in CARD:
             mono(scene, x, y, text[:39], TEAL, size)
             right = text[39:]
             if ":" in right and right.index(":") < 10:

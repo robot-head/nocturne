@@ -1,0 +1,180 @@
+// Standalone Prism byte tools in the boot shell operate on the mapped
+// frame. Parse the whole request before reading or changing any byte.
+use self::{EQUAL, FLAG, ROW, Token, decimal, is_word, spelling, token};
+
+pub const UTF8: u64 = 1;
+pub const RAW: u64 = 2;
+pub const HEX: u64 = 3;
+pub const UNHEX: u64 = 4;
+pub const NUMBER: u64 = 5;
+pub const INSPECT: u64 = 6;
+pub const ENVELOPE: u64 = 7;
+pub const PATCH: u64 = 8;
+
+pub const FORMAT: u64 = 1;
+pub const OFFSET: u64 = 2;
+pub const WIDTH: u64 = 4;
+pub const LITTLE: u64 = 8;
+pub const VALUE: u64 = 16;
+const WORD_ARGS: u64 = OFFSET | WIDTH | LITTLE;
+const REQUIRED: u64 = OFFSET | WIDTH | VALUE;
+
+pub copy struct Wire {
+    pub mode: u64,
+    pub offset: u64,
+    pub width: u64,
+    pub value: u64,
+    pub little: u64,
+    pub replace: bool,
+    seen: u64,
+}
+
+fn flag(in raw: Slice[u8], part: Token) -> u64 {
+    if part.kind != FLAG {
+        0
+    } else if spelling(in raw, part, in "--format") {
+        FORMAT
+    } else if spelling(in raw, part, in "--offset") {
+        OFFSET
+    } else if spelling(in raw, part, in "--width") {
+        WIDTH
+    } else if spelling(in raw, part, in "--little") {
+        LITTLE
+    } else if spelling(in raw, part, in "--value") {
+        VALUE
+    } else {
+        0
+    }
+}
+
+fn format(in raw: Slice[u8], part: Token) -> u64 {
+    if is_word(in raw, part, in "utf8") {
+        UTF8
+    } else if is_word(in raw, part, in "raw") {
+        RAW
+    } else if is_word(in raw, part, in "hex") {
+        HEX
+    } else if is_word(in raw, part, in "unhex") {
+        UNHEX
+    } else if is_word(in raw, part, in "word") {
+        NUMBER
+    } else if is_word(in raw, part, in "inspect") {
+        INSPECT
+    } else if is_word(in raw, part, in "frame") {
+        ENVELOPE
+    } else {
+        0
+    }
+}
+
+fn arguments(in raw: Slice[u8], in records: Slice[u8], n: u64) -> Option[Wire] {
+    if raw.len() > 160
+        || n < 2
+        || n > 16
+        || n *% 12 > records.len()
+        || !is_word(in raw, token(in records, 0), in "prism")
+    {
+        return Option::None;
+    }
+    let verb = token(in records, 1);
+    let edit = is_word(in raw, verb, in "vpatch");
+    if !edit && !is_word(in raw, verb, in "vwire") {
+        return Option::None;
+    }
+    let mut plan = Wire {
+        mode: if edit { PATCH } else { UTF8 },
+        offset: 0,
+        width: 4,
+        value: 0,
+        little: 0,
+        replace: false,
+        seen: 0,
+    };
+    let mut i = 2u64;
+    while i < n {
+        let option = flag(in raw, token(in records, i));
+        if option == 0
+            || (option & plan.seen) != 0
+            || (option == FORMAT && edit)
+            || (option == VALUE && !edit)
+        {
+            return Option::None;
+        }
+        plan.seen = plan.seen | option;
+        if option == LITTLE {
+            plan.little = 1;
+            i = i +% 1;
+            continue;
+        }
+        if i +% 2 >= n || token(in records, i +% 1).kind != EQUAL {
+            return Option::None;
+        }
+        let arg = token(in records, i +% 2);
+        if option == FORMAT {
+            plan.mode = format(in raw, arg);
+            if plan.mode == 0 {
+                return Option::None;
+            }
+        } else {
+            let Option::Some(number) = decimal(in raw, arg) else {
+                return Option::None;
+            };
+            if option == OFFSET && number <= 1048576 {
+                plan.offset = number;
+            } else if option == WIDTH
+                && (number == 1 || number == 2 || number == 4 || number == 8)
+            {
+                plan.width = number;
+            } else if option == VALUE {
+                plan.value = number;
+            } else {
+                return Option::None;
+            }
+        }
+        i = i +% 3;
+    }
+    if !edit && (plan.seen & WORD_ARGS) != 0 {
+        if (plan.seen & FORMAT) != 0 && plan.mode != NUMBER {
+            return Option::None;
+        }
+        plan.mode = NUMBER;
+    }
+    Option::Some(plan)
+}
+
+pub fn wire_flags(in raw: Slice[u8], in records: Slice[u8], n: u64) -> u64 {
+    let Option::Some(plan) = arguments(in raw, in records, n) else {
+        return 0;
+    };
+    let allowed = if plan.mode == PATCH {
+        WORD_ARGS | VALUE
+    } else if (plan.seen & FORMAT) == 0 || plan.mode == NUMBER {
+        WORD_ARGS | FORMAT
+    } else {
+        0u64
+    };
+    allowed & ~plan.seen
+}
+
+pub fn request(in raw: Slice[u8], in records: Slice[u8], n: u64) -> Option[Wire] {
+    if n > 16 || n *% 12 > records.len() {
+        return Option::None;
+    }
+    let replace = n >= 5
+        && token(in records, n -% 3).kind == ROW
+        && is_word(in raw, token(in records, n -% 2), in "frame")
+        && is_word(in raw, token(in records, n -% 1), in "put");
+    let end = if replace { n -% 3 } else { n };
+    let Option::Some(parsed) = arguments(in raw, in records, end) else {
+        return Option::None;
+    };
+    let mut plan = parsed;
+    if replace && plan.mode != HEX && plan.mode != UNHEX && plan.mode != ENVELOPE {
+        return Option::None;
+    }
+    if plan.mode == PATCH && (plan.seen & REQUIRED) != REQUIRED {
+        return Option::None;
+    }
+    plan.replace = replace;
+    Option::Some(plan)
+}

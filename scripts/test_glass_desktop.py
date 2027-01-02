@@ -34,6 +34,11 @@ class DesktopTests(unittest.TestCase):
         self.assertIs(d._cache[FOLIO], first[FOLIO])
         d.resize(640, 440)
         self.assertEqual(d.scene(now=NOW).finish().width, 640)
+        # A single 320×200 minimum-size pane fits at this resolution.
+        # The hidden editor does not keep a scanout-sized layer alive.
+        self.assertNotIn(FOLIO, d._cache)
+        d.key("tab", alt=True)
+        d.scene(now=NOW).finish()
         self.assertIsNot(d._cache[FOLIO], first[FOLIO])
         frame = Scene(8, 9)
         with self.assertRaises(ValueError):

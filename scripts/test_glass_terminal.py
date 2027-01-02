@@ -2,8 +2,8 @@ from threading import Event
 from types import SimpleNamespace
 import unittest
 
-from glass_terminal import Console, LINE, SCROLLBACK, Tape
-from glass_console import ConsoleApp
+from glass_terminal import Console, LINE, Line, SCROLLBACK, Tape
+from glass_console import CARD, GLYPH, ConsoleApp, reflow
 from glass_manager import Rect
 from glass_render import Scene
 from prism_schema import CliDiag
@@ -96,6 +96,37 @@ class GlassTerm(unittest.TestCase):
         self.assertFalse(app.has_selection())
         self.assertFalse(app.key("f8", False, False))
         self.assertEqual(t.line, "")
+
+    def test_sysinfo_reflow(self):
+        t = self.term
+        original = t.tape.snapshot()[1]
+        # Keep the host label length deterministic on long-named runners.
+        test = list(original)
+        test[3] = Line(GLYPH[2].ljust(19)+"vesh @ test-pod0  •  wallet [cwd:none | net:none]", "output")
+        tight, _ = reflow(test, 59)
+        self.assertEqual(tight[4].text, GLYPH[3].ljust(19)+"wallet [cwd:none | net:none]")
+        self.assertEqual(reflow(test, 95)[0], test)
+        smallest, _ = reflow(test, 38)
+        self.assertEqual(smallest[4].text, "wallet [cwd:none | net:none]")
+        t.key("clear")
+        app = ConsoleApp(t)
+        self.command("prism sysinfo")
+        original = t.tape.snapshot()
+        app._rows(120, 24)
+        self.assertEqual(tuple(row[2][:39] for row in app.page[1:]), CARD)
+        app._rows(64, 24)
+        self.assertEqual(len(app.page), len(CARD)+1)
+        self.assertEqual(app.page[1][3], "account")
+        self.assertTrue(app.page[3][2].startswith("OS:       Nocturne"))
+        start = app.page[3][0]
+        app.chosen = app.displayed, (start, 0), (start+1, 4)
+        self.assertEqual(app.selection(app.version()), original[1][start].text[39:]+"\nISA:")
+        app._rows(120, 24)
+        self.assertFalse(app.has_selection())
+        self.assertEqual(t.tape.snapshot(), original)
+        t.tape.put(CARD[0]+"account\n", "output")
+        app._rows(57, 24)
+        self.assertEqual(app.page[-1][2], CARD[0]+"account")
 
     def test_wrapped_source(self):
         t = self.term

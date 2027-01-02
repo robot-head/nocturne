@@ -12,6 +12,15 @@ a zero-extended byte or all 64 bits set if the FIFO is empty. The
 positive init images verify the empty result before exercising the
 rest of the ABI.
 
+In a paired image the initial client can use `invoke(4, 6, 0, 0)` to read
+the boot profile. Its low byte identifies the ISA (1 for RV64, 2 for
+AArch64 and 3 for x86-64). Standard QEMU images return that byte alone.
+The Arm 16 KiB board returns `0x102`, the physical T8132 build `0x202`,
+the m1n1 fixture `0x302` and the x86-64 UEFI boot path `0x103`. The
+supervisor checks both reserved operands, rejects unpaired queries and
+denies the worker. The profile describes the linked board code. It
+confers no authority and provides no hardware attestation.
+
 ## AArch64
 
 Use Zig 0.14.1, Python 3 and QEMU with the Arm virt machine. Both the
@@ -44,10 +53,17 @@ revokes it, then tests the unmapped boundary at 0x584000. EL1 sends
 VAE1IS with VA[55:12] and the low two address bits clear.
 This path has no device grants or Apple-specific registers.
 
+The [m1n1 raw console](../apple/#raw-console-payload) uses the same
+16 KiB task mapper with a physical layout selected from the firmware
+record. The supervisor tracks the physical TTBR0 bases across task
+switches and checks each frame-window PTE against the boot donation.
+The Apple build reserves the UART for the kernel and takes timer
+interrupts as FIQ.
+
 ### SME2 startup check
 
 On CPUs that advertise SME2 the 16 KiB image runs a nested
-[matrix operation](src/tile.ves) before enabling the timer.
+[matrix operation](src/tile.ves) before launching the first task.
 QEMU 11.1.3 with `-cpu max` exercises this path. The startup line
 reports the streaming vector length in bits. On QEMU 10.0.13 the
 same image reports `SME2  unavailable` and continues into the shell.
@@ -60,13 +76,22 @@ most 512 bits. An outer guard computes four signed byte products per
 32-bit lane. A synchronous SVC enters EL1h again, spills ZA, ZT0
 and the streaming vector and predicate banks, clears them and computes
 a different result under a second guard. On return the first guard
-checks every word of ZA and ZT0. The adapter wipes the spill area and
-restores the prior VBAR, SMCR and CPACR. Startup stops on mismatch.
+checks every word of ZA and ZT0, fills all 32 streaming vectors and
+16 predicates with distinct values, then arms the physical timer.
+PPI 30 delivers an IRQ on virt. The m1n1 payload uses the EL1h FIQ
+path. The interrupted operation checks both banks and its matrix
+again after the handler computes an independent result.
 
-The temporary vector table accepts only this one synchronous request.
-User mode has no SME access. This checks a single level of nesting
-with asynchronous interrupts masked. User context switching, Apple
-FIQ handling and cluster scheduling still require separate tests.
+The [exception frame](aarch64/exception.h) saves all general registers
+and the exception return state. The matrix handler also saves FPCR
+and FPSR. Startup requires a single timer completion within one second,
+checks the cleared spill area and restores VBAR, SMCR and CPACR. The
+[QEMU tests](../../scripts/ports.py) remove individual ZA, ZT0, Z31
+and P15 loads in four disposable kernels. Each stops before EL0.
+
+This path supports one level of preemption on one processor. User
+mode has no SME access. User task migration, shared cluster scheduling
+and physical Apple FIQ delivery still need hardware validation.
 
 The init page runs at 0x400000. X10–X12 carry three arguments, X17 the
 operation. SVC 0 returns through X10. The task checks denial, donation,
@@ -103,6 +128,29 @@ clear and INVLPG retires the current translation. The trace must show
 CPL3 events from user CS and SS. The negative image reads supervisor-only
 text. The FRED decoder has a separate wire test. QEMU 10.0.13 TCG lacks
 FRED event delivery.
+
+### Five-level paging
+
+Run `bin/nocturne run x86_64 --la57` or use `sh x86_64/boot-la57.sh`
+in the serial ZIP. The Multiboot entry checks CPUID leaf 7 and sets
+CR4.LA57 before enabling paging. Both the boot message and
+`prism sysinfo` report PML5. If the CPU lacks LA57, the test port
+terminates QEMU with status 67 before entering long mode. The regular
+Multiboot and UEFI images use PML4.
+
+The Vesper adapter reads the active paging mode and constructs two
+private PML5 roots in pages 3 and 7 of the same 13-page table arena.
+Each root has exactly one branch to its own PML4. The console and the
+worker keep their low addresses, 4 KiB pages and separate vector state.
+Every other PML5 slot starts empty. The port test accesses
+`0x0001_0000_0040_0000` at CPL3 and checks both the QEMU page fault
+trace and the full fault address delivered to the task. Under PML4
+that address would be noncanonical.
+
+Use `python3 scripts/ports.py test x86_64` for both paging depths,
+including the unsupported CPU and unhandled-fault cases. To export
+the standalone test kernel run
+`python3 scripts/ports.py build x86_64 --la57`.
 
 ## Display task registers
 

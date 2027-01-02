@@ -52,7 +52,7 @@ pub copy struct Length {
 }
 
 pub type RightsValue = {
-    n: u64 | n >= 0 && n <= 8191
+    n: u64 | n >= 0 && n <= 16383
 };
 pub copy struct Rights {
     pub value: RightsValue,

@@ -8,7 +8,7 @@ import struct
 import local_library
 from prism_columns import Layout, OPS
 from prism_schema import CliDiag, TOOLS
-from vesh_plan import BYTES, Compiler, DIAGNOSTICS, Pipeline, shape
+from vesh_plan import BYTES, Compiler, DIAGNOSTICS, LINUX_LINES, Pipeline, shape
 from vesh_syntax import Kind, TOKEN, compiler
 from wallet import Right
 
@@ -116,6 +116,7 @@ def candidates(text, wallet, bindings=None):
             return []
         start = 0
         source = None
+        legacy = False
         for i in range(len(tokens)-1, -1, -1):
             kind, begin, end, _ = tokens[i]
             if kind == Kind.STOP:
@@ -129,22 +130,36 @@ def candidates(text, wallet, bindings=None):
                 return []
             source = previous[-1].output
             if kind == Kind.TILE and source == BYTES:
-                return []
+                if previous[-1].stages[-1].name != "crucible":
+                    return []
+                source = LINUX_LINES
             if kind == Kind.DIAG:
                 source = DIAGNOSTICS
             elif kind == Kind.LEGACY:
                 source = BYTES
+                legacy = True
             break
         tail = tokens[start:]
         if tail and tail[0][3] == "prism" and tail[0][2] < len(raw):
             tail = tail[1:]
         words = stages(source, wallet)
+        guest = (source is None or legacy) and wallet.rights & Right.DEVBOX
         if not tail or len(tail) == 1 and tail[0][2] == len(raw):
             prefix = tail[0][3] if tail else ""
             if source is None:
                 words.extend(STANDALONE)
+            if guest:
+                words.append("crucible")
             return sorted(x for x in words if x.startswith(prefix))
         cmd = tail[0][3]
+        if cmd == "crucible" and guest:
+            # Do not search host PATH or boot a guest for completion.
+            if len(tail) == 1 or (len(tail) == 2 and tail[1][2] == len(raw)
+                                  and "exec".startswith(tail[1][3])):
+                return ["exec"]
+            if len(tail) == 2 and tail[1][3] == "exec":
+                return ["--"]
+            return []
         if cmd not in words:
             return []
         tool = TOOLS[cmd]

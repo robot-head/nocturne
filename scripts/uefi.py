@@ -14,7 +14,9 @@ SOURCE = ROOT/"nucleus/uefi"
 EXPORTS = {"uefi": ["bytes", "u64", "buffer"], "acpi": ["bytes", "u64"],
            "ecam": ["bytes", "u64", "u64"],
            "remapper": ["bytes", "u64"],
+           "remappers": ["bytes", "u64", "word_buffer"],
            "domain": ["word_buffer", "u64", "u64"],
+           "interrupts": ["word_buffer", "u64"],
            "window": ["word_buffer", "u64", "u64", "u64"],
            "covers": ["bytes", "u64", "u64", "u64", "u64"]}
 CFLAGS = ["-ffreestanding", "-nostdlib", "-fno-builtin", "-fno-stack-protector",
@@ -23,7 +25,9 @@ CFLAGS = ["-ffreestanding", "-nostdlib", "-fno-builtin", "-fno-stack-protector",
 
 def handoff(work, *, storage):
     """Called by the x86 port only when the firmware entry is requested."""
-    boot = compile_object(ROOT/"nucleus/firmware", work, "boot", EXPORTS, "x86_64-unknown-linux-gnu")
+    # Callers also use this from a signer with binary output on stdout.
+    boot = compile_object(ROOT/"nucleus/firmware", work, "boot", EXPORTS,
+                          "x86_64-unknown-linux-gnu", quiet=True)
     check_manifests(work, "x86_64", ("boot",))
     objects = [boot]
     for name in ("handoff", "remap") if storage else ("handoff",):
@@ -64,17 +68,21 @@ def install(work, image, esp):
     target = esp/"EFI/NOCTURNE/NOCTURNE.BIN"
     loader.parent.mkdir(parents=True)
     target.parent.mkdir()
-    obj = work/"loader.obj"
     args = [f"-DIMAGE_BYTES={len(payload)}", f"-DIMAGE_CRC=0x{zlib.crc32(payload):08x}u",
             f"-DENTRY=0x{address:x}"]
+    application(work, "loader", args, loader)
+    target.write_bytes(payload)
+    return loader, target
+
+
+def application(work, name, args, loader):
+    obj = work/(name+".obj")
     subprocess.run([*zig(), "cc", "-target", "x86_64-uefi", *CFLAGS, "-mno-stack-arg-probe", *args,
-                    "-c", SOURCE/"loader.c", "-o", obj], check=True)
+                    "-c", SOURCE/(name+".c"), "-o", obj], check=True)
     subprocess.run([*zig(), "lld-link", "/nologo", "/entry:efi_main", "/fixed:no", "/machine:x64",
                     "/subsystem:efi_application", "/nodefaultlib", "/timestamp:0",
                     f"/out:{loader}", obj], check=True)
     inspect(loader.read_bytes())
-    target.write_bytes(payload)
-    return loader, target
 
 
 GUIDE = """Nocturne   /   x86-64 UEFI   /   Serial
@@ -136,6 +144,8 @@ def check_session(disk):
                      rb"ACPI  enabled=1  ECAM=[1-9]\d*  DRHD=[1-9]\d*\n", trace),
             f"incomplete ACPI discovery {trace[:140]!r}")
     for expected in (b"PCIe  q35=1  NVMe=0\n", SPLASH.read_bytes(),
+                     b"vesh @ uefi  wallet ", b"init@nocturne-uefi\n",
+                     b"Nucleus:  Vesper  4 KiB pages\n",
                      b"Nocturne  x86-64  IDT  PML4", b"Selector: 129\n",
                      b"matches=2 4 5\n", b"Lumen  frame  page=1/1\n| boot\n",
                      b"frame show\nframe unavailable\n", b"preemptions="):
@@ -170,6 +180,21 @@ def make_disk(work, image, path):
     return path
 
 
+def check_vectors(events, commands):
+    """One IRQ per SQ doorbell. Never count a polled CQE as delivery."""
+    expected = [0]*4+[1]*commands if commands else [0]
+    posted = re.findall(rb"pci_nvme_irq_msix .*?vector (\d+)\b", events)
+    require([int(x) for x in posted] == expected, "wrong MSI-X queue or interrupt count")
+    delivered = re.findall(rb"vtd_ir_remap index (\d+) trigger 0 vector (\d+) deliver 0 dest 0x0 mode 0\b",
+                           events)
+    require([(int(i), int(v)) for i, v in delivered] == [(i, 224+i) for i in expected]
+            and events.count(b"vtd_ir_remap index ") == len(expected),
+            "wrong VT-d interrupt index, vector or destination")
+    requests = re.findall(rb"vtd_ir_remap_msi_req addr (0x[0-9a-f]+) data 0x0\b", events)
+    require([int(x, 16) for x in requests] == [0xfee00010 + 32*i for i in expected],
+            "wrong remappable MSI format")
+
+
 def check_remapping(trace, elf):
     """Check the emulator's actual IOTLB fills between each pair of QI fences."""
     symbols = subprocess.check_output(["nm", "-n", elf])
@@ -192,7 +217,8 @@ def check_remapping(trace, elf):
         require(block.count(b"vtd_inv_desc_iotlb_global") == int(ordinal != len(blocks)-1),
                 "incomplete IOTLB invalidation")
         if not ordinal or ordinal % 2:
-            require(b"vtd_iotlb_page_update" not in block and b"pci_nvme_" not in block,
+            require(b"vtd_iotlb_page_update" not in block and b"pci_nvme_" not in block
+                    and b"vtd_ir_remap index " not in block,
                     "controller access outside VT-d grant")
             continue
         begin = block.find(b"pci_nvme_mmio_start_success")
@@ -200,6 +226,10 @@ def check_remapping(trace, elf):
         require(0 < begin < end and block.count(b"pci_nvme_mmio_") == 2, "missing controller reset")
         expected = {queue: queue | 1, queue+4096: queue+4096 | 2, queue+16384: queue+16384 | 2}
         opcodes = re.findall(rb"pci_nvme_io_cmd .*?\bopc (0x[0-9a-f]+|[0-9]+)\b", block)
+        check_vectors(block[begin:end], len(opcodes))
+        for marker in (b"pci_nvme_irq_msix", b"vtd_ir_remap index ", b"vtd_ir_remap_msi_req"):
+            require(marker not in block[:begin] and marker not in block[end:],
+                    "interrupt outside active controller interval")
         if opcodes:
             expected.update({queue+8192: queue+8192 | 1, queue+12288: queue+12288 | 2,
                              0x480000: 0x480000 | int(opcodes[0], 0)})

@@ -99,6 +99,55 @@ def check_marks():
         require((USER/f"data/{name}.txt").read_bytes() == expected, f"stale {name} glyph")
 
 
+def wire_rows():
+    """Check the shared Prism wire kernels through the actual frame mapping."""
+    yield b"frame put abcdefgh\n", b"8 bytes written\n"
+    yield b"prism vwire\n", b"abcdefgh\n"
+    yield b"prism vw\t --fo\the\t\n", b"6162636465666768\n"
+    for width in (1, 2, 4, 8):
+        for endian in ("big", "little"):
+            offset = 8 - width
+            value = int.from_bytes(b"abcdefgh"[offset:], endian)
+            options = f"--offset={offset} --width={width}"
+            if endian == "little":
+                options += " --little"
+            yield (f"prism vwire {options}\n".encode(),
+                   f'{{"offset":{offset},"width":{width},"value":{value}}}\n'.encode())
+    yield b"prism vpatch --offset=1 --width=2 --value=20044 --little\n", b"patched 2 bytes at 1\n"
+    yield b"frame show\n", b"aLNdefgh\n"
+    for args in (b"--offset=1 --value=0", b"--offset=0 --width=3 --value=0",
+                 b"--offset=0 --width=1 --value=0 --value=3",
+                 b"--offset=0 --width=8 --value=18446744073709551616"):
+        yield b"prism vpatch "+args+b"\n", b"invalid wire options\n"
+    for args in (b"--offset=7 --width=2 --value=4", b"--offset=0 --width=1 --value=256"):
+        yield b"prism vpatch "+args+b"\n", b"E_WIRE_CORRUPT\n"
+    yield b"prism vwire --format=raw\n", b"aLNdefgh\n"
+    yield b"prism vpatch --offset=0 --width=8 --value=18446744073709551615\n", b"patched 8 bytes at 0\n"
+    yield b"prism vwire --format=utf8\n", b"E_WIRE_CORRUPT\n"
+    yield b"prism vwire --format=raw\n", b"\\xff"*8+b"\n"
+    yield b"frame put 1b00Ff\n", b"6 bytes written\n"
+    yield b"prism vwire --format=unhex |> frame put\n", b"3 bytes written\n"
+    yield b"frame show\n", b"\\x1b\\x00\\xff\n"
+    yield b"prism vwire --format=frame |> frame put\n", b"E_WIRE_CORRUPT\n"
+    yield b"frame show\n", b"\\x1b\\x00\\xff\n"
+    for bad in (b"ab1", b"ab0g"):
+        yield b"frame put "+bad+b"\n", str(len(bad)).encode()+b" bytes written\n"
+        yield b"prism vwire --format=unhex |> frame put\n", b"E_WIRE_CORRUPT\n"
+        yield b"frame show\n", bad+b"\n"
+    yield b"frame put evening\n", b"7 bytes written\n"
+    yield b"prism vwire --format=frame |> frame put\n", b"31 bytes written\n"
+    yield b"prism vwire --format=inspect\n", b'{"kind":4,"schema":944133205,"rows":0,"bytes":7}\n'
+    yield b"prism vpatch --offset=22 --width=1 --value=1\n", b"patched 1 byte at 22\n"
+    yield b"prism vwire --format=inspect\n", b"E_WIRE_CORRUPT\n"
+    yield b"frame put 0123456789abcdef\n", b"16 bytes written\n"
+    for power in range(5, 13):
+        yield b"prism vwire --format=hex |> frame put\n", f"{1 << power} bytes written\n".encode()
+    yield b"prism vwire --format=hex |> frame put\n", b"frame capacity exceeded\n"
+    yield b"prism vpatch --offset=4095 --width=1 --value=123\n", b"patched 1 byte at 4095\n"
+    yield b"prism vwire --offset=4095 --width=1\n", b'{"offset":4095,"width":1,"value":123}\n'
+    yield b"prism vwire --offset=4096 --width=1\n", b"E_WIRE_CORRUPT\n"
+
+
 def session_test(arch, image, harts):
     check_marks()
     note = b"day | night"
@@ -115,8 +164,6 @@ def session_test(arch, image, harts):
         elif b"--count" in pipe.split():
             body = '{"count":'+str(len(offsets))+"}\n"
         else:
-            if pipe.endswith(b"--reverse"):
-                offsets = offsets[::-1]
             body = f"matches={len(offsets)}" + "".join(f" {i}" for i in offsets) + "\n"
         return prefix+b"vscan "+line+pipe+b"\n", body.encode("ascii")
 
@@ -140,6 +187,8 @@ def session_test(arch, image, harts):
         (b"oxbow info\n", b"volume unavailable\n"),
         (b"prism lsd\n", b"volume unavailable\n"),
         (b"prism vscan day\n", b"frame unavailable\n"),
+        (b"prism vwire\n", b"frame unavailable\n"),
+        (b"prism vpatch --offset=0 --width=1 --value=0\n", b"frame unavailable\n"),
         (b"prism ps-cap\n", b"init  selector=129 [console:rw | frame:unmapped]\n"+worker),
         (b"frame map\n", b"[console:rw | frame:rw]\n"),
         (b"frame show\n", note+b"\n"),
@@ -157,14 +206,24 @@ def session_test(arch, image, harts):
         (b"prism fe\t\n", b"unavailable in serial profile\n"),
         (b"ec\xff\t\n", b"line rejected\n"),
         (b"exit"+b" "*153+b"ec\t\n", b"unknown command or arguments\n"),
+        *wire_rows(),
         (b"frame put ababa\n", b"5 bytes written\n"),
         search(b"aba", 5, 3, [0, 2]),
         search(b"aba", 5, 3, [0, 2], prefix=b"", pipe=b" |>> vrel --count"),
-        search(b"aba", 5, 3, [0, 2], pipe=b" |> vsort --reverse"),
+        search(b"aba", 5, 3, [2, 0], pipe=b" |> vsort --reverse"),
+        search(b"aba", 5, 3, [2], pipe=b" |>> vtop --tail --limit=1"),
+        search(b"zzz", 5, 3, [], pipe=b" |> vtop --by=@line"),
+        (b"vscan a |> vtop --limit=0\n", b"unknown command or arguments\n"),
+        (b"vscan a |> vsort --by=path\n", b"unknown command or arguments\n"),
+        (b"vscan a |> vtop --tail --tail\n", b"unknown command or arguments\n"),
         search(b"aba", 5, 3, [0, 2], total=2, pipe=b" |>> vr\t --su\t@o\t"),
         search(b"aba", 5, 3, [2], pipe=b" |> vrel --field=@offset --gt=0"),
         search(b"aba", 5, 3, [], pipe=b" |>> vrel --eq=2 --field=length --sum=@length", total=0),
         (b'frame put "aaa\\naaa"\n', b"7 bytes written\n"),
+        search(b"aa", 7, 2, [4, 5, 0], prefix=b"", pipe=b" |>> vt\t --by=@li\t --li\t3"),
+        search(b"aa", 7, 2, [0, 1, 4], pipe=b" |>> vtop --by=line --tail --limit=3"),
+        search(b"aa", 7, 2, [4, 5, 0, 1], pipe=b" |> vsort --reverse --by=@line"),
+        search(b"aa", 7, 2, [0, 1, 4, 5], pipe=b" |> vsort --by=length --reverse"),
         search(b"aa", 7, 2, [4, 5], prefix=b"", total=9,
                pipe=b" |>> vrel --field=@line --eq=2 --count --sum=offset"),
         search(b"aa", 7, 2, [1, 4, 5], total=5,
@@ -186,7 +245,11 @@ def session_test(arch, image, harts):
         (b"prism vscan $value\n", b"unknown command or arguments\n"),
         (b"frame put "+b"x"*150+b"\n", b"150 bytes written\n"),
         search(b"x", 150, 1, range(150)),
-        search(b"x", 150, 1, range(150), pipe=b" |>> vsort --reverse"),
+        search(b"x", 150, 1, range(149, -1, -1), pipe=b" |>> vsort --reverse"),
+        search(b"x", 150, 1, range(10), pipe=b" |> vtop"),
+        search(b"xx", 150, 2, range(139, 149), pipe=b" |>> vtop --tail"),
+        search(b"xx", 150, 2, range(148, 62, -1), pipe=b" |> vtop --by=offset --limit=86"),
+        search(b"x", 150, 1, range(150), pipe=b" |>> vtop --limit=65536 --by=@length"),
         search(b"xx", 150, 2, range(149), pipe=b" |> vrel --count"),
         search(b"xx", 150, 2, range(64, 149), total=sum(range(64, 149)),
                pipe=b" |>> vrel --sum=offset --field=@offset --ge=64 --count"),
@@ -219,7 +282,12 @@ def session_test(arch, image, harts):
             require(len(fields) == len(symbol) == 13 and
                     all(row.startswith(stroke.ljust(39)) for row, stroke in zip(fields, symbol)),
                     "incorrect sysinfo mark")
-            require(fields[3][39:] == b"ISA:      "+LABEL[arch].encode()
+            page = b"16" if b"Translation  TG0=16KiB " in start else b"4"
+            isa = b"x86_64  PML5  CPL3" if b"x86-64  IDT  PML5\n" in start else LABEL[arch].encode()
+            require(fields[0][39:] == b"init@nocturne-virt"
+                    and fields[3][39:] == b"ISA:      "+isa
+                    and fields[4][39:] == b"Nucleus:  Vesper  "+page+b" KiB pages"
+                    and fields[6][39:] == b"Shell:    vesh  serial profile"
                     and fields[10][39:] == b"Selector: 129" and fields[11][39:] == b"Note:     11 bytes"
                     and fields[12][39:] == b"Wallet:   [console:rw | frame:rw]", "stale sysinfo")
             ticks = int(fields[9].split()[-1])
@@ -272,7 +340,7 @@ def compile_worker(work, arch, service=None, *, quiet=False):
 
 
 def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-          service=None, keyboard=False, firmware=False, arm16=False):
+          service=None, keyboard=False, firmware=False, arm16=False, la57=False):
     require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
@@ -284,12 +352,13 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, 
     else:
         ports.compile_board(work, arch, quiet=quiet)
     return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network,
-                      keyboard=keyboard, firmware=firmware, arm16=arm16)
+                      keyboard=keyboard, firmware=firmware, arm16=arm16, la57=la57)
 
 
 def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-               keyboard=False, firmware=False, arm16=False):
+               keyboard=False, firmware=False, arm16=False, la57=False):
     require(not firmware or arch == "x86_64", "the UEFI port requires x86-64")
+    require(not la57 or arch == "x86_64", "LA57 requires x86-64")
     require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
     module = work/"bootsh.o"
     if display:
@@ -305,32 +374,55 @@ def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=Fa
     else:
         image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
                            disk=disk, display=display, network=network, keyboard=keyboard, firmware=firmware,
-                           arm16=arm16)
+                           arm16=arm16, la57=la57)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
 
 
-def arm16_files(work, folder, loader):
+def launcher_script(arch, command, *, keyboard=False, display=False):
+    args = list(command)
+    args[0] = "qemu-system-"+arch
+    if keyboard:
+        args[-2:-2] = keyboard_device(arch)
+    script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
+    launch = shlex.join(args)
+    if display:
+        script += 'set --\nif [ "${NOCTURNE_HEADLESS:-0}" = 1 ]; then set -- -display none; fi\n'
+        launch += ' "$@"'
+    if arch == "x86_64":
+        script += 'status=0\n'+launch+' || status=$?\ntest "$status" = 33\n'
+    else:
+        script += 'exec '+launch+'\n'
+    return script
+
+
+def translation_files(work, folder, loader, arch):
     # Reuse both admitted tasks unchanged, including a custom worker.
-    size, peer = (loader.call("capsule", TARGETS["aarch64"][0], (work/f"{name}.elf").read_bytes())
+    require(arch in ("aarch64", "x86_64"), "unsupported translation variant")
+    arm = arch == "aarch64"
+    variant = "16k" if arm else "la57"
+    size, peer = (loader.call("capsule", TARGETS[arch][0], (work/f"{name}.elf").read_bytes())
                   for name in ("user", "worker"))
-    require(size and peer, "invalid 16 KiB client or worker")
-    image = ports.link(work, "aarch64", work/"board-16k.elf", work/"board.o", False,
-                       pair(work), size, peer, arm16=True)
-    machine_image.inspect(work, "aarch64", image)
-    trace = session_test("aarch64", image, 1)
-    require(b"Translation  TG0=16KiB  TTBR0=48bit\n" in trace, "missing TG0 readback")
-    shutil.copyfile(image, folder/image.name)
-    log = folder/"session-16k.txt"
+    require(size and peer, "invalid translation variant client or worker")
+    elf = work/f"board-{variant}.elf"
+    image = ports.link(work, arch, elf, work/"board.o", False, pair(work), size, peer,
+                       arm16=arm, la57=not arm)
+    machine_image.inspect(work, arch, image)
+    trace = session_test(arch, image, 1)
+    marker = b"Translation  TG0=16KiB  TTBR0=48bit\n" if arm else b"Nocturne  x86-64  IDT  PML5\n"
+    require(marker in trace, "unexpected translation mode")
+    files = []
+    for source in sorted({elf, image}):
+        files.append(folder/source.name)
+        shutil.copyfile(source, files[-1])
+    log = folder/f"session-{variant}.txt"
     log.write_bytes(trace)
-    launcher = folder/"boot-16k.sh"
-    args = command("aarch64", image.name, 1)
-    args[0] = "qemu-system-aarch64"
-    launcher.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec '+shlex.join(args)+'\n')
+    launcher = folder/f"boot-{variant}.sh"
+    launcher.write_text(launcher_script(arch, command(arch, image.name, 1)))
     launcher.chmod(0o755)
-    return [folder/image.name, log, launcher]
+    return [*files, log, launcher]
 
 
 def export(work, folder, arch, image, harts, transcript, loader, *, display=False, keyboard=False):
@@ -342,8 +434,11 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
         shutil.copyfile(source, files[-1])
     (folder/"session.txt").write_bytes(transcript)
     files.append(folder/"session.txt")
+    if arch in ("aarch64", "x86_64") and not display:
+        files.extend(translation_files(work, folder, loader, arch))
     if arch == "aarch64" and not display:
-        files.extend(arm16_files(work, folder, loader))
+        import apple_payload
+        files.extend(apple_payload.portable(work, folder, loader))
     # Ship a launcher with a relative image and the exact linked hart count.
     # Keep the compiler host's QEMU overrides out of the published script.
     args = command(arch, image.name, harts)
@@ -358,18 +453,7 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
         if path.name == "volume.py":
             files[-1].chmod(0o755)
     launcher = folder/"boot.sh"
-    if keyboard:
-        args[-2:-2] = keyboard_device(arch)
-    script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
-    launch = shlex.join(args)
-    if display:
-        script += 'set --\nif [ "${NOCTURNE_HEADLESS:-0}" = 1 ]; then set -- -display none; fi\n'
-        launch += ' "$@"'
-    if arch == "x86_64":
-        script += 'status=0\n'+launch+' || status=$?\ntest "$status" = 33\n'
-    else:
-        script += 'exec '+launch+'\n'
-    launcher.write_text(script)
+    launcher.write_text(launcher_script(arch, args, keyboard=keyboard, display=display))
     launcher.chmod(0o755)
     files.append(launcher)
     (folder/"SHA256SUMS").write_text("".join(
@@ -379,7 +463,8 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
 
 
 def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
-             display=False, capture=None, show=False, broker=None, service=None, keyboard=False):
+             display=False, capture=None, show=False, broker=None, service=None, keyboard=False,
+             firmware=False):
     """Hold the profile stable through launch and retire the private boot copy on exit."""
     from astral_machine import Plan, active
     note = None
@@ -390,13 +475,17 @@ def selected(store, arch, harts, commands=None, *, volume=None, writable=False,
     require(not writable or volume is not None, "write access needs an explicit image")
     with store._lock, TemporaryDirectory() as tmp:
         request = Plan(store.arch, harts, access, display or capture is not None,
-                       broker.origin if broker is not None else None, note, keyboard=keyboard)
+                       broker.origin if broker is not None else None, note, keyboard=keyboard,
+                       firmware=firmware)
         require(arch is None or arch == request.target, "machine target differs from the store")
         data = active(store, request)
-        image = Path(tmp)/request.loader.decode()
+        image = Path(tmp)/("nocturne.img" if firmware else request.loader.decode())
         image.write_bytes(data)
         print(f"Astral  generation={store.profiles['system'].current}  "
               f"root={store.package('current').manifest.root.hex()}", file=sys.stderr)
+        if firmware:
+            from uefi_boot import session
+            return session(image, volume, writable, attach, commands)
         return boot(request.target, image, harts, commands, volume=volume, writable=writable,
                     display=request.display, capture=capture, show=show, broker=broker, keyboard=request.keyboard)
 
@@ -410,6 +499,8 @@ def main():
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--uefi", action="store_true", help="boot x86-64 from a serial UEFI disk with OVMF")
     parser.add_argument("--arm16", action="store_true", help="run the diskless AArch64 16 KiB serial image")
+    parser.add_argument("--la57", action="store_true", help="run the x86-64 Multiboot image with PML5")
+    parser.add_argument("--m4", action="store_true", help="build raw T8132 m1n1 payloads with and without SPRR")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
     parser.add_argument("--service", type=Path, metavar="FILE",
                         help="bind a frame-local Vesh count/sum pipeline to the isolated worker")
@@ -426,15 +517,25 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.la57:
+        if args.mode != "run" or args.arch not in (None, "x86_64") or args.uefi or args.store:
+            parser.error("--la57 requires run x86_64 without firmware or store")
+        args.arch = "x86_64"
+    if args.m4:
+        if (args.mode != "build" or args.arch not in (None, "aarch64") or args.arm16
+                or args.uefi or args.store or args.display or args.capture or args.keyboard
+                or args.net_origin or args.local_origin or args.volume or args.archive):
+            parser.error("--m4 requires build aarch64 without device grants, store or archive")
+        args.arch = "aarch64"
     if args.arm16:
         if (args.mode != "run" or args.arch not in (None, "aarch64") or args.uefi or args.store
                 or args.display or args.capture or args.keyboard or args.net_origin or args.local_origin
                 or args.volume):
             parser.error("--arm16 requires run aarch64 without device grants or store")
         args.arch = "aarch64"
-    if args.uefi and (args.arch not in (None, "x86_64") or args.store or args.display or args.capture
+    if args.uefi and (args.arch not in (None, "x86_64") or args.display or args.capture
                       or args.keyboard or args.net_origin or args.local_origin):
-        parser.error("--uefi requires a serial x86_64 build without store or network grants")
+        parser.error("--uefi requires a serial x86_64 build without network grants")
     if args.keyboard and not args.display:
         parser.error("--keyboard requires --display")
     service = None
@@ -471,7 +572,7 @@ def main():
         parser.error("select riscv64 for multiple harts")
     if args.mode == "run" and args.output:
         parser.error("use build to export a boot image")
-    if args.uefi:
+    if args.uefi and not args.store:
         import uefi
         try:
             uefi.execute(args, service)
@@ -484,7 +585,7 @@ def main():
             with Store(args.store) as store:
                 result = selected(store, args.arch, args.harts, volume=args.volume, writable=args.write_volume,
                                   display=args.display, capture=args.capture, show=args.display, broker=broker,
-                                  service=service, keyboard=args.keyboard)
+                                  service=service, keyboard=args.keyboard, firmware=args.uefi)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         if result:
@@ -503,7 +604,7 @@ def main():
             image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
                           display=display and args.mode != "test",
                           keyboard=args.keyboard and args.mode != "test",
-                          network=broker is not None, service=service, arm16=args.arm16)
+                          network=broker is not None, service=service, arm16=args.arm16, la57=args.la57)
             if args.mode == "run":
                 try:
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,
@@ -515,6 +616,11 @@ def main():
                     sys.stdout.buffer.write(result)
                 continue
             verify_abi(work, arch)
+            if args.m4:
+                import apple_payload
+                folder = (args.output or ROOT/"build/m4")/arch
+                apple_payload.export(work, folder, loader)
+                return
             if args.mode == "test":
                 from test_network_boot import test as test_broker
                 from test_service_boot import test as test_service
