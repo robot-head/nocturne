@@ -1,7 +1,7 @@
 use @nocturne/linux-sentry::dispatch;
 
 fn main() -> u64 {
-    let mut state = [0u64; 256];
+    let mut state = [0u64; 304];
     let mut regs = [0u64; 32];
     let code = [7u8; 4];
     let ro = [1u8; 8];
@@ -14,7 +14,7 @@ fn main() -> u64 {
     regs[1] = 0x520001;
     regs[12] = 3;
     let n = dispatch(
-        inout state [0..256],
+        inout state [0..304],
         in regs[0..32],
         in code[0..4],
         in ro[0..8],
@@ -31,7 +31,7 @@ fn main() -> u64 {
     regs[0] = 1;
     regs[31] = 2;
     let m = dispatch(
-        inout state [0..256],
+        inout state [0..304],
         in regs[0..32],
         in code[0..4],
         in ro[0..8],
@@ -46,7 +46,7 @@ fn main() -> u64 {
     state [0] = 1;
     regs[17] = 198;
     let denied = dispatch(
-        inout state [0..256],
+        inout state [0..304],
         in regs[0..32],
         in code[0..4],
         in ro[0..8],
@@ -61,7 +61,7 @@ fn main() -> u64 {
     regs[17] = 93;
     regs[10] = 0x109;
     let done = dispatch(
-        inout state [0..256],
+        inout state [0..304],
         in regs[0..32],
         in code[0..4],
         in ro[0..8],

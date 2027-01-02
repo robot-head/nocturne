@@ -16,8 +16,10 @@ SERVICE = SOURCE.index(b"fn service(")
 LEAVE = SOURCE.index(b"if op == 93")
 # Register number, six raw arguments, return value and virtual clock.
 CALL = Struct("<9Q")
+THREAD_CALL = Struct("<13Q")
 MAX_CALLS = 4096
 TAG = b"\nNOC-CALL-1\0"
+THREAD_TAG = b"\nNOC-THREAD-1\0"
 
 
 def save(path, packet):
@@ -39,6 +41,8 @@ class Session:
         check(len(self.seed) == 16, "bad Linux stack seed")
         self.bound = False
         self.count = 0
+        self.thread = 1
+        self.threaded = False
         self.root = None
 
     @classmethod
@@ -60,14 +64,28 @@ class Session:
         self._event(Op.SYSCALL, 1, ENTER, b"Linux/1"+package+blake3(profile).digest(), self.seed)
         self.bound = True
 
-    def step(self, raw):
-        check(self.bound and self.count < MAX_CALLS and len(raw) == CALL.size
+    def step(self, raw, *, threaded=False):
+        check(self.bound and self.count < MAX_CALLS and len(raw) == (THREAD_CALL if threaded else CALL).size
               and self.root is None, "invalid Linux trace step")
-        self._event(Op.SYSCALL, 2, SERVICE, raw[:56], raw[56:])
+        if threaded:
+            # The service's return and the selected thread's resume value
+            # differ on clone, a blocking call or a context switch.
+            issuer, selected, phase, _ = THREAD_CALL.unpack(raw)[9:]
+            check(issuer == self.thread and 0 < issuer <= 0x3fffffff
+                  and selected <= 0x3fffffff and phase <= 3
+                  and (selected or phase >= 2) and (phase != 3 or selected == 0),
+                  "invalid Linux thread transition")
+            self._event(Op.SYSCALL, 2, SERVICE, raw[:56]+raw[72:80], raw[56:72]+raw[80:])
+            self.thread = selected
+            self.threaded = True
+        else:
+            check(not self.threaded, "missing Linux thread transition")
+            self._event(Op.SYSCALL, 2, SERVICE, raw[:56], raw[56:])
         self.count += 1
 
     def finish(self, result, expected):
         check(self.bound and self.count == expected and self.count > 0
+              and (not self.threaded or self.thread == 0)
               and self.root is None, "incomplete Linux trace")
         end = pack("<BIII", 1, result.status, len(result.stdout), len(result.stderr))
         self._event(Op.ASSERT, 1, LEAVE, end+blake3(result.stdout+result.stderr).digest(), b"")

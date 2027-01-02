@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import aegis_elf as sentry
-from aegis_chronicle import CALL, SOURCE, TAG, Session
+from aegis_chronicle import CALL, SOURCE, TAG, THREAD_CALL, THREAD_TAG, Session
 from aegis_image import Image
 from aegis_unpack import Unpacker
 from aegis_vm import Result, TARGET
@@ -34,6 +34,22 @@ def program(work, arch):
 
 
 class Linux(unittest.TestCase):
+    def test_thread_trace(self):
+        head = sentry.SPLASH.read_bytes()+b"boot\n"
+        end = sentry.BANNER+struct.pack("<4I", 0, 0, 0, 2)+sentry.RETIRED
+        def packet(before, after, phase):
+            return THREAD_TAG+THREAD_CALL.pack(56, 0, 0, 0, 0, 0, 0, 2, 1000, before, after, phase, 0)
+        def check(raw):
+            log = Session()
+            log.bind(bytes(32), b"inputs")
+            return sentry.parse(head+raw+end, 2, log)
+        spawn = packet(1, 2, 0)
+        self.assertEqual(check(spawn+packet(2, 0, 3)), Result(0, b"", b""))
+        for suffix in [packet(1, 0, 3), packet(2, 1, 0), packet(2, 0, 0),
+                       packet(2, 0, 3)[:-1], TAG+bytes(CALL.size)]:
+            with self.assertRaises(ValueError):
+                check(spawn+suffix)
+
     def test_trace(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)/"guest.ncr"
@@ -115,6 +131,24 @@ class Linux(unittest.TestCase):
                     sentry.prepare(img, ["read"], None, b"", files=bad)
             sentry.compile_pair(work, arch)
             for large in ([False, True] if arch == "aarch64" else [False]):
+                with self.subTest(arch=arch, threads=True, arm16=large):
+                    path = work/f"threads-{large}.ncr"
+                    session = Session()
+                    for replayed in [False, True]:
+                        if replayed:
+                            session = Session.load(path, session.root.hex())
+                        _, plan, profile = sentry.prepare(img, ["threads"], None, b"", arm16=large,
+                                                          trace=session)
+                        board = sentry.link(work, arch, plan, profile, arm16=large)
+                        self.assertEqual(sentry.execute(arch, board, 10, img.fuel, session),
+                                         Result(0, b"child\n"*3, b""))
+                        self.assertTrue(session.threaded)
+                        if not replayed:
+                            session.write(path)
+                            calls = Trace.load(SOURCE, path.read_bytes(), session.root).events[1:-1]
+                            tids = {struct.unpack_from("<Q", e.request, 56)[0]
+                                    for e in calls if len(e.request) == 64}
+                            self.assertEqual(tids, {1, 2, 3, 4})
                 with self.subTest(arch=arch, uring=True, arm16=large):
                     packet = b"ring\0data"
                     _, plan, profile = sentry.prepare(img, ["uring"], None, packet, arm16=large)

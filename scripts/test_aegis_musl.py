@@ -18,12 +18,12 @@ from test_aegis_vm import fixture
 PACKAGES = {"x86_64": "amd64", "aarch64": "arm64", "rv64": "riscv64"}
 
 
-def build(work, name, base, *, uring=None):
+def build(work, name, base, *, uring=None, threads=False):
     arch = TARGET[name][0]
     usr = base/PACKAGES[name]/"usr"
     libraries = usr/"lib"/(arch+"-linux-musl")
     include = usr/"include"/(arch+"-linux-musl")
-    source = "liburing" if uring else "musl"
+    source = "liburing" if uring else "threads" if threads else "musl"
     obj = work/(source+".o")
     headers, libs = [], []
     if uring:
@@ -46,6 +46,24 @@ def build(work, name, base, *, uring=None):
 
 @unittest.skipUnless(os.environ.get("AEGIS_MUSL_ROOT"), "set AEGIS_MUSL_ROOT to test static musl")
 class Musl(unittest.TestCase):
+    def test_threads(self):
+        base = Path(os.environ["AEGIS_MUSL_ROOT"])
+        expected = Result(0, b"thread joined\n", b"")
+        with Unpacker() as guest:
+            for name in PACKAGES:
+                with self.subTest(arch=name), TemporaryDirectory() as tmp:
+                    directory = Path(tmp)
+                    program = build(directory, name, base, threads=True)
+                    emulator = "qemu-"+TARGET[name][0]
+                    if shutil.which(emulator):
+                        native = subprocess.run([emulator, program], capture_output=True, timeout=10)
+                        self.assertEqual(Result(native.returncode, native.stdout, native.stderr), expected)
+                    root = fixture(directory, guest, name, program.read_bytes(), tier=1)
+                    with Store(directory/"store") as store:
+                        img = Image(store, root.hex(), tiers=1)
+                        for large in ([False, True] if name == "aarch64" else [False]):
+                            self.assertEqual(run(img, arm16=large), expected)
+
     @unittest.skipUnless(os.environ.get("AEGIS_URING_ROOT"), "set AEGIS_URING_ROOT to test liburing")
     def test_liburing(self):
         data = b"Nocturne"

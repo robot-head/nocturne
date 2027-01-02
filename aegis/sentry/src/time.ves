@@ -1,5 +1,5 @@
-// No host clocks or scheduler access. The stopped single peer has no
-// concurrent waker. Relative waits advance a private replay clock.
+// No host clocks or scheduler access. Futex waits share the address
+// space's private replay clock and cooperative run queue.
 use self::pages::access;
 
 const ADDRESS: u64 = 0xfffffffffffffff2;
@@ -170,8 +170,13 @@ pub fn futex(
     let Option::Some(value) = word else {
         return ADDRESS;
     };
+    let bits = if command >= 9 {
+        mask & 0xffffffff
+    } else {
+        0xffffffffu64
+    };
     if command == 1 || command == 10 {
-        return 0;
+        return self::threads::wake(inout state, addr, bits, op & 128, expected & 0xffffffff);
     }
     let ns = if timeout != 0 {
         duration(in state, in code, in ro, in data, in stack, timeout)
@@ -181,9 +186,20 @@ pub fn futex(
     if ns > MAX_TIME {
         return ns;
     }
-    if value != (expected as% u32) || timeout == 0 {
+    if value != (expected as% u32) {
         return AGAIN;
     }
-    advance(inout state, ns, command == 9);
-    TIMED_OUT
+    if timeout == 0 {
+        return self::threads::park(inout state, addr, bits, op & 128, 0);
+    }
+    let end = if command == 9 {
+        ns
+    } else {
+        now(in state) +| ns
+    };
+    if end <= now(in state) {
+        return TIMED_OUT;
+    }
+    let deadline = if end > MAX_TIME { MAX_TIME } else { end };
+    self::threads::park(inout state, addr, bits, op & 128, deadline)
 }

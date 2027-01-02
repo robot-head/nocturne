@@ -212,11 +212,13 @@ def parse(serial, fuel, trace=None):
     at = serial.find(b"\nNOC-", len(splash))
     check(serial.startswith(splash) and at >= 0, "missing sentry result")
     if trace is not None:
-        from aegis_chronicle import CALL, TAG
-        while serial.startswith(TAG, at):
-            at += len(TAG)
-            trace.step(serial[at:at+CALL.size])
-            at += CALL.size
+        from aegis_chronicle import CALL, TAG, THREAD_CALL, THREAD_TAG
+        while serial.startswith((TAG, THREAD_TAG), at):
+            threaded = serial.startswith(THREAD_TAG, at)
+            record, tag = (THREAD_CALL, THREAD_TAG) if threaded else (CALL, TAG)
+            at += len(tag)
+            trace.step(serial[at:at+record.size], threaded=threaded)
+            at += record.size
     check(serial.startswith(BANNER, at), "unexpected sentry record")
     body = serial[at+len(BANNER):]
     check(len(body) >= 16, "missing sentry result")

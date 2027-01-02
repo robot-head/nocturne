@@ -94,8 +94,8 @@ at 0x500000 and writable data at 0x520000. Interpreter, relocation,
 executable stack and unsupported program headers cause rejection.
 The loadable bytes are copied without patching. This is an initial
 subset for small programs. Ordinary distribution binaries generally
-need Tier 2. There is no process creation, file tree mount or dynamic
-linker in this profile.
+need Tier 2. The static profile supports threads within a process.
+It does not yet support fork, a file tree mount or a dynamic linker.
 
 Implemented operations cover standard descriptor reads, writes, close,
 scatter/gather I/O with up to 64 iovecs, process and user IDs, break
@@ -123,13 +123,31 @@ path or a name relative to the image working directory. Descriptors
 support `read`, `readv`, `pread64`, `lseek`, `fstat` and `close`.
 The static profile reserves descriptors 0–2 for the three streams.
 
+### Threads and I/O
+
+`clone` can create up to three additional threads in the same address
+space. They share the descriptor table, working directory, clock and
+fuel budget. The [scheduler](sentry/src/threads.ves) assigns increasing
+TIDs and rotates runnable threads after each reflected syscall. The child
+starts first. `sched_yield` offers an explicit scheduling point. Timer
+interrupts enforce the per-entry limit. A tight loop can still exhaust
+that limit and terminate the whole process.
+
+The [dispatcher](../nucleus/dispatcher/#reflecting-a-peer) holds each
+thread's continuation while it is stopped. `CLONE_SETTLS`,
+`CLONE_PARENT_SETTID`, `CLONE_CHILD_SETTID`, `CLONE_CHILD_CLEARTID`
+and `set_tid_address` support startup and joining. The sentry checks the
+stack and TID destinations before starting a child. On `exit` it clears
+the thread's registered word if still writable, wakes a waiter and
+retires the bank. The last exit or `exit_group` ends the process.
+There is no parallel execution or signal delivery.
+
 Up to four `pipe2` queues share the same 16 descriptor slots as files.
 Each holds 8 KiB. `read`, `write`, `readv` and `writev` use private
 buffers in the sentry. Small writes (up to 4096 bytes) require room for
 the full request. Closing a writer lets its reader drain the queue
-before EOF. Writing to a closed reader returns EPIPE. This single-task
-profile returns EAGAIN when an operation would wait for another task,
-including on a pipe created without `O_NONBLOCK`. Signals are unavailable.
+before EOF. Writing to a closed reader returns EPIPE. A pipe operation
+that would block returns EAGAIN even without `O_NONBLOCK`.
 
 `epoll_create1`, `epoll_ctl` and `epoll_pwait` support 32 registrations
 across pipes and the completion ring. x86-64 also accepts `epoll_create` and
@@ -164,11 +182,12 @@ The Linux clock starts at zero. Each reflected call adds a microsecond
 of virtual time. `clock_gettime`, `clock_getres` and `gettimeofday`
 expose this deterministic timebase, with nanosecond resolution and no
 host wall time. `nanosleep` and `clock_nanosleep` advance it without
-blocking the host. The single-task `futex` subset checks alignment,
-permissions and values, including private and bitset operations.
-Wake returns zero. A matching wait with a deadline advances time to
-its expiry and returns ETIMEDOUT. A mismatch or indefinite wait
-returns EAGAIN. There is no concurrent task or shared futex namespace.
+blocking the host. `futex` checks the value before parking a thread.
+Wake matches the address, private flag and bitset, then returns the
+number of threads released. When all threads are waiting, virtual time
+advances to the earliest deadline. Expired waits return ETIMEDOUT.
+A mismatch or a wait cycle without a possible waker returns EAGAIN.
+Futexes are local to the address space.
 
 `mmap`, `mprotect` and `munmap` use a 256 KiB private arena. A
 `MAP_PRIVATE` mapping can start zeroed (`MAP_ANONYMOUS`) or copy pages
@@ -202,7 +221,9 @@ The first event binds the signed package and launch bytes, including
 arguments, input, file grants and page size. Each subsequent call
 records the Linux number and six argument registers, the result and the
 virtual clock. The final event covers status, stream sizes and a digest
-of both streams. Replay checks the root and source, boots a new guest
+of both streams. Starting at the first successful clone the record
+also covers the issuing TID, next TID, scheduling state and actual
+resume value. Replay checks the root and source, boots a new guest
 with the same stack seed and compares every effect. A mismatch stops
 publication of the guest's output and reports the first differing tick.
 Replay still requires the original inputs and a trusted Astral store.
@@ -228,8 +249,11 @@ after building the unpacker.
 AEGIS_MUSL_ROOT=/path/to/extracted/packages python3 scripts/test_aegis_musl.py
 ~~~
 
-The test uses QEMU user mode as an additional Linux reference when
-available. The default tests require only the system emulators.
+The [pthread example](../tests/aegis-linux/threads.c) creates and joins
+three children in succession. It checks TLS, mutexes, a condition
+variable and a yielded continuation. The tests use QEMU user mode
+as an additional Linux reference when available. The default tests
+require only the system emulators.
 
 To exercise the [liburing example](../tests/aegis-linux/liburing.c),
 also extract Debian 13 `liburing-dev` 2.9 for all three targets and

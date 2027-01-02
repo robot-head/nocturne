@@ -20,7 +20,7 @@ class Handler(unittest.TestCase):
         cls.sentry = Library(src, work, "sentry", SIGNATURE)
 
     def setUp(self):
-        self.state = bytearray(256*8)
+        self.state = bytearray(304*8)
         pack_into("<4Q", self.state, 0, 3, 99, 22, 40)
         pack_into("<3Q", self.state, 80, DATA, DATA, DATA+256)
         self.data = bytearray(256)
@@ -312,6 +312,92 @@ class Handler(unittest.TestCase):
         self.data = bytearray(0x60000)
         pack_into("<Q", self.state, 16*8, page)
         return 0x540000
+
+    def transition(self, command, selected, result, phase=0):
+        self.assertEqual((self.get(257), self.get(262), self.get(259), self.get(263)),
+                         (command, selected, result & ALL, phase))
+
+    def test_clone(self):
+        self.arena(4096)
+        args = (0x1390f00, STACK+240, DATA, DATA+4, DATA+96)
+        for flags in [0, 17, args[0] | 17, args[0] | 0x1000, args[0] | 0x10000000]:
+            self.assertEqual(self.syscall(56, flags, *args[1:]), -22)
+        for i, invalid, error in [(1, STACK+241, -22), (1, 0x540010, -14), (2, ALL, -14),
+                                  (3, 0x500000, -14), (4, 0x600000, -22)]:
+            self.assertEqual(self.syscall(56, *args[:i], invalid, *args[i+1:]), error)
+        self.assertEqual(self.data[:8], bytes(8))
+        self.assertEqual(self.syscall(56, *args), 2)
+        self.transition(10, 2, 0)
+        self.assertEqual(self.get(258), (1 << 48) | ((DATA+97) << 24) | (STACK+240))
+        self.assertEqual(unpack_from("<II", self.data), (2, 2))
+        self.assertEqual(self.syscall(186), 2)
+        self.transition(11, 1, 2)
+        self.assertEqual(self.syscall(202, DATA+4, 0, 2), 0)
+        self.transition(11, 2, 2, 1)
+        self.assertEqual(self.syscall(39), 1)
+        self.transition(0, 2, 1)
+        self.assertEqual(self.syscall(60, 42), 0)
+        self.transition(12, 1, 0, 2)
+        self.assertEqual(self.get(5), 0)
+        self.assertEqual(unpack_from("<II", self.data), (2, 0))
+        self.assertEqual(self.syscall(56, *args), 3)
+        self.transition(10, 3, 0)
+        self.assertEqual(self.syscall(218, DATA), 3)
+        self.transition(11, 1, 3)
+        self.assertEqual(self.syscall(231, 29), 0)
+        self.transition(0, 0, 0, 3)
+        self.assertEqual(self.get(5), 30)
+        self.assertEqual(unpack_from("<II", self.data), (0, 3))
+
+    def test_thread_slots(self):
+        for i in range(3):
+            self.assertEqual(self.syscall(56, 0x10f00, STACK+64*(i+1)), 2+i)
+            self.transition(10, 2+i, 0)
+        self.assertEqual(self.syscall(56, 0x10f00, STACK+256), -11)
+        self.transition(11, 1, 2)
+        for i in range(3):
+            self.assertEqual(self.syscall(24), 0)
+            self.transition(11, i+2, i+3 if i < 2 else -11)
+        self.assertEqual(self.syscall(24), 0)
+        self.assertEqual(self.syscall(60, 1), 0)
+        self.transition(12, 2, 0, 2)
+        self.assertEqual(self.syscall(56, 0x10f00, STACK+256), 5)
+        self.transition(10, 5, 0)
+        self.assertEqual(self.get(258), STACK+256)
+        self.assertEqual(self.syscall(231, 0), 0)
+        self.assertEqual(self.get(5), 1)
+
+    def test_thread_futex(self):
+        self.assertEqual(self.syscall(56, 0x10f00, STACK+128), 2)
+        self.assertEqual(self.syscall(202, DATA, 137, 0, 0, 0, 2), 0)
+        self.transition(11, 1, 2, 1)
+        for op, count, bits in [(10, 1, 2), (138, 1, 1), (138, 0, 2)]:
+            self.assertEqual(self.syscall(202, DATA, op, count, 0, 0, bits), 0)
+            self.transition(0, 1, 0)
+        self.assertEqual(self.syscall(202, DATA, 138, 1, 0, 0, 3), 1)
+        self.transition(11, 2, 0)
+        pack_into("<2Q", self.stack, 0, 0, 40000)
+        self.assertEqual(self.syscall(202, DATA, 9, 0, STACK, 0, 1), 0)
+        self.transition(11, 1, 1, 1)
+        self.assertEqual(self.syscall(202, DATA+4, 0, 0, STACK), 0)
+        self.transition(11, 2, -110, 1)
+        self.assertEqual(self.get(22), 40000)
+        self.assertEqual(self.syscall(202, DATA+4, 1, 5), 1)
+        self.transition(11, 1, 0)
+        self.assertEqual(self.syscall(202, DATA+4, 0, 0), 0)
+        self.transition(11, 2, 1, 1)
+        self.assertEqual(self.syscall(60, 1), 0)
+        self.transition(12, 1, -11, 2)
+
+    def test_unmap_clear_tid(self):
+        start = self.arena(4096)
+        self.assertEqual(self.syscall(9, 0, 4096, 3, 0x20022, -1), start)
+        self.assertEqual(self.syscall(56, 0x1210f00, STACK+32, 0, start), 2)
+        self.assertEqual(self.syscall(24), 0)
+        self.assertEqual(self.syscall(11, start, 1), 0)
+        self.assertEqual(self.syscall(60, 0), 0)
+        self.transition(12, 1, 0, 2)
+        self.assertEqual(unpack_from("<I", self.data, start-DATA), (2,))
 
     def ring(self, sq=4, page=4096):
         start = self.arena(page)

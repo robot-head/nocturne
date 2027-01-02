@@ -68,7 +68,7 @@ _Noreturn void task(void) {
     CELL(0x720018) = 0x520018;
     const uint64_t child = (UINT64_C(3) << 48) | (UINT64_C(0x520019) << 24) | 0x5e0000;
     CHECK(invoke(5, 11, 1, 0) == 13);
-    CHECK(invoke(5, 10, child + 8, 0) == 13);
+    CHECK(invoke(5, 10, child + 4, 0) == 13);
     CHECK(invoke(5, 10, child, 0) == 0);
     CHECK(invoke(5, 7, 2, 0) == 0x5e0000);
     CHECK(invoke(5, 11, 0, 0) == 13);

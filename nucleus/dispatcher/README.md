@@ -78,7 +78,8 @@ is stopped. They preserve its program counter and flags.
 | 11 | Live bank index | Park the current continuation and restore another |
 | 12 | Live bank index | Retire the current continuation and restore another |
 
-Bank indices run from 0 through 3. The stack must be 16-byte aligned
+Bank indices run from 0 through 3. The stack must be aligned to
+16 bytes on Arm and 8 bytes on RV64 and x86-64 to allow a pushed argument
 with space immediately below it in a writable region of the user
 layout. The supervisor checks page permissions. A zero TLS field
 inherits the existing pointer. Otherwise the field encodes the

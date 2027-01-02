@@ -111,7 +111,8 @@ fn allocate(
     page: u64,
 ) -> u64 {
     // MAP_PRIVATE, optional ANONYMOUS, FIXED or FIXED_NOREPLACE.
-    if (flags & 3) != 2 || (flags & ~0x100032u64) != 0 || (offset & (page -% 1)) != 0 {
+    // Linux treats MAP_STACK as an advisory flag.
+    if (flags & 3) != 2 || (flags & ~0x120032u64) != 0 || (offset & (page -% 1)) != 0 {
         return INVALID;
     }
     let total = length >>% page_shift(page);

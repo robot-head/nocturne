@@ -16,7 +16,7 @@ extern _Noreturn void exit(int);
 extern void *memcpy(void *, const void *, size_t);
 extern u64 vesper_sentry_dispatch(View *, View *, View *, View *, View *, View *, View *, View *);
 extern const u64 launch[];
-static u64 context[256], frame[32];
+static u64 context[304], frame[32];
 // Two 32 KiB serial streams and four private 8 KiB pipe queues.
 static u8 streams[65536 + 4 * 8192];
 #define HELD (UINT64_C(1) << 63)
@@ -40,7 +40,7 @@ _Noreturn void task(void) {
     context[16] = launch[9];
     context[30] = launch[10];
     memcpy((void *)(0x800000 - stack_length), initial, stack_length);
-    VIEW(state, context, 256);
+    VIEW(state, context, 304);
     VIEW(regs, frame, 32);
     VIEW(code, 0x600000, code_length);
     VIEW(constants, 0x700000, 0x20000);
@@ -66,13 +66,27 @@ _Noreturn void task(void) {
             if (invoke(5, 9, context[20] + i * context[16], 0) != 0) exit(49);
         }
         context[21] = 0;
+        // The handler chooses a bank in the same stopped address space.
+        // The dispatcher independently checks the transition and prevents
+        // more than one selection per trap.
+        if (context[257]) {
+            if (context[257] < 10 || context[257] > 12
+                || invoke(5, context[257], context[258], 0) != 0) exit(51);
+        }
         if (context[30]) {
             static const char tag[] = "\nNOC-CALL-1";
-            send(tag, sizeof(tag));
+            static const char threaded[] = "\nNOC-THREAD-1";
+            if (context[260] > 1) send(threaded, sizeof(threaded));
+            else send(tag, sizeof(tag));
             send(context + 23, 7 * sizeof(u64));
             send(&reply, sizeof(reply));
             send(context + 22, sizeof(u64));
+            if (context[260] > 1) {
+                send(context + 261, 3 * sizeof(u64));
+                send(context + 259, sizeof(u64));
+            }
         }
+        reply = context[259];
     }
     if (context[5] > 256 || context[6] > 32768 || context[7] > 32768) exit(46);
     static const char header[] = "\nNOC-SENTRY-1";

@@ -55,10 +55,12 @@ fn generic(isa: u64, nr: u64) -> u64 {
         17 => 67,
         19 => 65,
         20 => 66,
+        24 => 124,
         35 => 101,
         39 => 172,
         41 => 198,
         53 => 199,
+        56 => 220,
         60 => 93,
         63 => 160,
         79 => 17,
@@ -501,6 +503,16 @@ fn service(
     let b = call.b;
     let c = call.c;
     let isa = word(in state, 0);
+    if op == 124 {
+        return 0;
+    }
+    if op == 220 {
+        let d = fourth(isa, in frame);
+        let e = word(in frame, if isa == 1 { 14u64 } else { 4u64 });
+        let tls = if isa == X64 { e } else { d };
+        let child = if isa == X64 { d } else { e };
+        return self::threads::spawn(inout state, inout data, inout stack, a, b, c, child, tls);
+    }
     if op == 425 {
         return self::uring::setup(inout state, inout data, inout stack, a, b);
     }
@@ -621,7 +633,7 @@ fn service(
         );
     }
     if op == 93 || op == 94 {
-        let _ok = state.try_set(5, (a & 255) +% 1);
+        self::threads::leave(inout state, inout data, inout stack, a, op == 94);
         return 0;
     }
     if op == 56 {
@@ -700,10 +712,11 @@ fn service(
         if a != 0 && !includes(a, 4, SLOT, data.len()) && !includes(a, 4, STACK, stack.len()) {
             return EFAULT;
         }
-        let _ok = state.try_set(13, a);
-        return 1;
+        return self::threads::set_clear(inout state, a);
     }
-    if op == 172 || op == 178 {
+    if op == 178 {
+        self::threads::tid(in state)
+    } else if op == 172 {
         1
     } else if op == 173 {
         0
@@ -732,11 +745,12 @@ fn remember(inout state: Slice[u64], in frame: Slice[u64], isa: u64) {
 }
 
 // ctx: ISA, uid, gid, call budget, sequence, status+1, out/err counts,
-// input cursor, closed stdio, brk limits, clear_tid, FS, grant size,
+// input cursor, closed stdio, brk limits, reserved, FS, grant size,
 // pages, pending leaves, virtual clock and Chronicle request and flag.
 // Rows 32..95 are descriptors,
 // 96..111 are pipe queues, 112..127 hold one io_uring and its cursors,
-// 128..255 are epoll registrations.
+// 128..255 are epoll registrations. Rows 256..303 hold the cooperative
+// scheduler and four thread records (see threads.ves).
 pub fn dispatch(
     inout state: Slice[u64],
     in frame: Slice[u64],
@@ -749,7 +763,7 @@ pub fn dispatch(
 ) -> u64 {
     let isa = word(in state, 0);
     let seq = word(in state, 4);
-    if state.len() != 256
+    if state.len() != 304
         || frame.len() != 32
         || isa < 1
         || isa > 3
@@ -770,6 +784,7 @@ pub fn dispatch(
         remember(inout state, in frame, isa);
     }
     self::time::advance(inout state, 1000, false);
+    self::threads::begin(inout state);
     let call = handle LinuxSyscall in {
         invoke(isa, in frame)
     } with {
@@ -778,7 +793,7 @@ pub fn dispatch(
             resume(Request { op: generic(isa, nr), a, b, c })
         },
     };
-    service(
+    let result = service(
         inout state,
         in frame,
         in code,
@@ -788,5 +803,7 @@ pub fn dispatch(
         inout stack,
         inout output,
         call,
-    )
+    );
+    self::threads::schedule(inout state, result);
+    result
 }

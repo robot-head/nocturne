@@ -322,8 +322,11 @@ fn select_peer(
     }
     let sp = value & 0xffffff;
     let tls = (value >>% 24) & 0xffffff;
+    // The x86-64 and RV64 libc trampolines can leave a word on the
+    // stack before clone. Arm always requires 16-byte SP alignment.
+    let alignment = if isa == ARM64 { 15u64 } else { 7u64 };
     if fresh
-        && ((sp & 15) != 0
+        && ((sp & alignment) != 0
             || sp <= 0x520000
             || sp > STACK_TOP
             || (sp > 0x580000 && sp <= 0x5a0000)

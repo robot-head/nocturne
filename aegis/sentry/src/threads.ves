@@ -1,0 +1,326 @@
+// Up to four threads share one address space, FD table and clock. Only
+// one executes, and only between traps. A bank number is never a TID.
+// The private supervisor keeps blocked results and performs Linux policy.
+// Context switches copy no registers through guest-writable memory.
+use self::pages::access;
+use self::time::{advance, now};
+
+const DATA: u64 = 0x520000;
+const STACK: u64 = 0x5a0000;
+const LIMIT: u64 = 0x600000;
+const FAULT: u64 = 0xfffffffffffffff2;
+const AGAIN: u64 = 0xfffffffffffffff5;
+const INVALID: u64 = 0xffffffffffffffea;
+const TIMED_OUT: u64 = 0xffffffffffffff92;
+const CURRENT: u64 = 256;
+const COMMAND: u64 = 257;
+const PACKET: u64 = 258;
+const RESUME: u64 = 259;
+const SERIAL: u64 = 260;
+const BEFORE: u64 = 261;
+const AFTER: u64 = 262;
+const PHASE: u64 = 263;
+const FIRST: u64 = 264;
+const REPLY: u64 = 1;
+const CLEAR: u64 = 2;
+const ADDRESS: u64 = 3;
+const MASK: u64 = 4;
+const DEADLINE: u64 = 5;
+const PRIVATE: u64 = 6;
+
+fn get(in state: Slice[u64], offset: u64) -> u64 {
+    state.try_get(offset).unwrap_or(0)
+}
+
+fn set(inout state: Slice[u64], at: u64, value: u64) {
+    let _ok = state.try_set(at, value);
+}
+
+fn row(slot: u64) -> u64 {
+    FIRST +% 10 *% (slot & 3)
+}
+
+fn active(in state: Slice[u64]) -> u64 {
+    row(get(in state, CURRENT))
+}
+
+pub fn tid(in state: Slice[u64]) -> u64 {
+    get(in state, active(in state))
+}
+
+pub fn set_clear(inout state: Slice[u64], ptr: u64) -> u64 {
+    let at = active(in state);
+    set(inout state, at +% CLEAR, ptr);
+    tid(in state)
+}
+
+fn ready(inout state: Slice[u64], at: u64, result: u64) {
+    set(inout state, at +% ADDRESS, 0);
+    set(inout state, at +% DEADLINE, 0);
+    set(inout state, at +% REPLY, result);
+}
+
+fn expire(inout state: Slice[u64]) {
+    let clock = now(in state);
+    for i in 0u64..4 {
+        let at = row(i);
+        let end = get(in state, at +% DEADLINE);
+        if end != 0 && end <= clock {
+            ready(inout state, at, TIMED_OUT);
+        }
+    }
+}
+
+pub fn begin(inout state: Slice[u64]) {
+    if get(in state, SERIAL) == 0 {
+        set(inout state, FIRST, 1);
+        set(inout state, SERIAL, 1);
+    }
+    let task = tid(in state);
+    set(inout state, BEFORE, task);
+    set(inout state, COMMAND, 0);
+    set(inout state, PACKET, 0);
+    set(inout state, PHASE, 0);
+    expire(inout state);
+}
+
+fn range(ptr: u64, n: u64, start: u64, bytes: u64) -> bool {
+    ptr >= start && ptr -% start <= bytes && n <= bytes -% (ptr -% start)
+}
+
+fn writable(in state: Slice[u64], data: u64, stack: u64, ptr: u64, n: u64) -> bool {
+    (range(ptr, n, DATA, data) || range(ptr, n, STACK, stack)) && access(in state, ptr, n, true)
+}
+
+fn put(inout data: Slice[u8], inout stack: Slice[u8], ptr: u64, value: u64) {
+    if ptr >= STACK {
+        let _ok = stack.try_write_u32_le(ptr -% STACK, value as% u32);
+    } else {
+        let _ok = data.try_write_u32_le(ptr -% DATA, value as% u32);
+    }
+}
+
+fn vacant(in state: Slice[u64]) -> u64 {
+    for i in 0u64..4 {
+        if get(in state, row(i)) == 0 {
+            return i;
+        }
+    }
+    4
+}
+
+// CLONE_VM | FS | FILES | SIGHAND | THREAD. SYSVSEM and DETACHED
+// have no independent state in this profile. New processes, namespaces,
+// signals on exit, tracing and pidfds have no representation here.
+pub fn spawn(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    flags: u64,
+    sp: u64,
+    parent: u64,
+    child: u64,
+    tls: u64,
+) -> u64 {
+    if (flags & 0x10f00) != 0x10f00 || (flags & ~0x17d0f00u64) != 0 {
+        return INVALID;
+    }
+    let thread = (flags & 0x80000) != 0;
+    let parent_set = (flags & 0x100000) != 0;
+    let child_set = (flags & 0x1000000) != 0;
+    let clear = (flags & 0x200000) != 0;
+    let alignment = if get(in state, 0) == 2 { 15u64 } else { 7u64 };
+    if (sp & alignment) != 0
+        || sp > LIMIT
+        || sp < DATA +% 16
+        || (thread && tls != 0 && (tls < 0x400000 || tls >= LIMIT))
+    {
+        return INVALID;
+    }
+    if !writable(in state, data.len(), stack.len(), sp -% 16, 16)
+        || (parent_set && !writable(in state, data.len(), stack.len(), parent, 4))
+        || ((child_set || clear) && !writable(in state, data.len(), stack.len(), child, 4))
+    {
+        return FAULT;
+    }
+    let slot = vacant(in state);
+    let last = get(in state, SERIAL);
+    if slot >= 4 || last >= 0x3fffffff {
+        return AGAIN;
+    }
+    let id = last +% 1;
+    if parent_set {
+        put(inout data, inout stack, parent, id);
+    }
+    if child_set {
+        put(inout data, inout stack, child, id);
+    }
+    let at = row(slot);
+    for i in 1u64..10 {
+        set(inout state, at +% i, 0);
+    }
+    set(inout state, at, id);
+    set(inout state, at +% CLEAR, if clear { child } else { 0 });
+    set(inout state, SERIAL, id);
+    let pointer = if thread { tls +% 1 } else { 0u64 };
+    set(inout state, PACKET, (slot <<% 48) | (pointer <<% 24) | sp);
+    set(inout state, COMMAND, 10);
+    id
+}
+
+// An indefinite wait can park only while another thread can make
+// progress. When all remaining threads have deadlines, virtual time
+// advances to the earliest one instead of spinning in the emulator.
+pub fn park(
+    inout state: Slice[u64],
+    addr: u64,
+    bits: u64,
+    private_flag: u64,
+    deadline: u64,
+) -> u64 {
+    let at = active(in state);
+    if deadline != 0 && deadline <= now(in state) {
+        return TIMED_OUT;
+    }
+    let mut progress = false;
+    for i in 0u64..4 {
+        let other = row(i);
+        if other != at
+            && get(in state, other) != 0
+            && (get(in state, other +% ADDRESS) == 0 || get(in state, other +% DEADLINE) != 0)
+        {
+            progress = true;
+        }
+    }
+    if !progress {
+        if deadline != 0 {
+            advance(inout state, deadline, true);
+            return TIMED_OUT;
+        }
+        return AGAIN;
+    }
+    set(inout state, at +% ADDRESS, addr);
+    set(inout state, at +% MASK, bits);
+    set(inout state, at +% PRIVATE, private_flag);
+    set(inout state, at +% DEADLINE, deadline);
+    set(inout state, PHASE, 1);
+    0
+}
+
+pub fn wake(
+    inout state: Slice[u64],
+    addr: u64,
+    bits: u64,
+    private_flag: u64,
+    maximum: u64,
+) -> u64 {
+    let mut count = 0u64;
+    for i in 0u64..4 {
+        let at = row(i);
+        if count < maximum
+            && get(in state, at) != 0
+            && addr != 0
+            && get(in state, at +% ADDRESS) == addr
+            && (get(in state, at +% MASK) & bits) != 0
+            && get(in state, at +% PRIVATE) == private_flag
+        {
+            ready(inout state, at, 0);
+            count = count +% 1;
+        }
+    }
+    count
+}
+
+pub fn leave(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    status: u64,
+    group: bool,
+) {
+    let me = active(in state);
+    let mut alive = false;
+    for i in 0u64..4 {
+        let at = row(i);
+        if get(in state, at) != 0 {
+            if at == me || group {
+                let ptr = get(in state, at +% CLEAR);
+                if ptr != 0 && writable(in state, data.len(), stack.len(), ptr, 4) {
+                    put(inout data, inout stack, ptr, 0);
+                    let _woken = wake(inout state, ptr, 0xffffffff, 0, 1);
+                }
+                for j in 0u64..10 {
+                    set(inout state, at +% j, 0);
+                }
+            } else {
+                alive = true;
+            }
+        }
+    }
+    set(inout state, PHASE, if group { 3 } else { 2 });
+    if !alive {
+        set(inout state, 5, (status & 255) +% 1);
+    }
+}
+
+fn choose(inout state: Slice[u64], previous: u64) -> u64 {
+    let mut first = 4u64;
+    let mut soon = u64::MAX;
+    let mut timed = 4u64;
+    for i in 1u64..5 {
+        let slot = (previous +% i) & 3;
+        let at = row(slot);
+        if get(in state, at) != 0 {
+            if get(in state, at +% ADDRESS) == 0 {
+                return slot;
+            }
+            if first == 4 {
+                first = slot;
+            }
+            let end = get(in state, at +% DEADLINE);
+            if end != 0 && end < soon {
+                soon = end;
+                timed = slot;
+            }
+        }
+    }
+    if timed != 4 {
+        advance(inout state, soon, true);
+        expire(inout state);
+        return timed;
+    }
+    // The last waker exited. Break a wait cycle with EAGAIN.
+    if first != 4 {
+        ready(inout state, row(first), AGAIN);
+    }
+    first
+}
+
+pub fn schedule(inout state: Slice[u64], result: u64) {
+    if get(in state, 5) != 0 {
+        set(inout state, AFTER, 0);
+        set(inout state, RESUME, 0);
+        return;
+    }
+    let prev = get(in state, CURRENT);
+    let retiring = get(in state, row(prev)) == 0;
+    if !retiring {
+        set(inout state, row(prev) +% REPLY, result);
+    }
+    expire(inout state);
+    let fresh = get(in state, COMMAND) == 10;
+    let next = if fresh {
+        get(in state, PACKET) >>% 48
+    } else {
+        choose(inout state, prev)
+    };
+    if !fresh && next != prev {
+        set(inout state, COMMAND, if retiring { 12 } else { 11 });
+        set(inout state, PACKET, next);
+    }
+    let id = get(in state, row(next));
+    let reply = get(in state, row(next) +% REPLY);
+    set(inout state, CURRENT, next);
+    set(inout state, AFTER, id);
+    set(inout state, RESUME, reply);
+}
