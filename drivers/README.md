@@ -20,6 +20,9 @@ entries in the order it took them. A key event emits at most one
 printable US-layout byte, Enter, Tab, Backspace, Ctrl-C or Ctrl-D. The
 decoder clears its modifier state and discards input through the next
 synchronization report after a dropped-event notification.
+F12 changes the [inspection route](../nucleus/display/#f12-inspection)
+on a fresh press. The adapter observes this state separately from the
+character byte. A dropped event cannot restore keyboard input to the task.
 
 `python3 scripts/test_keyboard.py` checks the complete page against an
 independent layout, ring wrap, invalid completions, PCI identity and

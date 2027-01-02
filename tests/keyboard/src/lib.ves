@@ -57,6 +57,20 @@ pub fn main() -> u64 {
     {
         return 2;
     }
+    let first = stroke(0, 0x100580001);
+    let focused = first >>% 8;
+    let released = stroke(focused, 0x580001) >>% 8;
+    let second = stroke(released, 0x100580001);
+    if (first & 255) != 0
+        || (focused & 2048) == 0
+        || stroke(focused, 0x100580001) != first
+        || stroke(released, 0x1001e0001) != (released <<% 8)
+        || (second & 255) != 0
+        || ((second >>% 8) & 2048) != 0
+        || (stroke(second >>% 8, 0x1001e0001) & 255) != 97
+    {
+        return 4;
+    }
     let shift = stroke(0, 0x1002a0001);
     let star = stroke(shift >>% 8, 0x100090001);
     let release = stroke(star >>% 8, 0x2a0001);

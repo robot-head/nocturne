@@ -102,7 +102,7 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     if display:
         from ramfb import driver
         require(0 < peer and not negative, "invalid display grant")
-        objects.extend(driver(work, arch))
+        objects.extend(driver(work, arch, keyboard=keyboard))
     for name in ("start", "disk", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []

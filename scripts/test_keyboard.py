@@ -67,6 +67,28 @@ class Keyboard(unittest.TestCase):
             self.key(modifier, 0)
         self.assertEqual(self.state, 0)
 
+    def test_attention(self):
+        self.key(42)
+        self.assertEqual(self.key(88, 2), b"")
+        self.assertEqual(self.key(88, kind=2), b"")
+        self.assertEqual(self.state, 1)
+        self.assertEqual(self.key(88), b"")
+        for kind, code, value in [(1, 88, 1), (1, 88, 2), (0, 3, 0), (1, 88, 1),
+                                  (0, 0, 0), (1, 88, 1), (1, 88, 0), (1, 88, 2)]:
+            self.assertEqual(self.key(code, value, kind), b"")
+            self.assertTrue(self.state & 2048)
+        for code in range(256):
+            if code != 88:
+                for value in (1, 2, 0):
+                    self.assertEqual(self.key(code, value), b"")
+                    self.assertTrue(self.state & 2048)
+        self.assertEqual(self.key(88), b"")
+        self.assertEqual(self.key(88, 0), b"")
+        self.assertFalse(self.state & 2048)
+        self.assertEqual(self.key(30, 2), b"")
+        self.assertEqual(self.key(30), b"a")
+        self.assertEqual(self.state, 0)
+
     def test_discontinuity(self):
         self.key(42)
         self.assertEqual(self.key(30, 3), b"")

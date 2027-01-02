@@ -20,15 +20,26 @@ own translation root and receives no display mapping or broker.
 and mirrors the shell's output bytes before writing them to the serial
 device. It replays the same splash as the kernel and clears the screen on
 retirement. Supervisor diagnostics stay on serial. Text uses printable
-ASCII, CR, LF, backspace and tabs, with deferred wrap at column 96. This is
-a single software surface with no GPU commands, refresh guarantee or
-compositing. The [hosted desktop](../) is a separate application.
+ASCII, CR, LF, backspace and tabs, with deferred wrap at column 96.
+Rendering uses a software surface. The [hosted desktop](../) is a separate
+application.
 
 With `--keyboard`, [VirtIO input](../../drivers/keyboard/) supplies one
 byte at a time through the existing console syscall. The supervisor checks
 serial first. Both sources edit the same line. Ctrl-C cancels a command
 and Ctrl-D at an empty prompt shuts down. The keyboard is optional on
 local display builds and present in the Actions display archive.
+
+## Inspect the console
+
+Press **F12** in the QEMU window to open [X-Ray](../../nucleus/display/#f12-inspection).
+The Nucleus displays a snapshot of the initial task's frame selector,
+mapping, disk and network access alongside a dimmed preview. It discards
+other keyboard input until you press F12 again. Try it before and after
+`frame unmap`. Run `frame map` to restore access.
+
+Serial input remains active. The preview and labels reflect the time you
+pressed F12. Use this only for inspection. Never enter secrets here.
 
 ## Scan results
 
@@ -46,8 +57,8 @@ and all pixels unchanged. The panel scrolls with the surrounding text.
 `bin/nocturne test` checks all three targets. A private QMP socket captures
 the scanout after login, line editing, a worker search and `prism sysinfo`.
 The keyboard run types edited commands via QMP key events, exercises both
-input sources, completes a typed query with Tab, checks cancellation,
-and exits through the keyboard.
+input sources, checks F12 across unmap and remap, completes a typed
+query with Tab, checks cancellation, and exits through the keyboard.
 The test also checks tables and plots against a native build of the same
 renderer, deriving packets independently from the expected matches. It
 compares every pixel. The [unit suite](../../scripts/test_ramfb_terminal.py)

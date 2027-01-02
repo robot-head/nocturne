@@ -4,6 +4,82 @@
   "types": {},
   "functions": [
     {
+      "name": "inspect",
+      "symbol": "vesper_screen_inspect",
+      "params": [
+        {
+          "name": "target",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        },
+        {
+          "name": "source",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "font",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "isa",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "access",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "snapshot",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
       "name": "prepare",
       "symbol": "vesper_screen_prepare",
       "params": [
@@ -30,6 +106,76 @@
         },
         {
           "name": "frame",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "client",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "worker",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "private_surface",
+      "symbol": "vesper_screen_private_surface",
+      "params": [
+        {
+          "name": "config",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        },
+        {
+          "name": "isa",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "frame",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "kind",
           "ty": {
             "kind": "scalar",
             "name": "u64"

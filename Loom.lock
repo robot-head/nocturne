@@ -1410,7 +1410,15 @@
           "forbid_unsafe_ffi": true
         },
         "features": {},
-        "dependencies": {},
+        "dependencies": {
+          "@nocturne/glass-raster": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass/raster"
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null
@@ -1447,7 +1455,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.29f7084c8039b97add049f212961dd2684e24c16a243e0f123f2edc48ecceb48",
+          "version": "0.1.0+blake3.412e13f60ab871c75c39eba40f4156d811ba8a281492bf38ccd294445f931e73",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3433,6 +3441,24 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/glass-raster",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/glass-terminal",
           "version": "0.1.0",
           "edition": "2026",
@@ -3448,6 +3474,13 @@
             "optional": false,
             "features": [],
             "path": "../../services/conduit"
+          },
+          "@nocturne/glass-raster": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../raster"
           }
         },
         "build-sandbox": null,

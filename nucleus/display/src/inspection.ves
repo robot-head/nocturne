@@ -1,0 +1,138 @@
+// Snapshot of the initial task. Only the dimmed region depends on client
+// pixels. Labels and glyphs come from the board and its immutable atlas.
+use @nocturne/glass-raster::{glyph, line, rect};
+
+const RAIL: u64 = 0x111821;
+const WHITE: u64 = 0xeaf0f6;
+const MUTE: u64 = 0x91a5b8;
+const CYAN: u64 = 0x40d7dc;
+const GOLD: u64 = 0xffc570;
+const RULE: u64 = 0x2a394a;
+
+fn tag(inout p: Slice[u64], in font: Slice[u8], y: u64, in text: Str) {
+    line(inout p, in font, 638, y, in text, MUTE, false);
+}
+
+fn status(inout p: Slice[u64], in font: Slice[u8], y: u64, in text: Str, color: u64) {
+    line(inout p, in font, 780, y, in text, color, false);
+}
+
+fn frame(inout p: Slice[u64], in font: Slice[u8], key: u64, mapped: bool) {
+    tag(inout p, in font, 184, in "Frame selector");
+    tag(inout p, in font, 218, in "Loan window");
+    if key == 0 {
+        status(inout p, in font, 184, in "Awaiting grant", MUTE);
+    } else {
+        status(inout p, in font, 184, in "0x", WHITE);
+        for i in 0..8 {
+            let n = (key >>% (4 *% i)) & 15;
+            let c = if n < 10 { 48 +% n } else { 55 +% n };
+            glyph(inout p, in font, 852 -% i *% 8, 184, c, WHITE, RAIL, false);
+        }
+    }
+    if mapped {
+        status(inout p, in font, 218, in "4 KiB   read + write", WHITE);
+    } else {
+        status(inout p, in font, 218, in "Unmapped", GOLD);
+    }
+}
+
+fn grants(inout p: Slice[u64], in font: Slice[u8], access: u64) {
+    tag(inout p, in font, 252, in "Disk");
+    let mode = access & 3;
+    if mode == 2 {
+        status(inout p, in font, 252, in "Oxbow   read + write", GOLD);
+    } else if mode == 1 {
+        status(inout p, in font, 252, in "Oxbow   read only", WHITE);
+    } else {
+        status(inout p, in font, 252, in "None", MUTE);
+    }
+    tag(inout p, in font, 286, in "Network");
+    if (access & 4) != 0 {
+        status(inout p, in font, 286, in "Broker   one origin", GOLD);
+    } else {
+        status(inout p, in font, 286, in "None", MUTE);
+    }
+    tag(inout p, in font, 320, in "Surface");
+    status(inout p, in font, 320, in "1024 x 512   writable", WHITE);
+    tag(inout p, in font, 354, in "Keyboard");
+    status(inout p, in font, 354, in "Held by Nucleus", CYAN);
+}
+
+// Four input pixels to one. Mask before summing, so the X byte cannot
+// spill into another channel. The sum is at most 124 in each channel.
+fn reduced(in source: Slice[u64], off: u64) -> u64 {
+    let top = source.try_get(off).unwrap_or(0);
+    let bottom = source.try_get(off +% 512).unwrap_or(0);
+    let partial = ((top >>% 3) & 0x001f1f1f001f1f1f) +% ((bottom >>% 3) & 0x001f1f1f001f1f1f);
+    (partial & 0xffffff) +% (partial >>% 32)
+}
+
+fn preview(inout p: Slice[u64], in source: Slice[u64], in font: Slice[u8]) {
+    line(inout p, in font, 48, 90, in "Console surface", WHITE, false);
+    line(inout p, in font, 488, 90, in "50% scale", MUTE, false);
+    rect(inout p, 46, 126, 516, 260, GOLD);
+    for y in 0u64..256 {
+        for x in 0u64..256 {
+            let off = y *% 1024 +% x *% 2;
+            let a = reduced(in source, off);
+            let b = reduced(in source, off +% 1);
+            let dst = (y +% 128) *% 512 +% 24 +% x;
+            let _stored = p.try_set(dst, a | (b <<% 32));
+        }
+    }
+    line(inout p, in font, 48, 406, in "UNTRUSTED", GOLD, false);
+    line(inout p, in font, 136, 406, in "These pixels come from the initial task.", MUTE, false);
+}
+
+pub fn draw(
+    inout p: Slice[u64],
+    in source: Slice[u64],
+    in font: Slice[u8],
+    isa: u64,
+    access: u64,
+    key: u64,
+    mapped: bool,
+) -> u64 {
+    if p.len() != 262144
+        || source.len() != 262144
+        || font.len() != 14320
+        || isa == 0
+        || isa > 3
+        || access > 6
+        || (access & 3) == 3
+        || key > 0xffffffff
+        || (key == 0 && mapped)
+    {
+        return 0;
+    }
+    rect(inout p, 0, 0, 1024, 512, RAIL);
+    rect(inout p, 0, 0, 1024, 4, CYAN);
+    rect(inout p, 0, 508, 1024, 4, CYAN);
+    rect(inout p, 0, 4, 4, 504, CYAN);
+    rect(inout p, 1020, 4, 4, 504, CYAN);
+    rect(inout p, 4, 64, 1016, 1, RULE);
+    rect(inout p, 4, 448, 1016, 1, RULE);
+    rect(inout p, 606, 65, 2, 383, RULE);
+    rect(inout p, 638, 392, 350, 1, RULE);
+    preview(inout p, in source, in font);
+    line(inout p, in font, 28, 18, in "X-RAY", CYAN, true);
+    line(inout p, in font, 134, 26, in "Nucleus  /  Capability snapshot", WHITE, false);
+    line(inout p, in font, 638, 26, in "NOCTURNE   /   QEMU", MUTE, false);
+    if isa == 1 {
+        line(inout p, in font, 956, 26, in "RV64", WHITE, false);
+    } else if isa == 2 {
+        line(inout p, in font, 932, 26, in "AArch64", WHITE, false);
+    } else {
+        line(inout p, in font, 940, 26, in "x86-64", WHITE, false);
+    }
+    line(inout p, in font, 638, 90, in "Initial task", WHITE, true);
+    line(inout p, in font, 638, 130, in "User domain   /   Console", GOLD, false);
+    frame(inout p, in font, key, mapped);
+    grants(inout p, in font, access);
+    line(inout p, in font, 638, 416, in "Worker   /   no input or display grant", MUTE, false);
+    line(inout p, in font, 28, 472, in "Inspection only. Serial stays live.", MUTE, false);
+    line(inout p, in font, 844, 472, in "F12", CYAN, false);
+    line(inout p, in font, 884, 472, in "Resume input", WHITE, false);
+    1
+}

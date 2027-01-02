@@ -83,10 +83,16 @@ def scripted(arch, args, fds, commands, path, prompt, retired):
 
 def renderer():
     import local_library
-    return local_library.load("vesperglass/terminal", "monitor", EXPORTS, ("services/conduit",))
+    return local_library.load("vesperglass/terminal", "monitor", EXPORTS,
+                              ("services/conduit", "vesperglass/raster"))
 
 
-def render(arch, access, text, packets=()):
+def inspector():
+    import local_library
+    return local_library.load("nucleus/display", "screen", ramfb.EXPORTS, ("vesperglass/raster",))
+
+
+def render(arch, access, text, packets=(), *, snapshot=None):
     """Replay bytes and independently generated data frames at known boundaries."""
     engine = renderer()
     pixels = bytearray(2 << 20)
@@ -103,6 +109,11 @@ def render(arch, access, text, packets=()):
             state = engine.call("present", pixels, art, state, packet)
             require(state != 0, "terminal refused a reference packet")
         start = end
+    if snapshot is not None:
+        client = bytes(pixels)
+        pixels = bytearray(len(client))
+        require(inspector().call("inspect", pixels, client, art, TARGETS[arch][0], access, snapshot) == 1,
+                "inspection refused its own board snapshot")
     rgb = bytearray(1024*512*3)
     rgb[0::3], rgb[1::3], rgb[2::3] = pixels[2::4], pixels[1::4], pixels[0::4]
     return bytes(rgb)
@@ -123,21 +134,27 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keybo
              (b"vscan aa |>> conduit --grid\n", prompt),
              (b"vscan aa |>> conduit --plot\n", prompt),
              (b"vscan z |>> conduit --grid\n", prompt)]
+    inspect = {}
     if keyboard:
         args.extend(device(arch, mmio_configured=bool(access)))
         # Both input sources stay live. Type more than a queue's worth
         # of keys, then exercise cancellation and retirement without UART.
         for i in (1, 4, 5):
             steps[i] = display_session.Keys(steps[i][0]), prompt
-        steps += [(display_session.Keys(b"vs\t aa |>> vr\t --su\t@o\t\n",
+        inspect = {0: None, len(steps): None, len(steps)+1: None}
+        steps += [(b"frame unmap\n", prompt), (b"frame map\n", prompt),
+                  (display_session.Keys(b"vs\t aa |>> vr\t --su\t@o\t\n",
                                        completions=(b"can", b"el", b"m=", b"ffset")), prompt),
                   (display_session.Keys(b"frame scrub\x03"), prompt),
                   (display_session.Keys(b"echo Ok\n"), prompt)]
-    trace, frames = display_session.capture(arch, args, steps, None if keyboard else b"exit\n", fds=fds)
+    trace, frames = display_session.capture(arch, args, steps, None if keyboard else b"exit\n",
+                                            fds=fds, inspect=inspect)
     splash = SPLASH.read_bytes()
     require(trace.startswith(splash) and trace.endswith(retired), "incomplete graphical session")
     rows = trace.split(prompt)
     if keyboard:
+        require(rows[10:12] == [b"frame unmap\n"+wallet.replace(b"frame:rw", b"frame:unmapped")+b"\n",
+                                b"frame map\n"+wallet+b"\n"], "unexpected inspection transcript")
         require(rows[-4] == b'vscan aa |>> vrel --sum=@offset\n{"sum":465}\n',
                 "keyboard MATCH completion or reduction failed")
         require(rows[-3:] == [b"frame scrub\ncancelled\n", b"echo Ok\nOk\n", b"\n"+retired],
@@ -168,6 +185,10 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keybo
             text += prompt
         require(captured == render(arch, access, text, packets),
                 f"{arch} terminal pixels differ at step {index}")
+        if index in inspect:
+            snapshot = (129 << 4) | (4 if index == 10 else 12)
+            require(inspect[index] == render(arch, access, text, packets, snapshot=snapshot),
+                    f"{arch} F12 inspection differs at step {index}")
     print(f"{arch} guest and host terminal match on {len(frames)} full frames"
-          + (" with VirtIO keyboard" if keyboard else ""))
+          + (f" and {len(inspect)} F12 snapshots with VirtIO keyboard" if keyboard else ""))
     return trace

@@ -78,7 +78,36 @@ class Keys:
         return typed
 
 
-def capture(arch, command, steps, final, *, fds=(), last_only=False):
+def _pixels(channel, path):
+    _query(channel, "screendump", filename=str(path))
+    require(path.stat().st_size == 16+1024*512*3, "wrong display dimensions")
+    raw = path.read_bytes()
+    require(raw.startswith(b"P6\n1024 512\n255\n"), "unexpected framebuffer representation")
+    return raw[16:]
+
+
+def _attention(channel, path, original):
+    """Wait for scanout changes independently of serial output."""
+    def wait(opening):
+        _chord(channel, "f12")
+        end = time.monotonic()+12
+        while time.monotonic() < end:
+            frame = _pixels(channel, path)
+            if (frame[:3] == b"\x40\xd7\xdc") == opening:
+                return frame
+            time.sleep(0.02)
+        raise ValueError(f"F12 did not {'open' if opening else 'close'} inspection")
+
+    inspection = wait(True)
+    # None of these keys should echo, become part of a command, or exit.
+    _chord(channel, "x")
+    _chord(channel, "ret")
+    _chord(channel, "ctrl", "d")
+    require(wait(False) == original, "attention changed the underlying terminal")
+    return inspection
+
+
+def capture(arch, command, steps, final, *, fds=(), last_only=False, inspect=None):
     """Synchronize with each guest marker and capture the requested frames."""
     device, host = socket.socketpair()
     with device, host, TemporaryDirectory() as temp:
@@ -104,11 +133,9 @@ def capture(arch, command, steps, final, *, fds=(), last_only=False):
                     if last_only and index+1 < len(steps):
                         continue
                     path = Path(temp)/f"frame-{index}.ppm"
-                    _query(channel, "screendump", filename=str(path))
-                    require(path.stat().st_size == 16+1024*512*3, "wrong display dimensions")
-                    raw = path.read_bytes()
-                    require(raw.startswith(b"P6\n1024 512\n255\n"), "unexpected framebuffer representation")
-                    frames.append(raw[16:])
+                    frames.append(_pixels(channel, path))
+                    if inspect is not None and index in inspect:
+                        inspect[index] = _attention(channel, path, frames[-1])
                 if final is None:
                     _chord(channel, "ctrl", "d")
                 data, _ = process.communicate(input=final, timeout=90)

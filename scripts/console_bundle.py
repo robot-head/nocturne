@@ -37,6 +37,8 @@ The write grant covers the entire image. Only use disposable data here.
         keyboards = [name for name in graphical if any(
             p.name == "boot.sh" and b"virtio-keyboard-" in p.read_bytes() for p in arches[name])]
         keys = ("Type directly in the QEMU window (US keyboard) on " + ", ".join(keyboards) + ".\n"
+                "F12 inspects a snapshot of the console's capabilities. Press F12 again\n"
+                "to return. Serial stays live. Do not enter secrets in this view.\n"
                 if keyboards else "")
         usage = f"""
 A 1024x512 QEMU window displays the guest terminal. Use a QEMU build

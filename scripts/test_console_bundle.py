@@ -51,6 +51,7 @@ class Packaging(unittest.TestCase):
             guide = archive.read("nocturne/README.txt")
             keyboard = b"virtio-keyboard-" in archive.read("nocturne/riscv64/boot.sh")
             self.assertEqual(b"US keyboard" in guide, keyboard)
+            self.assertEqual(b"F12 inspects" in guide, keyboard)
             archive.extractall(root)
         for arch in ("riscv64", "aarch64", "x86_64"):
             with self.subTest(arch=arch):

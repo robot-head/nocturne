@@ -1,4 +1,4 @@
-use @nocturne/display::{prepare, selector};
+use @nocturne/display::{prepare, private_surface, selector};
 
 fn directory() -> bool {
     let mut entry = [0u8; 64];
@@ -84,6 +84,33 @@ fn mapping(isa: u64, frame: u64, leaf: u64) -> bool {
     true
 }
 
+fn isolated(isa: u64, frame: u64, source: u64, target: u64) -> bool {
+    let mut video = [0xffu8; 28];
+    for kind in 0u64..2 {
+        if private_surface(inout video[0..28], isa, frame, kind, 0, 1) != 0
+            || private_surface(inout video[0..28], isa, frame, kind, 1, 0) != 0
+            || private_surface(inout video[0..28], isa, frame +% 0x200000, kind, 0, 0) != 0
+            || private_surface(inout video[0..27], isa, frame, kind, 0, 0) != 0
+            || private_surface(inout video[0..28], isa, frame, 2, 0, 0) != 0
+            || video[0] != 255
+        {
+            return false;
+        }
+        let expected = if kind == 0 { source } else { target };
+        if private_surface(inout video[0..28], isa, frame, kind, 0, 0) != expected
+            || video[4] != wrapping_u8(frame >>% 24)
+            || video[5] != wrapping_u8(kind <<% 5)
+            || video[6] != 0
+            || video[7] != 0
+            || video[26] != 16
+        {
+            return false;
+        }
+        video[0] = 255;
+    }
+    true
+}
+
 pub fn main() -> u64 {
     if !directory() {
         return 1;
@@ -96,6 +123,12 @@ pub fn main() -> u64 {
     }
     if !mapping(3, 0x1000000, 0x8000000001000087) {
         return 4;
+    }
+    if !isolated(1, 0x81000000, 0x20400043, 0x204800c7)
+        || !isolated(2, 0x41000000, 0x60000041000f81, 0x60000041200f01)
+        || !isolated(3, 0x1000000, 0x8000000001000081, 0x8000000001200083)
+    {
+        return 5;
     }
     42
 }

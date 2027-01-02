@@ -1,6 +1,8 @@
-// Exercise the one-shot fault upcall on the second root. The same VA
-// must be readable by the client, absent here, and absent again on return.
-#ifdef DISPLAY_PROBE
+// Exercise the one-shot fault upcall. The supervisor inspection aliases
+// are inaccessible in both tasks. User surfaces are private to the client.
+#ifdef INSPECT_PROBE
+#define TEST_VA INSPECT_PROBE
+#elif defined(DISPLAY_PROBE)
 #define TEST_VA 0x800000
 #else
 #define TEST_VA 0x580000

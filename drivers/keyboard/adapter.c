@@ -8,6 +8,8 @@ extern uint64_t vesper_keyboard_pci(uint64_t, uint64_t);
 extern uint64_t vesper_keyboard_prepare(const struct slice *, uint64_t);
 extern uint64_t vesper_keyboard_completion(uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_keyboard_stroke(uint64_t, uint64_t);
+extern uint64_t disk_capability(void);
+extern int inspect_output(uint64_t, uint64_t);
 
 #define MMIO_RISCV 0x10003000UL
 #define MMIO_AARCH64 0x09001400UL
@@ -43,6 +45,9 @@ static const struct slice view = {&allocation, 0, 4096};
 static uint16_t consumed;
 static uint64_t modifiers;
 static int active;
+enum { INSPECT = 2048 };
+static uint8_t pending[64];
+static unsigned start, count, overrun;
 
 static int start_input(void) {
     reset();
@@ -64,12 +69,12 @@ static int start_input(void) {
     return 0;
 }
 
-static uint64_t poll_input(void) {
-    // Consume at most one record per nonblocking console call. Acquire
+static void poll_input(uint64_t snapshot) {
+    // Consume at most one record per client trap. Acquire
     // the completion before reading the event. Publish it back only after
     // copying all eight bytes. A full FIFO cycles through the same slots.
     const uint16_t tail = page.producer;
-    if (consumed == tail) return UINT64_MAX;
+    if (consumed == tail) return;
     barrier();
     const unsigned slot = consumed & 63;
     if (!vesper_keyboard_completion(consumed, tail, page.used[slot].id, page.used[slot].bytes)) {
@@ -83,8 +88,33 @@ static uint64_t poll_input(void) {
     barrier();
     access_device(80, 1, 0);
     uint64_t answer = vesper_keyboard_stroke(modifiers, event);
+    uint64_t change = modifiers ^ (answer >> 8);
     modifiers = answer >> 8;
-    return (answer & 255) ? (answer & 255) : UINT64_MAX;
+    if (change & INSPECT) {
+        uint64_t disk = disk_capability();
+        if (disk && disk != 3 && disk != 4) halt();
+        uint64_t access = disk ? disk - 2 : 0;
+#ifdef NOCTURNE_NIC
+        access |= 4;
+#endif
+        if (!inspect_output((modifiers & INSPECT) ? snapshot : 0, access)) halt();
+        return;
+    }
+    uint8_t c = (uint8_t)answer;
+    if (!c || (modifiers & INSPECT)) return;
+    // Continue servicing attention events even if a client stops reading.
+    // Cancel an overflowing line instead of executing a truncated command.
+    if (count == sizeof pending) {
+        start = 0;
+        count = 1;
+        pending[0] = 3;
+        overrun = 1;
+    }
+    if (overrun) {
+        if (c == 13 || c == 3 || c == 4) overrun = 0;
+    } else {
+        pending[(start + count++) & 63] = c;
+    }
 }
 
 uint64_t keyboard(uint64_t action) {
@@ -97,14 +127,28 @@ uint64_t keyboard(uint64_t action) {
         active = 1;
         return 1;
     }
-    if (action == 2 && active) return poll_input();
+    if ((action & 7) == 4 && active) {
+        poll_input(action);
+        return 0;
+    }
+    if (action == 2 && active && count && !(modifiers & INSPECT)) {
+        uint8_t next = pending[start];
+        pending[start] = 0;
+        start = (start + 1) & 63;
+        count--;
+        return next;
+    }
     if (action == 3 && active) {
         reset();
         active = 0;
         modifiers = 0;
         consumed = 0;
+        start = count = overrun = 0;
         // The page is ours again only after the device reset.
-        for (unsigned i = 0; i < 64; i++) page.events[i] = 0;
+        for (unsigned i = 0; i < 64; i++) {
+            pending[i] = 0;
+            page.events[i] = 0;
+        }
         return 1;
     }
     return UINT64_MAX;

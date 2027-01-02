@@ -1,5 +1,5 @@
-// One boot-time QEMU fw_cfg transfer. The address of the descriptor,
-// payload and destination is fixed by the image, never supplied by a task.
+// QEMU fw_cfg. Descriptors and both possible scanout addresses are
+// fixed by the image. No task can request a firmware transfer.
 #include <stdint.h>
 #include <stddef.h>
 #include "../abi/slice.h"
@@ -76,24 +76,15 @@ static uint16_t lookup(void) {
 }
 
 static uint8_t video[28] __attribute__((aligned(16)));
+static uint16_t key;
 static struct {
     volatile uint32_t control;
     uint32_t size;
     uint64_t data;
 } transfer __attribute__((aligned(16)));
 
-extern uint64_t tables[];
-int enable_output(void) {
-    // Client and worker have distinct second-level directories. The
-    // slot for VA 8 MiB must be vacant in both before publishing.
-    VIEW(config, video);
-    uint64_t leaf = vesper_screen_prepare(&config, ISA, FRAME, tables[2*512+4], tables[10*512+4]);
-    if (!leaf) return 0;
-    uint16_t key = lookup();
-    if (!key) return 0;
-    for (size_t i = 0; i < 0x200000/8; i++)
-        ((volatile uint64_t *)FRAME)[i] = 0;
-    transfer.data = BE64((uintptr_t)&video);
+static int present(const uint8_t *payload) {
+    transfer.data = BE64((uintptr_t)payload);
     transfer.size = BE32(sizeof(video));
     transfer.control = BE32(((uint32_t)key << 16) | 0x18);
     barrier();
@@ -109,9 +100,59 @@ int enable_output(void) {
         if (state & 1) return 0;
         if (state == 0) {
             barrier();
-            tables[2*512+4] = leaf;
             return 1;
         }
     }
     return 0;
+}
+
+#ifdef NOCTURNE_KEYBOARD
+extern uint64_t vesper_screen_private_surface(const struct slice *, uint64_t, uint64_t,
+                                              uint64_t, uint64_t, uint64_t);
+extern uint64_t vesper_screen_inspect(const struct slice *, const struct slice *, const struct slice *,
+                                     uint64_t, uint64_t, uint64_t);
+static uint8_t overlay[28] __attribute__((aligned(16)));
+// Use a separate immutable copy, never the initial task's atlas.
+__asm__(".pushsection .rodata,\"a\"\n"
+        ".balign 8\n"
+        "inspector_font:\n"
+        ".incbin \"" NOCTURNE_ATLAS "\"\n"
+        ".if (. - inspector_font) != 14320\n.error \"wrong atlas size\"\n.endif\n"
+        ".popsection\n");
+extern const uint8_t inspector_font[14320];
+
+int inspect_output(uint64_t snapshot, uint64_t access) {
+    if (!snapshot) return present(video);
+    // Only valid while the initial task's address space is active.
+    VIEW(source, *(const uint64_t (*)[262144])0xa00000UL);
+    VIEW(target, *(uint64_t (*)[262144])0xc00000UL);
+    VIEW(font, inspector_font);
+    if (!vesper_screen_inspect(&target, &source, &font, ISA, access, snapshot)) return 0;
+    return present(overlay);
+}
+#endif
+
+extern uint64_t tables[];
+int enable_output(void) {
+    uint64_t *client = tables + 2*512, *worker = tables + 10*512;
+    VIEW(config, video);
+    uint64_t leaf = vesper_screen_prepare(&config, ISA, FRAME, client[4], worker[4]);
+    if (!leaf) return 0;
+#ifdef NOCTURNE_KEYBOARD
+    VIEW(private_config, overlay);
+    uint64_t source = vesper_screen_private_surface(&config, ISA, FRAME, 0, client[5], worker[5]);
+    uint64_t target = vesper_screen_private_surface(&private_config, ISA, FRAME, 1, client[6], worker[6]);
+    if (!source || !target) return 0;
+#endif
+    key = lookup();
+    if (!key) return 0;
+    for (size_t i = 0; i < 0x200000/8; i++)
+        ((volatile uint64_t *)FRAME)[i] = 0;
+    if (!present(video)) return 0;
+    client[4] = leaf;
+#ifdef NOCTURNE_KEYBOARD
+    client[5] = source;
+    client[6] = target;
+#endif
+    return 1;
 }

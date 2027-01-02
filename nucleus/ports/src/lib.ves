@@ -157,6 +157,8 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
             return 7;
         }
         if arm && keys == 1 {
+            // fw_cfg DMA doorbell, privileged Device memory with UXN/PXN.
+            install(5, 32, 0x60000009020407);
             // The third register bank starts at byte 1024 of the device page.
             if drive == 0 && nic == 0 {
                 install(5, 1, 0x6000000a000407);
@@ -297,6 +299,11 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         } else {
             enter(inout tasks.client, arm)
         };
+        // Poll the device on client traps, including timer interrupts.
+        // The snapshot is derived from the Machine handler, never a syscall.
+        if !worker {
+            let _input = keyboard((selector <<% 4) | (if mapped { 12 } else { 4 }));
+        }
         action = step(inout tasks, event, selector, mapped);
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });

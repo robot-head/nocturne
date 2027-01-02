@@ -67,6 +67,9 @@ _Noreturn void task(void) {
     // voluntarily yield until the board has actually preempted a task.
     while (invoke(5, 4, 2, 0) == DELIVERED) {}
     for (uint64_t i = 0; i < 4; ++i) {
+#ifdef INSPECT_PROBE
+        CHECK(!invoke(4, 4, (uintptr_t)on_fault, 0) && read_window());
+#endif
         CHECK(invoke(5, 1, i, 0) == (DELIVERED | (COOKIE ^ i)));
         CHECK(vector_read(1));
         CHECK(*PRIVATE == COOKIE && *WINDOW == COOKIE && intact(COOKIE));

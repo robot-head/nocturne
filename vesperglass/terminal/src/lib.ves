@@ -1,5 +1,6 @@
 // A fixed, directly visible console for the single-surface boot profile.
 // Each word holds two XRGB8888 pixels. All text origins are even.
+use @nocturne/glass-raster::{glyph, line, rect};
 use self::results::{accept, cell, field};
 
 const WORDS: u64 = 262144;
@@ -17,77 +18,6 @@ const MUTE: u64 = 0x91a5b8;
 const EDGE: u64 = 0x273847;
 const GREEN: u64 = 0x80dcad;
 const FULL: u64 = 4096;
-
-// Interpolate the two non-adjacent channels together. Each 8-bit
-// component has four guard bits. Coverage 0 and 15 are exact.
-fn mix(lo: u64, hi: u64, k: u64) -> u64 {
-    let a = k +% (k >>% 3);
-    let b = 16 -% a;
-    let rb = ((lo & 0xff00ff) *% b +% (hi & 0xff00ff) *% a) & 0xff00ff0;
-    let g = ((lo & 0xff00) *% b +% (hi & 0xff00) *% a) & 0xff000;
-    (rb | g) >>% 4
-}
-
-fn rect(inout pixels: Slice[u64], x: u64, y: u64, width: u64, height: u64, color: u64) {
-    let word = color | (color <<% 32);
-    for row in 0..height {
-        let start = (y +% row) *% STRIDE +% x / 2;
-        for pair in 0..(width / 2) {
-            let _filled = pixels.try_set(start +% pair, word);
-        }
-    }
-}
-
-fn glyph(
-    inout pixels: Slice[u64],
-    in art: Slice[u8],
-    x: u64,
-    y: u64,
-    c: u64,
-    fg: u64,
-    bg: u64,
-    big: bool,
-) {
-    let code = if c >= 32 && c <= 126 { c -% 32 } else { 31u64 };
-    let base = 48 +% code *% 64;
-    for row in 0..16 {
-        let line = y +% (if big { row *% 2 } else { row });
-        let dst = line *% STRIDE +% x / 2;
-        for i in 0..4 {
-            let packed = art.try_get(base +% row *% 4 +% i).unwrap_or(0) :> u64;
-            let a = mix(bg, fg, packed >>% 4);
-            let b = mix(bg, fg, packed & 15);
-            if big {
-                let off = dst +% i *% 2;
-                let p = a | (a <<% 32);
-                let q = b | (b <<% 32);
-                let _a = pixels.try_set(off, p);
-                let _b = pixels.try_set(off +% 1, q);
-                let _c = pixels.try_set(off +% STRIDE, p);
-                let _d = pixels.try_set(off +% STRIDE +% 1, q);
-            } else {
-                let _pair = pixels.try_set(dst +% i, a | (b <<% 32));
-            }
-        }
-    }
-}
-
-fn line(
-    inout pixels: Slice[u64],
-    in art: Slice[u8],
-    x: u64,
-    y: u64,
-    in text: Str,
-    color: u64,
-    big: bool,
-) {
-    let bytes = text.as_bytes();
-    let dx = if big { 16u64 } else { 8u64 };
-    for i in 0..bytes.len() {
-        let c = bytes.try_get(i).unwrap_or(32) :> u64;
-        glyph(inout pixels, in art, x +% dx *% i, y, c, color, RAIL, big);
-    }
-}
 
 fn color(in art: Slice[u8], index: u64) -> u64 {
     let off = index *% 3;

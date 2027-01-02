@@ -1,5 +1,7 @@
-// QEMU's fw_cfg directory and a single, fixed XRGB8888 surface.
+// QEMU's fw_cfg directory and two fixed XRGB8888 surfaces.
 // The directory can choose the selector, never the framebuffer address.
+use self::inspection::draw;
+
 wire struct Entry {
     const length: u32be = 28,
     selector: u16be,
@@ -55,16 +57,74 @@ pub fn prepare(inout config: Slice[u8], isa: u64, frame: u64, client: u64, worke
     } else {
         return 0;
     };
-    if put(inout config, 0, 0)
+    if scanout(inout config, frame) {
+        leaf
+    } else {
+        0
+    }
+}
+
+fn scanout(inout config: Slice[u8], frame: u64) -> bool {
+    put(inout config, 0, 0)
         && put(inout config, 4, frame)
         && put(inout config, 8, 0x34325258)
         && put(inout config, 12, 0)
         && put(inout config, 16, 1024)
         && put(inout config, 20, 512)
         && put(inout config, 24, 4096)
-    {
-        leaf
-    } else {
-        0
+}
+
+// Privileged alias 0 is read-only and covers the client scanout.
+// Alias 1 is a writable, disjoint scratch surface for inspection.
+// Neither is executable. Neither is installed in the worker root.
+pub fn private_surface(
+    inout config: Slice[u8],
+    isa: u64,
+    frame: u64,
+    kind: u64,
+    client: u64,
+    worker: u64,
+) -> u64 {
+    if config.len() != 28 || kind > 1 || client != 0 || worker != 0 {
+        return 0;
     }
+    let pa = frame +% (kind <<% 21);
+    let leaf = if isa == 1 && frame == 0x81000000 {
+        (pa >>% 2) | (if kind == 0 { 0x43 } else { 0xc7 })
+    } else if isa == 2 && frame == 0x41000000 {
+        pa
+            | (
+                if kind == 0 {
+                    0x60000000000f81
+                } else {
+                    0x60000000000f01
+                }
+            )
+    } else if isa == 3 && frame == 0x1000000 {
+        pa
+            | (
+                if kind == 0 {
+                    0x8000000000000081
+                } else {
+                    0x8000000000000083
+                }
+            )
+    } else {
+        return 0;
+    };
+    if scanout(inout config, pa) { leaf } else { 0 }
+}
+
+pub fn inspect(
+    inout target: Slice[u64],
+    in source: Slice[u64],
+    in font: Slice[u8],
+    isa: u64,
+    access: u64,
+    snapshot: u64,
+) -> u64 {
+    if (snapshot & 7) != 4 {
+        return 0;
+    }
+    draw(inout target, in source, in font, isa, access, snapshot >>% 4, (snapshot & 8) != 0)
 }

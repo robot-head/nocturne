@@ -26,7 +26,7 @@ def adapter(work, arch, *, network=False):
     obj = work/"input.o"
     options = ["-mcmodel=medany"] if arch == "riscv64" else ["-mgeneral-regs-only"]
     if network:
-        options.append("-DSTREAM_NO_FAULT_HOOKS")
+        options.extend(["-DSTREAM_NO_FAULT_HOOKS", "-DNOCTURNE_NIC"])
     subprocess.run([*zig(), "cc", "-target", arch+"-linux-gnu", "-ffreestanding",
                     "-nostdlib", "-fno-stack-protector", "-fno-pic", "-fno-builtin",
                     "-Wall", "-Wextra", "-Werror", "-Oz", "-g0", *options,

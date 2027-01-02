@@ -155,6 +155,50 @@ class Renderer(unittest.TestCase):
             self.assertNotEqual(term.render(arch, mode, SPLASH.read_bytes()), frame)
 
 
+class Inspection(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = term.inspector()
+        cls.font = term.ART.read_bytes()
+
+    def setUp(self):
+        self.frame = bytearray(2 << 20)
+        self.client = bytes(len(self.frame))
+
+    def inspect(self, *, client=None, isa=1, font=None, access=0, snapshot=129 << 4 | 12):
+        return self.engine.call("inspect", self.frame, self.client if client is None else client,
+                                self.font if font is None else font, isa, access, snapshot)
+
+    def test_provenance(self):
+        self.assertEqual(self.inspect(), 1)
+        empty = self.frame[:]
+        self.assertEqual(self.inspect(client=b"\0\0\0\xff"*524288), 1)
+        self.assertEqual(self.frame, empty)
+        client = b"\x18\x40\xff\xff"*524288
+        self.assertEqual(self.inspect(client=client), 1)
+        for row in range(128, 384):
+            offset = (row*1024+48)*4
+            empty[offset:offset+2048] = b"\x0c\x20\x7c\x00"*512
+        self.assertEqual(self.frame, empty)
+
+    def test_grants(self):
+        hashes = set()
+        for access in (0, 1, 2, 4, 5, 6):
+            for state in (4, 129 << 4 | 4, 129 << 4 | 12):
+                self.assertEqual(self.inspect(access=access, snapshot=state), 1)
+                hashes.add(sha256(self.frame).digest())
+        self.assertEqual(len(hashes), 18)
+
+    def test_bounds(self):
+        for bad in (dict(isa=0), dict(isa=4), dict(access=3), dict(access=7), dict(access=8),
+                    dict(snapshot=12), dict(snapshot=0), dict(snapshot=1 << 36 | 4),
+                    dict(client=self.client[:-8]), dict(font=self.font[:-1])):
+            self.assertEqual(self.inspect(**bad), 0)
+        del self.frame[-8:]
+        self.assertEqual(self.inspect(), 0)
+        self.assertFalse(any(self.frame))
+
+
 class Output(unittest.TestCase):
     def test_png(self):
         raw = bytes(range(256))*6144

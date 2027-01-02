@@ -12,14 +12,18 @@ from rv64 import ROOT, SPLASH, require
 
 def test(work, arch, harts, loader, boot, command):
     fixture = ROOT/"tests/paired"
-    for case in ("fault", "timeout", "display"):
+    for case in ("fault", "timeout", "display", "source", "inspection"):
         timeout = case == "timeout"
-        display = case == "display"
+        keyboard = case in ("source", "inspection")
+        display = case == "display" or keyboard
         path = work/case
         path.mkdir(exist_ok=True)
         flags = ["-DTIMEOUT"] if timeout else ["-DDISPLAY_PROBE"] if display else []
         task = [fixture/name for name in ("task.c", "extent.S", "vector.S")]
-        _, text = capsule(path, arch, None, loader, task, name="user",
+        if keyboard:
+            flags.append("-DINSPECT_PROBE=" + ("0xa00000" if case == "source" else "0xc00000"))
+        user = [*task, fixture/"window.S"] if keyboard else task
+        _, text = capsule(path, arch, None, loader, user, name="user",
                           defines=[*flags, "-DCLIENT"])
         _, peer = capsule(path, arch, None, loader, [*task, fixture/"window.S"],
                           name="worker", defines=flags)
@@ -37,20 +41,26 @@ def test(work, arch, harts, loader, boot, command):
         image = path/"probe.elf"
         if arch == "riscv64":
             shutil.copyfile(work/"rv64.o", path/"rv64.o")
-            rv64.link(path, harts, init, image, text=text, peer=peer, display=display)
+            rv64.link(path, harts, init, image, text=text, peer=peer, display=display, keyboard=keyboard)
         else:
-            image = ports.link(path, arch, image, work/"board.o", False, init, text, peer, display=display)
+            image = ports.link(path, arch, image, work/"board.o", False, init, text, peer,
+                               display=display, keyboard=keyboard)
         if display:
             import display_session
+            import guest_keyboard
             import ramfb
             bare = command(arch, image, harts)
+            if keyboard:
+                bare.extend(guest_keyboard.device(arch))
             denied = subprocess.run(bare, input=b"q", stdout=subprocess.PIPE, timeout=30)
             require(denied.stdout == b"!", f"{arch} entered a task without the requested display")
             args = ramfb.attach(bare)
-            trace, (frame,) = display_session.capture(arch, args, [(b"", b"paired  display ready\n")], b"q")
+            inspect = {0: None} if keyboard else {}
+            trace, (frame,) = display_session.capture(arch, args, [(b"", b"paired  display ready\n")], b"q",
+                                                       inspect=inspect)
             gradient = b"".join(b"".join(bytes((18, y, x)) for x in range(256))*4 for y in range(256))
             require(frame == gradient*2, f"{arch} incorrect display pixels")
-            print(arch, "display 1024x512, private scanout and worker faults passed")
+            print(arch, case, "1024x512, private scanout and task faults passed")
             if arch != "riscv64":
                 print(arch, "independent vector registers and FP controls passed")
         else:

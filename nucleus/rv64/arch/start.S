@@ -56,8 +56,12 @@ _start:
     csrw pmpaddr7, t0
     li t0, 0x1b1b1b1b1f080800
 #elif defined(NOCTURNE_DISPLAY)
-    // The display surface and the firmware configuration aperture.
+    // Keyboard profiles add the privileged inspection surface.
+#ifdef NOCTURNE_KEYBOARD
+    li t0, (0x81000000 >> 2) | (0x400000 / 8 - 1)
+#else
     li t0, (0x81000000 >> 2) | (0x200000 / 8 - 1)
+#endif
     csrw pmpaddr6, t0
     li t0, (0x10100000 >> 2) | (4096 / 8 - 1)
     csrw pmpaddr7, t0

@@ -67,6 +67,9 @@ const ALT_META: u64 = 240;
 const CAPS: u64 = 256;
 const HELD: u64 = 512;
 const LOST: u64 = 1024;
+const INSPECT: u64 = 2048;
+const F12_HELD: u64 = 4096;
+const FRESH: u64 = 8192;
 
 fn modifier(code: u64) -> u64 {
     match code {
@@ -141,21 +144,41 @@ fn character(code: u64, flags: u64) -> u64 {
 }
 
 // event is one little endian (type:u16, code:u16, value:u32) record.
-// Return the next modifiers above a byte. Zero byte means no input.
+// Return the next state above a byte. Bit 11 belongs to the privileged
+// route, never the console byte. Only a fresh F12 make changes focus.
 pub fn stroke(flags: u64, event: u64) -> u64 {
     let kind = event & 65535;
     let code = (event >>% 16) & 65535;
     let value = event >>% 32;
-    if flags >= LOST || (kind == 0 && code == 3) {
+    if flags >= 16384 || (flags & LOST) != 0 || (kind == 0 && code == 3) {
+        // A missing release must never hand input back to the client.
+        let kept = flags & (INSPECT | FRESH | F12_HELD);
         return if kind == 0 && code == 0 {
-            0
+            kept <<% 8
         } else {
-            LOST <<% 8
+            (kept | LOST) <<% 8
         };
     }
     if kind != 1 || value > 2 {
         return flags <<% 8;
     }
+    if code == 88 {
+        if value == 0 {
+            return (flags & ~F12_HELD) <<% 8;
+        }
+        if value == 1 && (flags & F12_HELD) == 0 {
+            // Do not carry modifiers or autorepeat across a transition.
+            return (((flags & INSPECT) ^ INSPECT) | F12_HELD | FRESH) <<% 8;
+        }
+        return flags <<% 8;
+    }
+    if (flags & INSPECT) != 0 || ((flags & FRESH) != 0 && value != 1) {
+        return flags <<% 8;
+    }
+    normal(flags & ~FRESH, code, value)
+}
+
+fn normal(flags: u64, code: u64, value: u64) -> u64 {
     let bit = modifier(code);
     if bit != 0 {
         let next = if value == 0 {

@@ -49,6 +49,11 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         } else {
             enter(inout tasks.client, mapped)
         };
+        // Poll the device on client traps, including timer interrupts.
+        // The snapshot is derived from the Machine handler, never a syscall.
+        if !worker {
+            let _input = keyboard((selector <<% 4) | (if mapped { 12 } else { 4 }));
+        }
         action = step(inout tasks, event, selector, mapped);
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });
@@ -198,6 +203,8 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
             return 0;
         }
         leaf(6, 0x10003000, 0x10003000, READ | WRITE, false);
+        // QEMU fw_cfg DMA doorbell for privileged scanout changes.
+        leaf(6, 0x10100000, 0x10100000, READ | WRITE, false);
     }
     let text = capsule_text();
     if text > MAX_TEXT || WINDOW != USER_PC +% DATA_WINDOW *% SIZE {
