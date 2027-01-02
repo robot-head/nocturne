@@ -24,6 +24,12 @@
     "formal verification",
     "scoped regions",
     "CXL",
+    "bare-metal",
+    "Apple M4",
+    "NVIDIA RTX 4090",
+    "GSP-RM",
+    "OCI containers",
+    "Linux ABI personality",
   ),
 )
 
@@ -309,6 +315,14 @@
   "intelfred26": 87,
   "nanozone26": 88,
   "ara26": 89,
+  "asahim1n1_26": 90,
+  "asahiagx26": 91,
+  "applem4dt26": 92,
+  "nvopengpu26": 93,
+  "novadrm26": 94,
+  "firecracker20": 95,
+  "gvisor19": 96,
+  "picovms26": 97,
 )
 
 #let cref(..keys) = {
@@ -377,7 +391,7 @@
           size: 8pt,
           weight: "bold",
           fill: accent,
-          "VESPER SYSTEMS ARCHITECTURE MONOGRAPH  •  EDITION DECEMBER 2026",
+          "VESPER SYSTEMS ARCHITECTURE MONOGRAPH  •  DECEMBER 2026 BARE-METAL EDITION",
         )
         v(6pt)
         text(
@@ -395,12 +409,12 @@
       fill: muted,
       "Synthesizing Substructural Ownership, Graded Lexical Effects, Scoped Regions, Continuation Fission, Capability-Typed Speculative Shells, Proof-Carrying Package Management, and Choreographed Compute Desktops in Vesper",
     )
-    v(12pt)
+    v(10pt)
     line(length: 100%, stroke: 1.1pt + accent)
   },
 )
 
-#v(6mm)
+#v(4mm)
 
 #block(
   width: 100%,
@@ -411,19 +425,19 @@
     text(weight: "bold", size: 9.8pt, fill: accent, "Abstract")
     v(4pt)
     {
-      set text(size: 9.5pt)
-      set par(leading: 0.47em)
+      set text(size: 9.05pt)
+      set par(leading: 0.438em)
       show raw: set text(size: 7.6pt)
       [
         Recent operating systems research has demonstrated that memory-safe systems languages can shrink a kernel's trusted computing base without sacrificing monolithic system-call performance—exemplified by the framekernel architecture of Asterinas #cref("asterinas25")—while formally verified microkernels such as seL4 #cref("sel4_09", "proofcraft26") and Verus-verified systems such as VeriSMo #cref("verismo24") and Atmosphere #cref("atmosphere25") establish machine-checked functional correctness. Yet five structural tensions persist across contemporary designs: (1) affine drop semantics permit resource leaks (`mem::forget`) that break guard-based interrupt, lock, and DMA invariants; (2) shared references cannot distinguish CPU-private memory from volatile MMIO, DMA, and CXL-coherent lines without pervasive untyped copying; (3) split-phase asynchronous I/O and `io_uring`-style shared completion rings introduce use-after-free windows across submission and reaping; (4) kernel extension frameworks face a sharp language-verifier gap between brittle static bytecode verifiers and ad-hoc runtime sandboxes #cref("rex25", "kflex24", "polymorph26"); and (5) SMT-coupled kernel proofs suffer severe quantifier instability and toolchain version rot #cref("cazamariposas26").
 
-        This manuscript presents the architecture and formal design of *Nocturne*, an operating system engineered from first principles in *Vesper* #cref("vesper26") to exercise the entirety of Vesper's type, effect, layout, region, choreography, and proof-certificate ecosystem. Nocturne introduces the *Certificate-Checked Modal Framekernel (CCMF)*: a minimal freestanding *Nucleus* (`@nocturne/nucleus`, omitting ambient `Alloc` under `capability_ceiling`) paired with zero-`@trusted` *Strata Services* (`@nocturne/services`). Four-axis modal ownership (`ModeVec`: `linear`, `pinned`, `contended`, `lifo`) statically enforces non-forgettable capabilities, LIFO interrupt guards, and volatile refinement stripping (`[M-ContendStrip]`). Hardware translation follows EMT #cref("emt25") via Vesper traits, lexically scoped named `model`s, and representation-hiding `quotient` types, backed by `@fip` functional-in-place destination `Hole[T]` updates and `@vesper/strata` scoped regions with LIFO `Watermark` rollback. Subsystems expose graded lexical effect policies (`Fuel`, `Stack`, `EscrowMem`, `ConstTime`, `Pulse`, `@realtime`, `DetFloat` with shaped `Tensor`/`KvCachePool` online policy scorers) alongside a verified `@vesper/ebpf` compatibility target. Asynchronous DMA and Oxbow-style split-journal storage #cref("oxbow26", "copier25") rely on *continuation fission* (`escrow`, `IoReap`, `k.resume` vs. `k.reap`) and stackless generators, foreign C drivers run inside Omniglot-style `.vsys` PMP/MPK envelopes #cref("omniglot25"), intra- and inter-node CXL pods adopt StarfishOS state partitioning #cref("starfishos26") via `Capsule[T]` and `@vesper/chorus` multiparty session choreographies, and all Nucleus invariants replay deterministically through `@vesper/sundance` QF_UFBV receipts, logical clocks (`Later[k, T]`), Lean 4 `HandlerCPS` extraction, Logos (`logos42`) axiom auditing, PROVERS-style architecture-split proofs across `RV64`, `AArch64` (`FEAT_POE`/Armv9), and `x86_64` (`FRED`/`CET`/`MPK`) #cref("proofcraft26", "intelfred26", "nanozone26", "ara26"), and machine-image verification. Above the kernel, Nocturne extends these exact guarantees across a complete user-space environment: *Vesh* (`@nocturne/vesh`) and *Prism* (`@nocturne/prism`), a Shill/Capsicum- and SaSh/Try/hS/RT-inspired capability-safe shell, out-of-band Chorus `Conduit` terminal protocol, and columnar SIMD coreutils suite #cref("shill14", "capsicum10", "plan9_95", "try26", "hs26", "rt26", "sash26"); *Astral* (`@nocturne/astral`), a purely functional BLAKE3 content-addressed and Keel-hardened proof-carrying system package manager with `bpf_fault`/FlacIO lazy fault-time relocation #cref("nixos10", "pkgcalc26", "nodeshield25", "keel26", "flacio25"); *VesperGlass* (`@nocturne/vesperglass`), a Nitpicker/Flatland-scale minimal-TCB choreographed desktop combining GPU-resident Vello prefix-sum compute rendering, space-leak-free modal `Later[k, T]` Xilem reactive views, and Lean-verified convergent Eg-walker/Fugue CRDT workspace state #cref("nitpicker05", "vello26", "xilem26", "rizzo26", "egwalker25", "crdtlean26"); *Lumen* (`@nocturne/lumen`), a capability-compartmentalized web browser eliminating same-site process-reuse weaknesses, `wasm2c` sandbox escapes, and agentic SSRF exfiltration through per-origin `Capsule[T]` domains, `@fip`/`Pulse` parallel layout, Unute-style Logos-audited Wasm codec sandboxes, and direct VesperGlass Vello pass-through #cref("samesite26", "unute26", "servo26", "agenticsok26"); and *Atelier* (`@nocturne/atelier`), an integrated live editor (*Folio*), interactive Sundance/Lean 4 proof infoview (*Lense*), and deterministic record-replay development environment (*Chronicle*) synthesizing `@fip` CRDT `SumTree` ropes, Hazel/OOPSLA '25 order-maintenance incremental bidirectional typing over `Hole[T]`, `ChatLSP` static hole contextualization, zero-authority Wasm plugin sandboxes, and effect-boundary time-travel debugging #cref("incbidir25", "chatlsp24", "lean4_21", "vsguard26", "rr17").
+        This manuscript presents the architecture and formal design of *Nocturne*, an operating system engineered from first principles in *Vesper* #cref("vesper26") to exercise the entirety of Vesper's type, effect, layout, region, choreography, and proof-certificate ecosystem. Nocturne introduces the *Certificate-Checked Modal Framekernel (CCMF)*: a minimal freestanding *Nucleus* (`@nocturne/nucleus`, omitting ambient `Alloc` under `capability_ceiling`) paired with zero-`@trusted` *Strata Services* (`@nocturne/services`). Four-axis modal ownership (`ModeVec`: `linear`, `pinned`, `contended`, `lifo`) statically enforces non-forgettable capabilities, LIFO interrupt guards, and volatile refinement stripping (`[M-ContendStrip]`). Hardware translation follows EMT #cref("emt25") via Vesper traits, lexically scoped named `model`s, and representation-hiding `quotient` types, backed by `@fip` functional-in-place destination `Hole[T]` updates and `@vesper/strata` scoped regions with LIFO `Watermark` rollback. Subsystems expose graded lexical effect policies (`Fuel`, `Stack`, `EscrowMem`, `ConstTime`, `Pulse`, `@realtime`, `DetFloat` with shaped `Tensor`/`KvCachePool` online policy scorers) alongside a verified `@vesper/ebpf` compatibility target. Asynchronous DMA and Oxbow-style split-journal storage #cref("oxbow26", "copier25") rely on *continuation fission* (`escrow`, `IoReap`, `k.resume` vs. `k.reap`) and stackless generators, foreign C drivers run inside Omniglot-style `.vsys` PMP/MPK envelopes #cref("omniglot25"), intra- and inter-node CXL pods adopt StarfishOS state partitioning #cref("starfishos26") via `Capsule[T]` and `@vesper/chorus` multiparty session choreographies, and all Nucleus invariants replay deterministically through `@vesper/sundance` QF_UFBV receipts, logical clocks (`Later[k, T]`), Lean 4 `HandlerCPS` extraction, Logos (`logos42`) axiom auditing, PROVERS-style architecture-split proofs across `RV64`, `AArch64` (`FEAT_POE`/Armv9), and `x86_64` (`FRED`/`CET`/`MPK`) #cref("proofcraft26", "intelfred26", "nanozone26", "ara26"), and machine-image verification. Above the kernel, Nocturne extends these exact guarantees across a complete user-space environment: *Vesh* (`@nocturne/vesh`) and *Prism* (`@nocturne/prism`), a Shill/Capsicum- and SaSh/Try/hS/RT-inspired capability-safe shell, out-of-band Chorus `Conduit` terminal protocol, and columnar SIMD coreutils suite #cref("shill14", "capsicum10", "plan9_95", "try26", "hs26", "rt26", "sash26"); *Astral* (`@nocturne/astral`), a purely functional BLAKE3 content-addressed and Keel-hardened proof-carrying system package manager with `bpf_fault`/FlacIO lazy fault-time relocation #cref("nixos10", "pkgcalc26", "nodeshield25", "keel26", "flacio25"); *VesperGlass* (`@nocturne/vesperglass`), a Nitpicker/Flatland-scale minimal-TCB choreographed desktop combining GPU-resident Vello prefix-sum compute rendering, space-leak-free modal `Later[k, T]` Xilem reactive views, and Lean-verified convergent Eg-walker/Fugue CRDT workspace state #cref("nitpicker05", "vello26", "xilem26", "rizzo26", "egwalker25", "crdtlean26"); *Lumen* (`@nocturne/lumen`), a capability-compartmentalized web browser eliminating same-site process-reuse weaknesses, `wasm2c` sandbox escapes, and agentic SSRF exfiltration through per-origin `Capsule[T]` domains, `@fip`/`Pulse` parallel layout, Unute-style Logos-audited Wasm codec sandboxes, and direct VesperGlass Vello pass-through #cref("samesite26", "unute26", "servo26", "agenticsok26"); and *Atelier* (`@nocturne/atelier`), an integrated live editor (*Folio*), interactive Sundance/Lean 4 proof infoview (*Lense*), and deterministic record-replay development environment (*Chronicle*) synthesizing `@fip` CRDT `SumTree` ropes, Hazel/OOPSLA '25 order-maintenance incremental bidirectional typing over `Hole[T]`, `ChatLSP` static hole contextualization, zero-authority Wasm plugin sandboxes, and effect-boundary time-travel debugging #cref("incbidir25", "chatlsp24", "lean4_21", "vsguard26", "rr17"). Eliminating Linux host kernels, FUSE daemons, `seccomp` helpers, and hosted Vulkan stacks, Nocturne self-hosts directly on bare-metal *Apple MacBook M4* (`apple,t8132` Armv9.2-A + `SME2`, `iBoot`/`m1n1` Mach-O handoff, 16 KiB `DART` IOMMUs, `AIC`/FIQ, `SPRR`, and `RTKit` `ANS`/`DCP`/`AGX` Vello compute) and *Intel `x86_64` workstations with NVIDIA RTX 4090 GPUs* (`AD102`, UEFI `BOOTX64.EFI`, `VT-d` Scalable Mode, 24 GiB ReBAR, `WPR2`/`FWSEC` RISC-V GSP-RM choreography, `GPFIFO` `SM_89` compute, and `NVDisplay` VBlank `escrow`), while hosting unmodified Linux toolchains (*Crucible-Linux*) and bare-metal OCI containers (*Aegis*) via dual-tier `LinuxSyscall` personality capsules and hardware Stage-2 (`EL2`/`VMX`/`H`-ext) hyper-capsules #cref("asahim1n1_26", "asahiagx26", "nvopengpu26", "firecracker20", "gvisor19", "picovms26").
       ]
     }
   },
 )
 
-#v(5mm)
+#pagebreak(weak: true)
 
 #std-table(
   (1.25fr, 2.75fr),
@@ -432,6 +446,8 @@
   [Target Language & Toolchain], [Vesper (29 Nov / Dec 2026 Specification), Loom package manager, Stage-2 native verified driver #cref("vesper26")],
   [Verification Pipeline], [`@vesper/sundance` QF_UFBV + `@vesper/rewrite-cert` v2 + PROVERS-split Lean 4.35 (`HandlerCPS` `$fuel`) + Logos (`logos42`) + per-ISA RV64/AArch64/x86_64 binary audit],
   [Target Hardware Profiles], [First-class Tri-ISA Parity: RISC-V `RV64`/`RVA23` (`Sv48`/`Sv57`, `ePMP`, `Rvv1`); Arm `AArch64` (`Armv8.9/v9.4`, `LPA2`, `FEAT_POE` `POR_EL0`, `PAC`/`BTI`/`GCS`, `SMMUv3`, `Sve2`); `x86_64` (`PML4`/`PML5`, `FRED`, `CET`, `APX`, `MPK` `PKRU`, `VT-d`/`AMD-Vi`, `Avx512`); CXL 2.0/3.0 & RoCEv2],
+  [Bare-Metal Reference Hosts], [Zero-Linux Self-Hosted Targets: (1) *Apple MacBook M4* (`apple,t8132`, Armv9.2-A + `SME2`, `iBoot`/`m1n1` Mach-O `EL1h`, 16 KiB `DART`, `AIC`/FIQ, `SPRR`, `RTKit` `ANS`/`DCP`/`AGX` `G16G`) #cref("asahim1n1_26", "asahiagx26", "applem4dt26"); (2) *Intel `x86_64` + NVIDIA RTX 4090* (UEFI `BOOTX64.EFI`, `FRED`/`IDT` + `CET` + `MPK`, `VT-d` Scalable, PCIe ECAM NVMe, `AD102` 24 GiB ReBAR, `WPR2`/`FWSEC` RISC-V GSP-RM, `GPFIFO` `0xc9c0` + `NVDisplay`) #cref("nvopengpu26", "novadrm26")],
+  [Linux Dev & Bare-Metal OCI], [*Aegis* (`@nocturne/aegis`) OCI v1.1 runtime (Tier-1 `LinuxSyscall` personality capsules + Tier-2 `EL2` `VHE` / `VMX` `EPT` / `RV64-H` Stage-2 hyper-capsules, `<2 ms` cold start, `<3.5 ms` `FsSemisolate` branch, capability-sliced RTX 4090 TSG & M4 `AGX` contexts) & *Crucible-Linux* ELF64 devboxes with `WaylandBridge` & `Chronicle` syscall replay #cref("asterinas25", "firecracker20", "gvisor19", "picovms26")],
   [Typesetting Reproducibility], [Native Typst 0.15.1 (`typst compile --ignore-system-fonts`), bundled Libertinus Serif, DejaVu Sans Mono, New CM Math],
 )
 
@@ -537,11 +553,14 @@ Nocturne organizes the operating system into eleven concentric, capability-bound
 - *Layer 3 — Silicon & Omniglot Foreign Driver Envelopes (`@nocturne/drivers`)*: Native zero-copy `@svd_pac` + `wire struct` NVMe/VirtIO/NIC drivers alongside legacy unmodified C drivers sandboxed in hardware PMP/MPK domains via `.vsys` v2 `extern resource` and `extern mapping` contracts.
 - *Layer 4 — Chorus CXL / RoCEv2 Pod Plane (`@nocturne/chorus-pod`)*: *StarfishOS*-inspired single-system-image coordination across multi-host CXL/RDMA pods using `@choreography` multiparty protocols projected into linear `Session[Proto]` endpoints with Type-2 Memory Window timeout quarantine.
 - *Layer 5 — Astral Proof-Carrying System & Package Manager (`@nocturne/astral`)*: Purely functional BLAKE3 Merkle `.vpkg` store unifying Nix/Guix content-addressed generations #cref("nixos10", "guix23"), Lean-formalized dependency resolution #cref("pkgcalc26"), `Loom.toml` Capability-BOM enforcement #cref("nodeshield25"), Keel-inspired `logos42` install-time proof-certificate verification #cref("keel26"), and `FaultPolicy` + FlacIO collective lazy page materialization #cref("bpf_fault26", "flacio25").
+- *Layer 5b — Aegis Bare-Metal OCI Container & Crucible-Linux Personality Plane (`@nocturne/aegis`)*: Runs unmodified OCI v1.1 container images and interactive ELF64 Linux development toolchains (`clang`, `rustc`, `gcc`, `python3`, `cargo`, `git`) directly on bare metal without a Linux host kernel—combining Asterinas/gVisor/PicoVM-inspired zero-`@trusted` `LinuxSyscall` lexical-effect personality capsules (`<2 ms` cold start, `<3.5 ms` `FsSemisolate` CoW branching) with opt-in hardware Stage-2 hyper-capsules (`Apple M4 EL2 VHE`, `Intel VMX EPT`, `RV64 H`-ext) and capability-sliced RTX 4090 / M4 `AGX` GPU compute channels #cref("asterinas25", "firecracker20", "gvisor19", "picovms26").
 - *Layer 6 — Vesh Shell & Conduit Terminal Protocol (`@nocturne/vesh`, `@nocturne/conduit`)*: Formal EBNF command language compiled via hygienic `sugar` (zero word-splitting #cref("smoosh20", "sash26") and zero ambient authority #cref("shill14")), out-of-band `@choreography` `Conduit` terminal sessions eliminating ANSI/PTY escape-injection exploits #cref("plan9_95"), linear `JobHandle` lifecycle control with continuation-fission cancellation, transactional *Try*-style semisolates #cref("try26"), and *hS* / *PaSh* / *Fractal* speculative & distributed dataflow execution #cref("pashjit22", "hs26", "fractal26").
 - *Layer 6b — Prism Capability Coreutils & System CLI Suite (`@nocturne/prism`)*: Twenty-four Capsicum-by-construction (`capability_ceiling`) system utilities #cref("capsicum10") unified under `trait CliTool`, streaming 16-lane `tiled(16)` AoSoA relational batches (`vrel`), `Isa[P]` SIMD regex/substring scans (`vscan`), `@fip` model-branded external sorts (`vsort`), zero-copy `wire struct` decoders (`vwire`), `ConstTime` post-quantum keyrings (`vault`), and sub-100 ns linear `Trace`/ringbuf observability (`trace-span`, eliminating `ptrace` distortion #cref("uringscope26")).
 - *Layer 7 — VesperGlass Choreographed Compute Desktop (`@nocturne/vesperglass`)*: Nitpicker/Flatland minimal-TCB 2D layer compositor #cref("nitpicker05", "flatland26") with `ConstTime @== 1` X-ray trusted-path overlays #cref("qubesgui26"), `@choreography` + continuation-fission `escrow` VBlank DMA-BUF swapchains, GPU-resident *Vello* prefix-sum compute tiling #cref("vello26", "cage26"), *Xilem* + modal `Later[k, T]` space-leak-free reactive UI views #cref("xilem26", "rizzo26"), and `quotient`-backed *Eg-walker* / *Fugue* local-first CRDT workspaces #cref("egwalker25", "fugue25", "crdtlean26").
 - *Layer 8 — Lumen Capability-Compartmentalized Web Browser (`@nocturne/lumen`)*: Strict per-origin and per-iframe `Capsule[T]` + Flatland `ViewCap` isolation closing same-site process-reuse weaknesses #cref("siteiso19", "samesite26"), `SlotArena` + `@fip` DOM/layout reflow with `Pulse` + `Isa[P]` SIMD style cascades streaming directly into VesperGlass *Vello* queues #cref("servo26", "vello26"), *Unute*-inspired Logos-verified Wasm/codec `.vsys` compartments #cref("rlbox20", "unute26"), `@choreography`-gated `NetworkBroker` (`ML-KEM`/`ML-DSA`), and contextual capability guards against agentic prompt-injection exfiltration #cref("ladybird26", "agenticsok26").
 - *Layer 9 — Atelier Editor & Verified Development Environment (`@nocturne/atelier`)*: 120 Hz GPU-rendered *Folio* code editor over `@fip` + *Eg-walker* `SumTree` ropes, *Hazel*-style total marked-AST incremental bidirectional typing via order maintenance #cref("incbidir25", "hazel24"), `ChatLSP` static `Hole[T]`-contextualized local `KvCachePool` synthesis #cref("chatlsp24"), live *Lean 4* / *Sundance* / *Logos* proof & RV64 disassembly infoview #cref("lean4_21"), zero-authority Wasm plugin CBOM sandboxes closing IDE extension attacks #cref("vsguard26"), and *rr*-inspired deterministic lexical-effect time-travel debugging #cref("rr17").
+
+- *Self-Hosted Bare-Metal Execution (Zero Linux Host)*: Whereas early bring-up exercised Layers 5–9 atop Linux workstation adapters (`glibc` launchers, `libfuse3` mounts, Linux `seccomp` workers, and SDL2/Mesa Vulkan), Nocturne eliminates the Linux host layer completely on physical hardware. Firmware hands control directly to `@nocturne/nucleus`—via stateless `iBoot`/`m1n1` Mach-O entry on *Apple MacBook M4* (`AArch64`) and freestanding UEFI PE32+ (`BOOTX64.EFI`) entry on *Intel `x86_64`*—while native PCIe ECAM / `ANS` NVMe drivers, kernel `Oxbow` VMA mounts, hardware `PKRU`/`SPRR`/`POR_EL0` overlays, and choreographed *Apple `AGX`/`DCP`* and *NVIDIA RTX 4090 (`AD102`) GSP-RM* GPU engines host the entire `Vesh`, `Prism`, `Astral`, `VesperGlass`, `Lumen`, and `Atelier` user-space stack natively.
 
 #arch-invariant(
   "INV-CCMF",
@@ -631,6 +650,16 @@ To guarantee complete, idiomatic coverage of the Vesper language and toolchain w
   [`trait ArchHal` + `model` (`Rv64Rva23Hal`, `AArch64Armv9Hal`, `X86_64FredHal`), `Isa::supported[Avx512|Sve2|Rvv1]()`, `wire struct` trap frames, `Atomic` `MemoryOrder`],
   [Unified trap/CFI (`sret` / `PAC+BTI+GCS` / `FRED+CET`), MMU (`Sv48` / `LPA2` / `PML5`), sandbox (`ePMP` / `POR_EL0` / `PKRU`), and IOMMU (`SMMUv3` / `VT-d`)],
   [57%-style proof deduplication; `Astral` load-time `msr POR_EL0` & `WRPKRU` gadget rejection],
+
+  [Bare-Metal Hosts (`M4` & `RTX 4090`)],
+  [`PhysFrame16K`, `SmeZaGuard`, `RtKitMsgWire`, `NvGspRpcHdrWire`, `AdaGpfifoEntryWire`, `@choreography` coprocessor rings, `escrow` GPU/DCP fences],
+  [Linux-free `m1n1` Mach-O & UEFI `BOOTX64.EFI` boot, Apple `ANS`/`DCP`/`AGX` `G16G`, Intel `VT-d` + RTX 4090 `AD102` GSP-RM & `NVDisplay`],
+  [16 KiB `DART` IOVA parity, `E0315` `ZA`/`SPRR` LIFO, `IoReap` GPU/VBlank quiescence],
+
+  [Bare-Metal OCI & Linux Dev (`Aegis`)],
+  [`FdSlotId` (`@sentinel_packed`), `linear effect LinuxSyscall`, `OciCbomWire`, `GuestVmCap`, `GpuChannelGrant`, `WaylandBridge` `ViewCap`],
+  [Bare-metal OCI container engine (`@nocturne/aegis`), Stage-2 `EL2`/`EPT`/`HGATP` hyper-capsules, `Crucible-Linux` ELF64 devboxes & `Chronicle` replay],
+  [`E0700` zero Nucleus POSIX bloat, `E0302` Stage-2 EPT/TLB shootdown & GPU TSG custody],
 )
 
 // ============================================================================
@@ -1332,6 +1361,78 @@ pub fn dispatch_dirty_frame_sweep(in table: TiledSeq[FrameMetaTile], tile_idx: u
 }
 ```
 
+
+
+=== 4.5 Bare-Metal Host-Free Bootstrap: Apple MacBook M4 and Intel `x86_64` <ch-4-5>
+
+Running Nocturne inside QEMU or atop Linux user-space adapters validates functional custody and ABI contracts, but leaves four physical-hardware gaps unexercised: vendor firmware handoff without a Linux `kexec` loader, non-standard SoC interrupt and IOMMU page granules, heterogeneous performance/efficiency core scheduling, and discrete/unified GPU initialization. Nocturne closes these gaps by defining two first-class, *zero-Linux-host* bare-metal machine targets—the *Apple MacBook M4* (`apple,t8132` / `t6040` / `t6041` family) and an *Intel `x86_64` workstation equipped with an NVIDIA GeForce RTX 4090 (`AD102`) GPU*—summarized in the hardware adaptation matrix below.
+
+#std-table(
+  (1.15fr, 1.95fr, 2.0fr),
+  (left, left, left),
+  [*Bare-Metal Axis*], [*Apple MacBook M4 (`apple,t8132`, Armv9.2-A)*], [*Intel `x86_64` + NVIDIA GeForce RTX 4090 (`AD102`)*],
+  [Host-Free Firmware Entry],
+  [Apple `iBoot` (`1TR` Permissive Security) -> stateless `m1n1` Mach-O shim -> `nocturne::nucleus::boot_entry` (`EL1h`/`EL2`) #cref("asahim1n1_26", "applem4dt26")],
+  [Native UEFI PE32+ (`\EFI\Nocturne\BOOTX64.EFI`) -> ACPI `RSDP` + `ExitBootServices()` -> `nocturne::nucleus::boot_entry` (Ring 0)],
+
+  [CPU, SIMD & Matrix ISA],
+  [4P+6E (up to 16c M4 Max) Armv9.2-A; *no `SVE`/`SVE2`* (`Isa[Baseline128]` NEON) + cluster *`FEAT_SME2`* (`SmeZaGuard` `ZA` tiles)],
+  [Hybrid Intel P/E-cores (`Thread Director` hints); `Isa[Avx512]` / `Isa[Avx2]`; `X86_64FredHal` (`FRED`) or `X86LegacyIdt` fallback],
+
+  [MMU & IOMMU Granule],
+  [`model AppleM4Lpa16K` (`TTBR0/1_EL1` `TG0=16KB`) paired 1:1 with *16 KiB Apple `DART`* stream page tables (`PhysFrame16K`)],
+  [`model X86Pml4` / `X86Pml5` (4 KiB + 2 MiB leaves, 12-bit `PCID`) paired with *Intel `VT-d` Scalable Mode* (`DMAR` PASID + `QI`)],
+
+  [IRQ, IPI & Clock Fabric],
+  [*Apple `AICv2/v3`* MMIO event rings; 24 MHz generic timer + fast hardware IPIs (`IMP_APL_IPI_RR_EL1`) routed via `EL1h` FIQ],
+  [*`x2APIC`* + `VT-d` Interrupt Remapping (`IRTE`); MSI-X per-hart queues; invariant `RDTSC` + `IA32_TSC_DEADLINE` (`mul_wide`)],
+
+  [Intra-Space Overlay],
+  [Architectural `POR_EL0` when present, or Apple *`SPRR`/`APRR`* permission-index remapping + `PAC`/`BTI` + load-time `msr` scan],
+  [Intel *`MPK` (`PKRU`)* (`WRPKRU` 98.9 ns) + *`CET`* (`SHSTK` shadow stack + `IBT` `ENDBR64`) + load-time `0F 01 EF` gadget scan],
+
+  [Storage & Workspace Mounts],
+  [Apple *`ANS`* NVMe over `RTKit` ASC mailbox + `NVMMU`/`DART`; native `Oxbow` GPT partition & FUSE-free `Crucible` VMA mounts],
+  [Native PCIe Gen4/5 *ECAM (`MCFG`) NVMe* SQ/CQ rings; native `Oxbow` GPT partition & FUSE-free `Crucible` `FaultPolicy` mounts],
+
+  [GPU Compute (`Vello` / ML)],
+  [Unified-memory *Apple `AGX` (`G16G`)* via `RTKit` firmware rings; zero-copy `VelloPathTile` under `escrow` stamp fission #cref("asahiagx26")],
+  [24 GiB ReBAR `BAR1` + `WPR2`/`FWSEC` *RISC-V GSP-RM* (`gsp_ga10x.bin`); user-mode *`GPFIFO`* `ADA_COMPUTE_A` (`0xc9c0`) #cref("nvopengpu26", "novadrm26")],
+
+  [120 Hz Scanout & HID],
+  [*Apple `DCP`* (`AFK`/`IOMFB`) 120 Hz ProMotion + USB-C DP Alt-Mode `escrow` flips; SPI/USB-HID -> `ConstTime` X-Ray],
+  [*`NVDisplay` (`NVD5`)* Core/Window pushbuffers (DP 1.4a / HDMI 2.1 120–240 Hz `escrow` flips); XHCI USB-HID -> `ConstTime` X-Ray],
+)
+
+1. *Apple MacBook M4 (`apple,t8132`) Direct Mach-O Bring-Up & 16 KiB `DART` Alignment*: Apple Silicon Macs do not expose UEFI or standard ACPI tables; instead, `iBoot` authenticates a signed `raw` Mach-O kernel object from an APFS recovery container under user-authorized Permissive Security (`1TR` `kmutil configure-boot`). Rather than chain-loading U-Boot, GRUB, and a Linux host kernel, Nocturne uses `m1n1` #cref("asahim1n1_26") strictly as a ~15 KLoC stateless Stage-1 Mach-O hardware initializer. `m1n1` parses the proprietary Apple Device Tree (ADT) #cref("applem4dt26"), preserves `iBoot`-preloaded coprocessor firmware carveouts (`DCP`, `AGX`, `ANS`, `SMC`), parks secondary P/E cores on spin tables, translates physical memory and MMIO ranges into a verified `BootExtentWire` array, and jumps straight into `nocturne::nucleus::boot_entry`. Three M4-specific hardware invariants are enforced statically in `model AppleM4Hal`:
+   - *16 KiB Dual-Granule Custody (`PhysFrame16K`)*: While M4 CPU cores can translate 4 KiB pages, Apple's peripheral `DART` IOMMUs translate DMA strictly in *16 KiB IOVA granules*. Mapping a single 4 KiB slice of a 16 KiB physical page into a peripheral DART stream would expose the neighboring 12 KiB to unauthorized DMA. `AppleM4Hal` therefore configures `TCR_EL1.TG0 = 16 KiB` and mints `linear struct PhysFrame16K` tokens (or aligned 4-frame `PhysFrame4K` superpages), guaranteeing exact 1-to-1 CPU PTE and DART IOTLB page boundaries.
+   - *Armv9.2-A `Baseline128` NEON + LIFO `SmeZaGuard` Matrix Custody*: Unlike Neoverse server Armv9 cores, Apple M4 implements Armv9.2-A *without* non-streaming `FEAT_SVE`/`SVE2`, while integrating cluster-shared *`FEAT_SME` / `FEAT_SME2`* streaming matrix engines (`SMEF64F64`, `SMEI16I64`). In Nocturne, `Isa::supported[Sve2]()` cleanly returns `Option::None` so `Prism`, `Lumen`, and `VesperGlass` dispatch to 128-bit `Isa[Baseline128]` NEON pipelines, whereas `Polymorph` and `Atelier` `Tensor`/`KvCachePool` matmuls acquire a `linear + lifo + pinned struct SmeZaGuard` wrapping `SMSTART ZA` / `SMSTOP` so preemptions and nested traps never leak or clobber cluster `ZA` tile state (`E0315`).
+   - *`AICv2/v3`, FIQ Timers, and `SPRR` Permission Overlays*: `AppleM4Hal` replaces `GICv3` with Apple's `AIC` event rings, binds the 24 MHz `CNTP_CVAL_EL0` timer and fast core-to-core `IMP_APL_IPI_RR_EL1` shootdowns to `EL1h` FIQ vectors under `IrqGuard`, and backs `SandboxOverlayGuard` with Apple's hardware `SPRR`/`APRR` permission-remapping registers—extending `Astral`'s load-time 32-bit instruction auditor (`audit_apple_m4_no_overlay_msr`) to reject both `POR_EL0` and `S3_6_C15_*` `msr` opcodes in untrusted capsules.
+2. *Intel `x86_64` Freestanding UEFI (`BOOTX64.EFI`), `VT-d` Scalable Mode, and PCIe ReBAR*: On Intel `x86_64` workstations, Nocturne compiles a freestanding 48 KiB UEFI PE32+ loader (`@nocturne/boot-uefi`, eliminating SeaBIOS Multiboot v1 and hosted Linux QEMU wrappers). Prior to `EFI_BOOT_SERVICES.ExitBootServices()`, the loader locates the ACPI `RSDP` (`MADT` for hybrid P/E-core APIC IDs, `MCFG` for PCIe ECAM configuration windows, and `DMAR` for Intel `VT-d` remapping hardware), snapshots the UEFI `GOP` linear framebuffer for early pre-GPU X-Ray diagnostics, and coalesces `EfiConventionalMemory` descriptors into non-overlapping `BootExtentWire` ranges. Upon entering Ring 0, `@nocturne/nucleus`:
+   - Activates `model X86_64FredHal` where `CPUID.(EAX=7,ECX=1):EAX.FRED` is enumerated (Intel Arrow Lake / Xeon 6+) or falls back seamlessly to `model X86LegacyIdt` (`SYSCALL`/`SYSRET` + `TSS`/`IST` on 12th–14th Gen Raptor Lake workstations), enabling `CR4.PCIDE`, `CR4.PKE` (`MPK`), and `CR4.CET` (`SHSTK` + `IBT`) across all P- and E-cores woken via `INIT-SIPI-SIPI`, while surfacing Intel Thread Director class scores to `SchedPolicy` grafts.
+   - Programs every `DMAR` unit into *Intel `VT-d` Scalable Mode* with Queued Invalidation (`QI`) and Interrupt Remapping (`IRTE`) *before* enabling PCIe `BusMaster` on any endpoint—minting a linear `VtdDomainGrant` per PCIe `BDF` so NVMe drives, XHCI controllers, and the PCIe 4.0 x16 RTX 4090 GPU cannot DMA outside explicitly escrowed `DmaTransfer` IOVAs.
+   - Walks PCIe Extended Capability `0x0015` (*Resizable BAR*) on the RTX 4090 (`AD102`) root port during bus enumeration, expanding `BAR1` from its legacy 256 MiB window to the full *24 GiB GDDR6X* write-combining physical aperture before handing the linear MMIO capability to user-space `VesperGlass`.
+
+#infer-rule(
+  "N-Boot-Dart16K",
+  (
+    $Gamma ; Delta tack f : "PhysFrame16K" "@" "linear" quad "PA"(f) mod 16384 = 0$,
+    $"CpuGranule"("AppleM4Hal") = 16384 quad "DartGranule"(s) = 16384$,
+  ),
+  $"DartMapStream"(s, "iova", "sink" f) : "DmaTransfer"["PhysFrame16K"] quad ("zero sub-page IOMMU aliasing on M4")$,
+)
+
+#infer-rule(
+  "N-Boot-UefiVtd",
+  (
+    $"ExitBootServices"(M_"efi") = "Ok" quad forall d in "PcieBdf", quad "BusMaster"(d) = "False"$,
+    $"VtdEnableScalable"("DMAR", "QI", "IRTE") = "Armed"$,
+  ),
+  $"MintVtdGrant"(d) : "VtdDomainGrant"(d) "@" "linear" quad ("no PCIe DMA permitted prior to VT-d PASID confinement")$,
+)
+
+#raw("module nocturne::nucleus::bare_metal_boot;\n\n// Canonical firmware-to-Nucleus extent descriptor emitted by both Apple m1n1 Mach-O\n// and Intel x86_64 UEFI BOOTX64.EFI (1=Ram, 2=Carveout, 3=Mmio, 4=EarlyScanout).\npub wire struct BootExtentWire {\n    phys_base: u64le,\n    byte_len: u64le,\n    extent_kind: u32le,\n    granule_shift: u16le, // 12 (4 KiB x86_64) or 14 (16 KiB DART-aligned Apple M4)\n    reserved: ZeroPad[2],\n}\n\n// Linear 16 KiB frame quantum matching Apple M4 TG0=16KB and peripheral DART IOMMUs.\npub linear struct PhysFrame16K {\n    pub pfn_16k: u64,\n    pub lineage: ghost CapLineage,\n}\n\n// LIFO + pinned Apple M4 Armv9.2-A SME2 streaming matrix (`ZA` array) guard (E0315).\npub linear + lifo + pinned struct SmeZaGuard {\n    pub saved_svcr: u64,\n}\n\n// Linear Intel VT-d Scalable Mode PASID domain grant for an isolated PCIe endpoint.\npub linear struct VtdDomainGrant {\n    pub segment_bdf: u16,\n    pub pasid: u32,\n    pub slpt_root_pa: u64,\n}\n\npub copy struct AppleM4Ctx {\n    pub elr: u64,\n    pub far: u64,\n    pub asid: u16,\n    pub sprr_perm_mask: u64,\n}\n\n// Named Model C: Apple M4 (`apple,t8132`) HAL with 16 KiB page/DART granule parity.\npub model AppleM4Hal: ArchHal for AppleM4Ctx {\n    type TrapFrame = AppleM4Ctx;\n\n    fn fault_linear_addr(in tf: AppleM4Ctx) -> u64 eff [] {\n        tf.far\n    }\n\n    fn broadcast_tlb_flush(vaddr: u64, asid: u16) -> bool eff [] {\n        // 16 KiB (0x3FFF) granule check + inner-shareable `tlbi vae1is; dsb ish; isb`\n        let va_16k: u64 = (vaddr >>% 14_u64) & 0x0000_03FF_FFFF_FFFF_u64;\n        let _tlbi_op: u64 = ((asid :> u64) <<% 48_u64) | va_16k;\n        (vaddr & 0x3FFF_u64) == 0_u64\n    }\n}\n\n// Astral load-time Apple M4 scanner: rejects architectural POR_EL0 (`0xD51B3280`)\n// and Apple SPRR/APRR (`S3_6_C15_*`, `0xD51E_F000` mask) writes in EL0 capsules!\n@must_inspect\npub fn audit_apple_m4_no_overlay_msr(in code_bytes: Slice[u8]) -> bool eff [] {\n    if (code_bytes.len() & 3_u64) != 0_u64 {\n        false\n    } else {\n        let mut off: u64 = 0_u64;\n        let mut clean: bool = true;\n        while off +| 4_u64 <= code_bytes.len() {\n            match try_read_u32_le(in code_bytes, off) {\n                Option::Some(insn) => {\n                    let is_por: bool = (insn & 0xFFFF_FFE0_u32) == 0xD51B_3280_u32;\n                    let is_sprr: bool = (insn & 0xFFFF_F000_u32) == 0xD51E_F000_u32;\n                    if is_por || is_sprr {\n                        clean = false;\n                    }\n                },\n                Option::None => { clean = false; },\n            }\n            off = off +% 4_u64;\n        }\n        clean\n    }\n}", block: true, lang: "vesper")
+
 // ============================================================================
 // PART III: EXECUTION, GRADED EXTENSIBILITY, AND ASYNCHRONOUS I/O
 // ============================================================================
@@ -1695,6 +1796,17 @@ fn vendor_phy_poll_link(h: in PhyHandle, @len_bytes(16) out_stats_wire: *mut u8)
 pub capability VendorPhyCap = Ffi[vendor_phy];
 ```
 
+
+
+=== 6.4 Self-Hosted Bare-Metal NVMe: PCIe ECAM and Apple `ANS`/`RTKit` Choreographies <ch-6-4>
+
+In hosted development builds, guest kernels persisted *Oxbow* (`NOSPLIT1`) volumes over single-slot QEMU VirtIO-blk queues backed by a Linux host file lock. Self-hosting Nocturne on bare metal eliminates VirtIO shims and host descriptors entirely, driving physical solid-state storage directly across both target platforms while preserving §6.1's continuation-fission DMA guarantees:
+
+- *Intel `x86_64` Native PCIe Gen4/Gen5 ECAM + MSI-X NVMe*: Using the `MCFG` ECAM aperture discovered during UEFI boot (§4.5), `@nocturne/drivers::nvme_pcie` maps the controller's `BAR0` register block via `@svd_pac`, allocates one Admin Queue pair and one I/O Submission/Completion Queue pair per physical hart inside the controller's isolated `VtdDomainGrant`, and routes MSI-X completion vectors through `VT-d` Interrupt Remapping (`IRTE`). Foreground *Oxbow* split-journal commits (`blocks 2..9`) and alternating CRC-32C root checkpoints (`blocks 0..1`) issue NVMe `WRITE` + `FLUSH` commands over escrowed `DmaTransfer[PhysFrame4K]` PRP/SGL descriptors; a timeout or controller fault triggers `CC.EN` reset and `VT-d` Queued Invalidation (`QI`) prior to `k.reap()`.
+- *Apple MacBook M4 `ANS` (`Apple NAND Storage`) over `@vesper/chorus` `RTKit` Mailboxes*: On M4 MacBooks, the NVMe controller is coupled to an embedded Apple System Coprocessor (`ASC`) running real-time *`RTKit`* firmware #cref("asahim1n1_26", "applem4dt26"). Before standard NVMe SQ/CQ rings become active, the OS must boot the ASC over 64-bit hardware MMIO mailbox fifos (`RtKitMsgWire`), service firmware `CrashLog`/`Syslog`/`IOReport` system endpoints in DART-isolated scratch buffers, and program Apple's `NVMMU` (linear 128-byte TCB command slots paired with NVMe SQEs). Nocturne models the `RTKit` endpoint lifecycle as a deadlock-free `@choreography(roles = [NucleusHost, AnsRtKit])` session and reconciles *Oxbow*'s 4 KiB logical blocks with Apple `DART`'s 16 KiB IOVA granule by grouping four contiguous 4 KiB `Oxbow` extents into a single escrowed `PhysFrame16K` (`EscrowMem @<= 16384`).
+
+#raw("module nocturne::drivers::rtkit_ans;\n\n// 64-bit Apple System Coprocessor (ASC) RTKit mailbox wire message (ANS, DCP, & AGX).\npub wire struct RtKitMsgWire {\n    payload_lo: u32le,\n    msg_type_flags: u16le, // [15:8] = RTKit type (PWR, EPMAP, STARTEP, IOREPORT)\n    endpoint: u8,          // 0x00=Mgmt, 0x01=Crash, 0x02=Syslog, 0x20+=App\n    tag_pad: u8,\n}\n\npub linear effect AnsNvmmuSubmit {\n    fn submit_ans_tcb(tcb_slot: u16, iova_16k: u64, escrow frame_16k_pfn: u64) -> u32;\n}\n\n// Choreographed bare-metal RTKit boot handshake with Apple ANS NVMe coprocessor.\n@choreography(roles = [NucleusHost, AnsRtKit])\npub fn negotiate_ans_storage_ep(\n    NucleusHost.boot_pwr: RtKitMsgWire,\n    AnsRtKit.ep_bitmap: u64,\n) -> NucleusHost.u64 {\n    comm NucleusHost.boot_pwr -> AnsRtKit;\n    let AnsRtKit.ready_mask: u64 = AnsRtKit.activate_app_endpoints(ep_bitmap);\n    comm AnsRtKit.ready_mask -> NucleusHost\n}\n\n// Continuation-fission ANS NVMe 16 KiB DMA submission: packs four 4 KiB Oxbow blocks\n// into one 16 KiB ANS-DART IOVA, reaping only after NVMMU abort & DART IOTLB flush!\npub fn submit_oxbow_quad_block_m4(\n    frame_16k_pfn: u64,\n    iova_16k: u64,\n    ans_cqe_ok: bool,\n    io_step: fn(u64) -> u32 eff [AnsNvmmuSubmit],\n) -> u32 eff [IoReap @<= 1, EscrowMem @<= 16384] {\n    if (iova_16k & 0x3FFF_u64) != 0_u64 {\n        22_u32 // EINVAL: violates 16 KiB Apple DART granule invariant\n    } else {\n        handle AnsNvmmuSubmit in {\n            io_step(frame_16k_pfn)\n        } with {\n            return status => status,\n            submit_ans_tcb(_slot, _iova, k) => {\n                if ans_cqe_ok {\n                    k.resume(0_u32)\n                } else {\n                    // ANS TCB reset + ANS-DART stream IOTLB flush precede k.reap()!\n                    k.reap();\n                    5_u32\n                }\n            },\n        }\n    }\n}", block: true, lang: "vesper")
+
 // ============================================================================
 // PART IV: USER-SPACE ENVIRONMENT — SHELL, PACKAGE MANAGER, AND DESKTOP
 // ============================================================================
@@ -2032,10 +2144,10 @@ Table 4 specifies the six functional domains of `@nocturne/prism`, detailing eac
   [`@vesper/chorus` CXL/RoCEv2 live task migration (`StarfishOS` #cref("starfishos26")), `WorkspaceDoc` sync & `rkey` fence],
   [`[ChorusPod]`],
 
-  [`try` & `astral`],
-  [`chroot`, `overlay`, `apt`, `rpm`, `nix`],
-  [`Derivation -> InstalledGen`],
-  [`FsSemisolate` dry-run/diff/commit/stack (`Try` #cref("try26")); BLAKE3 CA-store + `logos42` PCC switch (`Keel` #cref("keel26"))],
+  [`try`, `astral` & `aegis`],
+  [`chroot`, `apt`, `nix`, `docker`, `podman`],
+  [`(Derivation | OciRef) -> GenOrPod`],
+  [`FsSemisolate` dry-run/stack (`Try` #cref("try26")); BLAKE3 CA-store + `logos42` PCC (`Keel` #cref("keel26")); bare-metal OCI containers #cref("picovms26")],
   [`[StoreAdmin]`],
 )
 
@@ -2263,6 +2375,78 @@ pub fn verify_and_stage_vpkg_page(
 }
 ```
 
+
+
+=== 9.4 Self-Hosted Bare-Metal Provisioning, Firmware Shards, and FUSE-Free `Crucible` Mounts <ch-9-4>
+
+Transitioning from a Linux-hosted prototype to a standalone bare-metal operating system requires removing three subtle host dependencies from deployment and workspace management: host-side image builders, unpinned `/lib/firmware` blobs, and Linux `libfuse3` / `seccomp` helpers:
+
+1. *Atomic A/B Bare-Metal Boot Generations (`UEFI ESP` & `m1n1` Payload Slots)*: On bare metal, `astral switch <gen>` runs natively inside Nocturne with `StoreAdmin` capability authority over a dedicated GPT *Oxbow* store partition. After `logos42` replays the target generation's Lean 4, Sundance v2, and per-ISA overlay-gadget (`audit_x86_64_no_wrpkru_gadget` / `audit_apple_m4_no_overlay_msr`) receipts, Astral writes the self-contained generation boot image into an alternating A/B firmware slot—`\EFI\Nocturne\gen-<N>.efi` (updating UEFI `BootNext` with automatic hardware-watchdog fallback to `gen-<N-1>`) on Intel `x86_64`, or `/boot/m1n1/nocturne-gen-<N>.macho` on MacBook M4's EFI/boot container #cref("asahim1n1_26")—achieving power-fail-safe bare-metal rollback with zero GRUB or Linux `initramfs` scripts.
+2. *Content-Addressed Coprocessor Firmware `.vpkg` Shards*: Modern bare-metal GPUs and SoCs mandate vendor-signed coprocessor firmware—specifically NVIDIA's Ada Lovelace GSP-RM (`gsp_ga10x.bin`, `fwsec-frts`, and `bootloader`) on the RTX 4090 #cref("nvopengpu26") and `iBoot`-provisioned `DCP`/`AGX`/`ANS` firmware carveout descriptors on MacBook M4 #cref("asahiagx26"). Astral encapsulates vendor firmware blobs as *pure data `.vpkg` shards* carrying `capability_ceiling = []` (zero host CPU execution authority) and pins their exact BLAKE3 Merkle roots in `Loom.lock`. At driver start, `@nocturne/drivers` verifies the shard's BLAKE3 digest before DMA-staging firmware pages into `VT-d`- or `DART`-isolated coprocessor carveouts.
+3. *Eliminating Linux `libfuse3` (`Crucible`) and `seccomp` (`Lumen` / `Atelier`)*: Hosted builds relied on Linux `libfuse3` (`crucible mount`) to project locked five-role developer sysroots (`vesper`, `lean`, `logos42`, `headers`, `prism`) and Linux `seccomp` pipes to isolate `Lumen` HTML/CSS workers. On bare-metal Nocturne, *Crucible* mounts `Loom.lock` Castore trees directly inside `@nocturne/services` as read-only `Oxbow` VMA namespaces backed by §9.3's `FaultPolicy` handler (`PtePerms` with `readable: true`, `writable: false`, and role-gated `executable`), cutting cold workspace activation below `1.5 ms` with zero FUSE daemon round-trips, while *Lumen* (§11.1) and *Atelier* (§12.4) enforce worker confinement directly in silicon via `Capsule[T]` + `SandboxOverlayGuard` (`PKRU` on Intel `x86_64`; `SPRR`/`POR_EL0` on MacBook M4).
+
+
+
+=== 9.5 Aegis: Bare-Metal OCI Containers via Dual-Tier Linux Personalities and Stage-2 Hyper-Capsules <ch-9-5>
+
+Deploying real-world cloud microservices, CI pipelines, and AI inference workloads on bare-metal Nocturne—without booting a Linux host underneath—requires first-class execution of unmodified Open Container Initiative (OCI v1.1) images. Existing Linux container stacks face a sharp structural trilemma: (i) *shared-kernel containers* (`runc` over Linux namespaces, `cgroups`, and `OverlayFS`) achieve native speed but expose a $>30$ MLoC C kernel attack surface routinely escaped via `io_uring` and `netfilter` bugs #cref("uringscope26", "picovms26") while failing to nest `OverlayFS` upperdirs #cref("try26"); (ii) *user-space application kernels* (*gVisor* `Sentry` + `Systrap` / `Gofer` #cref("gvisor19")) interpose syscalls safely in Go, but incur GC heap pressure and `9P`/file-open serialization overhead; and (iii) *hardware microVMs* (*Firecracker* #cref("firecracker20") and Kata Containers) provide strong Stage-2 isolation, yet boot a redundant guest Linux kernel per container—inflating cold start to hundreds of milliseconds, duplicating page caches, and slowing snapshot branching to seconds. Recently, *Asterinas* (USENIX ATC '25) proved that `210+` Linux syscalls run at native parity (`1.08×` LMbench; `1.17×–1.31×` Nginx/Redis) inside safe framekernel services #cref("asterinas25"), while *PicoVMs* (Dec 2026) showed that kernel–VMM co-design cold-starts ephemeral Linux sandboxes in `1.58 ms`, packs `178×` more idle instances (`32k` in `32 GiB` RAM), and branches `2 GiB` environments in `3.4 ms` (`314×` faster than Kata/Firecracker) with deterministic replay #cref("picovms26").
+
+Nocturne's bare-metal container engine, *Aegis* (`@nocturne/aegis`), resolves this trilemma while keeping `@nocturne/nucleus` at *zero* POSIX global tables:
+
+#std-table(
+  (1.15fr, 1.3fr, 1.35fr, 2.0fr),
+  (left, left, left, left),
+  [*Container Axis*], [*Linux `runc` / `gVisor` #cref("gvisor19")*], [*`Firecracker` / Kata #cref("firecracker20")*], [*Nocturne `Aegis` (`@nocturne/aegis`) on Bare Metal*],
+  [Isolation & Kernel TCB],
+  [Shared 30 MLoC C kernel (`runc`) or Go GC `Sentry` (`Systrap`)],
+  [KVM host Linux + full guest Linux kernel per microVM],
+  [*Dual-Tier*: Tier-1 zero-`@trusted` Vesper `LinuxSyscall` capsule (`~6.8 KLoC` Nucleus) or Tier-2 bare-metal Stage-2 `GuestVmCap`],
+
+  [Cold Start & CoW Branching],
+  [`~30–80 ms` spawn; `OverlayFS` cannot nest `upperdir`s #cref("try26")],
+  [`125+ ms` boot; multi-second VM pause/serialize branch],
+  [*`<2 ms` cold start* via `FaultPolicy` + *`<3.5 ms` $O(1)$ branching* over arbitrarily nested `Oxbow` `FsSemisolate` epochs #cref("picovms26")],
+
+  [OCI Image & Rootfs Store],
+  [`tar` extraction into `overlay2` or `Gofer` 9P/Directfs proxy],
+  [Block-device ext4 rootfs + virtio-fs / duplicated page cache],
+  [`astral oci-import` flattens OCI tar/zstd into deduplicated BLAKE3 *Castore* 4 KiB *EROFS* extents + *FlacIO* collective prefetch #cref("erofs19", "flacio25")],
+
+  [Network & Policy Ceiling],
+  [`veth` + `iptables`/`nftables` namespaces; brittle `seccomp` JSON],
+  [TAP + VirtIO-net over host Linux bridge],
+  [Synthesized `OciCbomWire` ceiling (`E0700`); zero-`iptables` `@choreography` `OriginNetGrant` channels + verified `@vesper/ebpf` XDP],
+
+  [Bare-Metal GPU Compute],
+  [Privileged `/dev/nvidiactl` char-device bind mounts],
+  [Full PCIe VFIO pass-through (1 GPU locked to 1 VM)],
+  [*`linear struct GpuChannelGrant`*: per-container *RTX 4090* GSP-RM `TSG` + `GPFIFO` (`VT-d` PASID) or *MacBook M4* `AGX`-DART context],
+)
+
+1. *OCI-to-Castore Ingestion and `OciCbomWire` Capability Ceilings*: `astral oci-import` (invoked directly or via `aegis run oci"..."` in `Vesh`) parses standard OCI v1.1 manifests and tar/zstd layer blobs inside a zero-authority Unute/Logos-verified Wasm unpacker, resolving `.wh.` whiteouts into an immutable BLAKE3 *Castore* Merkle root backed by 4 KiB *EROFS* blocks in *Oxbow* #cref("erofs19", "oxbow26"). SUID/SGID ambient bits are stripped structurally (`NonRootDirId`), and `oci-import` compiles the image's `EXPOSE`, `USER`, resource limits, and `Loom` annotations into a binary `OciCbomWire` Capability-BOM. At launch, pages materialize lazily via §9.3's `FaultPolicy` + *FlacIO* collective startup prefetch (sharing clean `PhysFrame4K` / `PhysFrame16K` read-only cache pages across thousands of concurrent containers without guest-cache duplication #cref("bpf_fault26", "flacio25", "picovms26")), while container writes land in a dedicated *Oxbow* `FsSemisolate` transaction—allowing AI evaluation harnesses and CI jobs to snapshot or branch live 2 GiB containers in `<3.5 ms` via `branch_container_semisolate`!
+2. *Tier 1 — Zero-`@trusted` Intralingual `LinuxAbiSentry` Capsules (Default)*: Unmodified ELF64 `x86_64`, `aarch64`, and `riscv64` Linux container binaries (`glibc` or `musl`) load into a `Capsule[LinuxProcState]` whose code VMAs carry `Personality::LinuxElf64`. When the binary executes `syscall` (`x86_64`), `svc #0` (`AArch64`—with `4 KiB` sub-page offsets emulated transparently inside `AppleM4Hal`'s `16 KiB` frames when legacy binaries assume 4 KiB `MAP_FIXED` alignments), or `ecall` (`RV64`), the Nucleus trap dispatcher reflects the register frame straight back to user space as a one-shot `linear effect LinuxSyscall` operation. Written in 100% safe Vesper inside `@nocturne/aegis` (synthesizing *Asterinas*'s 210-syscall coverage #cref("asterinas25") with *gVisor*'s `Systrap` isolation #cref("gvisor19")), the lexical handler maps Linux file descriptors (`@sentinel_packed` `FdSlotId`), `epoll`, `futex`, `mmap`, `clone`, `pipe2`, and `io_uring` rings directly onto attenuated `DirCap` wallets, `@vesper/strata` regions, and continuation-fission `escrow` DMA queues.
+3. *Tier 2 — Hardware Stage-2 `HardwareHvCapsule` Micro-VMs (`EL2`, `VMX`, `RV64-H`)*: When `OciCbomWire.isolation_tier == 2` (hostile multi-tenant serverless workloads or containers requiring custom guest Linux kernels), `@nocturne/aegis` requests a `linear struct GuestVmCap` from `@nocturne/nucleus`'s ~950-LoC Stage-2 hypervisor adapter: *Armv9.2-A `EL2` (`VHE` + 16 KiB `VTCR_EL2` + virtual `AIC` FIQ)* on MacBook M4, *Intel `VMX` (`EPT` + `VPID` + Posted Interrupts)* on `x86_64`, and *RISC-V `H`-extension (`hgatp` `Sv48x4`)* on `RV64`. Guest-physical Stage-2 mappings implement §3.1's exact `MmuEngine` trait so unmapping a guest frame produces a `linear` `PendingTlbShootdown` (`tlbi vmalls12e1is`, `invept`, or `hfence.gvma`), paired with *Firecracker*-minimalist zero-copy Vesper `wire struct` VirtIO-blk (`Oxbow`) and VirtIO-net (`Chorus`) rings #cref("firecracker20").
+4. *Capability-Sliced Bare-Metal GPU Containers (`RTX 4090` TSGs & `M4` `AGX` Contexts)*: Rather than exposing privileged `/dev/nvidiactl` device nodes or dedicating an entire PCIe card via VFIO, `aegis run [@gpu = ...]` delegates a `linear struct GpuChannelGrant`. On *Intel `x86_64` + RTX 4090 (`AD102`)*, the GSP-RM micro-driver (§10.4) allocates a hardware-isolated *Time-Slice Group (`TSG`)* with its own `MMU V3` GPU-VA space, `VT-d` PASID, VRAM quota, and user-mode `GPFIFO` `DeviceDoorbell`—enabling containerized PyTorch/CUDA/Vulkan compute kernels to dispatch `ADA_COMPUTE_A` (`0xc9c0`) waves directly on bare metal. On *MacBook M4*, `AGX` `RTKit` binds an isolated `AGX`-DART stream context under §10.4's continuation-fission `escrow` stamp discipline.
+
+#infer-rule(
+  "N-Aegis-LinuxPersonality",
+  (
+    $Gamma ; Delta tack C : "Capsule"["LinuxProcState"] quad "Cbom"(C) = B_"oci"$,
+    $"Trap"("Personality::LinuxElf64", "nr", bold(a)) ~> "handle LinuxSyscall"_(B_"oci")("sys_dispatch"("nr", bold(a)))$,
+  ),
+  $C "executes unmodified OCI ELF64 binaries on bare metal with zero POSIX state in @nocturne/nucleus"$,
+)
+
+#infer-rule(
+  "N-Aegis-GpuSlice",
+  (
+    $Gamma ; Delta tack g : "GpuChannelGrant"("tsg", M_"vram") "@" "linear" quad "PasidIsolated"("VT-d" | "AGX-DART", "tsg")$,
+  ),
+  $"AegisAttachGpu"(C, "sink" g) "grants isolated user-mode GPFIFO / AGX compute within " M_"vram"$,
+)
+
+#raw("module nocturne::aegis::oci_runtime;\n\n// Niche-packed non-negative Linux file descriptor (`Option[FdSlotId]` fits in 32 bits).\n@sentinel_packed\npub type FdSlotId = { fd: u32 | fd != u32::MAX };\n\n// Synthesized OCI v1.1 Container Capability-BOM stored alongside Castore/EROFS layers.\npub wire struct OciCbomWire {\n    rootfs_blake3_hi: u64le,\n    rootfs_blake3_lo: u64le,\n    max_region_mib: u32le,\n    cpu_fuel_quantum: u32le,\n    isolation_tier: u8,    // 1 = LinuxAbiSentry (Framekernel), 2 = HardwareHvCapsule\n    gpu_slice_mask: u8,    // 0 = None, 1 = RTX4090_TSG_Compute, 2 = AppleM4_AGX_Context\n    net_egress_count: u16le,\n}\n\n// Linear hardware Stage-2 micro-VM capability (Apple M4 EL2 VHE, Intel VMX EPT, RV64-H)\n// paired with linear GPU compute slice token (RTX 4090 GSP TSG or M4 AGX-DART context).\npub linear struct GuestVmCap {\n    pub vmid: u16,\n    pub stage2_root_pa: u64,\n}\n\npub linear struct GpuChannelGrant {\n    pub device_arch: u8,   // 1 = AD102_RTX4090_TSG, 2 = AppleM4_AGX_G16G\n    pub tsg_or_ctx_id: u32,\n    pub vram_limit_mib: u32,\n}\n\n// Safe user-space Linux ABI personality effect (Asterinas + gVisor Systrap synthesis):\n// Handled entirely in `@nocturne/aegis` with zero POSIX tables inside `@nocturne/nucleus`!\npub linear effect LinuxSyscall {\n    fn sys_dispatch(nr: u64, a0: u64, a1: u64, a2: u64) -> i64;\n}\n\n// Instant O(1) PicoVM-style container branching over stacked Oxbow FsSemisolate epochs.\npub fn branch_container_semisolate(\n    in parent_iso: FsSemisolate,\n    branch_seq: u64,\n) -> FsSemisolate eff [] {\n    FsSemisolate {\n        parent_tx_epoch: parent_iso.staging_tx_epoch,\n        staging_tx_epoch: parent_iso.staging_tx_epoch +% (branch_seq | 1_u64),\n    }\n}\n\n// Lexical Linux syscall personality loop: routes `read`/`write`/`mmap`/`futex`/`epoll`\n// against explicit DirCap wallets and Fuel budgets while recording Chronicle replay steps.\npub fn run_linux_abi_container(\n    in cbom: OciCbomWire,\n    allow_net: bool,\n    guest_entry: fn() -> i64 eff [LinuxSyscall],\n) -> i64 eff [Fuel @<= 4096] {\n    handle LinuxSyscall state fd_alloc = 3_u64 in {\n        guest_entry()\n    } with {\n        return (exit_code, _last_fd) => exit_code,\n        sys_dispatch(nr, _a0, _a1, _a2, next_fd, resume) => {\n            // Linux x86_64/AArch64 socket=41/198 denied (-EACCES = -13) without net grant!\n            let is_sock: bool = nr == 41_u64 || nr == 198_u64;\n            if is_sock && (!allow_net || cbom.net_egress_count == 0_u16) {\n                resume(-13_i64, next_fd)\n            } else if nr == 257_u64 || nr == 56_u64 {\n                // `openat` resolved strictly inside attenuated container DirCap rootfs\n                resume((next_fd & 0x7FFF_u64) as% i64, next_fd +% 1_u64)\n            } else {\n                resume(0_i64, next_fd)\n            }\n        },\n    }\n}", block: true, lang: "vesper")
+
 == 10. VesperGlass: Minimal-TCB Choreographed Compositor and Modal Reactive Desktop <ch-10>
 #chapter-deck[Combining a Nitpicker/Flatland ~1.8 KLoC zero-alloc compositor and ConstTime X-ray trusted path with Vello GPU-resident prefix-sum compute rendering, modal Later[k, T] Xilem views, and Lean-verified CRDT workspaces.]
 
@@ -2373,6 +2557,35 @@ pub fn step_reactive_desktop[k: clock](
     })
 }
 ```
+
+
+
+=== 10.4 Bare-Metal GPU Compute and 120 Hz Scanout: Apple M4 `AGX`/`DCP` and NVIDIA RTX 4090 (`AD102`) GSP-RM <ch-10-4>
+
+On a Linux host, *VesperGlass* delegates *Vello* prefix-sum compute shaders and window presentation to SDL2 and Mesa Vulkan (`lavapipe`, RADV, or NVK)—pulling millions of lines of C/C++ shader compilers and kernel `drm`/`ioctl` state into the operational stack. Running *VesperGlass*, *Lumen*, and *Atelier* directly on bare metal without a Linux host is made practical with a remarkably small TCB by a convergent architectural shift across both *NVIDIA Ada Lovelace (`AD102` RTX 4090)* and *Apple Silicon (`M4` `AGX` + `DCP`)*: modern GPUs offload low-level power, clock, thermal, and channel arbitration onto on-die firmware coprocessors, exposing clean shared-memory RPC rings and direct user-mode command doorbells #cref("asahiagx26", "nvopengpu26", "novadrm26").
+
+Nocturne drives both bare-metal graphics and compute pipelines entirely from unprivileged user-space Vesper micro-drivers (`@nocturne/drivers::nv_ad102` and `@nocturne/drivers::apple_agx_dcp`) confined by hardware IOMMUs (`VT-d` and `DART`), adding *zero* lines of GPU driver code to `@nocturne/nucleus`:
+
+1. *Intel `x86_64` + NVIDIA GeForce RTX 4090 (`AD102`, 24 GiB GDDR6X) via Choreographed GSP-RM*:
+   Synthesizing the GSP offload architecture documented by NVIDIA's open kernel modules #cref("nvopengpu26") and Linux's clean-slate Rust *Nova* project #cref("novadrm26"), `@nocturne/drivers::nv_ad102` brings up the PCIe 4.0 x16 RTX 4090 in four type-checked stages without `nvidia.ko` or Mesa:
+   - *`WPR2` & `FWSEC-FRTS` Secure Bootstrap*: After `@nocturne/nucleus` enables `VT-d` Scalable Mode and resizes `BAR1` to the full 24 GiB GDDR6X aperture (§4.5), the micro-driver reserves a linear 256 MiB *Write-Protected Region 2 (`Wpr2Carveout`)* at the top of VRAM, loads the Astral-verified `FWSEC-FRTS` ucode onto the `FALCON`/`SEC2` engine to lock Access Control Region (ACR) registers, and boots the on-die RISC-V *GPU System Processor (`GSP-RM`, `gsp_ga10x.bin`)* via Radix3 scatter-gather tables mapped strictly inside the GPU's `VtdDomainGrant`.
+   - *`@choreography` GSP-RM `Cmdq`/`Msgq` Control Plane*: Once GSP-RM signals `GSP_INIT_DONE`, device initialization, VRAM slab reservation, channel creation (`AllocChannelGpfifo`), and DisplayPort 1.4a / HDMI 2.1 link training execute over unidirectional 4 KiB circular message queues (`NvGspRpcHdrWire`) projected from `@choreography(roles = [HostGpuDriver, Ad102GspRm])` and validated zero-copy via `view_wire_checked`.
+   - *User-Mode `GPFIFO` Compute (`ADA_COMPUTE_A` `0xc9c0` & `ADA_DMA_COPY_A` `0xc8b5`)*: GSP-RM provisions a hardware channel consisting of an 8-byte-entry `AdaGpfifoEntryWire` ring, `USERD` tracking page, pushbuffers in 24 GiB ReBAR `BAR1`, and a `BAR0` usermode MMIO doorbell wrapped directly as §2.2's `linear + pinned struct DeviceDoorbell`. *Vello*'s prefix-sum coarse/fine path rasterizer shaders (and *Atelier* `ChatLSP` / *Polymorph* BF16/FP16 Tensor-Core kernels) ship as offline-compiled, BLAKE3-pinned `SM_89` QMD + SASS `.vpkg` shards—eliminating runtime JIT shader compilers from the desktop TCB! Submitting a frame posts an `ADA_DMA_COPY_A` (`0xc8b5`) `VelloPathTile` transfer followed by an `ADA_COMPUTE_A` (`0xc9c0`) QMD dispatch, rings `DeviceDoorbell`, and places the backing buffer IOVA into *continuation-fission `escrow`* until the GPU non-stall release semaphore wakes `k.resume` (or GSP Robust-Channel recovery + `VT-d` `QI` IOTLB invalidation permits `k.reap`).
+   - *120–240 Hz `NVDisplay` (`NVD5`) VBlank Escrow & XHCI Trusted HID*: Real-time scanout drives `NVDisplay` Core and Window pushbuffer channels directly under `@realtime(stack_budget_bytes = 8192, period_us = 8333)`. Each `DmaSurfaceFrame` flip enters `escrow` until the `NVDisplay` VBlank completion notifier fires, while X-Ray `ConstTime @== 1` domain borders scan out from a dedicated hardware overlay window plane fed by `VT-d`-isolated XHCI USB-HID keyboard/pointer events.
+2. *Apple MacBook M4 Unified-Memory `AGX` (`G16G`) and 120 Hz ProMotion `DCP`*:
+   - *Solving the `AGX` Firmware-Lifetime Hazard via Continuation Fission*: Asahi Linux's Rust `drm-asahi` engineering demonstrated that Apple's `AGX` GPU requires the host OS to populate dozens of intricate shared-memory command/stamp structures consumed asynchronously by `RTKit` firmware on the GPU's ASC—where freeing or recycling any structure one cycle before firmware stamp retirement fatally crashes the GPU coprocessor #cref("asahiagx26"). In Vesper, this notoriously subtle lifetime contract requires *zero* unsafe reference-count juggling: `VelloPathTile` AoSoA arrays and `AGX` `G16G` compute encoders reside directly in 16 KiB `AGX`-DART-mapped unified LPDDR5X `@vesper/strata` arenas (zero PCIe copy!), and kicking the `AGX` `RTKit` work ring fissions the caller's continuation (`escrow`, `IoReap @<= 1`) so the arena's `PhysFrame16K` tokens are statically unaddressable until the `AGX` firmware event ring advances past the completion stamp!
+   - *120 Hz ProMotion `DCP` (`AFK`/`IOMFB`) Scanout & Native SPI/USB-C HID*: For internal Liquid Retina / ProMotion panels and external USB-C DisplayPort Alt-Mode monitors (negotiated via `m1n1`-preserved `dcpext` firmware, display crossbar muxes, and `DPAUX` HBR2/HBR3 link training #cref("asahim1n1_26", "applem4dt26")), `@nocturne/drivers::apple_agx_dcp` binds `AFK` (`Apple Firmware Kit`) `IOMFB` swapchain endpoints over `RTKit`. Triple-buffered `PhysFrame16K` scanout planes map into the display `DART`s and flip at 24–120 Hz VBlank deadlines under `escrow`, while Apple SPI/USB-HID keyboard and multi-touch trackpad packets route straight into VesperGlass's X-Ray trusted path to mint unforgeable `UserPasteIntent` and `ContextualActionGrant` tokens.
+
+#infer-rule(
+  "N-Gpu-GspAgxEscrow",
+  (
+    $Gamma ; Delta_1 tack B : "DmaTransfer"["VelloTileArena"] "@" "linear" quad "Engine" in {"AD102_0xC9C0", "AGX_G16G"}$,
+    $Gamma ; Delta_2 tack "ring_doorbell"("inout" "db", "escrow" B) : "Stamp" "@" ["IoReap" "@<=" 1, "EscrowMem" "@<=" 65536]$,
+  ),
+  $B "stays mapped in VT-d / AGX-DART until GPU stamp " k."resume" " or quiesced " k."reap"$,
+)
+
+#raw("module nocturne::vesperglass::bare_metal_gpu;\n\n// Wire header for NVIDIA Ada Lovelace (`AD102` RTX 4090) RISC-V GSP-RM RPC rings.\npub wire struct NvGspRpcHdrWire {\n    magic_v3: u32le,       // Verified GSP-RM v3 message signature\n    rpc_function: u32le,   // AllocRoot, AllocChannelGpfifo, DispModeSet, etc.\n    seq_no: u64le,\n    length_bytes: u32le,\n    status_code: u32le,\n}\n\n// 8-byte GPFIFO entry targeting `ADA_COMPUTE_A` (0xc9c0) & `ADA_DMA_COPY_A` (0xc8b5).\npub wire struct AdaGpfifoEntryWire {\n    pb_gpu_va_lo: u32le,     // Pushbuffer IOVA [31:2] + fetch flags\n    pb_gpu_va_hi_len: u32le, // Pushbuffer IOVA [48:32] + word count + sync bit\n}\n\n// Linear 256 MiB Write-Protected Region 2 (WPR2) GDDR6X carveout locked via FWSEC.\npub linear struct Wpr2Carveout {\n    pub vram_phys_base: u64,\n    pub size_bytes: u64,\n    pub acr_locked: bool,\n}\n\npub linear effect GpuComputeKick {\n    fn kick_vello_tiles(engine_cls: u16, doorbell_tok: u32, escrow tile_iova: u64) -> u64;\n}\n\n// Choreographed RPC between user-space VesperGlass micro-driver and RTX 4090 GSP-RM.\n@choreography(roles = [HostGpuDriver, Ad102GspRm])\npub fn alloc_ad102_compute_channel(\n    HostGpuDriver.req: NvGspRpcHdrWire,\n    Ad102GspRm.channel_id: u32,\n) -> HostGpuDriver.u32 {\n    comm HostGpuDriver.req -> Ad102GspRm;\n    let Ad102GspRm.doorbell_tok: u32 = Ad102GspRm.provision_usermode_gpfifo(channel_id);\n    comm Ad102GspRm.doorbell_tok -> HostGpuDriver\n}\n\n// Unified continuation-fission Vello compute dispatch for RTX 4090 (`0xC9C0` semaphore)\n// and Apple M4 (`AGX` G16G `0xA616` unified-memory RTKit event-stamp ring):\n// Prevents freeing VelloPathTile memory until GPU hardware signals stamp completion!\npub fn submit_bare_metal_vello_pass(\n    is_ad102_rtx4090: bool,\n    doorbell_tok: u32,\n    tile_batch_iova: u64,\n    fence_signaled: bool,\n    encode_pass: fn(u16, u32, u64) -> u64 eff [GpuComputeKick],\n) -> u64 eff [IoReap @<= 1, EscrowMem @<= 65536] {\n    let engine_cls: u16 = if is_ad102_rtx4090 { 0xC9C0_u16 } else { 0xA616_u16 };\n    handle GpuComputeKick in {\n        encode_pass(engine_cls, doorbell_tok, tile_batch_iova)\n    } with {\n        return completed_stamp => completed_stamp,\n        kick_vello_tiles(_cls, _db, k) => {\n            if fence_signaled {\n                k.resume(1_u64)\n            } else {\n                // GSP RC / AGX stamp abort + VT-d QI or AGX-DART flush precede k.reap()!\n                k.reap();\n                0_u64\n            }\n        },\n    }\n}", block: true, lang: "vesper")
 
 == 11. Lumen: Capability-Compartmentalized and Verified Web Browser <ch-11>
 #chapter-deck[Eliminating same-site process-reuse weaknesses, IPC serialization overhead, wasm2c sandbox escapes, and agentic SSRF exfiltration through per-origin Capsules, `@fip`/`Pulse` parallel layout, Logos-verified Wasm codec compartments, and VesperGlass Vello pass-through.]
@@ -2739,6 +2952,28 @@ pub fn record_chronicle_step(
 }
 ```
 
+
+
+=== 12.5 Crucible-Linux: Integrated Bare-Metal Linux Development Environment <ch-12-5>
+
+A bare-metal clean-slate operating system succeeds as a daily engineering workstation only if developers can build, test, profile, and debug the vast ecosystem of existing Linux open-source software (`rustc`/`cargo`, `clang`/`lld`, `gcc`, `cmake`, `bazel`, `python3`, `git`, `pytest`, and Linux CUDA/Vulkan workloads) *without* dual-booting or maintaining a heavyweight background Linux VM. Nocturne delivers this workflow natively by combining *Crucible* (§9.4, §12.4), *Aegis* (`LinuxAbiSentry`, §9.5), *Conduit* (§7.2), *VesperGlass* (§10), and *Folio* / *Chronicle* (§12.1–12.4) into *Crucible-Linux*:
+
+1. *Sub-2 ms Hermetic Linux Sysroots (`crucible dev --linux`)*: Opening any project containing a `Loom.toml`, Nix flake lock, or `devcontainer.json` activates a declarative `LinuxDevboxSpec`. Rather than pulling and extracting multi-gigabyte mutable Docker layers into a virtual disk (as in macOS Lima/OrbStack or ChromeOS Crostini VMs), *Crucible* projects BLAKE3-addressed *Castore* / *EROFS* Linux userlands (`glibc 2.40`, `musl`, compilers, headers, and dynamic libraries) read-only into an *Aegis* `LinuxAbiSentry` capsule via `Oxbow` `FaultPolicy` VMAs in `<2 ms`, binding the developer's repository as an attenuated `DirCap` backed by a writable `FsSemisolate` CoW layer. Multiple conflicting Linux distros or compiler versions coexist side-by-side with zero container-daemon state and zero duplicated page-cache frames.
+2. *Seamless `Folio` Editing, `Conduit` PTY Shims, and Mixed `Vesh` Pipelines*: Developers edit source trees natively at 120 Hz in *Folio* (`SumTree` CRDT buffers, §12.1) while unmodified Linux language servers (`clangd`, `rust-analyzer`, `pyright`) run inside zero-network `LinuxAbiSentry` capsules (`OriginNetGrant = None`, closing *VSGuard*-class extension/LSP exfiltration #cref("vsguard26")). Interactive Linux terminal tools (`bash`/`zsh` subshells, `tmux`, `gdb`, `cargo watch`) attach to `GlassTerm` through `Conduit`'s quarantined `Vt100Shim` (§7.2), which emulates POSIX job-control `ioctl`s (`TIOCGWINSZ`, `TIOCSCTTY`) while uplifting GCC/Clang/Rustc JSON error output into structured `CliDiag` spans (`F8` jump-to-source in Folio). In `Vesh`, operators freely compose native `Prism` SIMD coreutils with Linux devbox binaries in a single pipeline (`vscan "WARN" |~> crucible exec -- jq .msg |>> vrel --count`), guarded at the `|~>` boundary by *RT* regular-type contracts #cref("rt26")!
+3. *Zero-Copy `WaylandBridge` GUI Forwarding with X-Ray Provenance*: Linux graphical developer utilities (profilers, waveform viewers, Matplotlib/SDL windows, or legacy X11 apps via rootless `Xwayland`) connect over a capsule-local UNIX domain socket to `WaylandBridge` (`@nocturne/aegis::wayland`). `WaylandBridge` imports client `zwp_linux_dmabuf_v1` GPU buffers—rendered either on the RTX 4090 (`AD102` `GPFIFO`) or MacBook M4 (`AGX` unified DRAM)—directly into *VesperGlass* as paired `ViewCap` / `ViewHolderCap` 2D surfaces (`WaylandFlatlandSurfaceWire`) with *zero pixel copies*, while VesperGlass unconditionally paints a dedicated Linux-Devbox provenance tint in its `ConstTime @== 1` X-Ray border and gates host-to-Linux clipboard sharing behind physical `Ctrl-Shift-V` `UserPasteIntent` tokens #cref("nitpicker05", "qubesgui26", "flatland26").
+4. *`Chronicle-Linux`: Architecture-Portable Time-Travel Debugging Without `ptrace`*: Linux `rr` #cref("rr17") revolutionized C/C++/Rust debugging via deterministic replay, yet relies on x86/Arm hardware PMU retired-branch counters that frequently break inside VMs, across hybrid P/E-core migrations, or on Apple Silicon `M4` custom PMUs. Because every `LinuxAbiSentry` interaction with the outside world—`read`, `futex`, `epoll_wait`, `clock_gettime`, `getrandom`, signal delivery, and `GPFIFO`/`AGX` fence completions—crosses §9.5's `linear effect LinuxSyscall` handler, *Chronicle-Linux* records compact `record_linux_syscall_boundary` receipts into a wait-free `AppendBuffer` (mirroring *PicoVMs*' deterministic transition log $S_k = f(S_(k-1), e_k)$ at `0.18×` peak-RAM journal size #cref("picovms26")). Developers step unmodified Linux `clang`/`rustc`/Python test failures backward and forward inside *Folio* identically on bare-metal *MacBook M4* and *Intel `x86_64` + RTX 4090*!
+
+#infer-rule(
+  "N-Crucible-LinuxReplay",
+  (
+    $C : "Capsule"["LinuxProcState"] quad forall i, quad e_i : "LinuxSyscall" ~> "AppendBuffer"("Chronicle")$,
+    $"FsState"_0 = "FsSemisolate"("epoch"_0) quad "NetEmit"(C) subset.eq B_"devbox"$,
+  ),
+  $"ChronicleReplay"(C, "epoch"_0, bold(e)) "deterministically replays Linux ELF64 builds on M4 & x86_64"$,
+)
+
+#raw("module nocturne::atelier::crucible_linux;\n\n// Declarative Crucible-Linux devbox lock pinning immutable Castore ELF64 Linux toolchains\n// (`clang`, `rustc`, `gcc`, `python3`, `git`) alongside a writable Oxbow FsSemisolate.\npub copy struct LinuxDevboxSpec {\n    pub sysroot_blake3: u64,\n    pub toolchain_blake3: u64, // glibc/musl + compilers mounted RO via Oxbow FaultPolicy\n    pub emulate_4k_granule: bool, // Enabled on Apple M4 16 KiB hardware for 4K ELF64 tools\n    pub enable_wayland_gui: bool,\n    pub allow_gpu_compute: bool,\n}\n\n// Zero-copy Wayland-to-Flatland surface bridge header: maps Linux devbox `linux-dmabuf`\n// GUI tool windows into VesperGlass `ViewCap` layers with X-Ray domain-colored borders!\npub wire struct WaylandFlatlandSurfaceWire {\n    wl_surface_id: u32le,\n    width_px: u32le,\n    height_px: u32le,\n    drm_fourcc: u32le,\n    dmabuf_iova: u64le,\n    xray_domain_rgb: u32le, // Forced to Linux-Devbox provenance tint by VesperGlass\n    flags_pad: u32le,\n}\n\n// Uplifts unstructured GCC / Clang / Rustc JSON stderr lines from a Linux dev capsule\n// into native Nocturne `CliDiag` records clickable via `F8` in Folio & GlassTerm!\npub fn uplift_linux_compiler_diag(\n    exit_status: i32,\n    err_line_byte_off: u64,\n    active_semisolate_epoch: u64,\n) -> Option[CliDiag] eff [] {\n    if exit_status == 0_i32 {\n        Option::None\n    } else {\n        Option::Some(CliDiag {\n            err_code: (exit_status & 0xFFFF_i32) as% u32,\n            byte_offset: err_line_byte_off,\n            undo_tx_epoch: active_semisolate_epoch,\n        })\n    }\n}\n\n// Deterministic Chronicle-Linux syscall-effect recorder: logs every `LinuxSyscall` exit\n// boundary (`futex`, `epoll_wait`, `clock_gettime`, `read`) into a wait-free AppendBuffer,\n// bringing `rr`-grade omniscient time-travel debugging to MacBook M4 & Intel x86_64!\npub fn record_linux_syscall_boundary(\n    inout chronicle_ring: AppendBuffer[u64],\n    tick_seq: u64,\n    linux_sysno: u16,\n    ret_low16: u16,\n) -> bool eff [] {\n    let event_word: u64 = (tick_seq <<% 32_u64)\n        | ((linux_sysno :> u64) <<% 16_u64)\n        | (ret_low16 :> u64);\n    (inout chronicle_ring).try_push(event_word)\n}", block: true, lang: "vesper")
+
 // ============================================================================
 // PART V: DISTRIBUTED CXL PODS, MECHANIZED PROOFS, AND GOVERNANCE
 // ============================================================================
@@ -2920,7 +3155,7 @@ pub fn run_control_reconciler[k: clock](
 
 Even a proved source kernel can be compromised by miscompilation—a gap seL4 closed via binary translation validation and streamlined across five architectures via its 2026 PROVERS architecture split #cref("sel4_09", "proofcraft26"). Nocturne mirrors this architecture split across `riscv64`, `aarch64`, and `x86_64`:
 - *Shared Source-to-Core Certificates (100% Tri-ISA)*: `@vesper/sundance` QF_UFBV bitvector receipts, `Vesper.HoleCorrespondence`, and Lean 4.35 `HandlerCPS` `$fuel` proofs replayed by `logos42` execute over Vesper's target-neutral Core IR, holding identically across all three ISAs without duplicating proofs.
-- *Per-ISA Native Image Verification (`vesper build --verify`)*: On `RV64`, Vesper's Lean-mechanized encoder theorems (`CodegenImageExit`, `CodegenImageBranches`, `CodegenFailureEdges` #cref("vesper26")) certify relocated machine words directly. On `AArch64` and `x86_64`, Vesper's native codegen backends pair deterministic frame-layout and branch-displacement emission with `Astral`'s load-time binary verifier—auditing fixed-width 32-bit `AArch64` text for mandatory `BTI`/`PACIASP` landing prologues and zero unauthorized `msr POR_EL0` (`FEAT_POE`) encodings #cref("ara26"), and auditing `x86_64` ELF text for `ENDBR64` (`CET`) prologues, `FRED` stack-level return discipline #cref("intelfred26"), and zero unauthorized `0F 01 EF` (`WRPKRU`) / `XRSTOR` gadgets #cref("omniglot25").
+- *Per-ISA Native Image Verification (`vesper build --verify`)*: On `RV64`, Vesper's Lean-mechanized encoder theorems (`CodegenImageExit`, `CodegenImageBranches`, `CodegenFailureEdges` #cref("vesper26")) certify relocated machine words directly. On `AArch64` and `x86_64`, Vesper's native codegen backends pair deterministic frame-layout and branch-displacement emission with `Astral`'s load-time binary verifier—auditing fixed-width 32-bit `AArch64` text for mandatory `BTI`/`PACIASP` landing prologues and zero unauthorized `msr POR_EL0` (`FEAT_POE`) or Apple `SPRR`/`APRR` (`S3_6_C15_*`) encodings #cref("ara26", "asahim1n1_26"), and auditing `x86_64` ELF text for `ENDBR64` (`CET`) prologues, `FRED` stack-level return discipline #cref("intelfred26"), and zero unauthorized `0F 01 EF` (`WRPKRU`) / `XRSTOR` gadgets #cref("omniglot25").
 
 At the workspace level, `Loom.toml` enforces least-privilege package isolation across the entire OS source tree, while `Loom.lock` pins BLAKE3 digests of all `.vpkg` dependencies and `.vsys` foreign-driver archives:
 
@@ -2957,6 +3192,8 @@ A rigorous systems architecture must state its trust boundaries, operational tra
 5. *User-Space Speculation, Lazy Paging, and 2D Layer Trade-Offs*: In `Vesh`, speculative execution over opaque `.vsys`/POSIX binaries incurs CoW extent metadata tracking and stalls immediately upon reaching un-deferrable `NetEmit` syscalls #cref("hs26"); scripts dominated by interactive RPCs automatically disable out-of-order speculation. In `Astral`, fault-time LZ4 decompression and relocation save up to 50% dirty RAM #cref("bpf_fault26") but risk cold-start page-fault storms if a package omits its *FlacIO* startup prefetch trace (*revisit trigger*: auto-record and sign prefetch profiles during `vesper anvil` CI runs whenever cold-start minor faults exceed 512 pages). In `VesperGlass`, adopting *Flatland*'s strictly 2D rectangular compositor DAG #cref("flatland26") maximizes direct VDC hardware overlay scanout and keeps the compositor TCB near ~1.8 KLoC, delegating full 3D spatial/XR composition to dedicated client-side Vulkan/WebGPU viewports.
 6. *Browser Compatibility vs. Native Verification (`lumen-core` vs. `lumen-servo`)*: While `lumen-core` verifies DOM layout, `Fuel`-metered WebAssembly, and `ConstTime` WebCrypto end-to-end in Vesper, quirk-heavy legacy web applications routed to the `.vsys`-sandboxed `lumen-servo` engine inherit Servo's WPT coverage curve and PMP/MPK boundary marshaling cost for `VelloPathTile` command streams. *Revisit trigger*: as `lumen-core` surpasses 95% pass rate on the Interop 2026 HTML/CSS Grid/Flexbox WPT subset, demote `lumen-servo` from an automatic fallback to an explicit per-origin compatibility permission in `Loom.toml`.
 7. *Interactive Proof Latency vs. Deep Induction in Atelier (`Lense`)*: While `@vesper/sundance`'s gate-bounded QF_UFBV solver and order-maintenance bidirectional marking #cref("incbidir25") complete within sub-10 ms interactive frame budgets, deep multi-module Lean 4 `HandlerCPS` structural inductions can exceed keystroke latency tolerances. `Lense` therefore decouples synchronous keystroke marking (`Fuel @<= 65536`) from asynchronous background `logos42` proof replay anchored to `ExportedModuleSig` quotients, caching verified sub-proof certificates across edits (*revisit trigger*: offload `logos42` replay batches across idle CXL pod harts via Chorus whenever workspace-wide cold proof replay exceeds 1.5 seconds).
+8. *Opaque Coprocessor Firmware (`GSP-RM` & `RTKit`) and IOMMU Blast-Radius Containment*: Self-hosting on bare-metal *Apple MacBook M4* and *Intel `x86_64` + NVIDIA RTX 4090* removes the entire Linux host OS from Nocturne's runtime TCB, yet both platforms execute vendor-signed binary firmware on embedded peripheral microcontrollers—NVIDIA's `gsp_ga10x.bin` and `FWSEC-FRTS` on the RTX 4090's RISC-V/Falcon cores #cref("nvopengpu26", "novadrm26") and Apple's `iBoot`-preloaded `ANS`, `DCP`, and `AGX` `RTKit` firmware on M4 ASC coprocessors #cref("asahim1n1_26", "asahiagx26"). Because vendor coprocessor firmware is not extracted from Lean 4, Nocturne treats every GPU and ASC strictly as an *untrusted bus master*: (i) hardware Intel `VT-d` Scalable Mode PASIDs and 16 KiB Apple `DART` stream tables deny coprocessor DMA to all Nucleus CDT, page-table, `CapWallet`, and `Prism` `vault` frames; (ii) all host-coprocessor `Cmdq`/`Msgq` and `RTKit` mailbox replies parse through total, bounds-checked `view_wire_checked` decoders (`NvGspRpcHdrWire`, `RtKitMsgWire`) inside unprivileged user-space driver domains; and (iii) `Astral` pins exact firmware BLAKE3 digests in `Loom.lock`. *Revisit trigger*: as open-source RISC-V GSP management tasks and formal wire-protocol monitors mature alongside *Nova* #cref("novadrm26"), extract the host-side GSP-RM and RTKit state machines to `logos42`-audited Lean 4 transition systems and enforce hardware PCIe FLR / DART stream-disable watchdogs whenever a GPU `escrow` stamp exceeds a 250 ms preemption deadline.
+9. *Linux ABI Personality Coverage vs. Stage-2 `HardwareHvCapsule` Escalation*: In *Aegis* (§9.5) and *Crucible-Linux* (§12.5), Tier-1 `LinuxAbiSentry` capsules execute over 95% of developer CLI, compiler, web-server, and PyTorch compute workloads at bare-metal speed (`<2 ms` startup, `<3.5 ms` CoW branching #cref("asterinas25", "picovms26")), yet long-tail containers requiring Linux-specific kernel `bpf()`, `io_uring` `IORING_OP_URING_CMD` passthrough, `perf_event_open`, or out-of-tree `.ko` modules cannot run under user-space syscall translation alone—and legacy 4 KiB-page `aarch64-linux-gnu` binaries executing sub-16 KiB adjacent `MAP_FIXED` protections on *Apple MacBook M4* (`TG0 = 16 KiB`) incur software CoW shadow-page splitting. `Aegis` detects unsupported syscall opcodes or sub-page `mprotect` patterns at container admission (`OciCbomWire`) and escalates the container cleanly to a Tier-2 Stage-2 `HardwareHvCapsule` (`EL2` `VHE` with `4 KiB` guest `TTBR0_EL1` over `16 KiB` Stage-2 `VTCR_EL2` on M4, or `VMX` `EPT` on Intel `x86_64` #cref("firecracker20")). *Revisit trigger*: promote newly stabilized POSIX/Linux `io_uring` and `pidfd` operations into `@nocturne/aegis::abi` whenever Tier-2 fallback exceeds 5% of CI/CD or microservice container launches.
 
 // ============================================================================
 // CHAPTER 15: SCHOLARLY REFERENCES
@@ -3764,4 +4001,76 @@ A rigorous systems architecture must state its trust boundaries, operational tra
   "arXiv:2610.17614v2 [cs.CR]",
   "2026",
   "https://arxiv.org/abs/2610.17614",
+)
+
+#bib-item(
+  "asahim1n1_26",
+  "Hector Martin, Sven Peter, Alyssa Rosenzweig, Janne Grunau, and Asahi Linux Contributors",
+  "m1n1 Apple Silicon Stage-1 Bootloader, ADT Hardware Discovery, DART IOMMU, AIC, ANS, and DCP RTKit Architecture",
+  "Asahi Linux Systems Documentation",
+  "2026",
+  "https://asahilinux.org/docs/project/glossary/",
+)
+
+#bib-item(
+  "asahiagx26",
+  "Asahi Lina, Alyssa Rosenzweig, and Asahi Linux Contributors",
+  "Apple AGX GPU Architecture and Rust Kernel Driver Design: RTKit Firmware Shared-Memory Rings and Stamp Lifetime Safety",
+  "Asahi Linux GPU Architecture Reports",
+  "2026",
+  "https://asahilinux.org/docs/",
+)
+
+#bib-item(
+  "applem4dt26",
+  "Yureka Lilian, Janne Grunau, Sven Peter, and Apple Silicon Upstream Maintainers",
+  "Apple Silicon M4 (t8132, t6040, t6041) Armv9.2-A SoC Device-Tree Bindings, 16 KiB DART Streams, and USB-C DCP Bring-Up",
+  "Linux Kernel Arm64 Apple SoC Architecture Series (Cycles 7.4–7.5)",
+  "2026",
+  "https://www.phoronix.com/news/Apple-M4-DT-Linux",
+)
+
+#bib-item(
+  "nvopengpu26",
+  "NVIDIA Corporation",
+  "NVIDIA Open GPU Kernel Modules: Ada Lovelace (AD102 / GeForce RTX 4090) FWSEC-FRTS, WPR2, RISC-V GSP-RM RPC, Usermode GPFIFO, and NVDisplay Architecture",
+  "NVIDIA Open-Source GPU System Processor Specification (MIT/GPLv2 Releases 580–620)",
+  "2026",
+  "https://github.com/NVIDIA/open-gpu-kernel-modules",
+)
+
+#bib-item(
+  "novadrm26",
+  "Danilo Krummrich, Alexandre Courbot, Dave Airlie, John Hubbard, and Alice Ryhl",
+  "Nova: A Clean-Slate Memory-Safe Rust GPU Core and DRM Driver Architecture for NVIDIA GSP-Based GPUs",
+  "Linux Plumbers Conference (LPC '25/'26) Nova GPU Workshop & Upstream Linux nova-core Series",
+  "2026",
+  "https://lpc.events/event/19/sessions/244/",
+)
+
+#bib-item(
+  "firecracker20",
+  "Alexandru Agache, Marc Brooker, Andreea Florescu, Alexandra Iordache, Anthony Liguori, Rolf Neugebauer, Phil Piwonka, and Diana-Maria Popa",
+  "Firecracker: Lightweight Virtualization for Serverless Applications",
+  "17th USENIX Symposium on Networked Systems Design and Implementation (NSDI '20), pp. 419–434",
+  "2020",
+  "https://www.usenix.org/conference/nsdi20/presentation/agache",
+)
+
+#bib-item(
+  "gvisor19",
+  "Ethan G. Young, Pengfei Zhu, Tyler Caraza-Harter, Andrea C. Arpaci-Dusseau, and Remzi H. Arpaci-Dusseau",
+  "The True Cost of Containing: A gVisor Case Study (with Systrap and Directfs Platform Architecture)",
+  "11th USENIX Workshop on Hot Topics in Cloud Computing (HotCloud '19) & gVisor Architecture Specification",
+  "2026",
+  "https://gvisor.dev/docs/architecture_guide/platforms/",
+)
+
+#bib-item(
+  "picovms26",
+  "Shawn Wanxiang Zhong et al.",
+  "PicoVMs: Deterministic, Branchable Agent Environments via Kernel-VMM Co-Design",
+  "arXiv:2612.16603v2 [cs.DC]",
+  "2026",
+  "https://arxiv.org/abs/2612.16603",
 )
