@@ -7,6 +7,7 @@ SECTIONS {
     . = 0x40010000;
     .text : { *(.boot) *(.text .text.*) *(.rodata .rodata.*) } :code
     . = ALIGN(16384);
+    data_start = .;
     .data : { *(.data .data.* .got .got.*) } :data
     .bss (NOLOAD) : {
         *(.bss .bss.* COMMON)

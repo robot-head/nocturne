@@ -23,6 +23,8 @@ to check firmware offsets without touching MMIO. `controller` derives
 the bank geometry from two MMIO observations. `irq` borrows a private
 geometry and request, updating line state and a single response. Only
 the [Arm adapter](../apple/aic.c) performs the device accesses.
+`shootdown` takes a source, destination, ASID and address and returns
+the route plus a borrowed two-word output for the IPI and TLBI operands.
 Rebuild both sides for
 the [NOCTM4M2 record](../apple/handoff.h). Run `python3 scripts/apple_boot.py`
 to compare the export manifest and exercise both AIC versions.

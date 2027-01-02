@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
+import apple_fast
 import boot_abi
 from native import compile_object
 import ports
@@ -26,6 +27,7 @@ EXPORTS = {
     "register_map": ("bytes",),
     "controller": ("bytes", "u64", "u64", "word_buffer"),
     "irq": ("words", "word_buffer", "words", "word_buffer"),
+    "shootdown": ("u64", "u64", "u64", "u64", "word_buffer"),
     "admit": ("bytes", "u64", "u64", "u64", "u64", "u64"),
 }
 
@@ -50,6 +52,7 @@ def build(work, m1n1, output):
     symbols = subprocess.check_output(["nm", "-u", adapter], text=True)
     require({row.split()[-1] for row in symbols.splitlines()} == IMPORTS,
             "unexpected m1n1 imports: "+symbols)
+    apple_fast.exercise(work, obj, cc, ld)
     board = ports.compile_board(work, "aarch64")
     boot_abi.check_manifests(work, "aarch64", ("board",))
     for unit in ("gate", "start"):

@@ -325,6 +325,13 @@
             "optional": false,
             "features": [],
             "path": "../firmware"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
           }
         },
         "build-sandbox": null,
@@ -2004,7 +2011,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.6ce5691d43d395b6c1303b37159f1afdae37f0096abb23cab7ef73f69e31323b",
+          "version": "0.1.0+blake3.f58617a66f1bc09b79c3e4f2309e843f48fa09ad7bedc7fbaeea801e5aa270fb",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [

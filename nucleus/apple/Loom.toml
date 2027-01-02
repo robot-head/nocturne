@@ -6,3 +6,4 @@ capability_ceiling = []
 
 [dependencies]
 "@nocturne/boot-extents" = { version = "^0.1", path = "../firmware" }
+"@nocturne/nucleus" = { version = "^0.1", path = ".." }

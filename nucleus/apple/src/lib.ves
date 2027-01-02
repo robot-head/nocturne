@@ -1,6 +1,7 @@
 // m1n1 resolves ADT addresses. This layer consumes only integers, in
 // physical space, and borrows no pointers from the firmware.
 use @nocturne/boot-extents::{covers};
+use @nocturne/nucleus::arch::{apple_m4_geometry, flush_plan};
 use self::aic::{operate, probe};
 
 const PAGE: u64 = 16384;
@@ -14,6 +15,39 @@ const LIMIT: u64 = 448;
 
 fn word(in values: Slice[u64], index: u64) -> u64 {
     values.try_get(index).unwrap_or(END)
+}
+
+// One acknowledged target per call. The board supplies affinities of
+// live PEs and owns the corresponding mailbox. This TCR uses 8-bit ASIDs.
+pub fn shootdown(
+    sender: u64,
+    receiver: u64,
+    asid: u64,
+    va: u64,
+    inout command: Slice[u64],
+) -> u64 {
+    if command.len() != 2
+        || sender > 0xffff
+        || receiver > 0xffff
+        || sender == receiver
+        || asid == 0
+        || asid > 255
+    {
+        return 0;
+    }
+    let g = match apple_m4_geometry(4, wrapping_u16(asid), false) {
+        Option::Some(v) => v,
+        Option::None => return 0,
+    };
+    let flush = match flush_plan(g, va) {
+        Option::Some(v) => v,
+        Option::None => return 0,
+    };
+    let local = (sender >>% 8) == (receiver >>% 8);
+    let cluster = if local { 0 } else { (receiver & 0xff00) <<% 8 };
+    let _a = command.try_set(0, (receiver & 255) | cluster);
+    let _b = command.try_set(1, flush.operand);
+    if local { 1 } else { 2 }
 }
 
 fn low(addr: u64) -> u64 {

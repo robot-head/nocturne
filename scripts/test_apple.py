@@ -50,7 +50,20 @@ def oracle(args, regions):
 class Apple(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.api = local_library.load("nucleus/apple", "apple", EXPORTS, ("nucleus/firmware",))
+        cls.api = local_library.load("nucleus/apple", "apple", EXPORTS, ("nucleus/firmware", "nucleus"))
+
+    def test_shootdown(self):
+        command = bytearray(16)
+        for source, target, rr, dest in ((1, 0, 1, 0), (0x102, 0x107, 1, 7),
+                                         (0x100, 0x2ff, 2, 0x200ff), (0x301, 4, 2, 4)):
+            for va in (0, PAGE, 0x40004000, END-PAGE):
+                self.assertEqual(self.api.call("shootdown", source, target, 53, va, command), rr)
+                self.assertEqual(command, words([dest, (53 << 48) | (va >> 12)]))
+        saved = bytes(command)
+        for args in ((0, 0, 1, PAGE), (0x10000, 1, 1, PAGE), (0, 0x10000, 1, PAGE),
+                     (0, 1, 0, PAGE), (0, 1, 256, PAGE), (0, 1, 1, 4096), (0, 1, 1, END)):
+            self.assertFalse(self.api.call("shootdown", *args, command))
+            self.assertEqual(command, saved)
 
     def run_map(self, regions=(), args=DEFAULT, capacity=24576):
         data = bytearray(b"\xaa"*capacity)

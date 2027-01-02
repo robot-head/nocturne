@@ -114,6 +114,30 @@ controller lock, and restores DAIF on exit. Retry contention outside
 the handler. The Vesper guard requires both masks. Unknown lines,
 duplicate deliveries and stale tokens never produce an unmask write.
 
+## Fast interrupts
+
+Install [nocturne_fiq](fiq.S) at the EL1h FIQ vector and reserve
+`TPIDR_EL1` for the local [mailbox](fast.h). Call `nocturne_fast_online`
+on each target with FIQ masked and a zeroed, pinned mailbox. The call
+checks the live affinity and requires a 24 MHz counter. The one-shot
+timer uses `CNTP_CVAL_EL0`. Only the EL1 handler clears an expired
+timer. A single FIQ may also carry an immediate IPI.
+
+When breaking a mapping, invalidate it locally and call `nocturne_post`
+for each other core that could have cached it. A zero result means
+the post failed. Keep the frame and address space pinned until
+`nocturne_done` confirms every posted ticket. The target acknowledges
+only after `TLBI VAE1`, `DSB ISH` and `ISB`. Tickets never wrap and
+there is no implicit success on timeout. The caller owns CPU membership
+and must prevent hot removal while a request is outstanding.
+
+The Vesper planner uses the Nucleus's M4 translation geometry to
+encode a 16 KiB aligned VA and an 8-bit ASID. It selects the local or
+global [Apple IPI register](fast-ipi.S) from the two MPIDRs. The FIQ
+handler saves all general registers, ELR and SPSR and uses no FP, SIMD
+or matrix instructions. It returns to the interrupted context without
+scheduling another thread.
+
 ## What the QEMU test establishes
 
 The first ELF supplies test ADT, CPU and cache operations to the real
@@ -131,3 +155,12 @@ QEMU virt delivers the actual interrupts through GICv3 and uses PL011
 and the stage-1 test stack. The RAM fixture cannot test real bus
 side effects, interrupt routing, iBoot or a physical M4. The downloadable Arm image uses
 the normal QEMU entry point. The link object by itself is not bootable.
+
+A [second fixture](../../scripts/apple_fast.py) starts two QEMU cores
+with distinct EL1 stacks. It routes the physical timer and one GIC
+Group 0 SGI to the actual FIQ entry. Core 1 reads a non-global 16 KiB
+page while core 0 replaces it 64 times with break-before-make ordering.
+The test checks both CPUs' exception counts, rejects 48 MHz and requires
+a stale read when a test copy omits the target TLBI. The script checks
+the Apple IPI encodings and barriers separately. Only a physical Apple
+system can validate that register interface.
