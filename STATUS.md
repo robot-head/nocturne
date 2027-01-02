@@ -4,7 +4,8 @@
 unprivileged Vesh console and a worker shared by Prism and the Lumen reader.
 Each board can edit a UTF-8 frame in Folio, read a small HTML document,
 display the terminal, attach an Oxbow volume and use a broker restricted
-to a single origin. RV64 also supports multiple harts.
+to a single origin. RV64 also supports multiple harts. A separate
+[x86-64 UEFI disk](nucleus/uefi/) boots the serial console via OVMF.
 
 **Hosted on Linux** — The larger Vesh and Prism toolsets, Astral deployment
 tools, VesperGlass desktop, Lumen, Atelier, Folio and pod processes use
@@ -72,7 +73,7 @@ distinctions matter when choosing hardware or downloading an image.
 
 | Section | Available now | Remaining work |
 | --- | --- | --- |
-| 4.5 · Firmware bootstrap | [Firmware memory maps and ACPI records](nucleus/firmware/), validated at 4 KiB or 16 KiB granularity | Firmware entry, the Apple M4 handoff, physical interrupt controllers and IOMMU programming |
+| 4.5 · Firmware bootstrap | [x86-64 UEFI entry in QEMU](nucleus/uefi/), [memory extents](nucleus/firmware/) at 4 KiB or 16 KiB granularity, ACPI CPU, PCIe and remapping unit discovery | The Apple M4 handoff, physical interrupt controllers and IOMMU programming |
 | 6.4 · Native storage | [NVMe and VirtIO](drivers/) on QEMU, shared Oxbow disk format | Intel ECAM discovery, Apple ANS and RTKit device operation |
 | 9.4 · Provisioning | [Astral machine profiles](astral/), hosted workspaces and volume tools | Board firmware bundles and direct workspace mounts on physical devices |
 | 9.5 · Aegis | Per-task mappings and a capability broker | OCI layers, Linux personality, second-stage translation and device grants |

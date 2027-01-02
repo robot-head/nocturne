@@ -86,11 +86,16 @@ def audit(image, arch, capsule=False, peer=False):
 
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
-         network=False, keyboard=False):
+         network=False, keyboard=False, firmware=False):
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
     objects = []
+    if firmware:
+        import uefi
+        require(arch == "x86_64" and peer and not (disk or display or network or keyboard or negative),
+                "UEFI requires the x86-64 serial capsule pair")
+        objects.extend(uefi.handoff(work))
     if keyboard:
         import guest_keyboard
         require(display and peer > 0 and not negative, "keyboard requires the graphical console")
@@ -106,6 +111,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     for name in ("start", "disk", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
+        if firmware and name == "start":
+            args.append("-DNOCTURNE_UEFI")
         source = PORTS / arch / (name + ".S")
         if display:
             args.append("-DNOCTURNE_DISPLAY")

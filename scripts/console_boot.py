@@ -272,7 +272,7 @@ def compile_worker(work, arch, service=None, *, quiet=False):
 
 
 def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-          service=None, keyboard=False):
+          service=None, keyboard=False, firmware=False):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
@@ -283,11 +283,12 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, 
     else:
         ports.compile_board(work, arch, quiet=quiet)
     return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network,
-                      keyboard=keyboard)
+                      keyboard=keyboard, firmware=firmware)
 
 
 def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-               keyboard=False):
+               keyboard=False, firmware=False):
+    require(not firmware or arch == "x86_64", "the UEFI port requires x86-64")
     module = work/"bootsh.o"
     if display:
         _, size = terminal_boot.user(work, arch, loader, module, USER/"task.c", quiet=quiet)
@@ -301,7 +302,7 @@ def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=Fa
                   keyboard=keyboard)
     else:
         image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
-                           disk=disk, display=display, network=network, keyboard=keyboard)
+                           disk=disk, display=display, network=network, keyboard=keyboard, firmware=firmware)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
@@ -381,6 +382,7 @@ def main():
     parser.add_argument("--harts", type=int, choices=range(1, 5), default=1)
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
+    parser.add_argument("--uefi", action="store_true", help="boot x86-64 from a serial UEFI disk with OVMF")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
     parser.add_argument("--service", type=Path, metavar="FILE",
                         help="bind a frame-local Vesh count/sum pipeline to the isolated worker")
@@ -397,6 +399,9 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.uefi and (args.arch not in (None, "x86_64") or args.store or args.display or args.capture
+                      or args.volume or args.keyboard or args.net_origin or args.local_origin):
+        parser.error("--uefi requires a serial x86_64 build without volume, store or network grants")
     if args.keyboard and not args.display:
         parser.error("--keyboard requires --display")
     service = None
@@ -433,6 +438,13 @@ def main():
         parser.error("select riscv64 for multiple harts")
     if args.mode == "run" and args.output:
         parser.error("use build to export a boot image")
+    if args.uefi:
+        import uefi
+        try:
+            uefi.execute(args, service)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+        return
     if args.store:
         from astral_store import Store
         try:

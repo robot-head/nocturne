@@ -1,0 +1,107 @@
+// Map physical ACPI table addresses to short-lived, bounded Vesper borrows.
+// Runs once in the firmware identity map after ExitBootServices.
+#include "../abi/slice.h"
+#include <stddef.h>
+
+extern uint64_t vesper_boot_uefi(const struct slice *, uint64_t, const struct slice *);
+extern uint64_t vesper_boot_covers(const struct slice *, uint64_t, uint64_t, uint64_t, uint64_t);
+extern uint64_t vesper_boot_acpi(const struct slice *, uint64_t);
+extern void put_byte(uint64_t);
+
+struct memory {
+    const uint8_t *map;
+    size_t size, stride;
+};
+
+static uint8_t extents[1024 * 24];
+
+static uint32_t get32(const uint8_t *at) {
+    uint32_t n;
+    __builtin_memcpy(&n, at, sizeof(n));
+    return n;
+}
+
+static uint64_t get64(const uint8_t *at) {
+    uint64_t n;
+    __builtin_memcpy(&n, at, sizeof(n));
+    return n;
+}
+
+static void say(const char *s) {
+    while (*s) put_byte(*s++);
+}
+
+static void number(uint64_t n) {
+    uint8_t digits[20];
+    unsigned used = 0;
+    do {
+        digits[used++] = '0' + n % 10;
+        n /= 10;
+    } while (n);
+    while (used) put_byte(digits[--used]);
+}
+
+// The UEFI map was fully validated before this call. Only borrow from
+// an ACPI reclaim or NVS range, never from RAM, the tasks or device MMIO.
+static int mapped(struct memory memory, uintptr_t addr, size_t size) {
+    if (addr < 4096 || addr >= (1ULL << 47) || !size || size > (1ULL << 47) - addr) return 0;
+    for (size_t pos = 0; pos < memory.size; pos += memory.stride) {
+        const uint8_t *p = memory.map + pos;
+        uint32_t type = get32(p);
+        if (type != 9 && type != 10) continue;
+        uint64_t base = get64(p+8), end = base + get64(p+24)*4096;
+        if (base <= addr && addr+size <= end) return 1;
+    }
+    return 0;
+}
+
+static uint64_t records(struct memory memory, uintptr_t addr, uint32_t sig) {
+    const uint8_t *p = (const uint8_t *)addr;
+    if (!mapped(memory, addr, 36)) return 0;
+    uint32_t length = sig ? get32(p+4) : 36;
+    if (length < 36 || length > 1048576 || !mapped(memory, addr, length)) return 0;
+    const struct allocation storage = {length, length, addr};
+    const struct slice view = {&storage, 0, length};
+    return vesper_boot_acpi(&view, sig);
+}
+
+uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uintptr_t root) {
+    const struct allocation storage = {length, length, (uintptr_t)map};
+    const struct slice input = {&storage, 0, length};
+    VIEW(output, extents);
+    uint64_t n = vesper_boot_uefi(&input, stride, &output);
+    if (!n || n > sizeof(extents)) return 0;
+    const struct slice valid = {output.owner, 0, n};
+    if (!vesper_boot_covers(&valid, 12, 0x100000, 0x600000, 2)) return 0;
+    say("UEFI  extents=");
+    number(n/24);
+    say("  reserved=6MiB\n");
+    struct memory memory = {map, length, stride};
+    uintptr_t xsdt = records(memory, root, 0);
+    if (!xsdt) return 0;
+    uint64_t tables = records(memory, xsdt, 0x54445358);
+    if (!tables || tables > 512) return 0;
+    uint64_t cpu = 0, ecam = 0, dmar = 0;
+    for (size_t i = 0; i < tables; ++i) {
+        uintptr_t addr = get64((const uint8_t *)xsdt + 36 + i*8);
+        if (!mapped(memory, addr, 36)) return 0;
+        uint32_t sig = get32((const uint8_t *)addr);
+        uint64_t *value;
+        if (sig == 0x43495041) value = &cpu;        // APIC
+        else if (sig == 0x4746434d) value = &ecam;  // MCFG
+        else if (sig == 0x52414d44) value = &dmar;  // DMAR
+        else continue;
+        if (*value) return 0;
+        *value = records(memory, addr, sig);
+        if (!*value) return 0;
+    }
+    if (!cpu || !ecam) return 0;
+    say("ACPI  enabled=");
+    number(cpu);
+    say("  ECAM=");
+    number(ecam);
+    say("  DRHD=");
+    number(dmar);
+    say("\n");
+    return 1;
+}

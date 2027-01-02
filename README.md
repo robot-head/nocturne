@@ -17,7 +17,8 @@ The revision covers RV64, AArch64 and x86-64, scoped regions, effect handlers, s
 
 On Linux x86-64 use glibc 2.38 or newer, Git, curl, Python 3.12 and a C
 toolchain. The [RV64 guide](nucleus/rv64/README.md) lists the assembler
-and emulator requirements. The full test suite also needs the
+and emulator requirements. The full test suite also needs OVMF and
+Binutils for [UEFI boot](nucleus/uefi/), the
 [Python dependencies](tools/requirements.txt), Git LFS for the Vesper
 sources and the tools in the [proof guide](proofs/README.md).
 
@@ -138,7 +139,21 @@ To try [Lumen](services/vesh/console/#read-a-document-in-lumen), enter
 `frame put "<h1>Evening</h1><p>Hello, Nocturne.</p>"`, then `lumen`.
 The guest worker formats the document. Use `frame show` to read the source.
 Set `NOCTURNE_HEADLESS=1` to suppress the display window.
-The default launchers attach neither a disk nor a network interface.
+The serial and display launchers attach neither a disk nor a network interface by default.
+
+For a firmware boot on x86-64, choose **nocturne-uefi.zip** from the
+same run. Extract it separately. The [UEFI launcher](nucleus/uefi/) starts
+QEMU q35 with OVMF and a read-only boot disk. Wait for `vesh>`, then
+try `prism sysinfo` and `exit`. Use this unsigned image in QEMU only.
+
+~~~sh
+sudo apt install qemu-system-x86 ovmf python3 unzip
+sha256sum nocturne-uefi.zip
+unzip nocturne-uefi.zip -d firmware
+cd firmware/nocturne/x86_64
+sha256sum -c SHA256SUMS
+python3 boot.py
+~~~
 
 The [workflow](.github/workflows/boot-images.yml) runs on pushes to
 `main` and on manual dispatch. It builds and boots each image, verifies
@@ -163,6 +178,8 @@ printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run aarch64 --v
 printf 'oxbow get copy\n' | bin/nocturne run x86_64 --volume build/evening.raw
 bin/oxbow build/evening.raw get copy
 bin/nocturne build --archive build/nocturne-qemu.zip
+bin/nocturne run x86_64 --uefi
+bin/nocturne build x86_64 --uefi --archive build/nocturne-uefi.zip
 sh build/console/x86_64/boot.sh
 python3 build/console/riscv64/volume.py build/console/riscv64/evening.oxbow
 ```

@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        edition: [serial, display]
+        edition: [serial, display, uefi]
     env:
       EDITION: ${{ matrix.edition }}
       PYTHONUNBUFFERED: '1'
@@ -38,9 +38,16 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            qemu-system-arm qemu-system-misc qemu-system-x86 qemu-system-data seabios python3-venv
-          for arch in riscv64 aarch64 x86_64; do
+          packages=(qemu-system-x86 qemu-system-data seabios python3-venv)
+          arches=(x86_64)
+          if [[ "$EDITION" == uefi ]]; then
+            packages+=(ovmf binutils)
+          else
+            packages+=(qemu-system-arm qemu-system-misc)
+            arches+=(riscv64 aarch64)
+          fi
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          for arch in "${arches[@]}"; do
             "qemu-system-$arch" --version
           done
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -60,6 +67,7 @@ jobs:
           echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and boot RV64, AArch64 and x86-64
+        if: matrix.edition != 'uefi'
         shell: bash
         run: |
           set -euo pipefail
@@ -69,12 +77,29 @@ jobs:
           python3 scripts/test_machine_image.py build/images
 
       - name: Verify the extracted launchers and Oxbow volumes
+        if: matrix.edition != 'uefi'
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/test_console_bundle.py "nocturne-$EDITION.zip"
+
+      - name: Boot x86-64 from the EFI partition and verify the extracted disk
+        if: matrix.edition == 'uefi'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/test-firmware.sh
+          bin/nocturne build x86_64 --uefi --output build/images --archive nocturne-uefi.zip
+          python3 scripts/test_uefi.py nocturne-uefi.zip
+
+      - name: Record download checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          boards="RV64, AArch64, x86-64"
+          if [[ "$EDITION" == uefi ]]; then boards="x86-64 · OVMF"; fi
           {
-            echo "### $EDITION · RV64, AArch64, x86-64"
+            echo "### $EDITION · $boards"
             echo '~~~text'
             sha256sum "nocturne-$EDITION.zip"
             echo '~~~'

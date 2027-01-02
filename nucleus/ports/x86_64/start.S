@@ -65,6 +65,63 @@ enter32:
     .short 8
 
 .code64
+#ifdef NOCTURNE_UEFI
+// The freestanding slice checker cannot call a hosted error writer.
+// Treat either of its failure exits as a rejected firmware handoff.
+.globl write, exit
+write:
+exit:
+    jmp stop_bad_mapping
+
+// SysV bridge after ExitBootServices. The loader reserved and zeroed the
+// entire kernel and both task slots. Keep its identity map only until
+// prepare installs the normal supervisor root. No firmware calls remain.
+.globl efi_entry
+efi_entry:
+    cli
+    cld
+    movq $stack_top, %rsp
+    xor %ebp, %ebp
+    lgdt gdtr(%rip)
+    pushq $8
+    pushq $.Lefi_cs
+    lretq
+.Lefi_cs:
+    movw $0x10, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %ss
+    movq %rdi, %r12
+    movq %rsi, %r13
+    movq %rdx, %r14
+    movq %rcx, %r15
+    call serial_init
+    movq %cr4, %rax
+    testq $0x1000, %rax         // require a four-level firmware root
+    jnz stop_bad_mapping
+    andq $-129, %rax            // retire global firmware translations
+    orq $0x630, %rax
+    movq %rax, %cr4
+    movl $0xc0000080, %ecx
+    rdmsr
+    orl $0x800, %eax            // NXE
+    wrmsr
+    movq %cr0, %rax
+    andq $-13, %rax
+    orq $0x10003, %rax
+    movq %rax, %cr0
+    movq %r12, %rdi
+    movq %r13, %rsi
+    movq %r14, %rdx
+    movq %r15, %rcx
+    call firmware_handoff
+    testq %rax, %rax
+    jz stop_bad_mapping
+    xor %r12, %r12
+    xor %r13, %r13
+    xor %r14, %r14
+    xor %r15, %r15
+#endif
 long_mode:
     movq $stack_top, %rsp
     xor %ebp, %ebp

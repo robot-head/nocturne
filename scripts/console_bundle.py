@@ -108,7 +108,7 @@ def _entry(archive, name, data, executable=False):
     archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
 
 
-def pack(output, images):
+def pack(output, images, *, readme=None):
     """Fail before replacing a prior archive if any boot artifact changed."""
     output = Path(output)
     if output.suffix.lower() != ".zip" or not images:
@@ -117,7 +117,7 @@ def pack(output, images):
     with TemporaryDirectory(dir=output.parent) as tmp:
         target = Path(tmp)/"release.zip"
         with ZipFile(target, "w") as archive:
-            _entry(archive, "README.txt", guide(images).encode())
+            _entry(archive, "README.txt", (guide(images) if readme is None else readme).encode())
             for arch, files in images.items():
                 manifest = files[-1]
                 if manifest.name != "SHA256SUMS":
@@ -126,7 +126,7 @@ def pack(output, images):
                 for path in files[:-1]:
                     data = path.read_bytes()
                     expected.append(f"{sha256(data).hexdigest()}  {path.name}\n")
-                    _entry(archive, arch+"/"+path.name, data, path.name in ("volume.py", "boot.sh"))
+                    _entry(archive, arch+"/"+path.name, data, path.name in ("volume.py", "boot.sh", "boot.py"))
                 contents = "".join(expected).encode()
                 if manifest.read_bytes() != contents:
                     raise ValueError(f"{arch} images changed during packaging")

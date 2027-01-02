@@ -17,6 +17,12 @@ the linked assembly and the capability boundary. There is no automatic
 baseline refresh. A deliberate change should be accompanied by the
 updated manifest, matching stubs and new compatibility tests.
 
+The optional [x86-64 UEFI entry](../uefi/) adds `boot.json`. The
+firmware adapter borrows map and table bytes and donates output storage
+to the import-free Vesper package. The firmware build checks this
+manifest separately before linking. Run `sh scripts/test-uefi.sh` with
+OVMF installed to check the handoff and packaged disk.
+
 The current development snapshot includes the board imports
 `worker_text` and `select_space`. The former returns zero for a single-task
 image. The latter accepts exactly the client and service slots in a

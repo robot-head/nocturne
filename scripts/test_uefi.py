@@ -1,0 +1,105 @@
+"""Check the actual disk, stand-alone launcher and firmware refusal path."""
+from hashlib import sha256
+from pathlib import Path
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+import efi_disk
+import uefi
+import uefi_boot as boot
+
+ARCHIVE = None
+if __name__ == "__main__" and len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+    ARCHIVE = Path(sys.argv.pop(1))
+
+
+class Efi(unittest.TestCase):
+    def test_geometry(self):
+        payload = bytes(0x540000)
+        with self.assertRaises(ValueError):
+            efi_disk.assemble(bytes(49153), payload)
+        with self.assertRaises(ValueError):
+            efi_disk.assemble(bytes(3584), payload[:-1])
+        raw = efi_disk.assemble(bytes(2048), payload)
+        self.assertEqual(raw[510:512], b"\x55\xaa")
+        self.assertEqual(raw[450], 0xef)
+        start, sectors = struct.unpack_from("<II", raw, 454)
+        self.assertEqual((start+sectors)*512, len(raw))
+        partition = memoryview(raw)[start*512:]
+        self.assertEqual(partition[510:512], b"\x55\xaa")
+        sector, cluster, reserved, copies, roots, count, media, size = struct.unpack_from(
+            "<HBHBHHBH", partition, 11)
+        self.assertEqual((sector, count, media, copies), (512, sectors, 0xf8, 2))
+        fat = partition[reserved*sector:(reserved+size)*sector]
+        self.assertEqual(fat, partition[(reserved+size)*sector:(reserved+2*size)*sector])
+        data = (reserved+size*copies)*sector+roots*32
+        clusters = (len(partition)-data)//(cluster*sector)
+        self.assertTrue(4085 <= clusters < 65525 and 2*(clusters+2) <= len(fat))
+        self.assertEqual(struct.unpack_from("<5H", fat), (0xfff8, 0xffff, 0xffff, 0xffff, 0xffff))
+
+    @unittest.skipUnless(ARCHIVE, "supply the UEFI ZIP to run the firmware tests")
+    def test_launch(self):
+        tmp = Path(self.enterContext(TemporaryDirectory()))
+        names = [boot.IMAGE, "boot.py", "session.txt", "SHA256SUMS"]
+        with ZipFile(ARCHIVE) as archive:
+            self.assertEqual(archive.namelist(), ["nocturne/README.txt"]+
+                             ["nocturne/x86_64/"+name for name in names])
+            self.assertIsNone(archive.testzip())
+            archive.extractall(tmp)
+        (tmp/"nocturne").rename(tmp/"copy,1")
+        folder = tmp/"copy,1/x86_64"
+        expected = "".join(f"{sha256((folder/n).read_bytes()).hexdigest()}  {n}\n" for n in names[:-1])
+        self.assertEqual((folder/"SHA256SUMS").read_text(), expected)
+        disk = folder/boot.IMAGE
+        original = disk.read_bytes()
+        crc = sha256(original).digest()
+        def file_entry(cluster, name):
+            at = efi_disk.DATA+(cluster-2)*efi_disk.CLUSTER+64
+            self.assertEqual(original[at:at+11], name)
+            start, size = struct.unpack_from("<HI", original, at+26)
+            return efi_disk.DATA+(start-2)*efi_disk.CLUSTER, size
+        first, length = file_entry(3, b"BOOTX64 EFI")
+        base, count = file_entry(4, b"NOCTURNEBIN")
+        self.assertEqual(count, 0x540000)
+        self.assertGreaterEqual(base, first+length)
+        uefi.inspect(original[first:first+length])
+        self.assertEqual(original[base+0x540000:], bytes(len(original)-base-0x540000))
+        command = [sys.executable, "-I", str(folder/"boot.py")]
+        live = subprocess.run(command, cwd=tmp, capture_output=True, timeout=330,
+                              input=b'frame put "<p>firmware</p>"\nlumen\nprism pulse-top\nexit\n')
+        self.assertEqual(live.returncode, 0, live.stderr)
+        self.assertTrue(live.stdout.startswith(b"UEFI  extents="))
+        self.assertIn(b"ACPI  enabled=1  ECAM=1  DRHD=1\n", live.stdout)
+        self.assertIn(b"Lumen  frame  page=1/1\n| firmware\n", live.stdout)
+        self.assertIn(b"preemptions=", live.stdout)
+        self.assertTrue(live.stdout.endswith(boot.RETIRED))
+        self.assertEqual(sha256(disk.read_bytes()).digest(), crc)
+        fallback = boot.run(disk, b"prism sysinfo\n", iommu=False)
+        self.assertIn(b"DRHD=0\n", fallback)
+        self.assertIn(b"Selector: 129\n", fallback)
+
+        # Check both independent boundaries. First the offline manifest,
+        # then the loader itself, before it can transfer control.
+        with disk.open("r+b") as stream:
+            stream.seek(base+4096)
+            stream.write(bytes([original[base+4096] ^ 1]))
+        changed = subprocess.run(command, cwd=tmp, capture_output=True, timeout=10, input=b"")
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn(b"changed UEFI image", changed.stderr)
+        args = boot.command(disk, tmp)
+        with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as process:
+            try:
+                rejected = boot.until(process, b"Nocturne: board image rejected")
+                self.assertNotIn(boot.PROMPT, rejected)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
