@@ -11,7 +11,7 @@ the granule, address widths, stream count and protection state before
 building 16 KiB page tables. The [register layout](https://github.com/torvalds/linux/blob/v6.19/drivers/iommu/apple-dart.c)
 and [DART2 leaf format](https://github.com/torvalds/linux/blob/v6.19/drivers/iommu/io-pgtable-dart.c)
 support an extra root page above 36 VA bits. Each grant reserves one
-exclusive physical pool and up to four consecutive leaf tables in a
+exclusive physical pool and up to eight consecutive leaf tables in a
 single 64 GiB window. The physical offset of each DMA page is fixed.
 No other page in that pool is made accessible by a loan.
 
@@ -150,7 +150,12 @@ reset and four drains cover the three scanout mappings and control
 pages. Each session ends before its 16-bit request sequence wraps.
 
 The [scripted peer](../scripts/dcp_model.py) independently packs and
-checks the messages and reads back the latched pixels. The adapter
+checks the messages and reads back the latched pixels. It walks the
+[DART tables](#apple-dart) for each EPIC transfer, latch and scanout.
+Frame and TX pages permit device reads. The RX page accepts device
+writes. The two shared ring pages carry both head and tail updates.
+An old frame stays mapped until the VBlank and its own stream flush.
+The adapter
 copies VesperGlass RGBA into display-owned, stride-padded 16 KiB
 pages. Its clock advances at the requested deadline. See the
 [capture command](../vesperglass/#apple-display-model) and

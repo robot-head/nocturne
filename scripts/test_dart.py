@@ -49,7 +49,7 @@ class DART(unittest.TestCase):
         for bad in (dict(table=0), dict(pool=POOL+4096), dict(start=0), dict(size=0),
                     dict(pool=TABLE+PAGE), dict(table=POOL+PAGE),
                     dict(pool=(1 << 42)-PAGE), dict(table=1 << 42),
-                    dict(start=(1 << 36)-PAGE), dict(size=0x8000000)):
+                    dict(start=(1 << 36)-PAGE), dict(size=0x10000000)):
             with self.assertRaises(ValueError):
                 Space(OWNER, **bad)
         for addr, value in ((0, 12 << 24), (8, 36 << 24 | 37 << 16), (12, 37),

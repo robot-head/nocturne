@@ -10,7 +10,8 @@ fn main() -> u64 {
         && leaf(pa +% 1, 1) == 0 && leaf(0, 1) == 0 && leaf(1u64 <<% 42, 2) == 0
         && leaf(pa, 0) == 0 && leaf(pa, 4) == 0
         && footprint(36, 0x400000, 0x7c00000) == 5 *% PAGE
-        && footprint(36, 0x400000, 0x8000000) == 0
+        && footprint(36, 0x400000, 0xfc00000) == 9 *% PAGE
+        && footprint(36, 0x400000, 0x10000000) == 0
         && footprint(42, window, PAGE) == 3 *% PAGE
         && footprint(42, window, 2 *% PAGE) == 0
         && footprint(36, window +% PAGE, PAGE) == 0 {

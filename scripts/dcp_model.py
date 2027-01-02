@@ -4,6 +4,7 @@ from dataclasses import replace
 from itertools import count
 from struct import pack
 
+import dart
 from apple_agx_dcp import Dcp, Panel, PAGE
 from astral_cli import subdirectory
 from astral_firmware import Bundle
@@ -49,6 +50,8 @@ class Board:
         self.incoming = deque()
         self.seq = self.rx = self.tx = self.serial = self.front = self.swap = 0
         self.slots = {}
+        self.space = None
+        self.pages = {}
         self.reply = self.next = self.owner = None
         self.stopped = False
 
@@ -75,6 +78,15 @@ class Board:
     def install(self, grant, owner):
         check(self.panel == grant and self.owner is None)
         self.owner = owner
+        stream, epoch, plane = owner
+        # Three 4096 x 4096 BGRA surfaces and the four control pages fit
+        # below 256 MiB, including a guard before the first frame.
+        size = (grant.stride*grant.height + PAGE-1) & -PAGE
+        self.space = dart.Space((plane, epoch, stream),
+                                size=max(grant.frames)+size-0x400000)
+        for addr, mode in ((grant.tx, dart.READ), (grant.rx, dart.WRITE),
+                           (grant.commands, dart.BOTH), (grant.responses, dart.BOTH)):
+            self.pages[addr] = self.space.map(addr, PAGE, mode)
         return owner
 
     def map(self, frame):
@@ -85,6 +97,11 @@ class Board:
               and frame.epoch == self.owner[1] and frame.plane == self.owner[2]
               and len(frame.pixels) == (size+PAGE-1) & -PAGE and not any(frame.pixels[size:]))
         self.slots[frame.iova] = self.next = frame
+        self.pages[frame.iova] = self.space.map(frame.iova, len(frame.pixels), dart.READ)
+
+    def _scan(self, addr):
+        p = self.panel
+        self.space.access(self.pages[addr], addr, p.stride*p.height, dart.READ)
 
     def publish(self, flip):
         p = self.panel
@@ -92,6 +109,8 @@ class Board:
         command = (15, 16, 18)[self.seq % 3]
         data = b"" if command == 15 else bytes(12) if command == 18 else layer(p, self.next.iova)
         size = 16+len(data)
+        self.space.access(self.pages[p.commands], p.commands+192+self.tx, 128, dart.READ)
+        self.space.access(self.pages[p.tx], p.tx, size, dart.READ)
         check(flip.payload == pack("<II8x", command, size)+data)
         check(flip.message == message(p, self.seq+1, size))
         self.seq += 1
@@ -99,6 +118,10 @@ class Board:
         if command == 15:
             self.swap += 1
         count = 28 if command == 15 else 8
+        self.space.access(self.pages[p.rx], p.rx, count, dart.WRITE)
+        self.space.access(self.pages[p.responses], p.responses+192+self.rx, 128, dart.WRITE)
+        self.space.access(self.pages[p.commands], p.commands+64, 4, dart.WRITE)
+        self.space.access(self.pages[p.responses], p.responses+128, 4, dart.WRITE)
         response = pack("<II12xI4x", command, count, self.swap if command == 15 else 0)
         self.reply = message(p, self.seq, size, count)+response
 
@@ -113,6 +136,7 @@ class Board:
     def latch(self, key):
         check(not self.reply and self.next and self.seq == self.next.serial*3
               and key[:-1] == (*self.owner, self.next.serial, self.next.iova, self.swap))
+        self._scan(self.next.iova)
         self.front, self.serial = self.next.iova, self.next.serial
         self.next = None
         return key
@@ -120,6 +144,8 @@ class Board:
     def image(self):
         """Read the latched BGRA surface with its display stride."""
         p = self.panel
+        check(self.front and self.front in self.slots and not self.stopped)
+        self._scan(self.front)
         src = self.slots[self.front].pixels
         width = p.width*4
         out = bytearray(width*p.height)
@@ -135,16 +161,28 @@ class Board:
         return epoch, stream, base
 
     def invalidate(self, stream, epoch, base, size):
-        check(self.stopped)
+        check(self.stopped and base == self.panel.scratch and size == 3 << 20
+              and (self.owner is None or self.owner[:2] == (stream, epoch)))
         return epoch, stream, base
+
+    def _release(self, addr):
+        if addr in self.pages:
+            self.space.drain(self.pages[addr])
+            del self.pages[addr]
 
     def drain(self, key, reset):
         addr = key[4]
         check(self.stopped == reset and key[:3] == self.owner)
+        check(addr in self.panel.frames or reset and addr == self.panel.tx)
         if not reset:
             check(addr != self.front and self.slots[addr].serial == key[3])
+        self._release(addr)
         self.slots.pop(addr, None)
         if reset and addr == self.panel.tx:
+            for ctrl in (self.panel.rx, self.panel.commands, self.panel.responses):
+                self._release(ctrl)
+            if self.space is not None:
+                self.space.close()
             self.next = self.reply = None
         return key
 

@@ -9,6 +9,7 @@ import unittest
 
 from apple_agx_dcp import Agx, Dcp, Grant, PAGE, engine, words
 import dcp_model
+import dart
 from astral_cli import subdirectory
 from astral_firmware import APPLE, Bundle
 from astral_store import Store
@@ -209,6 +210,48 @@ class Graphics(SignedBoard):
                 self.assertTrue(queue.close())
                 self.assertFalse(queue.loans)
                 self.assertFalse(board.slots)
+
+    def test_scanout_stream(self):
+        p = dcp_model.panel(128, 64)
+        board = DisplayBoard(p)
+        queue = Dcp(board, p)
+        queue.start(self.bundle, self.fd)
+        self.addCleanup(queue.close)
+        space = board.space
+        self.assertEqual(space.owner, (queue.owner[2], p.epoch, queue.owner[0]))
+        self.assertEqual(len(space.leases), 4)
+        self.assertEqual(board.pages[p.tx].mode, dart.READ)
+        self.assertEqual(board.pages[p.rx].mode, dart.WRITE)
+        queue.present(lambda _: None)
+        old = board.pages[p.frames[0]]
+        self.assertEqual(old.mode, dart.READ)
+        self.assertEqual(len(space.leases), 5)
+        with self.assertRaises(OSError):
+            space.access(old, old.base, 1, dart.WRITE)
+        queue.present(lambda _: None)
+        with self.assertRaises(OSError):
+            space.access(old, old.base, 1, dart.READ)
+        self.assertEqual(len(space.leases), 5)
+        self.assertTrue(queue.close())
+        self.assertFalse(space.leases)
+        self.assertEqual(space.phase, dart.RETIRED)
+
+    def test_scanout_table(self):
+        p = dcp_model.panel(128, 64)
+        board = DisplayBoard(p)
+        queue = Dcp(board, p)
+        queue.start(self.bundle, self.fd)
+        self.addCleanup(queue.close)
+        queue.present(lambda _: None)
+        # Unmap only the last page of the latched two-page scanout.
+        pos = PAGE+8*((p.frames[0]//PAGE)+1)
+        board.space.ram[pos] ^= 1
+        try:
+            with self.assertRaises(OSError):
+                board.image()
+        finally:
+            board.space.ram[pos] ^= 1
+        self.assertEqual(len(board.image()), 32768)
 
     def test_display(self):
         for hz in (24, 120):

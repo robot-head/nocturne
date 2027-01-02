@@ -48,7 +48,7 @@ pub fn leaf(pa: u64, access: u64) -> u64 {
     table(pa) | FULL_PAGE | deny_load | deny_store
 }
 
-// Up to four adjacent leaf tables within one 64 GiB span. A VA width
+// Up to eight adjacent leaf tables within one 64 GiB span. A VA width
 // above 36 adds a root page above the ordinary L1 and L2 pages.
 pub fn footprint(bits: u64, start: u64, size: u64) -> u64 {
     if bits < 32
@@ -61,7 +61,7 @@ pub fn footprint(bits: u64, start: u64, size: u64) -> u64 {
     }
     let last = start +% size -% 1;
     let count = (last >>% 25) -% (start >>% 25) +% 1;
-    if start >>% 36 != last >>% 36 || count > 4 {
+    if start >>% 36 != last >>% 36 || count > 8 {
         return 0;
     }
     (count +% (if bits > 36 { 2u64 } else { 1u64 })) *% PAGE
