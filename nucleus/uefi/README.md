@@ -20,6 +20,38 @@ copy of the variable store. It waits for the shell before forwarding
 piped input, then sends `exit`. When typing, wait for `vesh>` and enter
 `exit` to retire the tasks and stop QEMU.
 
+## One-shot boot
+
+The [Astral trial command](../../astral/#ab-trials-in-qemu) exercises
+§9.4 using a private 18 MiB GPT disk. Its protective MBR, mirrored GPT
+tables and FAT16 ESP contain two checked loader and payload pairs named
+`EFI/NOCTURNE/GEN-NNNN.EFI` and `GEN-NNNN.BIN`. The command creates the
+disk from the exact admitted bytes and attaches it read-only to QEMU.
+
+1. OVMF boots the [selector](selector.c) at the removable-media path.
+   It checks for the [QEMU launcher marker](slots.h) via fw_cfg, requires
+   a GPT device path and refuses occupied option numbers or a pending
+   BootNext. Only the VM's private variable store is writable by firmware.
+2. The selector writes `Boot7A50` as the first BootOrder option, preserving
+   existing entries behind it. It prepares `Boot7A51` for the trial,
+   publishes BootNext last and requests a cold reset. The stable choice
+   is the actual active root even when the two numbers are nonconsecutive.
+3. OVMF consumes BootNext and passes the generation number to its loader.
+   A rejected trial returns to firmware for the stable option. A trial
+   that leaves firmware arms an emulated IB700 for 30 seconds. The first
+   ring-3 dispatch disarms it. A stalled supervisor resets into the stable
+   option. A later hang times out in the host check and leaves the old
+   profile active.
+4. The command discards the temporary disk and variable store. Only an
+   admitted, successful trial can change the persistent Astral profile.
+
+The selector and launcher are local platform code. The signed package
+binds the per-generation application and payload. The QEMU marker limits
+where the selector runs and provides no authentication. This path has
+no physical firmware installation, Secure Boot or on-device power-loss
+guarantee. The ZIP tests cover success, a rejected payload and watchdog
+recovery from a test payload that halts at entry.
+
 ## From the partition to Vesh
 
 1. The [disk writer](../../scripts/efi_disk.py) produces a 17 MiB raw disk

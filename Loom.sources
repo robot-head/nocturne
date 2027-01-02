@@ -243,7 +243,7 @@
 {"blake3":"6e1108785aa8e8d4f60b26ca2926995e1d6b6acc4e0efb86bbce3df5fd02141c","path":"nocturne/nucleus/ports/x86_64/disk.S"}
 {"blake3":"b489f69acf7d5312366bd3dfba1df5f1231aa24bc57903d9c5802c24351516c5","path":"nocturne/nucleus/ports/x86_64/init.S"}
 {"blake3":"8f3019bca9bd6ac68cfd45f6255467b1e266d8e2b0c4f52dbebcdc8e5cd2146b","path":"nocturne/nucleus/ports/x86_64/nvme.S"}
-{"blake3":"310592d95a3d09042a4b548bfccd61fb3c6afed3b4419d85e69cfc6ea65beade","path":"nocturne/nucleus/ports/x86_64/start.S"}
+{"blake3":"c800c73db6d6569ecbdf7a256e2d122a9d8d772f96528638449b80d92857eedb","path":"nocturne/nucleus/ports/x86_64/start.S"}
 {"blake3":"3ad99f3c0c2743570e1e30715028891a38516186b81fdd2507ed10e74bfb06ff","path":"nocturne/nucleus/ports/x86_64/vector.h"}
 {"blake3":"ece3e5482f760f831da2cc408deda64af02ba0a24b425cf40dde26565d5755c0","ceiling":["Ffi[Virt]"],"package":"@nocturne/rv64","path":"nocturne/nucleus/rv64/Loom.toml"}
 {"blake3":"bfbfe3fb8ea7c3c1235ef284467c4a876325f433b3b9b3442990c6ad7bdaea48","path":"nocturne/nucleus/rv64/arch/disk.S"}
@@ -273,10 +273,12 @@
 {"blake3":"24f989d87d6bd010aa5f612e0a30d89b790d3e93793d260456f2faae40f01ca0","path":"nocturne/nucleus/tests/Anvil.toml"}
 {"blake3":"93c3c5d01ed465b16c69ed762a0e9d3ec194dc9855cb7f85dd5e42f14c3441e7","ceiling":[],"package":"@nocturne/nucleus-public-api","path":"nocturne/nucleus/tests/public-api/Loom.toml"}
 {"blake3":"fe2c205a6955d8aa04d5e7149180e448005bb46cf5138d54703d262912b7888f","path":"nocturne/nucleus/tests/public-api/src/lib.ves"}
-{"blake3":"9df66548c38f1af50ef7d8f5dbd9121d460aaac41c301bc788d1028e993a61d8","path":"nocturne/nucleus/uefi/efi.h"}
-{"blake3":"7601c8af90332f28cb612f1e144499cfd86b3b2875d85efc356436ae75b65a5a","path":"nocturne/nucleus/uefi/handoff.c"}
-{"blake3":"66ca674249642434fc92277d13ea2df28ccd1fb9b0ca591d802b0baa7ec47e7a","path":"nocturne/nucleus/uefi/loader.c"}
+{"blake3":"8665eb5eb2469aeb32d98d04b37bd5a3f469224a88196aedd9e4a5e2b5857fe0","path":"nocturne/nucleus/uefi/efi.h"}
+{"blake3":"af63fd6893336751f13cbc8838ef35d5798db401fdd303a69dce6ffbc79c64c6","path":"nocturne/nucleus/uefi/handoff.c"}
+{"blake3":"6b883bad1595a97753ac160ca2ed524fb225dbcc811413cd4b927d1cc6916702","path":"nocturne/nucleus/uefi/loader.c"}
 {"blake3":"f69985b410ad502bb12932cbd60df0e82960e0fe943d7fce7fdff83462f3471a","path":"nocturne/nucleus/uefi/remap.c"}
+{"blake3":"4a2aa7ad21486ea1975502954c527eb6950a60ff48f39a6b76d6495650075b50","path":"nocturne/nucleus/uefi/selector.c"}
+{"blake3":"d7e4f42a32b7149fc4b18b0e092200156993cde0882baf5137968c8fb6105d39","path":"nocturne/nucleus/uefi/slots.h"}
 {"blake3":"8536c9950451737297aa08e088b910b5a89689c5442ce5d1527bfe88a1b2f9a7","path":"nocturne/nucleus/user/entry.S"}
 {"blake3":"02e2ca28ce06d2228e10e1bb9d95bc748e0ea1e2c9b96c75d466849b0a5d6544","path":"nocturne/nucleus/user/runtime.c"}
 {"blake3":"1fab33ebac1dbece5e963f48b56614a0bbe123d47882e754a10804251c1ae895","path":"nocturne/nucleus/user/user.ld"}

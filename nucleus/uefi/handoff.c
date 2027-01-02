@@ -92,7 +92,10 @@ static int discover(uintptr_t table) {
     return 1;
 }
 
-uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uintptr_t root) {
+uint32_t trial_watchdog;
+
+uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uintptr_t root,
+                          uint64_t ticket) {
     const struct allocation storage = {length, length, (uintptr_t)map};
     const struct slice input = {&storage, 0, length};
     VIEW(output, extents);
@@ -103,6 +106,13 @@ uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uint
     say("UEFI  extents=");
     number(n/24);
     say("  reserved=6MiB\n");
+    if (ticket) {
+        if (ticket >> 17 || !(ticket & 0xffff) || (ticket & 0xffff) > 4096) return 0;
+        trial_watchdog = ticket >> 16;
+        say("Astral  generation=");
+        number(ticket & 0xffff);
+        say(trial_watchdog ? "  trial\n" : "  stable\n");
+    }
     struct memory memory = {map, length, stride};
     uintptr_t xsdt = records(memory, root, 0);
     if (!xsdt) return 0;

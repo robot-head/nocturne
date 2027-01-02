@@ -95,6 +95,7 @@ efi_entry:
     movq %rsi, %r13
     movq %rdx, %r14
     movq %rcx, %r15
+    movq %r8, %rbx              // slot marker, zero on direct launch
     call serial_init
     movq %cr4, %rax
     testq $0x1000, %rax         // require a four-level firmware root
@@ -114,6 +115,7 @@ efi_entry:
     movq %r13, %rsi
     movq %r14, %rdx
     movq %r15, %rcx
+    movq %rbx, %r8
     call firmware_handoff
     testq %rax, %rax
     jz stop_bad_mapping
@@ -395,6 +397,17 @@ start_clock:
 run_user:
     cmpq $36, %rsi
     jne stop_bad_mapping
+#ifdef NOCTURNE_UEFI
+    // Only the one-shot OVMF trial arms the QEMU watchdog. The first
+    // ring-3 dispatch means the supervisor and address spaces are ready.
+    cmpl $0, trial_watchdog(%rip)
+    je .Ldispatch
+    movw $0x441, %dx
+    xorl %eax, %eax
+    outb %al, %dx
+    movl $0, trial_watchdog(%rip)
+.Ldispatch:
+#endif
     pushq %rbp
     pushq %rbx
     pushq %r12

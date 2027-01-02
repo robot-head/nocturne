@@ -202,6 +202,13 @@ def main(argv):
                        help="hosted AD102 test aperture, decimal or 0x-prefixed")
     run = commands.add_parser("run", help="recheck and run the active Wasm package")
     run.add_argument("store")
+    switch = commands.add_parser("switch", allow_abbrev=False,
+                                 help="trial a signed generation in QEMU before committing the system profile")
+    switch.add_argument("generation", help="generation number or full root")
+    switch.add_argument("--store", type=Path, required=True, help="owner's Astral store")
+    switch.add_argument("--uefi", action="store_true", required=True, help="boot a one-shot OVMF trial")
+    switch.add_argument("--volume", type=Path, help="existing Oxbow data volume for both boot options")
+    switch.add_argument("--write-volume", action="store_true", help="grant the VM writes to that volume")
     for child in (build, policy, guest, machine, oci, firmware):
         child.add_argument("--vault", required=True)
         child.add_argument("--key", required=True)
@@ -212,6 +219,15 @@ def main(argv):
             provision(args)
         elif args.command == "firmware-check":
             firmware_check(args)
+        elif args.command == "switch":
+            from efi_slots import Fallback, Trial
+            trial = Trial(args.volume, args.write_volume)
+            with Store(args.store) as store:
+                try:
+                    print(json.dumps(store.activate(args.generation, uefi=trial)))
+                except Fallback as err:
+                    print(f"astral: {err}", file=sys.stderr)
+                    return 3
         elif args.command == "run":
             from astral_wasm import launch
             with Store(args.store) as store:

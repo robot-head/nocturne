@@ -207,12 +207,15 @@ class Store:
             return tuple(selected[item.root] for item in ordered)
 
     def activate(self, target=None, *, slot="system", expected=None, preview=False,
-                 checkpoint=lambda: None):
+                 checkpoint=lambda: None, uefi=None):
         with self._lock:
             check(slot in HEADS)
             before = self.profiles[slot]
             number = self._number(before.previous if target is None else target)
             after = before.switch(number, expected=expected)
+            if uefi is not None:
+                check(slot == "system" and not preview, "UEFI trials require a system switch")
+                uefi.check(self, before, number)
             packages = self.selection(number)
             top = packages[-1].manifest
             if slot != "system":
@@ -224,6 +227,8 @@ class Store:
                           epoch=after.epoch, root=top.root.hex(), closure=[p.number for p in packages])
             if evidence:
                 result["proof"] = evidence.summary()
+            if uefi is not None:
+                result["uefi"] = uefi.confirm(self, before, number, evidence, checkpoint)
             check(self.profiles[slot] == before, "profile changed during audit")
             if not preview and before != after:
                 profiles = dict(self.profiles)

@@ -56,10 +56,10 @@ def command(image, tmp, *, iommu=True):
             "-device", "virtio-blk-pci,drive=esp,bootindex=1,addr=06.0"]
 
 
-def until(process, marker):
+def until(process, marker, *, timeout=120):
     """Wait through firmware console polling before sending guest bytes."""
     output = bytearray()
-    end = time.monotonic()+120
+    end = time.monotonic()+timeout
     with selectors.DefaultSelector() as poll:
         poll.register(process.stdout, selectors.EVENT_READ)
         while marker not in output:

@@ -67,17 +67,21 @@ def install(work, image, esp):
     target = esp/"EFI/NOCTURNE/NOCTURNE.BIN"
     loader.parent.mkdir(parents=True)
     target.parent.mkdir()
-    obj = work/"loader.obj"
     args = [f"-DIMAGE_BYTES={len(payload)}", f"-DIMAGE_CRC=0x{zlib.crc32(payload):08x}u",
             f"-DENTRY=0x{address:x}"]
+    application(work, "loader", args, loader)
+    target.write_bytes(payload)
+    return loader, target
+
+
+def application(work, name, args, loader):
+    obj = work/(name+".obj")
     subprocess.run([*zig(), "cc", "-target", "x86_64-uefi", *CFLAGS, "-mno-stack-arg-probe", *args,
-                    "-c", SOURCE/"loader.c", "-o", obj], check=True)
+                    "-c", SOURCE/(name+".c"), "-o", obj], check=True)
     subprocess.run([*zig(), "lld-link", "/nologo", "/entry:efi_main", "/fixed:no", "/machine:x64",
                     "/subsystem:efi_application", "/nodefaultlib", "/timestamp:0",
                     f"/out:{loader}", obj], check=True)
     inspect(loader.read_bytes())
-    target.write_bytes(payload)
-    return loader, target
 
 
 GUIDE = """Nocturne   /   x86-64 UEFI   /   Serial

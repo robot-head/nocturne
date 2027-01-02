@@ -331,6 +331,38 @@ without a storage grant. The profile also supports a signed worker
 service. Run `python3 scripts/test_astral_uefi.py` to check the signed
 boot, grant denials and NVMe persistence end to end.
 
+### A/B trials in QEMU
+
+Use the active generation above as the recovery slot. The following
+commands sign a second generation with a different worker and ask QEMU
+to run the [one-shot firmware trial](../nucleus/uefi/#one-shot-boot).
+
+~~~sh
+bin/astral machine --from-source --arch x86_64 --uefi --access write \
+  --service examples/vesh/slow.vesh --vault boot-demo/keys --key builder > boot-demo/trial.vpkg
+bin/prism --store boot-demo/efi astral import < boot-demo/trial.vpkg
+bin/astral switch 2 --store boot-demo/efi --uefi \
+  --volume boot-demo/data.oxbow --write-volume
+bin/nocturne run x86_64 --uefi --store boot-demo/efi --service examples/vesh/slow.vesh \
+  --volume boot-demo/data.oxbow --write-volume
+~~~
+
+Use the generation number or full root printed by the import. The host
+operator opens the owner-only store. Both boot options must pass fresh
+reproduction and proof checks in this checkout and must request exactly
+the given NVMe access. For two diskless machines omit both volume flags.
+User code never receives the store. The trial sends `prism sysinfo` and
+`exit` and requires the expected generation, user response and clean
+supervisor exit before publishing the profile to Oxbow. A successful
+switch includes `uefi.boot_next` and `uefi.fallback_root` in its receipt.
+To trial a rollback, select the previous generation with the same command.
+
+If OVMF falls back to the previous generation, the command reports
+recovery and returns status 3. If either image fails admission or the VM
+cannot finish its checks, the command returns status 2. The previous
+selection survives both cases. The profile transaction does not cover
+changes to a separately granted data disk. Use a disposable volume.
+
 ### Signed frame reductions
 
 This diskless profile uses the builder identity created above. It
