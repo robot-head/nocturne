@@ -1,0 +1,105 @@
+// PCI Express extended capabilities are linked within one ECAM page.
+// Walk even past the desired record. A second ReBAR, an overlapping
+// header or a malformed tail invalidates the whole function.
+const RESIZABLE: u64 = 0x15;
+
+pub fn dword(in cfg: Slice[u8], off: u64) -> u64 {
+    widen_u64(cfg.try_read_u32_le(off).unwrap_or(0xffffffff))
+}
+
+pub fn command(in cfg: Slice[u8]) -> u64 {
+    dword(in cfg, 4) & 0xffff
+}
+
+// This profile uses NVIDIA 10de:2684, type 0, BAR0 MMIO32, BAR1 a
+// prefetchable MMIO64 pair. Device memory and bus mastering are separate.
+pub fn device(in cfg: Slice[u8]) -> bool {
+    cfg.len() == 4096
+        && dword(in cfg, 0) == 0x268410de
+        && dword(in cfg, 8) >>% 8 == 0x030000
+        && (dword(in cfg, 12) & 0x7f0000) == 0
+        && (dword(in cfg, 0x10) & 7) == 0
+        && (dword(in cfg, 0x14) & 15) == 12
+}
+
+// Return the BAR1 control dword offset. PCIe encodes each aperture as
+// 2^(20+n) bytes. 24 GiB requires n=15 (32 GiB) and a guarded tail.
+fn record(in cfg: Slice[u8], at: u64, count: u64) -> u64 {
+    if count == 0 || count > 6 || at +% 4 +% count *% 8 > 4096 {
+        return 0;
+    }
+    let mut entries = 0u64;
+    let mut found = 0u64;
+    for i in 0u64..count {
+        let off = at +% 8 +% i *% 8;
+        let cap = dword(in cfg, off -% 4);
+        let ctrl = dword(in cfg, off);
+        let index = ctrl & 7;
+        let selected = (ctrl >>% 8) & 63;
+        let bit = 1u64 <<% (index as% u32);
+        if index >= 6
+            || index == 2
+            || (entries & bit) != 0
+            || selected > 27
+            || (cap & (16u64 <<% (selected as% u32))) == 0
+        {
+            return 0;
+        }
+        entries = entries | bit;
+        if index == 1 {
+            if (cap & 0x80000) == 0 || selected > 15 {
+                return 0;
+            }
+            found = off;
+        }
+    }
+    found
+}
+
+// 1024 dwords fit in 16 words of visited bits. Backward non-cyclic
+// links are legal. Also reserve all of the variable-length ReBAR body.
+pub fn find(in cfg: Slice[u8]) -> u64 {
+    if !device(in cfg) {
+        return 0;
+    }
+    let mut seen = [0u64; 16];
+    let mut ptr = 256u64;
+    let mut found = 0u64;
+    for _ in 0u64..960 {
+        if ptr < 256 || ptr > 4092 || (ptr & 3) != 0 {
+            return 0;
+        }
+        let header = dword(in cfg, ptr);
+        let id = header & 0xffff;
+        let revision = (header >>% 16) & 15;
+        if id == 0 || id == 0xffff || revision == 0 {
+            return 0;
+        }
+        let mut length = 1u64;
+        if id == RESIZABLE {
+            if found != 0 || revision != 1 {
+                return 0;
+            }
+            let count = (dword(in cfg, ptr +% 8) >>% 5) & 7;
+            found = record(in cfg, ptr, count);
+            if found == 0 {
+                return 0;
+            }
+            length = 1 +% count *% 2;
+        }
+        for offset in 0u64..length {
+            let slot = (ptr >>% 2) +% offset;
+            let index = (slot >>% 6) & 15;
+            let mask = 1u64 <<% ((slot & 63) as% u32);
+            if (seen[index] & mask) != 0 {
+                return 0;
+            }
+            seen[index] = seen[index] | mask;
+        }
+        ptr = header >>% 20;
+        if ptr == 0 {
+            return found;
+        }
+    }
+    0
+}

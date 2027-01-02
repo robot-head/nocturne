@@ -147,8 +147,10 @@ python3 scripts/test_astral_firmware.py
 
 1. The adapter authenticates the three [signed firmware files](../astral/#coprocessor-firmware)
    and constructs the GSP three-level DMA page tables. It rejects
-   overlapping grants. A board must confirm the domain, PASID, epoch
-   and a locked 256 MiB WPR2 at the top of 24 GiB VRAM.
+   overlapping grants. The [BAR1 adapter](../nucleus/pcie/) checks
+   the resize and VT-d setup before enabling bus mastering. A board
+   must confirm the domain, PASID, epoch and a locked 256 MiB WPR2
+   at the top of 24 GiB VRAM.
 2. A checked wire view admits a one-page non-confidential R535
    `GSP_INIT_DONE`. The [two-party protocol](../services/rendezvous/)
    orders three RM allocations. The driver checks incoming transport

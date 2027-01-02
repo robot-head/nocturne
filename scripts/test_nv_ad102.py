@@ -11,6 +11,7 @@ from astral_firmware import ADA, Bundle, Window
 from astral_store import Store
 from nv_ad102 import Channel, engine, prepare, words
 from test_identity import invoke
+from test_pcie import BASE, Port
 
 WINDOW = Window(5, 9, 17, 0x200000, 16*4096)
 HANDLES = (0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 1, 0x8000, 0x10000, 0x20000, 0x80000, 4096)
@@ -101,12 +102,16 @@ class Board:
     reset_ok = fence_ok = True
 
     def __init__(self):
+        self.pcie = Port()
         self.actions = []
         self.commands = []
         self.tail = 0
         self.ring = bytearray(4096)
 
-    def bootstrap(self, plan):
+    def bootstrap(self, plan, bar):
+        assert self.pcie.remapped and self.pcie.read(4) & 7 == 6
+        assert bar.wc_address(HANDLES[8], 65536) == BASE+HANDLES[8]
+        assert bar.wc_address(HANDLES[9], 4096) == BASE+HANDLES[9]
         self.actions.append("start")
         self.plan = plan
         serial = 51
@@ -204,6 +209,30 @@ class Session(unittest.TestCase):
             with self.assertRaises(ValueError):
                 channel.start(self.bundle)
             self.assertEqual(board.actions, [])
+            self.assertEqual(board.pcie.writes, [])
+
+    def test_isolation(self):
+        board = Board()
+        board.pcie.fault = "remap"
+        channel = Channel(board, WINDOW, HANDLES, ARENA, FRAME)
+        with self.assertRaises(OSError):
+            channel.start(self.bundle)
+        self.assertFalse(channel.online)
+        self.assertFalse(board.actions)
+        self.assertTrue(board.pcie.blocked)
+        self.assertFalse(board.pcie.read(4) & 4)
+        board, channel = self.open()
+        board.pcie.fault = "drain"
+        board.fault = "timeout"
+        with self.assertRaises(OSError):
+            channel.submit(bytes(16), 1)
+        self.assertEqual(board.actions, ["start", "post", "reset"])
+        self.assertFalse(board.pcie.read(4) & 7)
+        self.assertIsNotNone(channel.loan)
+        board.pcie.fault = None
+        self.assertTrue(channel.recover())
+        self.assertEqual(board.actions[-1], "drain")
+        self.assertIsNone(channel.loan)
 
     def test_refused(self):
         for fault in ("wpr", "stale", "timeout", "integer"):

@@ -10,6 +10,7 @@ from struct import pack, unpack_from
 from astral_firmware import Bundle, Window
 from castore_hash import digest
 import local_library
+from pcie import Aperture
 import rendezvous
 
 PAGE = 4096
@@ -89,6 +90,7 @@ class Channel:
         if len(objects) != 12 or not isinstance(window, Window):
             raise ValueError("invalid GSP object grant")
         self.board = board
+        self.aperture = None
         self.window = window
         self.owner = (window.domain, window.pasid, window.epoch)
         self.iova = iova
@@ -106,6 +108,8 @@ class Channel:
         rendezvous.project(rendezvous.Protocol.GSP)
         if engine().call("reserve", self.state, self.grant) != READY:
             raise ValueError("invalid GSP address space")
+        self.aperture = Aperture(self.board.pcie, self.owner)
+        self.aperture.start()
         self._pending = RESET
         try:
             self._bind(boot)
@@ -115,7 +119,7 @@ class Channel:
             raise
 
     def _bind(self, boot):
-        evidence, initial = self.board.bootstrap(boot)
+        evidence, initial = self.board.bootstrap(boot, self.aperture)
         cmd = bytearray(PAGE)
         if type(evidence) is not tuple or len(evidence) != 7:
             raise OSError("missing AD102 bootstrap evidence")
@@ -162,7 +166,7 @@ class Channel:
             if self._event(RESET_DONE, ack=proof) != UNMAP:
                 return False
             self._pending = UNMAP
-        if self._pending == UNMAP and self._invalidate() == REAP:
+        if self._pending == UNMAP and self.aperture.close() and self._invalidate() == REAP:
             self._pending = REAP
             self.loan = None
             return True

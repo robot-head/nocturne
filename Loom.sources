@@ -240,6 +240,9 @@
 {"blake3":"f4acd62bfc316fc1a7de1c3f78b0c7ddbf3d6931b9ecade4f87e37dfc998ca51","path":"nocturne/nucleus/forge/dispatch.ves.in"}
 {"blake3":"d003da1372b19a27a45debefbf3aa81576395cd44e892b5c33d040efcc2e241d","path":"nocturne/nucleus/forge/offset.ves.in"}
 {"blake3":"15fa25fa023ba6104c2da3c67a28bf024902cabbfd6f3a9e8bfa08ad37aff92d","path":"nocturne/nucleus/forge/src/lib.ves"}
+{"blake3":"3bfd7030f5c7347a87e64fb01531b511935bda4afdf74f1bd3e64d2082e6fd33","ceiling":[],"package":"@nocturne/pcie","path":"nocturne/nucleus/pcie/Loom.toml"}
+{"blake3":"662e6ef854f5937d63995620c94811866b69f31eff14703450faf41e092ddd9e","path":"nocturne/nucleus/pcie/src/cap.ves"}
+{"blake3":"00525a38102726cca742fcb999e60822724444921f7d0b533b5ff48c03f31bf6","path":"nocturne/nucleus/pcie/src/lib.ves"}
 {"blake3":"34ae9f55c94491e13297120d4efc90a1c6bdc4aff51651a0c67dcedf9b4d98c5","ceiling":["Ffi[Board]"],"package":"@nocturne/ports","path":"nocturne/nucleus/ports/Loom.toml"}
 {"blake3":"1e2ba28f8d87b460715fb766ec6638b561b0be379e2306267353cce79613874e","path":"nocturne/nucleus/ports/aarch64/disk.S"}
 {"blake3":"726e3c95861fe2312bb3bbb93394c3890568a6932e67990def3cb30577ed398a","path":"nocturne/nucleus/ports/aarch64/init.S"}
@@ -661,6 +664,8 @@
 {"blake3":"67b6d43f3047a7cd311afec3df5eca2f1bb7c1223832abc9cfb33ffa67112422","path":"nocturne/tests/paired/task.c"}
 {"blake3":"aaa7843671c2a02c581ffa0be058629bcc2228ea22e7cda7cf14ccefaab17dfc","path":"nocturne/tests/paired/vector.S"}
 {"blake3":"229b08e223463c5127ac2bef94e4a4fe304a21fa8f54cb9fe52c4ba8c4145d50","path":"nocturne/tests/paired/window.S"}
+{"blake3":"25ef4a335d85b65e32c8cd0d9226d15569bff1f3ca29681a2e55b738ffcc0647","ceiling":[],"package":"@nocturne/pcie-check","path":"nocturne/tests/pcie/Loom.toml"}
+{"blake3":"73a319e97be4938f6cbc6e54e433fae673bf8eb5eccf02877138020a83d24873","path":"nocturne/tests/pcie/src/lib.ves"}
 {"blake3":"0a112a453198c49addea20e465cf2e45786eed5ff3879372446bae647791362b","ceiling":[],"package":"@nocturne/vesh-plan-tests","path":"nocturne/tests/pipeline/Loom.toml"}
 {"blake3":"e9124e0b39edb9bb6969a81dc766e375a31a17d4d7e3eefdd385f836ec3fd968","path":"nocturne/tests/pipeline/src/lib.ves"}
 {"blake3":"cb52cfa95f9bd659b692ad51937ef2d79f6beecd4d78dc98bdcfeaabc0714093","ceiling":[],"package":"@nocturne/pod-cpu-check","path":"nocturne/tests/pod-cpu/Loom.toml"}

@@ -1,0 +1,68 @@
+use @nocturne/pcie::{reserve, advance, map_bar, ACTIVE, CLIENT, CLOSED, FENCED, INVALIDATE, ISOLATE, READBACK, REMAPPED, STOP, WRITE};
+
+fn store(inout cfg: Slice[u8], off: u64, value: u64) {
+    let _written = cfg.try_write_u32_le(off, value as% u32);
+}
+
+fn ack(inout state: Slice[u64], op: u64, in cfg: Slice[u8], inout command: Slice[u64]) -> u64 {
+    let key = [0x100u64, 7, 5, 99, op];
+    advance(inout state, in key[0..5], in cfg, inout command)
+}
+
+fn run(inout cfg: Slice[u8]) -> bool {
+    let mut state = [0u64; 16];
+    let grant = [0x100u64, 7, 5, 99, 0x1000000000, 0x1800000000];
+    let mut action = [0u64; 3];
+    store(inout cfg, 0, 0x268410de);
+    store(inout cfg, 4, 0x12340103);
+    store(inout cfg, 8, 0x030000a1);
+    store(inout cfg, 0x10, 0x92000000);
+    store(inout cfg, 0x14, 0xc000000c);
+    store(inout cfg, 0x100, 0x30010001);
+    store(inout cfg, 0x300, 0x18010003);
+    store(inout cfg, 0x180, 0x10015);
+    store(inout cfg, 0x184, 0x81000);
+    store(inout cfg, 0x188, 0x821);
+    let offsets = [4u64, 0x188, 0x18, 0x14, 4, 4];
+    let values = [0x100u64, 0xf21, 16, 12, 0x102, 0x106];
+    let mut next = reserve(inout state[0..16], in grant[0..6], in cfg, inout action[0..3]);
+    for i in 0..6 {
+        if next != WRITE || action[0] != offsets[i] || action[2] != values[i]
+            || map_bar(in state[0..16], in grant[0..4], 0, 4096) != 0 {
+            return false;
+        }
+        if offsets[i] == 4 {
+            if action[1] != 2 || !cfg.try_write_u16_le(4, action[2] as% u16) {
+                return false;
+            }
+        } else {
+            if action[1] != 4 {
+                return false;
+            }
+            store(inout cfg, action[0], action[2]);
+        }
+        next = ack(inout state[0..16], READBACK, in cfg, inout action[0..3]);
+        if i == 4 {
+            if next != ISOLATE || ack(inout state[0..16], READBACK, in cfg, inout action[0..3]) != 0 {
+                return false;
+            }
+            next = ack(inout state[0..16], REMAPPED, in cfg, inout action[0..3]);
+        }
+    }
+    if next != ACTIVE || cfg.try_read_u32_le(4) != Option::Some(0x12340106)
+        || map_bar(in state[0..16], in grant[0..4], 4096, 4096) != 0x1000001000
+        || map_bar(in state[0..16], in grant[0..4], CLIENT, 4096) != 0
+        || ack(inout state[0..16], STOP, in cfg, inout action[0..3]) != WRITE
+        || action[0] != 4 || action[1] != 2 || action[2] != 0x100 {
+        return false;
+    }
+    let _stop = cfg.try_write_u16_le(4, 0x100);
+    ack(inout state[0..16], READBACK, in cfg, inout action[0..3]) == INVALIDATE
+        && ack(inout state[0..16], FENCED, in cfg, inout action[0..3]) == CLOSED
+        && map_bar(in state[0..16], in grant[0..4], 4096, 4096) == 0
+}
+
+fn main() -> u64 {
+    let mut cfg = [0u8; 4096];
+    if run(inout cfg[0..4096]) { 42 } else { 1 }
+}

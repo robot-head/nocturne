@@ -1882,7 +1882,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.dc53d371b243cb56f13086ea805fb5c71d47d17cdeab7c6620157755147ce8f2",
+          "version": "0.1.0+blake3.ef3e6fbd985453afef6b848b3dc03c3c23a3fbfc158c9adbcdba034f280190d2",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2536,6 +2536,12 @@
             "effects": [
               "Alloc"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/pcie-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -6100,6 +6106,50 @@
             "optional": false,
             "features": [],
             "path": "../../astral/pager"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/pcie",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/pcie-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/pcie": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/pcie"
           }
         },
         "build-sandbox": null,
