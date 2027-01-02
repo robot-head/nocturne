@@ -5,7 +5,7 @@
 Experimental implementation and December 2026 architecture monograph. See the [implementation status by chapter](STATUS.md) for what runs in the guest, what runs on a Linux host and how to reproduce the checks.
 
 - **[Read the manuscript website](https://robot-head.github.io/nocturne/)**
-- **[Download the latest QEMU boot images](https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml)**
+- **[Download the latest QEMU and Bochs boot images](https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml)**
 - **[Compiled PDF](nocturne.pdf)** — 81 pages, 15 chapters, 102 reference entries
 - **[Buildable Typst source](nocturne-vesper-os-manuscript.typ)**
 - **[Revised supplied text](nocturne_vesper_os_manuscript_typ_v2.txt)** — byte-for-byte preserved
@@ -209,10 +209,27 @@ The boot disk stays read-only. The storage guests require
 [scalable VT-d](nucleus/uefi/#vt-d-remapping) on q35. The launcher
 configures this automatically in QEMU.
 
+For x86-64 with PCID, INVPCID and hardware control-flow checks,
+select **nocturne-bochs.zip**. On Debian 13 run the following commands.
+
+~~~sh
+sudo apt install python3 bochs bochs-term vgabios unzip
+sha256sum nocturne-bochs.zip
+unzip nocturne-bochs.zip -d bochs
+cd bochs/nocturne
+python3 -I x86_64/boot.py --la57
+~~~
+
+Run `prism sysinfo` and look for `CET SHSTK IBT`. Use `exit` to quit.
+The default without `--la57` uses a Haswell model with four-level paging.
+Both use the serial console, with no disk, display or network grants.
+The launcher needs Python 3.11 or later and Bochs 3 on Linux.
+
 The [workflow](.github/workflows/boot-images.yml) runs on pushes to
 `main` and on manual dispatch. It builds and boots each image, verifies
-the task ABI and checks the extracted launchers and volume grants in QEMU
-before uploading. The Actions summary and the ZIP's `nocturne/README.txt`
+the task ABI and checks the extracted launchers in their target emulators
+before uploading. It also tests volume grants in QEMU.
+The Actions summary and the ZIP's `nocturne/README.txt`
 record the selected Vesper wave, full commit and compiler archive SHA-256.
 GitHub retains the ZIPs for up to 30 days.
 
@@ -247,7 +264,8 @@ With Bochs 3 and its term plugin installed, try
 `bin/nocturne run x86_64 --bochs` or add `--la57` to exercise
 [PCID and INVPCID](nucleus/ports/#tagged-address-spaces) on a serial
 board. The latter also enables [CET shadow stacks and indirect branch
-tracking](nucleus/ports/#user-shadow-stacks). The downloadable images use QEMU.
+tracking](nucleus/ports/#user-shadow-stacks). Build both variants with
+`bin/nocturne build x86_64 --bochs --archive build/nocturne-bochs.zip`.
 
 Use the [guest display](vesperglass/terminal/) to see the boot splash,
 login glyph and live Prism card on the board's framebuffer. Add

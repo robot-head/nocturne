@@ -9,6 +9,8 @@ includes an extra [16 KiB Arm guest](nucleus/ports/#aarch64) and an
 [x86-64 guest with five-level paging](nucleus/ports/#five-level-paging).
 A separate
 [x86-64 UEFI disk](nucleus/uefi/) boots the serial console via OVMF.
+The [Bochs 3 ZIP](nucleus/ports/#tagged-address-spaces) runs x86-64
+with PCID and INVPCID, plus PKRU and CET on the Sapphire Rapids model.
 The [experimental T8132 build](nucleus/apple/#raw-console-payload)
 links raw m1n1 payloads with and without permission remapping.
 Relocation, Vesh and the worker run with QEMU test devices. The serial

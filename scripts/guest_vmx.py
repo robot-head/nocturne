@@ -1,16 +1,11 @@
 """Launch the x86-64 Nocturne VMX monitor in a private Bochs 3 machine."""
 from dataclasses import dataclass
 import json
-import os
-import pty
-import selectors
-import shutil
 import struct
 import subprocess
-import termios
-from time import monotonic
 
 from astral_manifest import check
+from bochs_runtime import machine
 from guest_boot import HV, MIB, RETIRED, compile_board
 from rv64 import zig
 
@@ -104,45 +99,6 @@ info: action=ignore
 debug: action=ignore
 ata0-master: type=disk, path="payload.img", mode=flat, cylinders={cyl}, heads=16, spt=63
 """)
-
-
-def machine(work, timeout, checkpoint, *, serial_limit=4*MIB):
-    # The term plugin needs a terminal even when it has no human input.
-    # Drain that separate channel without sending escape codes to the user.
-    bochs = shutil.which(os.environ.get("BOCHS", "bochs-bin"))
-    check(bochs, "install Bochs 3 with the term plugin or set BOCHS to bochs-bin")
-    master, slave = pty.openpty()
-    try:
-        termios.tcsetwinsize(slave, (25, 80))
-        with subprocess.Popen([os.path.abspath(bochs), "-q", "-f", "bochsrc"], cwd=work,
-                              env=dict(os.environ, TERM="xterm"), start_new_session=True,
-                              stdin=slave, stdout=slave, stderr=slave) as proc:
-            try:
-                deadline = monotonic() + timeout if timeout is not None else None
-                with selectors.DefaultSelector() as poll:
-                    poll.register(master, selectors.EVENT_READ)
-                    while proc.poll() is None:
-                        checkpoint()
-                        left = deadline - monotonic() if deadline is not None else 0.05
-                        if left <= 0:
-                            raise TimeoutError("Bochs guest timed out")
-                        if poll.select(min(0.05, left)):
-                            os.read(master, 65536)
-                        for path in (work/"serial", work/"vm.log"):
-                            if path.exists():
-                                limit = serial_limit if path.name == "serial" else 4*MIB
-                                check(path.stat().st_size <= limit, "Bochs output exceeds limit")
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-        # Bochs reports the emulator shutdown port as a fatal event.
-        log = work / "vm.log"
-        check(proc.returncode in (0, 1) and log.is_file() and log.stat().st_size <= 4*MIB
-              and b"Shutdown port: shutdown requested" in log.read_bytes(),
-              "Bochs did not shut down through Nocturne")
-    finally:
-        os.close(master)
-        os.close(slave)
 
 
 def emulate(work, timeout, checkpoint=lambda: None, *, serial_limit=4*MIB):

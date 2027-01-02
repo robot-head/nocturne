@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install QEMU and Zig
+      - name: Install QEMU
         shell: bash
         timeout-minutes: 15
         run: |
@@ -95,6 +95,14 @@ jobs:
           for arch in "${arches[@]}"; do
             "qemu-system-$arch" --version
           done
+
+      - &image-tools
+        name: Install Zig and verify the selected Vesper release
+        env:
+          RELEASE: ${{ needs.toolchain.outputs.selection }}
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --only-binary=:all: ziglang==0.14.1 blake3==1.0.12
@@ -102,12 +110,6 @@ jobs:
           zig version
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
 
-      - name: Install and verify the selected Vesper release
-        env:
-          RELEASE: ${{ needs.toolchain.outputs.selection }}
-        shell: bash
-        run: |
-          set -euo pipefail
           compiler=$(python3 scripts/vesper_release.py --selection "$RELEASE")
           echo "VESPER=$compiler" >> "$GITHUB_ENV"
           echo "NOCTURNE_VESPER_RELEASE=$RELEASE" >> "$GITHUB_ENV"
@@ -159,10 +161,51 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The inner ZIP already includes the launchers and Unix file modes.
-      - name: Upload the boot-tested ZIP directly
+      - &upload-images
+        name: Upload the boot-tested ZIP directly
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: nocturne-${{ matrix.edition }}.zip
+          path: nocturne-${{ env.EDITION }}.zip
           archive: false
           if-no-files-found: error
           retention-days: 30
+
+  bochs:
+    name: Bochs 3 / x86-64
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    # Debian 13 packages both the Sapphire Rapids CPU and the term plugin.
+    container: debian:trixie-slim
+    timeout-minutes: 30
+    env:
+      EDITION: bochs
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: Install Bochs and build dependencies
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          apt-get -o Acquire::Retries=3 update -qq
+          apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            bochs bochs-term vgabios python3-venv gcc libc6-dev git curl ca-certificates
+          dpkg-query --show bochs bochs-term vgabios
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *image-tools
+      - name: Build and boot both paging modes, then run the extracted launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin/nocturne build x86_64 --bochs --archive nocturne-bochs.zip
+          python3 scripts/test_bochs_bundle.py nocturne-bochs.zip
+          {
+            echo '### Bochs 3 · x86-64 Haswell and Sapphire Rapids'
+            echo '~~~text'
+            sha256sum nocturne-bochs.zip
+            echo '~~~'
+            echo 'Extract the ZIP, then run `python3 -I nocturne/x86_64/boot.py --la57`.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - *upload-images

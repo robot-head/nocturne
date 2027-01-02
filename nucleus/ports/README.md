@@ -150,6 +150,8 @@ Rapids with five-level paging, and check both plus an untagged Core 2.
 bin/nocturne run x86_64 --bochs
 printf 'frame put ababa\nvscan aba\n' | bin/nocturne run x86_64 --bochs --la57
 python3 scripts/test_bochs_boot.py
+bin/nocturne build x86_64 --bochs --archive build/nocturne-bochs.zip
+python3 scripts/test_bochs_bundle.py build/nocturne-bochs.zip
 ```
 
 Look for `Translation  PCID  INVPCID` above the prompt. The Bochs
@@ -157,6 +159,12 @@ launcher connects COM1 to a private pseudo-terminal and accepts
 interactive input or a pipe. Type `exit` to retire both tasks.
 This profile has no device grants or UEFI handoff. Setting `BOCHS`
 also includes these checks in `sh scripts/test-ports.sh`.
+
+The [boot workflow](../../.github/workflows/boot-images.yml) runs both
+profiles with Debian 13's Bochs 3. Download `nocturne-bochs.zip`,
+extract it, and run `python3 -I nocturne/x86_64/boot.py --la57`.
+The launcher verifies the selected board and reset ROM and places the
+Bochs configuration, logs and image copies in a temporary directory.
 
 ### User shadow stacks
 
