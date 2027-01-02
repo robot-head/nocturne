@@ -7,6 +7,7 @@ extern uint64_t vesper_boot_uefi(const struct slice *, uint64_t, const struct sl
 extern uint64_t vesper_boot_covers(const struct slice *, uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_boot_acpi(const struct slice *, uint64_t);
 extern uint64_t vesper_boot_ecam(const struct slice *, uint64_t, uint64_t);
+extern uint64_t vesper_boot_remapper(const struct slice *, uint64_t);
 extern void put_byte(uint64_t);
 
 struct memory {
@@ -19,6 +20,7 @@ static uint8_t extents[1024 * 24];
 // The only storage endpoint of this board profile is segment 0, 00:05.0.
 // A discovered page confers no permission to modify device state.
 uintptr_t nvme_config;
+uintptr_t nvme_remapper;
 
 static uint32_t get32(const uint8_t *at) {
     uint32_t n;
@@ -107,7 +109,7 @@ uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uint
     uint64_t tables = records(memory, xsdt, 0x54445358);
     if (!tables || tables > 512) return 0;
     uint64_t cpu = 0, ecam = 0, dmar = 0;
-    uintptr_t mcfg = 0;
+    uintptr_t mcfg = 0, routing = 0;
     for (size_t i = 0; i < tables; ++i) {
         uintptr_t addr = get64((const uint8_t *)xsdt + 36 + i*8);
         if (!mapped(memory, addr, 36)) return 0;
@@ -115,7 +117,7 @@ uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uint
         uint64_t *value;
         if (sig == 0x43495041) value = &cpu;        // APIC
         else if (sig == 0x4746434d) { value = &ecam; mcfg = addr; }
-        else if (sig == 0x52414d44) value = &dmar;  // DMAR
+        else if (sig == 0x52414d44) { value = &dmar; routing = addr; }
         else continue;
         if (*value) return 0;
         *value = records(memory, addr, sig);
@@ -129,5 +131,12 @@ uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uint
     say("  DRHD=");
     number(dmar);
     say("\n");
-    return discover(mcfg);
+    if (!discover(mcfg)) return 0;
+    if (nvme_config && routing) {
+        size_t bytes = get32((const uint8_t *)routing+4);
+        const struct allocation desc = {bytes, bytes, routing};
+        const struct slice data = {&desc, 0, bytes};
+        nvme_remapper = vesper_boot_remapper(&data, 5 << 3);
+    }
+    return 1;
 }

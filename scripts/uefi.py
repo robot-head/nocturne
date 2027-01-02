@@ -13,6 +13,9 @@ from rv64 import ROOT, require, zig
 SOURCE = ROOT/"nucleus/uefi"
 EXPORTS = {"uefi": ["bytes", "u64", "buffer"], "acpi": ["bytes", "u64"],
            "ecam": ["bytes", "u64", "u64"],
+           "remapper": ["bytes", "u64"],
+           "domain": ["word_buffer", "u64", "u64"],
+           "window": ["word_buffer", "u64", "u64", "u64"],
            "covers": ["bytes", "u64", "u64", "u64", "u64"]}
 CFLAGS = ["-ffreestanding", "-nostdlib", "-fno-builtin", "-fno-stack-protector",
           "-mno-red-zone", "-g0", "-Os", "-Wall", "-Wextra", "-Werror"]

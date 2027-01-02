@@ -165,7 +165,7 @@
 {"blake3":"b7a38c68795e1c9d332b9d2f56ecbfff821a374059d49cefec0c0e250e4de999","path":"nocturne/lumen/view/src/panel.ves"}
 {"blake3":"e756dddc89219bd037f617b7b7bd17133808332714c7077830c7713a24fc0add","ceiling":[],"package":"@nocturne/nucleus","path":"nocturne/nucleus/Loom.toml"}
 {"blake3":"e9946d001e183fa4f40624a16c48420ebbfadefe6427f1a9f82d93ea5c141e10","path":"nocturne/nucleus/abi/board.json"}
-{"blake3":"021da69591062d9cfd115a290bcbba12a4579aa82bf144ac1f621ddc5eaa2e13","path":"nocturne/nucleus/abi/boot.json"}
+{"blake3":"4236037dfa54c3ad36ed792b60ffac667b5704387ca729ae64565cd575766e84","path":"nocturne/nucleus/abi/boot.json"}
 {"blake3":"594ef5b5f27dc4dadd0755b28cf810305aac61a529428961a23bb0fe0b4f8183","path":"nocturne/nucleus/abi/bootsh.json"}
 {"blake3":"3b918892b1d25c174ae06df2ee096f8fc49147c7a32ed8488646639565ea67a9","path":"nocturne/nucleus/abi/keyboard.json"}
 {"blake3":"a95e216b24c8900c5041793401842dd2beefd8a1b07d51800c50c78a94eaaf8b","path":"nocturne/nucleus/abi/monitor.json"}
@@ -181,8 +181,9 @@
 {"blake3":"92d7306f755021003a0770963204645baed35c5f9277804cf87a7b339c170b37","path":"nocturne/nucleus/display/src/inspection.ves"}
 {"blake3":"5b982ed72d914d9c7beef093a50ad462ce727e22874ac00ed5873f2e10ee2659","path":"nocturne/nucleus/display/src/lib.ves"}
 {"blake3":"055e1331b4caaaea70c83fa83f4465900092df386dfa170c74ece021f67536b1","ceiling":[],"package":"@nocturne/boot-extents","path":"nocturne/nucleus/firmware/Loom.toml"}
-{"blake3":"74c7242575e8c309e42b390bcc25cf7f85c76ebad0eccfc3b87cf52070c811fe","path":"nocturne/nucleus/firmware/src/acpi.ves"}
-{"blake3":"a0d04de78ce034a207a70a93e955a0410ba8ef361bf2794390f71e363221c398","path":"nocturne/nucleus/firmware/src/lib.ves"}
+{"blake3":"523baf6461688b0bd9b038be10b1fb6e84d46b23f2409edb9f4a88ceffa9f3a5","path":"nocturne/nucleus/firmware/src/acpi.ves"}
+{"blake3":"218035dbb28052baf4a2798ae805201d69b536b14666fbf7d9f22b3edec6b542","path":"nocturne/nucleus/firmware/src/lib.ves"}
+{"blake3":"3207d5f62f9b81b7b10ffd8770533a38f1b78214e1550b158ee78f253c75585f","path":"nocturne/nucleus/firmware/src/vtd.ves"}
 {"blake3":"4277c8a70a41b61c61ac10a6b0ff1450020bdcbf467454b3a135cd51fcc1ad33","ceiling":["Alloc"],"package":"@nocturne/forge","path":"nocturne/nucleus/forge/Loom.toml"}
 {"blake3":"2d389c00400da4faf93519d1bde0012fe437fb15b5dc1cc684a35daeaa6354f4","path":"nocturne/nucleus/forge/data/syscalls.tbl"}
 {"blake3":"4384bc698c437e1d9bfe09b079218838a0796b69dcb85954a369d16b45690406","path":"nocturne/nucleus/forge/data/virtio.svd"}
@@ -233,7 +234,7 @@
 {"blake3":"93c3c5d01ed465b16c69ed762a0e9d3ec194dc9855cb7f85dd5e42f14c3441e7","ceiling":[],"package":"@nocturne/nucleus-public-api","path":"nocturne/nucleus/tests/public-api/Loom.toml"}
 {"blake3":"fe2c205a6955d8aa04d5e7149180e448005bb46cf5138d54703d262912b7888f","path":"nocturne/nucleus/tests/public-api/src/lib.ves"}
 {"blake3":"9df66548c38f1af50ef7d8f5dbd9121d460aaac41c301bc788d1028e993a61d8","path":"nocturne/nucleus/uefi/efi.h"}
-{"blake3":"ec65c18ae868ec7705e248cc3c10efc5e89f269ac2bf969029c1565f2e2e96d5","path":"nocturne/nucleus/uefi/handoff.c"}
+{"blake3":"7601c8af90332f28cb612f1e144499cfd86b3b2875d85efc356436ae75b65a5a","path":"nocturne/nucleus/uefi/handoff.c"}
 {"blake3":"66ca674249642434fc92277d13ea2df28ccd1fb9b0ca591d802b0baa7ec47e7a","path":"nocturne/nucleus/uefi/loader.c"}
 {"blake3":"8536c9950451737297aa08e088b910b5a89689c5442ce5d1527bfe88a1b2f9a7","path":"nocturne/nucleus/user/entry.S"}
 {"blake3":"02e2ca28ce06d2228e10e1bb9d95bc748e0ea1e2c9b96c75d466849b0a5d6544","path":"nocturne/nucleus/user/runtime.c"}

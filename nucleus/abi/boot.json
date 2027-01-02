@@ -99,6 +99,49 @@
       "errors": []
     },
     {
+      "name": "domain",
+      "symbol": "vesper_boot_domain",
+      "params": [
+        {
+          "name": "table",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        },
+        {
+          "name": "base",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "queue",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
       "name": "ecam",
       "symbol": "vesper_boot_ecam",
       "params": [
@@ -121,6 +164,40 @@
             "name": "u64"
           },
           "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "bdf",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "remapper",
+      "symbol": "vesper_boot_remapper",
+      "params": [
+        {
+          "name": "data",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
           "pass": "in"
         },
         {
@@ -177,6 +254,58 @@
           },
           "pointer": true,
           "pass": "inout"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
+      "name": "window",
+      "symbol": "vesper_boot_window",
+      "params": [
+        {
+          "name": "table",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        },
+        {
+          "name": "root",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "queue",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "mode",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
         }
       ],
       "result": {

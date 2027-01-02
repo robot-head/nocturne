@@ -31,6 +31,9 @@ class Handoff(unittest.TestCase):
         cls.kernel = local_library.load("nucleus/firmware", "boot", {
             "uefi": ("bytes", "u64", "buffer"),
             "ecam": ("bytes", "u64", "u64"),
+            "remapper": ("bytes", "u64"),
+            "domain": ("word_buffer", "u64", "u64"),
+            "window": ("word_buffer", "u64", "u64", "u64"),
             "covers": ("bytes", "u64", "u64", "u64", "u64"),
             "acpi": ("bytes", "u64")})
 
@@ -110,6 +113,75 @@ class Handoff(unittest.TestCase):
     def acpi(self, data):
         sig = 0 if data[:4] == b"RSD " else int.from_bytes(data[:4], "little")
         return self.kernel.call("acpi", data, sig)
+
+    def test_direct_dmar(self):
+        def route(*scopes, pa=0xfed90000, flags=0, suffix=b"", bdf=40, width=38):
+            record = struct.pack("<BB10xHHIQ", width, 1, 0, 16+8*len(scopes), flags, pa)
+            return self.kernel.call("remapper", table(b"DMAR", record+b"".join(scopes)+suffix), bdf)
+
+        nvme = bytes([1, 8, 0, 0, 0, 0, 5, 0])
+        ioapic = bytes([3, 8, 0, 0, 1, 255, 0, 0])
+        self.assertEqual(route(ioapic, nvme), 0xfed90000)
+        self.assertEqual(route(ioapic, flags=1), 0xfed90000)
+        self.assertEqual(route(ioapic), 0)
+        self.assertEqual(route(nvme, nvme), 0)
+        for i, value in enumerate((2, 7, 1, 1, 1, 2, 32, 8)):
+            damaged = bytearray(nvme)
+            damaged[i] = value
+            self.assertEqual(route(bytes(damaged)), 0)
+        for bad in (dict(flags=1), dict(flags=2), dict(flags=65536), dict(pa=1),
+                    dict(width=31), dict(bdf=41), dict(bdf=65536), dict(suffix=b"\x01\0\x04\0")):
+            self.assertEqual(route(nvme, **bad), 0)
+
+    def test_scalable_translation(self):
+        for base, queue in ((0x100000, 0x108000), (0x1f8000, 0x100000), (0x120000, 0x1fb000)):
+            table = bytearray(32768)
+            root = self.kernel.call("domain", table, base, queue)
+            self.assertEqual(root, base+16384)
+            words = {0: base+4097, 512+40*4: base+8193, 1024: base+12289,
+                     1536: root+0x85, 1537: 1, 2048: root+4099,
+                     2560: root+8195, 2562: root+12291}
+
+            def check(leaves):
+                expected = bytearray(len(table))
+                for i, value in (words | leaves).items():
+                    struct.pack_into("<Q", expected, 8*i, value)
+                self.assertEqual(table, expected)
+
+            def window(mode):
+                return self.kernel.call("window", table, root, queue, mode)
+
+            check({})
+            self.assertFalse(self.kernel.call("domain", table, base, queue))
+            self.assertFalse(window(0))
+            self.assertFalse(window(4))
+            check({})
+            for mode in (1, 2, 3):
+                leaves = {}
+                for i, access in enumerate((1, 2, 1, 2, 2)):
+                    if mode != 1 or i not in (2, 3):
+                        leaves[3072+queue//4096+i] = queue+i*4096+access
+                if mode != 1:
+                    leaves[3584+128] = 0x480000+(2 if mode == 2 else 1)
+                self.assertEqual(window(mode), 1)
+                self.assertFalse(window(1))
+                check(leaves)
+                self.assertEqual(window(0), 1)
+                self.assertFalse(window(0))
+                check({})
+
+    def test_domain_bounds(self):
+        for base, queue in ((0, 0x140000), (0x1f9000, 0x140000), (0x100000, 0x1fc000),
+                            (0x110000, 0x10c000), (0x110000, 0x117000), (0x110000, 0x110000),
+                            (0x110001, 0x180000), (0x110000, 0x180001), (0x180000, 0)):
+            t = bytearray(32768)
+            self.assertFalse(self.kernel.call("domain", t, base, queue))
+            self.assertEqual(t, bytes(len(t)))
+        for n in (0, 32760, 32776):
+            t = bytearray(n)
+            self.assertFalse(self.kernel.call("domain", t, 0x100000, 0x180000))
+            self.assertFalse(self.kernel.call("window", t, 0x104000, 0x180000, 2))
+            self.assertEqual(t, bytes(n))
 
     def test_tables(self):
         root = bytearray(struct.pack("<8sB6sBI IQB3x", b"RSD PTR ", 0, b"TABLES", 2, 0, 36, 0x4000, 0))

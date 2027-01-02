@@ -1,0 +1,83 @@
+// VT-d scalable translation for the polled q35 NVMe controller. Each
+// index is a u64 word. Only requester 00:05.0 and RID_PASID zero exist.
+// Pages 0..3 hold the scalable root, context, PASID directory and table.
+// Pages 4..7 hold a 39-bit second-level tree with two 4 KiB leaf tables.
+const PAGE: u64 = 4096;
+const WORDS: u64 = 512;
+const FRAME: u64 = 0x480000;
+const READ: u64 = 1;
+const WRITE: u64 = 2;
+
+pub fn initialize(inout t: Slice[u64], base: u64, queue: u64) -> u64 {
+    if t.len() != WORDS *% 8
+        || ((base | queue) & 4095) != 0
+        || base < 0x100000
+        || base > 0x200000 -% 8 *% PAGE
+        || queue < 0x100000
+        || queue > 0x200000 -% 5 *% PAGE
+        || (base < queue +% 5 *% PAGE && queue < base +% 8 *% PAGE)
+    {
+        return 0;
+    }
+    // Never rewrite a live tree. The caller supplies zeroed, private
+    // pages and enables translation only after installing this root.
+    for i in 0..t.len() {
+        if t.try_get(i).unwrap_or(1) != 0 {
+            return 0;
+        }
+    }
+    let root = base +% 4 *% PAGE;
+    let _bus = t.try_set(0, (base +% PAGE) | 1);
+    let _context = t.try_set(WORDS +% 40 *% 4, (base +% 2 *% PAGE) | 1);
+    let _directory = t.try_set(WORDS *% 2, (base +% 3 *% PAGE) | 1);
+    // PGTT=010 (second level only), AW=001 (39 bits), present, DID=1.
+    let _entry = t.try_set(WORDS *% 3, root | 0x85);
+    let _domain = t.try_set(WORDS *% 3 +% 1, 1);
+    let _pointer = t.try_set(WORDS *% 4, (root +% PAGE) | 3);
+    let _low = t.try_set(WORDS *% 5, (root +% 2 *% PAGE) | 3);
+    let _high = t.try_set(WORDS *% 5 +% 2, (root +% 3 *% PAGE) | 3);
+    root
+}
+
+// Mode 0 revokes, 1 identifies, 2 loads from disk, 3 stores to disk.
+// Permissions are from the controller's perspective. No payload for
+// Identify. No controller writes to SQs or reads from CQs.
+pub fn transfer(inout t: Slice[u64], root: u64, queue: u64, mode: u64) -> u64 {
+    if t.len() != WORDS *% 8
+        || mode > 3
+        || ((root | queue) & 4095) != 0
+        || root < 0x104000
+        || root > 0x1fc000
+        || queue < 0x100000
+        || queue > 0x1fb000
+        || (root -% 4 *% PAGE < queue +% 5 *% PAGE && queue < root +% 4 *% PAGE)
+        || t.try_get(WORDS *% 3).unwrap_or(0) != (root | 0x85)
+    {
+        return 0;
+    }
+    let first = WORDS *% 6 +% (queue >>% 12);
+    let data = WORDS *% 7 +% ((FRAME >>% 12) & 511);
+    let current = t.try_get(first).unwrap_or(0);
+    if (mode == 0 && current != (queue | READ)) || (mode != 0 && current != 0) {
+        return 0;
+    }
+    for i in 0u64..5 {
+        let access = if i == 0 || i == 2 { READ } else { WRITE };
+        let active = mode != 0 && (mode > 1 || (i != 2 && i != 3));
+        let entry = if active {
+            (queue +% i *% PAGE) | access
+        } else {
+            0
+        };
+        let _queue = t.try_set(first +% i, entry);
+    }
+    let payload = if mode == 2 {
+        FRAME | WRITE
+    } else if mode == 3 {
+        FRAME | READ
+    } else {
+        0
+    };
+    let _frame = t.try_set(data, payload);
+    1
+}
