@@ -35,9 +35,9 @@ jobs:
 
       - name: Install QEMU and Zig
         shell: bash
+        timeout-minutes: 15
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
           packages=(qemu-system-x86 qemu-system-data seabios python3-venv)
           arches=(x86_64)
           if [[ "$EDITION" == uefi ]]; then
@@ -46,7 +46,24 @@ jobs:
             packages+=(qemu-system-arm qemu-system-misc)
             arches+=(riscv64 aarch64)
           fi
-          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          # Limit only network transfers. Never interrupt dpkg during setup.
+          sources=()
+          fetch_packages() {
+            local options=(-o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+            sudo timeout -k 15s 120s apt-get "${options[@]}" "${sources[@]}" update -qq &&
+              sudo timeout -k 15s 180s apt-get "${options[@]}" "${sources[@]}" \
+                install --download-only -y --no-install-recommends "${packages[@]}"
+          }
+          if ! fetch_packages; then
+            echo "::warning::Runner mirror unavailable, retrying from the signed Ubuntu archive"
+            list="$RUNNER_TEMP/ubuntu.list"
+            for suite in noble noble-updates noble-security; do
+              echo "deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu $suite main universe"
+            done > "$list"
+            sources=(-o "Dir::Etc::sourcelist=$list" -o Dir::Etc::sourceparts=-)
+            fetch_packages
+          fi
+          sudo apt-get "${sources[@]}" install --no-download -y --no-install-recommends "${packages[@]}"
           for arch in "${arches[@]}"; do
             "qemu-system-$arch" --version
           done
