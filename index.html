@@ -3,95 +3,2650 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Nocturne — A certificate-checked modal framekernel in Vesper. Read the architecture and formal design manuscript.">
-  <meta name="theme-color" content="#0c1524">
-  <link rel="icon" type="image/svg+xml" href="brand/nocturne.svg">
-  <title>Nocturne · A Modal Framekernel in Vesper</title>
+  <meta name="description" content="Nocturne 0.1.0 — A certificate-checked modal framekernel in Vesper. Documentation, QEMU boot image downloads, source installation, and architecture monograph.">
+  <meta name="theme-color" content="#0c121c">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='18' fill='%23111821'/%3E%3Ccircle cx='64' cy='64' r='56' fill='none' stroke='%2340d7dc' stroke-width='3' stroke-dasharray='76 12'/%3E%3Ccircle cx='64' cy='64' r='40' fill='%2300768b'/%3E%3Ccircle cx='69' cy='64' r='35' fill='%23eaf0f6'/%3E%3Ccircle cx='73.5' cy='64' r='30.5' fill='%23111821'/%3E%3Cpath stroke='%2340d7dc' stroke-width='2.4' d='M10 81.6h108'/%3E%3Cpath fill='%2340d7dc' d='M73.7 43.1c4.4 16.5 4.4 16.5 20.9 20.9-16.5 4.4-16.5 4.4-20.9 20.9-4.4-16.5-4.4-16.5-20.9-20.9 16.5-4.4 16.5-4.4 20.9-20.9Z'/%3E%3C/svg%3E">
+  <title>Nocturne · Documentation, Download &amp; Architecture Monograph</title>
   <style>
-    :root { color-scheme: dark; --bg:#0b1321; --panel:#121e31; --line:#29374b; --ink:#f4f5fa; --muted:#a8b5c8; --accent:#40d7dc; }
-    * { box-sizing:border-box; }
-    html { scroll-behavior:smooth; }
-    body { margin:0; background:radial-gradient(ellipse at 72% 7%,#183245 0%,transparent 36%),var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-    a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
-    a:focus-visible, summary:focus-visible { outline:3px solid var(--accent); outline-offset:5px; }
-    .wrap { max-width:1150px; margin:auto; padding:0 30px; }
-    header { border-bottom:1px solid var(--line); }
-    .nav { display:flex; justify-content:space-between; align-items:center; min-height:76px; gap:1rem; }
-    .brand { color:var(--ink); display:flex; gap:12px; align-items:center; font-weight:700; letter-spacing:.03em; }
-    .mark { width:40px; height:40px; display:block; }
-    nav {display:flex; gap:1.5rem; flex-wrap:wrap; justify-content:flex-end; font-size:.92rem; }
-    nav a {color:var(--muted)}
-    .hero { display:grid; grid-template-columns:1.28fr .72fr; align-items:center; gap:70px; padding:84px 0 70px; }
-    .eyebrow { color:var(--accent); text-transform:uppercase; letter-spacing:.17em; font:700 .74rem/1.4 ui-monospace,SFMono-Regular,monospace; }
-    h1,h2,h3 { line-height:1.16; margin:0 0 15px; letter-spacing:-.025em; }
-    h1 { font-family:Georgia,"Times New Roman",serif; font-size:clamp(3.1rem,6vw,6.2rem); font-weight:500; letter-spacing:-.06em; margin:12px 0 18px; }
-    .sub { display:block; font:500 clamp(1.42rem,2.7vw,2.25rem)/1.25 Georgia,"Times New Roman",serif; color:#d9e6f4; letter-spacing:-.03em; }
-    .lede { max-width:650px; margin:24px 0; font-size:1.07rem; color:#b5c2d5; }
-    .actions { display:flex; gap:12px; flex-wrap:wrap; margin:28px 0 22px; }
-    .button { padding:13px 20px; border:1px solid var(--line); border-radius:8px; font-weight:650; color:var(--ink); display:inline-flex; align-items:center; gap:8px; background:#172337; }
-    .button.primary { background:var(--accent); color:#08222b; border-color:var(--accent); }
-    .button:hover { text-decoration:none; filter:brightness(1.07); }
-    .stats { display:flex; align-items:center; flex-wrap:wrap; gap:18px; color:var(--muted); font-size:.83rem; margin-top:25px; }
-    .stats span+span { border-left:1px solid var(--line); padding-left:18px; }
-    .cover { display:block; position:relative; padding:15px; background:#1b2b3d88; border:1px solid #395369; border-radius:14px; box-shadow:0 26px 60px #0006; }
-    .cover img { width:100%; display:block; border-radius:3px; background:#fff; }
-    .cover small { display:block; margin-top:10px; color:#b4c4d2; font:500 .72rem ui-monospace,monospace; text-align:center; text-transform:uppercase; letter-spacing:.12em; }
-    section { padding:48px 0 56px; border-top:1px solid var(--line); }
-    h2 { font-family:Georgia,"Times New Roman",serif; font-size:clamp(1.9rem,4vw,2.8rem); font-weight:500; }
-    .intro { color:var(--muted); max-width:760px; margin:0 0 26px; }
-    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
-    .card { border:1px solid var(--line); background:var(--panel); padding:24px; border-radius:12px; }
-    .card .num {color:var(--accent);font:600 .76rem ui-monospace,monospace; letter-spacing:.07em;}
-    .card h3 { font-size:1.14rem; margin:15px 0 8px; }
-    .card p { color:var(--muted); margin:0; font-size:.95rem; }
-    .toc { display:grid; gap:15px; }
-    .part { padding:22px 25px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
-    .part h3 { color:var(--accent); text-transform:uppercase; letter-spacing:.1em; font:600 .75rem/1.5 ui-monospace,monospace; margin:0 0 13px; }
-    .chapter { display:grid; grid-template-columns:2.2rem 1fr auto; gap:10px; align-items:baseline; padding:10px 0; border-top:1px solid #28374b; color:var(--ink); }
-    .chapter span:first-child { font:600 .83rem ui-monospace,monospace; color:var(--muted); }
-    .chapter span:last-child { color:var(--accent); font-size:.85rem; }
-    .chapter:hover { text-decoration:none; color:var(--accent); }
-    .reader { border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--panel); }
-    .reader-head { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; gap:16px; flex-wrap:wrap; color:var(--muted); font-size:.88rem; }
-    .reader iframe { border:0; display:block; width:100%; height:78vh; min-height:480px; background:#fff; }
-    footer { padding:35px 0; color:var(--muted); border-top:1px solid var(--line); font-size:.85rem; }
-    footer .wrap { display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; }
-    @media(max-width:800px){ .hero{grid-template-columns:1fr; gap:35px;padding:50px 0;} .cover{max-width:360px;margin:auto;} .grid{grid-template-columns:1fr;} .wrap{padding:0 20px;} .stats{gap:9px;} .stats span+span{padding-left:9px;} .reader iframe{height:65vh; min-height:360px;} }
-    @media(max-width:480px){nav{gap:.8rem;font-size:.79rem;} .nav{min-height:65px;} .brand{font-size:.92rem;} .mark{width:26px;height:26px;} .chapter{grid-template-columns:1.7rem 1fr auto;gap:8px;font-size:.87rem;}.part{padding:16px;} .chapter span:last-child{font-size:.74rem;} .stats{font-size:.76rem;} }
-    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto;}}
+    :root {
+      color-scheme: dark;
+      --bg-deep: #080c13;
+      --bg: #0c121c;
+      --surface: #111927;
+      --raised: #172234;
+      --raised-hover: #1d2b41;
+      --line: rgba(237, 242, 248, 0.09);
+      --line-strong: rgba(237, 242, 248, 0.17);
+      --ink: #edf2f8;
+      --ink-sec: #a6b4c8;
+      --ink-muted: #7f8fa6;
+      --accent: #40d7dc;
+      --accent-dim: rgba(64, 215, 220, 0.12);
+      --accent-ink: #061d22;
+      --teal: #00768b;
+      --ok: #4cc38a;
+      --host: #63a7e8;
+      --warn: #e2a94b;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+      --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 400 15px/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; transition: color 150ms var(--ease); }
+    a:hover { text-decoration: underline; }
+    button, input, select { font: inherit; color: inherit; }
+    a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    code, pre, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 0 32px; }
+
+    /* Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(12, 18, 28, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--ink);
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-mark { width: 32px; height: 32px; flex-shrink: 0; display: block; border-radius: 6px; }
+    .brand-ver {
+      font: 400 12px/16px var(--mono);
+      color: var(--ink-muted);
+      padding: 2px 6px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .nav-links a {
+      color: var(--ink-sec);
+      font-size: 14px;
+      font-weight: 400;
+      padding: 8px 12px;
+      border-radius: 8px;
+      transition: color 150ms var(--ease), background-color 150ms var(--ease);
+    }
+    .nav-links a:hover {
+      color: var(--ink);
+      background: var(--surface);
+      text-decoration: none;
+    }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .search-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink-sec);
+      font-size: 13px;
+      cursor: pointer;
+      transition: border-color 150ms var(--ease), background-color 150ms var(--ease), color 150ms var(--ease);
+    }
+    .search-trigger:hover {
+      border-color: var(--line-strong);
+      background: var(--raised);
+      color: var(--ink);
+    }
+    .kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      font: 400 11px/1 var(--mono);
+      color: var(--ink-muted);
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      border: 1px solid var(--line-strong);
+      background: var(--raised);
+      color: var(--ink);
+      cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease);
+    }
+    .btn:hover { background: var(--raised-hover); text-decoration: none; }
+    .btn:active { transform: scale(0.98); }
+    .btn-sm { height: 36px; padding: 0 12px; font-size: 13px; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+    .btn-primary:hover { background: #56e0e5; border-color: #56e0e5; color: var(--accent-ink); }
+    .icon { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 1.5; }
+    .mobile-menu-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-sec);
+      cursor: pointer;
+    }
+
+    /* Hero */
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+      align-items: center;
+      gap: 48px;
+      padding: 72px 0 64px;
+    }
+    .meta-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font: 500 12px/16px var(--mono);
+      color: var(--ink-muted);
+      margin-bottom: 16px;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    h1 {
+      font: 400 clamp(40px, 5vw, 60px)/1.06 var(--serif);
+      letter-spacing: -0.025em;
+      margin: 0 0 16px;
+      color: var(--ink);
+    }
+    .hero-sub {
+      display: block;
+      font: 400 clamp(20px, 2.3vw, 26px)/1.28 var(--serif);
+      letter-spacing: -0.01em;
+      color: var(--ink-sec);
+      margin-top: 8px;
+    }
+    .hero-lede {
+      font-size: 16px;
+      line-height: 1.6;
+      color: var(--ink-sec);
+      max-width: 560px;
+      margin: 0 0 28px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 32px;
+    }
+    .hero-facts {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+    }
+    .fact-val {
+      display: block;
+      font: 500 20px/1.2 var(--mono);
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .fact-lbl {
+      display: block;
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
+
+    /* Hero Interactive Workbench */
+    .workbench {
+      background: var(--bg-deep);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .wb-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .wb-tabs {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .wb-tab {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .wb-tab:hover { color: var(--ink); }
+    .wb-tab[aria-selected="true"] {
+      background: var(--raised);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+    .wallet-badge {
+      font: 400 11.5px/16px var(--mono);
+      color: var(--ink-sec);
+      padding: 4px 8px;
+      white-space: nowrap;
+      border-radius: 6px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+    }
+    .wb-panel { display: none; }
+    .wb-panel.active { display: block; }
+    .console-body {
+      padding: 16px;
+      height: 264px;
+      overflow-y: auto;
+      font: 400 12.5px/1.55 var(--mono);
+      color: var(--ink-sec);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .console-line-cmd { color: var(--ink); }
+    .console-line-prompt { color: var(--accent); }
+    .console-line-ok { color: var(--ok); }
+    .console-line-warn { color: var(--warn); }
+    .console-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-top: 1px solid var(--line);
+      background: #0a1019;
+    }
+    .console-prompt-label {
+      font: 500 13px/1 var(--mono);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .console-input {
+      flex: 1;
+      background: transparent;
+      border: 0;
+      color: var(--ink);
+      font: 400 13px/20px var(--mono);
+      padding: 4px 0;
+      min-width: 0;
+    }
+    .console-input:focus { outline: none; }
+    .console-presets {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--line);
+      background: var(--surface);
+      flex-wrap: wrap;
+    }
+    .preset-chip {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--bg-deep);
+      color: var(--ink-sec);
+      font: 400 12px/1 var(--mono);
+      cursor: pointer;
+      transition: border-color 150ms var(--ease), color 150ms var(--ease), background-color 150ms var(--ease);
+    }
+    .preset-chip:hover {
+      border-color: var(--accent);
+      color: var(--ink);
+      background: var(--raised);
+    }
+    .ascii-card {
+      margin: 0;
+      padding: 20px;
+      height: 392px;
+      overflow: auto;
+      font: 400 11.5px/1.48 var(--mono);
+      color: var(--ink);
+    }
+    .cover-panel {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 24px;
+      min-height: 392px;
+    }
+    .cover-thumb {
+      width: 196px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      border: 1px solid var(--line-strong);
+      overflow: hidden;
+      background: #fff;
+    }
+    .cover-thumb img { display: block; width: 100%; height: auto; }
+    .cover-meta h3 { margin: 0 0 8px; font-size: 18px; font-weight: 500; }
+    .cover-meta p { margin: 0 0 16px; color: var(--ink-sec); font-size: 14px; }
+
+    /* Sections */
+    .section {
+      padding: 64px 0;
+      border-top: 1px solid var(--line);
+    }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 32px;
+      flex-wrap: wrap;
+    }
+    .section-label {
+      font: 500 12px/16px var(--mono);
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    h2 {
+      font: 400 clamp(28px, 3.2vw, 36px)/1.15 var(--serif);
+      letter-spacing: -0.02em;
+      margin: 0;
+      color: var(--ink);
+    }
+    .section-intro {
+      color: var(--ink-sec);
+      max-width: 680px;
+      margin: 12px 0 0;
+      font-size: 15px;
+    }
+
+    /* Code blocks */
+    .code-box {
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      margin: 16px 0;
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      background: rgba(17, 25, 39, 0.75);
+      border-bottom: 1px solid var(--line);
+      font: 400 12px/16px var(--mono);
+      color: var(--ink-muted);
+    }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-sec);
+      font: 400 12px/1 var(--sans);
+      cursor: pointer;
+      transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .copy-btn:hover { background: var(--raised); color: var(--ink); border-color: var(--line-strong); }
+    .copy-btn.copied { color: var(--ok); border-color: rgba(76, 195, 138, 0.4); }
+    .code-box pre {
+      margin: 0;
+      padding: 16px;
+      overflow-x: auto;
+      font: 400 13px/1.6 var(--mono);
+      color: var(--ink);
+    }
+
+    /* Architecture Stack Explorer */
+    .arch-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+    .stack-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .stack-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .stack-btn:hover { background: var(--raised); border-color: var(--line-strong); }
+    .stack-btn[aria-selected="true"] {
+      background: var(--raised);
+      border-color: var(--accent);
+    }
+    .stack-layer-num {
+      font: 500 12px/16px var(--mono);
+      color: var(--ink-muted);
+      width: 28px;
+      flex-shrink: 0;
+    }
+    .stack-btn[aria-selected="true"] .stack-layer-num { color: var(--accent); }
+    .stack-layer-name { font-weight: 500; font-size: 14px; color: var(--ink); flex: 1; }
+    .stack-layer-tag {
+      font: 400 11px/16px var(--mono);
+      color: var(--ink-muted);
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+    }
+    .arch-detail {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .arch-detail-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .arch-detail h3 { margin: 4px 0 0; font-size: 20px; font-weight: 500; }
+    .arch-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0;
+    }
+    .meta-tile {
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+    }
+    .meta-tile-lbl { font-size: 12px; color: var(--ink-muted); margin-bottom: 4px; }
+    .meta-tile-val { font: 500 13px/1.4 var(--mono); color: var(--ink); }
+
+    /* Download & Install */
+    .tab-bar {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      height: 36px;
+      padding: 0 16px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-sec);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn[aria-selected="true"] {
+      background: var(--raised);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+    .install-panel { display: none; }
+    .install-panel.active { display: block; }
+    .cards-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .cards-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 24px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 17px; font-weight: 500; color: var(--ink); }
+    .card p { margin: 0 0 16px; color: var(--ink-sec); font-size: 14px; }
+    .card-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font: 400 12px/16px var(--mono);
+      color: var(--ink-muted);
+      margin-bottom: 12px;
+    }
+    .arch-picker {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .arch-chip {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-sec);
+      font: 500 12px/1 var(--mono);
+      cursor: pointer;
+      transition: background-color 150ms var(--ease), color 150ms var(--ease);
+    }
+    .arch-chip[aria-pressed="true"] {
+      background: var(--raised);
+      border-color: var(--line-strong);
+      color: var(--accent);
+    }
+    .step-list {
+      display: grid;
+      gap: 16px;
+      margin-top: 20px;
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px 24px;
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 500;
+      font-size: 16px;
+      color: var(--ink);
+    }
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--accent-dim);
+      color: var(--accent);
+      font: 500 12px/1 var(--mono);
+    }
+    .req-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .req-item {
+      padding: 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .req-title { font-size: 13px; font-weight: 500; color: var(--ink); margin-bottom: 4px; }
+    .req-spec { font: 400 12px/1.5 var(--mono); color: var(--ink-sec); }
+
+    /* Documentation Hub */
+    .docs-shell {
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      gap: 32px;
+      align-items: start;
+    }
+    .docs-nav {
+      position: sticky;
+      top: 84px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .docs-nav-group {
+      font: 500 12px/16px var(--mono);
+      color: var(--ink-muted);
+      padding: 12px 10px 6px;
+    }
+    .docs-nav-group:first-child { padding-top: 4px; }
+    .doc-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      min-height: 36px;
+      padding: 6px 10px;
+      margin-bottom: 2px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-sec);
+      font-size: 13.5px;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .doc-link:hover { color: var(--ink); background: var(--surface); }
+    .doc-link[aria-selected="true"] {
+      background: var(--raised);
+      border-color: var(--line-strong);
+      color: var(--ink);
+      font-weight: 500;
+    }
+    .doc-pane {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 32px;
+      min-width: 0;
+    }
+    .doc-pane.active { display: block; }
+    .doc-pane-head {
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+    }
+    .doc-pane h3 {
+      font: 400 26px/1.2 var(--serif);
+      margin: 6px 0 10px;
+      color: var(--ink);
+    }
+    .doc-pane h4 {
+      font-size: 16px;
+      font-weight: 500;
+      margin: 28px 0 10px;
+      color: var(--ink);
+    }
+    .doc-pane p, .doc-pane li {
+      color: var(--ink-sec);
+      font-size: 14.5px;
+      line-height: 1.65;
+    }
+    .doc-pane ul { padding-left: 20px; margin: 12px 0; }
+    .doc-pane li { margin-bottom: 6px; }
+    .doc-pane p code, .doc-pane li code, td code {
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      font-size: 12.5px;
+    }
+    .doc-pager {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--bg-deep);
+      margin: 16px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13.5px;
+    }
+    th {
+      padding: 12px 16px;
+      font-weight: 500;
+      color: var(--ink);
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px 16px;
+      color: var(--ink-sec);
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: 0; }
+    .env-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font: 400 12px/16px var(--mono);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .dot-qemu { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+    .dot-host { width: 7px; height: 7px; border-radius: 50%; background: var(--host); }
+    .dot-proof { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+    /* Status Filter Bar */
+    .filter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .filter-input {
+      height: 36px;
+      padding: 0 12px;
+      min-width: 240px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13.5px;
+    }
+
+    /* Manuscript TOC (compatible with scripts/manuscript.py) */
+    .toc { display: grid; gap: 16px; }
+    .part {
+      padding: 20px 24px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--surface);
+    }
+    .part h3 {
+      color: var(--ink-muted);
+      font: 500 13px/1.5 var(--mono);
+      margin: 0 0 12px;
+      letter-spacing: 0.01em;
+    }
+    .chapter {
+      display: grid;
+      grid-template-columns: 36px 1fr auto;
+      gap: 12px;
+      align-items: baseline;
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+      color: var(--ink);
+      font-size: 14.5px;
+    }
+    .chapter span:first-child {
+      font: 500 12.5px/1 var(--mono);
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .chapter span:last-child { color: var(--ink-muted); font-size: 13px; }
+    .chapter:hover { text-decoration: none; color: var(--accent); }
+    .chapter:hover span:last-child { color: var(--accent); }
+
+    /* Online Reader */
+    .reader {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface);
+    }
+    .reader-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      gap: 16px;
+      flex-wrap: wrap;
+      color: var(--ink-sec);
+      font-size: 13.5px;
+      border-bottom: 1px solid var(--line);
+    }
+    .reader iframe {
+      border: 0;
+      display: block;
+      width: 100%;
+      height: 76vh;
+      min-height: 480px;
+      background: #fff;
+    }
+
+    /* Search Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(5, 8, 13, 0.78);
+      padding: 64px 20px 20px;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .modal-backdrop.open { display: flex; }
+    .search-modal {
+      width: 100%;
+      max-width: 600px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .search-box-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg-deep);
+    }
+    .search-modal-input {
+      flex: 1;
+      background: transparent;
+      border: 0;
+      color: var(--ink);
+      font-size: 15px;
+      height: 28px;
+    }
+    .search-modal-input:focus { outline: none; }
+    .search-results {
+      max-height: 360px;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    .search-hit {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      color: var(--ink);
+    }
+    .search-hit:hover, .search-hit.focused { background: var(--raised); }
+    .search-hit-title { font-size: 14px; font-weight: 500; display: block; }
+    .search-hit-sub { font-size: 12.5px; color: var(--ink-muted); display: block; margin-top: 2px; }
+    .search-hit-kind {
+      font: 400 11px/16px var(--mono);
+      color: var(--ink-sec);
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+
+    /* Footer */
+    .site-footer {
+      padding: 40px 0;
+      border-top: 1px solid var(--line);
+      color: var(--ink-muted);
+      font-size: 13.5px;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .footer-links {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .footer-links a { color: var(--ink-sec); }
+
+    @media (max-width: 980px) {
+      .hero { grid-template-columns: 1fr; gap: 36px; padding: 48px 0; }
+      .arch-layout, .docs-shell { grid-template-columns: 1fr; }
+      .docs-nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; }
+      .docs-nav-group { display: none; }
+      .doc-link { width: auto; }
+      .req-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cards-2, .cards-3 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .wrap { padding: 0 20px; }
+      .nav-links {
+        display: none;
+        position: absolute;
+        top: 64px;
+        left: 0;
+        right: 0;
+        flex-direction: column;
+        align-items: stretch;
+        padding: 12px 20px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line-strong);
+      }
+      .nav-links.open { display: flex; }
+      .mobile-menu-btn { display: inline-flex; }
+      .hero-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .arch-meta-grid, .req-grid { grid-template-columns: 1fr; }
+      .cover-panel { flex-direction: column; align-items: flex-start; }
+      .doc-pane { padding: 20px; }
+      .search-trigger span:first-of-type { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; }
+    }
   </style>
 </head>
 <body>
-<header><div class="wrap nav"><a class="brand" href="#top"><img class="mark" src="brand/nocturne.svg" width="40" height="40" alt=""> Nocturne</a><nav aria-label="Site navigation"><a href="#architecture">Architecture</a><a href="#contents">Contents</a><a href="https://github.com/robot-head/nocturne">GitHub ↗</a></nav></div></header>
-<main id="top" class="wrap">
-  <div class="hero">
-    <div>
-      <div class="eyebrow">Architecture monograph · December 2026</div>
-      <h1>Nocturne<span class="sub">A Certificate-Checked Modal Framekernel in Vesper</span></h1>
-      <p class="lede">An operating system architecture and formal-design manuscript exploring modal ownership, scoped memory, lexical effects, asynchronous I/O, and certificate-checked execution across a complete Vesper system.</p>
-      <div class="actions"><a class="button primary" href="nocturne.pdf">Read the manuscript ↗</a><a class="button" href="nocturne.pdf" download>Download PDF ↓</a><a class="button" href="https://github.com/robot-head/nocturne/blob/main/nocturne-vesper-os-manuscript.typ">Typst source ↗</a></div>
-      <div class="stats"><span>62 pages</span><span>15 chapters</span><span>89 references</span><span>Typst 0.15.1</span></div>
+<header class="site-header">
+  <div class="wrap nav-bar">
+    <a class="brand" href="#top">
+      <svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true">
+        <rect width="128" height="128" rx="14" fill="#111821"/>
+        <circle cx="64" cy="64" r="58" fill="none" stroke="#40d7dc" stroke-width="1.8" stroke-dasharray="36 8"/>
+        <circle cx="64" cy="64" r="53.35" fill="none" stroke="#eaf0f6" stroke-width="1.4" stroke-dasharray="33 7.5"/>
+        <circle cx="64" cy="64" r="40" fill="#00768b"/>
+        <circle cx="69" cy="64" r="35" fill="#eaf0f6"/>
+        <circle cx="73.5" cy="64" r="30.5" fill="#111821"/>
+        <path stroke="#00768b" stroke-width="1.5" d="M8 76.3h112M11.5 86.9h105"/>
+        <path stroke="#40d7dc" stroke-width="1.6" d="M9 81.6h110"/>
+        <path fill="#40d7dc" d="M73.7 43.1c4.39 16.51 4.39 16.51 20.9 20.9-16.51 4.39-16.51 4.39-20.9 20.9-4.39-16.51-4.39-16.51-20.9-20.9 16.51-4.39 16.51-4.39 20.9-20.9Z"/>
+        <path fill="#eaf0f6" d="M73.7 55.8c1.72 6.48 1.72 6.48 8.2 8.2-6.48 1.72-6.48 1.72-8.2 8.2-1.72-6.48-1.72-6.48-8.2-8.2 6.48-1.72 6.48-1.72 8.2-8.2Z"/>
+      </svg>
+      <span>Nocturne</span>
+      <span class="brand-ver">0.1.0</span>
+    </a>
+    <nav class="nav-links" id="site-nav" aria-label="Primary navigation">
+      <a href="#architecture">Architecture</a>
+      <a href="#install">Download &amp; install</a>
+      <a href="#docs">Documentation</a>
+      <a href="#status">Status</a>
+      <a href="#contents">Manuscript</a>
+      <a href="https://github.com/robot-head/nocturne">GitHub ↗</a>
+    </nav>
+    <div class="nav-actions">
+      <button type="button" class="search-trigger" id="open-search-btn" aria-label="Search documentation and commands">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>Search docs</span>
+        <kbd class="kbd">/</kbd>
+      </button>
+      <a class="btn btn-sm btn-primary" href="#install">Get Nocturne</a>
+      <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle navigation menu" aria-expanded="false">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
     </div>
-    <a class="cover" href="nocturne.pdf" aria-label="Open the Nocturne manuscript PDF"><img src="cover.png" alt="First page of the Nocturne manuscript" width="827" height="1170"><small>Open manuscript · PDF</small></a>
   </div>
-  <section id="architecture" aria-labelledby="architecture-title">
-    <div class="eyebrow">The design</div><h2 id="architecture-title">A system built around explicit obligations</h2>
-    <p class="intro">The manuscript proposes a certificate-checked framekernel spanning hardware state, service isolation, user-space workflows, and deterministic proof replay. It is an architectural specification and research design, not a claim of a released, independently verified operating system.</p>
-    <div class="grid">
-      <article class="card"><span class="num">01 / NUCLEUS</span><h3>Modal ownership and scoped memory</h3><p>A shared core tracks ownership across RV64, AArch64 and x86-64. Each architecture supplies its own trap, mapping and isolation mechanisms.</p></article>
-      <article class="card"><span class="num">02 / EXECUTION</span><h3>Structured effects and I/O</h3><p>Continuation fission, escrow, graded resource budgets, and capability boundaries articulate asynchronous execution and extensibility.</p></article>
-      <article class="card"><span class="num">03 / SYSTEM</span><h3>A cohesive user space</h3><p>Vesh, Conduit and Prism connect shell pipelines to Astral packages, the VesperGlass desktop, the Lumen browser and the Atelier editor.</p></article>
+</header>
+
+<main id="top" class="wrap">
+  <!-- Hero -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <div class="meta-tag"><span class="status-dot"></span><span>Vesper 2026 edition · RV64, AArch64 &amp; x86-64</span></div>
+      <h1 id="hero-title">Nocturne<span class="hero-sub">A certificate-checked modal framekernel in Vesper</span></h1>
+      <p class="hero-lede">An experimental operating system implementation and formal architecture monograph exploring four-axis modal ownership, scoped memory regions, lexical effect handlers, capability-safe CLI pipelines, and proof-carrying system packages.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#install">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+          <span>Download &amp; install</span>
+        </a>
+        <a class="btn" href="#docs">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z"/><path d="M8 7h8M8 11h6"/></svg>
+          <span>Read documentation</span>
+        </a>
+        <a href="nocturne.pdf" style="display:inline-flex;align-items:center;height:44px;padding:0 8px;font-size:14px;font-weight:500;color:var(--ink-sec)">Monograph PDF ↗</a>
+      </div>
+      <div class="hero-facts">
+        <div>
+          <span class="fact-val">3 ISAs</span>
+          <span class="fact-lbl">RV64, AArch64, x86-64</span>
+        </div>
+        <div>
+          <span class="fact-val">24 tools</span>
+          <span class="fact-lbl">Prism AoSoA SIMD CLI</span>
+        </div>
+        <div>
+          <span class="fact-val">0 ambient</span>
+          <span class="fact-lbl">Nucleus capability ceiling</span>
+        </div>
+        <div>
+          <span class="fact-val">62 pages</span>
+          <span class="fact-lbl">15 chapters · 89 references</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Workbench -->
+    <div class="workbench" aria-label="Interactive Nocturne console and monograph preview">
+      <div class="wb-header">
+        <div class="wb-tabs" role="tablist" aria-label="Preview mode">
+          <button type="button" class="wb-tab" role="tab" aria-selected="true" data-wb="console">Guest console</button>
+          <button type="button" class="wb-tab" role="tab" aria-selected="false" data-wb="splash">Serial splash</button>
+          <button type="button" class="wb-tab" role="tab" aria-selected="false" data-wb="sysinfo">Prism card</button>
+          <button type="button" class="wb-tab" role="tab" aria-selected="false" data-wb="cover">Monograph</button>
+        </div>
+        <span class="wallet-badge" id="console-wallet">wallet [frame:rw | oxbow:ro]</span>
+      </div>
+
+      <div class="wb-panel active" id="wb-console" role="tabpanel">
+        <div class="console-body" id="console-output" aria-live="polite"></div>
+        <form class="console-input-row" id="console-form" autocomplete="off">
+          <label class="console-prompt-label" for="console-cmd">vesh&gt;</label>
+          <input class="console-input" id="console-cmd" type="text" placeholder="Enter command (prism sysinfo, help)" spellcheck="false">
+          <button type="submit" class="preset-chip">Run</button>
+        </form>
+        <div class="console-presets" aria-label="Sample guest commands">
+          <button type="button" class="preset-chip" data-cmd="prism sysinfo">prism sysinfo</button>
+          <button type="button" class="preset-chip" data-cmd='frame put "evening star"'>frame put</button>
+          <button type="button" class="preset-chip" data-cmd="prism vscan e">prism vscan e</button>
+          <button type="button" class="preset-chip" data-cmd="frame unmap">frame unmap</button>
+          <button type="button" class="preset-chip" data-cmd="frame map">frame map</button>
+          <button type="button" class="preset-chip" data-cmd="prism pulse-top">pulse-top</button>
+          <button type="button" class="preset-chip" data-cmd="exit">exit</button>
+        </div>
+      </div>
+
+      <div class="wb-panel" id="wb-splash" role="tabpanel">
+        <pre class="ascii-card">          ...::::   ::::...
+       .::                 ::.          _   _  ___   ____ _____ _   _ ____  _   _ _____
+     .::    @@@@########     ::.       | \ | |/ _ \ / ___|_   _| | | |  _ \| \ | | ____|
+   .::    @@@###     ^    #    ::.     |  \| | | | | |     | | | | | | |_) |  \| |  _|
+  .::   @@@##       /|\         ::.    | |\  | |_| | |___  | | | |_| |  _ &lt;| |\  | |___
+  .:   @@@##     &lt;-=(*)=-&gt;       :.    |_| \_|\___/ \____| |_|  \___/|_| \_\_| \_|_____|
+       @@@##        \|/
+  .:   @@@##         v           :.     Certificate-Checked Modal Framekernel in Vesper
+  .::---@@@##-------------------::.     ===============================================
+   .::====@@@###==========#====::.      [ModeVec]  4-Axis Linear / Pinned / LIFO Capabilities
+     .::----@@@@########-----::.        [Strata]   Scoped Regions &amp; Oxbow Split-Journal CoW
+       .::                 ::.          [Logos42]  Lean 4 + Sundance Proof-Carrying Packages
+          ...::::   ::::...</pre>
+      </div>
+
+      <div class="wb-panel" id="wb-sysinfo" role="tabpanel">
+        <pre class="ascii-card">          ...::::   ::::...            matt@nocturne-pod0
+       .::                 ::.         ==================
+     .::    @@@@########     ::.       OS:       Nocturne 0.1.0 (Modal Framekernel)
+   .::    @@@###     ^    #    ::.     ISA:      RV64-RVA23 | AArch64-v9.4 | x86_64-FRED
+  .::   @@@##       /|\         ::.    Nucleus:  6.8 KLoC (0 @trusted outside ArchHal)
+  .:   @@@##     &lt;-=(*)=-&gt;       :.    Proofs:   Logos42 (0 sorryAx) + Sundance QF_UFBV
+       @@@##        \|/                Shell:    vesh + conduit (@choreography session)
+  .:   @@@##         v           :.    CoreCLI:  Prism 24-tool AoSoA SIMD (Isa[P])
+  .::---@@@##-------------------::.    Packages: Astral BLAKE3 (148 .vpkg, FaultPolicy)
+   .::====@@@###==========#====::.     Desktop:  VesperGlass 120 Hz (Vello GPU + X-Ray)
+     .::----@@@@########-----::.       Browser:  Lumen (Origin Capsule + Unute Wasm)
+       .::                 ::.         IDE:      Atelier / Folio (SumTree + Hole[T])
+          ...::::   ::::...            Wallet:   [cwd:rw | net:broker | cxl:pod0-ok]</pre>
+      </div>
+
+      <div class="wb-panel" id="wb-cover" role="tabpanel">
+        <div class="cover-panel">
+          <a class="cover-thumb" href="nocturne.pdf" aria-label="Open Nocturne PDF monograph">
+            <img src="cover.png" alt="First page of the Nocturne architecture monograph" width="827" height="1170">
+          </a>
+          <div class="cover-meta">
+            <div class="section-label">December 2026 monograph</div>
+            <h3>Nocturne: A Certificate-Checked Modal Framekernel in Vesper</h3>
+            <p>Self-contained Typst 0.15.1 edition covering four-axis ownership, polymorphic translation quotients, continuation fission, user-space tools, CXL pods, and proof replay.</p>
+            <div class="hero-actions" style="margin-bottom:0">
+              <a class="btn btn-sm btn-primary" href="nocturne.pdf">Open PDF ↗</a>
+              <a class="btn btn-sm" href="nocturne.pdf" download>Download PDF</a>
+              <a class="btn btn-sm" href="https://github.com/robot-head/nocturne/blob/main/nocturne-vesper-os-manuscript.typ">Typst source ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
-  <section id="contents" aria-labelledby="contents-title"><div class="eyebrow">Reader navigation</div><h2 id="contents-title">Contents</h2><p class="intro">Open a chapter directly in the full manuscript PDF.</p><div class="toc">
+
+  <!-- Architecture Explorer -->
+  <section id="architecture" class="section" aria-labelledby="architecture-title">
+    <div class="section-head">
+      <div>
+        <div class="section-label">System architecture</div>
+        <h2 id="architecture-title">A system built around explicit obligations</h2>
+        <p class="section-intro">Nocturne separates resource custody in a dependency-free Vesper Nucleus from board-specific trap adapters, transactional storage, and capability-scoped user space. Select any layer to inspect its packages, capability ceiling, and local check suite.</p>
+      </div>
+    </div>
+
+    <div class="arch-layout">
+      <div class="stack-list" role="tablist" aria-label="Nocturne architectural layers">
+        <button type="button" class="stack-btn" role="tab" aria-selected="true" data-layer="nucleus">
+          <span class="stack-layer-num">L1</span>
+          <span class="stack-layer-name">Modal Nucleus &amp; Engines</span>
+          <span class="stack-layer-tag">ceiling = []</span>
+        </button>
+        <button type="button" class="stack-btn" role="tab" aria-selected="false" data-layer="ports">
+          <span class="stack-layer-num">L2</span>
+          <span class="stack-layer-name">Tri-Architecture HAL Ports</span>
+          <span class="stack-layer-tag">RV64 · Arm · x86</span>
+        </button>
+        <button type="button" class="stack-btn" role="tab" aria-selected="false" data-layer="storage">
+          <span class="stack-layer-num">L3</span>
+          <span class="stack-layer-name">Strata Regions &amp; Oxbow CoW</span>
+          <span class="stack-layer-tag">NOSPLIT1</span>
+        </button>
+        <button type="button" class="stack-btn" role="tab" aria-selected="false" data-layer="vesh">
+          <span class="stack-layer-num">L4</span>
+          <span class="stack-layer-name">Vesh, Conduit &amp; Prism CLI</span>
+          <span class="stack-layer-tag">24 schemas</span>
+        </button>
+        <button type="button" class="stack-btn" role="tab" aria-selected="false" data-layer="astral">
+          <span class="stack-layer-num">L5</span>
+          <span class="stack-layer-name">Astral, Grafts &amp; Crucible</span>
+          <span class="stack-layer-tag">BLAKE3 .vpkg</span>
+        </button>
+        <button type="button" class="stack-btn" role="tab" aria-selected="false" data-layer="desktop">
+          <span class="stack-layer-num">L6</span>
+          <span class="stack-layer-name">VesperGlass, Lumen, Atelier &amp; Pods</span>
+          <span class="stack-layer-tag">Hosted + CXL</span>
+        </button>
+      </div>
+
+      <div class="arch-detail" id="arch-detail-panel" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- Download & Install -->
+  <section id="install" class="section" aria-labelledby="install-title">
+    <div class="section-head">
+      <div>
+        <div class="section-label">Download &amp; installation</div>
+        <h2 id="install-title">Boot prebuilt QEMU guests or build from Vesper main</h2>
+        <p class="section-intro">Run the freestanding RV64, AArch64, and x86-64 boot images immediately in QEMU with zero compiler setup, or install the pinned Vesper toolchain on Linux x86-64 to build every kernel, host service, and proof check locally.</p>
+      </div>
+    </div>
+
+    <div class="tab-bar" role="tablist" aria-label="Installation workflows">
+      <button type="button" class="tab-btn" role="tab" aria-selected="true" data-install-tab="prebuilt">1 · Prebuilt QEMU images</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-install-tab="source">2 · Build from source</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-install-tab="optional">3 · Desktop, proofs &amp; FUSE</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-install-tab="archives">4 · Monograph &amp; archives</button>
+    </div>
+
+    <!-- Tab 1: Prebuilt QEMU images -->
+    <div class="install-panel active" id="install-prebuilt" role="tabpanel">
+      <div class="cards-2">
+        <article class="card">
+          <div class="card-tag">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg>
+            <span>GitHub Actions artifact · retention 30 days</span>
+          </div>
+          <h3>nocturne-serial.zip</h3>
+          <p>Freestanding RV64, AArch64, and x86-64 serial console images, per-board <code>boot.sh</code> launchers, sample <code>evening.oxbow</code> volume, <code>volume.py</code> mounter, boot transcripts, and <code>SHA256SUMS</code>.</p>
+          <a class="btn btn-sm btn-primary" href="https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml">Download from Boot images workflow ↗</a>
+        </article>
+
+        <article class="card">
+          <div class="card-tag">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+            <span>GitHub Actions artifact · 1024×512 framebuffer</span>
+          </div>
+          <h3>nocturne-display.zip</h3>
+          <p>Graphical guest terminal edition rendering the boot splash, login glyph, Conduit grid/plot tiles, and live Prism card on QEMU ramfb. Supports <code>NOCTURNE_HEADLESS=1</code> on headless hosts.</p>
+          <a class="btn btn-sm" href="https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml">Open workflow artifacts ↗</a>
+        </article>
+      </div>
+
+      <div class="step-list">
+        <div class="step-card">
+          <div class="step-head">
+            <div class="step-num"><span class="step-badge">1</span><span>Select target guest board &amp; install QEMU</span></div>
+            <div class="arch-picker" role="group" aria-label="Select target architecture">
+              <button type="button" class="arch-chip" aria-pressed="true" data-arch="riscv64">riscv64</button>
+              <button type="button" class="arch-chip" aria-pressed="false" data-arch="aarch64">aarch64</button>
+              <button type="button" class="arch-chip" aria-pressed="false" data-arch="x86_64">x86_64</button>
+            </div>
+          </div>
+          <p style="margin:0 0 12px;color:var(--ink-sec);font-size:14px">Sign in to GitHub, open the latest successful run on <code>main</code> in the <strong>Boot images</strong> workflow, download <code>nocturne-serial.zip</code> (or <code>nocturne-display.zip</code>), and compare its SHA-256 against the workflow run summary before extracting.</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span id="prebuilt-code-label">Ubuntu 24.04 · RISC-V 64 virt quick boot (no Vesper installation needed)</span>
+              <button type="button" class="copy-btn" data-copy-target="prebuilt-code">Copy</button>
+            </div>
+            <pre id="prebuilt-code"># Install QEMU system emulators and unzip on Ubuntu 24.04
+sudo apt install qemu-system-misc qemu-system-arm qemu-system-x86 unzip
+
+# Verify outer archive digest against the Actions run summary, then unpack
+sha256sum nocturne-serial.zip
+unzip nocturne-serial.zip
+cd nocturne
+
+# Verify board checksums and launch freestanding RV64 Sv48 guest
+(cd riscv64 &amp;&amp; sha256sum -c SHA256SUMS)
+sh riscv64/boot.sh</pre>
+          </div>
+        </div>
+
+        <div class="step-card">
+          <div class="step-head">
+            <div class="step-num"><span class="step-badge">2</span><span>Mount the portable Oxbow volume across architectures</span></div>
+          </div>
+          <p style="margin:0 0 12px;color:var(--ink-sec);font-size:14px">Every archive ships with a sample <code>evening.oxbow</code> volume. The default launcher attaches neither disk nor NIC; invoke <code>volume.py</code> with Python 3 to verify the board digest and attach a read-only or writable volume copy.</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span id="prebuilt-vol-label">Attach read-only or writable Oxbow volume (riscv64)</span>
+              <button type="button" class="copy-btn" data-copy-target="prebuilt-vol-code">Copy</button>
+            </div>
+            <pre id="prebuilt-vol-code"># Read-only session (wallet grants oxbow:r)
+python3 riscv64/volume.py riscv64/evening.oxbow
+
+# Writable copy (wallet grants oxbow:rw; portable across riscv64, aarch64, and x86_64)
+cp riscv64/evening.oxbow my.oxbow
+python3 riscv64/volume.py my.oxbow --write-volume</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Build from Source -->
+    <div class="install-panel" id="install-source" role="tabpanel">
+      <div class="req-grid">
+        <div class="req-item">
+          <div class="req-title">Host OS &amp; C runtime</div>
+          <div class="req-spec">Linux x86-64 · glibc 2.38+<br>Host C toolchain &amp; linker<br>Git, Git LFS, curl</div>
+        </div>
+        <div class="req-item">
+          <div class="req-title">Python &amp; Zig</div>
+          <div class="req-spec">Python 3.12 (3.11+ adapters)<br>ziglang==0.14.1 (LLD &amp; C)<br>blake3==1.0.12, lz4==4.4.5</div>
+        </div>
+        <div class="req-item">
+          <div class="req-title">Analysis &amp; Wasm</div>
+          <div class="req-spec">wasmtime==51.0.0<br>capstone==5.0.9, pyelftools==0.33<br>cryptography==51.0.1</div>
+        </div>
+        <div class="req-item">
+          <div class="req-title">QEMU emulators</div>
+          <div class="req-spec">qemu-system-riscv64 (9.2.4)<br>qemu-system-aarch64<br>qemu-system-x86_64 + SeaBIOS</div>
+        </div>
+      </div>
+
+      <div class="step-list">
+        <div class="step-card">
+          <div class="step-head">
+            <div class="step-num"><span class="step-badge">1</span><span>Clone Nocturne and install Python dependencies</span></div>
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Clone repository &amp; set up virtual environment</span>
+              <button type="button" class="copy-btn" data-copy-target="src-step-1">Copy</button>
+            </div>
+            <pre id="src-step-1">git clone https://github.com/robot-head/nocturne.git
+cd nocturne
+
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r tools/requirements.txt
+
+# Expose Zig 0.14.1 from the Python wheel on PATH if zig is not installed globally
+ln -sf "$(python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).with_name("zig"))')" .venv/bin/zig</pre>
+          </div>
+        </div>
+
+        <div class="step-card">
+          <div class="step-head">
+            <div class="step-num"><span class="step-badge">2</span><span>Bootstrap the SHA-256 verified Vesper compiler</span></div>
+          </div>
+          <p style="margin:0 0 12px;color:var(--ink-sec);font-size:14px"><code>scripts/build-vesper.sh</code> resolves published Vesper waves and verifies SHA-256 checksums before unpacking into <code>${NOCTURNE_CACHE:-~/.cache/nocturne}</code>. Pass <code>--locked</code> to pin exact revision <code>0a8d588426680a69e41ece3ce2015af12d829984</code> (<code>wave-204</code>), <code>--source</code> to fetch the LFS Stage 2 checkout, or <code>--from-source</code> to build <code>//:vesper_shipped</code> with Bazelisk (24 GiB reservation).</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Fetch verified Vesper binary &amp; matching standard library checkout</span>
+              <button type="button" class="copy-btn" data-copy-target="src-step-2">Copy</button>
+            </div>
+            <pre id="src-step-2"># Use latest Vesper main release wave, or add --locked for wave-204 pin
+VESPER=$(sh scripts/build-vesper.sh --locked) || exit 1
+export VESPER
+
+# Fetch matching Vesper source tree for native host services (Conduit, Vesh, Prism)
+sh scripts/vesper-source.sh</pre>
+          </div>
+        </div>
+
+        <div class="step-card">
+          <div class="step-head">
+            <div class="step-num"><span class="step-badge">3</span><span>Run verification suites and boot local kernels</span></div>
+          </div>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Verify Nucleus, build boot archives, and launch host CLI</span>
+              <button type="button" class="copy-btn" data-copy-target="src-step-3">Copy</button>
+            </div>
+            <pre id="src-step-3"># Fast dependency-free Nucleus lint, evaluator, JIT, and native custody checks
+sh scripts/test-nucleus.sh
+
+# Boot two-hart RV64 guest console or graphical ramfb display in QEMU
+bin/nocturne run riscv64 --harts 2
+bin/nocturne run riscv64 --display
+
+# Export boot-tested multi-architecture ZIP archive
+bin/nocturne build --archive build/nocturne-qemu.zip
+
+# Run hosted Conduit, Vesh, and Prism on Linux
+bin/conduit --boot
+bin/prism sysinfo
+printf 'one two one\n' | bin/vesh -c 'vscan one |&gt;&gt; vrel --count'</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Optional Subsystems -->
+    <div class="install-panel" id="install-optional" role="tabpanel">
+      <div class="cards-2">
+        <article class="card">
+          <div class="card-tag"><span>Hosted compositor · Vello on Vulkan</span></div>
+          <h3>VesperGlass desktop &amp; Lumen media</h3>
+          <p>Requires SDL2, a Vulkan compute driver (or Mesa <code>lavapipe</code> for headless rendering), Rust with Cargo, Open Sans, and DejaVu Sans Mono. Media codecs build portable C/C++ archives with Zig 0.14.1.</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Build Vello renderer &amp; capture headless smoke tests</span>
+              <button type="button" class="copy-btn" data-copy-target="opt-glass">Copy</button>
+            </div>
+            <pre id="opt-glass">sh scripts/build-vello.sh
+bin/vesperglass --capture desktop.png
+bin/vesperglass --url lumen:home --capture browser.png
+sh scripts/test-codecs.sh</pre>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-tag"><span>Mechanized verification · Lean 4.37.1 + Logos42</span></div>
+          <h3>Proof replay &amp; certified grafts</h3>
+          <p>Requires Lean <code>4.37.1</code>, Wasmtime <code>51.0.1</code> CLI, Rust <code>1.101</code>, and a prepared <code>logos42</code> root from the matching Vesper revision. Rechecks dependency closures, 14 kernel arithmetic functions, and machine policies.</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Configure external Logos checker &amp; run proof gates</span>
+              <button type="button" class="copy-btn" data-copy-target="opt-proofs">Copy</button>
+            </div>
+            <pre id="opt-proofs">export VESPER_LOGOS42_ROOT=/abs/path/to/prepared/logos
+export VESPER_LEAN=$(command -v lean)
+export VESPER_LOGOS42=$(python3 scripts/build-logos.py)
+
+python3 scripts/proof_closure.py
+sh scripts/test-certified.sh
+python3 scripts/source_receipts.py --out evidence</pre>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-tag"><span>Workspace sysroots · Linux FUSE3</span></div>
+          <h3>Crucible read-only mounts &amp; Servo lane</h3>
+          <p>Crucible mounts five-role locked toolchains read-only (<code>nodev, nosuid, noexec</code>) with <code>libfuse3</code> and <code>mfusepy 3.2.0</code>. Legacy HTML/script testing uses the Rust <code>wasm32-unknown-unknown</code> target.</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Test Crucible paging &amp; Servo Wasm capsule</span>
+              <button type="button" class="copy-btn" data-copy-target="opt-fuse">Copy</button>
+            </div>
+            <pre id="opt-fuse">python3 scripts/test_crucible.py
+rustup target add wasm32-unknown-unknown
+sh scripts/test-servo.sh</pre>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-tag"><span>Distribution lock · CycloneDX 1.6 &amp; Typst 0.15.1</span></div>
+          <h3>Loom SBOM &amp; manuscript rebuild</h3>
+          <p>Verify the offline BLAKE3 source inventory (<code>Loom.sources</code> and <code>Loom.lock</code>), emit a CycloneDX 1.6 SBOM, or recompile the self-contained PDF monograph with Typst <code>0.15.1</code> and Poppler.</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Check Loom distribution &amp; compile monograph</span>
+              <button type="button" class="copy-btn" data-copy-target="opt-loom">Copy</button>
+            </div>
+            <pre id="opt-loom">sh scripts/test-loom.sh
+python3 scripts/loom.py --sbom build/nocturne.cdx.json
+
+typst compile --ignore-system-fonts nocturne-vesper-os-manuscript.typ nocturne.pdf
+python3 scripts/manuscript.py</pre>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- Tab 4: Monograph & Archives -->
+    <div class="install-panel" id="install-archives" role="tabpanel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Artifact</th>
+              <th>Format &amp; scope</th>
+              <th>Verification / SHA-256 pin</th>
+              <th>Link</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Compiled monograph</strong></td>
+              <td>PDF · December 2026 architecture specification</td>
+              <td>Checked by <code>python3 scripts/manuscript.py</code></td>
+              <td><a href="nocturne.pdf" download>nocturne.pdf ↓</a></td>
+            </tr>
+            <tr>
+              <td><strong>Buildable Typst source</strong></td>
+              <td>Self-contained <code>.typ</code> with vector mark &amp; Conduit card</td>
+              <td>Compile with Typst <code>0.15.1 --ignore-system-fonts</code></td>
+              <td><a href="https://github.com/robot-head/nocturne/blob/main/nocturne-vesper-os-manuscript.typ">View .typ ↗</a></td>
+            </tr>
+            <tr>
+              <td><strong>Revised supplied text</strong></td>
+              <td>Byte-for-byte preserved upload (v2)</td>
+              <td><code>a595948b9c8db6bbc74a51432922b2415452a942dbdf7b05c0f6cb2eb86509f2</code></td>
+              <td><a href="nocturne_vesper_os_manuscript_typ_v2.txt" download>Download v2 .txt ↓</a></td>
+            </tr>
+            <tr>
+              <td><strong>Original supplied text</strong></td>
+              <td>Byte-for-byte preserved upload (v1)</td>
+              <td><code>e4e3bbbd721504a223a7a1882a8ffd6de7a6697d95318c92cd0e42c18e496a96</code></td>
+              <td><a href="nocturne_vesper_os_manuscript_typ.txt" download>Download v1 .txt ↓</a></td>
+            </tr>
+            <tr>
+              <td><strong>Pinned Vesper release</strong></td>
+              <td>Linux x86-64 compiler bootstrap (<code>wave-204</code>)</td>
+              <td><code>a70f89fadcf361aabe1252979cc35949b024c092dfa00a6f459ecb65be26e00d</code></td>
+              <td><a href="https://github.com/robot-head/vesper/releases">Vesper releases ↗</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Documentation Hub -->
+  <section id="docs" class="section" aria-labelledby="docs-title">
+    <div class="section-head">
+      <div>
+        <div class="section-label">Technical reference</div>
+        <h2 id="docs-title">System documentation</h2>
+        <p class="section-intro">Operational guides, syscall ABIs, typed shell pipelines, volume formats, package admission rules, and local test entry points across the Nocturne repository.</p>
+      </div>
+    </div>
+
+    <div class="docs-shell">
+      <aside class="docs-nav" role="tablist" aria-label="Documentation chapters">
+        <div class="docs-nav-group">Core kernel</div>
+        <button type="button" class="doc-link" role="tab" aria-selected="true" data-doc="quickstart">Quickstart &amp; guest shell</button>
+        <button type="button" class="doc-link" role="tab" aria-selected="false" data-doc="nucleus">Nucleus, MMU &amp; ABI</button>
+        <div class="docs-nav-group">Storage &amp; CLI</div>
+        <button type="button" class="doc-link" role="tab" aria-selected="false" data-doc="vesh">Vesh, Conduit &amp; Prism</button>
+        <button type="button" class="doc-link" role="tab" aria-selected="false" data-doc="oxbow">Oxbow CoW &amp; Strata</button>
+        <div class="docs-nav-group">Packages &amp; user space</div>
+        <button type="button" class="doc-link" role="tab" aria-selected="false" data-doc="astral">Astral &amp; Crucible</button>
+        <button type="button" class="doc-link" role="tab" aria-selected="false" data-doc="desktop">VesperGlass &amp; Lumen</button>
+        <button type="button" class="doc-link" role="tab" aria-selected="false" data-doc="atelier">Atelier, Folio &amp; Chronicle</button>
+        <div class="docs-nav-group">Distributed &amp; proofs</div>
+        <button type="button" class="doc-link" role="tab" aria-selected="false" data-doc="pods">CXL Pods, proofs &amp; Loom</button>
+      </aside>
+
+      <div class="docs-content">
+        <!-- Doc 1: Quickstart -->
+        <article class="doc-pane active" id="doc-quickstart" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">bin/nocturne · services/vesh/console</div>
+            <h3>Quickstart &amp; guest console</h3>
+            <p style="margin:0">Boot freestanding RV64, AArch64, and x86-64 kernels in QEMU, inspect capability wallets, pass a single-origin HTTP broker, and run isolated Prism workers.</p>
+          </div>
+
+          <h4>Launching guest boards</h4>
+          <p><code>bin/nocturne run</code> links and boots the selected architecture (<code>riscv64</code>, <code>aarch64</code>, or <code>x86_64</code>). RV64 supports <code>--harts 1</code> through <code>--harts 4</code>; AArch64 and x86-64 run single-core user isolation in EL0 and CPL3 respectively. Each guest starts two isolated unprivileged tasks: the initial Vesh console (holding one retyped 4096-byte frame loan) and a memory-isolated Prism worker with no console, volume, or frame authority.</p>
+          <div class="code-box">
+            <div class="code-head">
+              <span>Interactive, scripted, display, and brokered guest launches</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-qs-1">Copy</button>
+            </div>
+            <pre id="doc-qs-1"># Interactive two-hart RV64 Sv48 console
+bin/nocturne run riscv64 --harts 2
+
+# Exercise frame mapping, cross-task literal scan, and unmap quarantine on AArch64
+printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | \
+  bin/nocturne run aarch64
+
+# Graphical 1024x512 ramfb terminal or headless PNG capture
+bin/nocturne run riscv64 --display
+printf 'prism sysinfo\n' | bin/nocturne run aarch64 --capture build/guest.png
+
+# Single-origin network broker (default guest has no NIC)
+printf 'prism net-cap\nprism fetch "http://127.0.0.1:8000/"\nvscan star |&gt;&gt; vrel --count\n' | \
+  bin/nocturne run riscv64 --local-origin http://127.0.0.1:8000</pre>
+          </div>
+
+          <h4>Guest shell command reference</h4>
+          <ul>
+            <li><code>prism sysinfo</code> — Reads the running guest ISA, monotonic timer, selector slot/epoch, and live wallet flags.</li>
+            <li><code>frame put TEXT</code> / <code>frame show</code> / <code>frame unmap</code> / <code>frame map</code> / <code>frame scrub</code> — Mutates, inspects, unmaps (with per-hart shootdown), remaps, or zeroes the 4096-byte loan window at <code>0x480000</code>.</li>
+            <li><code>prism vscan PATTERN</code> — Copies only the live note and pattern across a word-level IPC endpoint to the isolated worker task, returning zero-based byte offsets; supports <code>|&gt; vsort --reverse</code>, <code>|&gt;&gt; vrel --count</code>, and (with <code>--display</code>) <code>|&gt;&gt; conduit --grid</code> or <code>--plot</code>.</li>
+            <li><code>prism ps-cap</code> &amp; <code>prism pulse-top</code> — Displays task roles, timer ticks, context switches, preemptions, and IPC packet replies.</li>
+            <li><code>prism service</code> — Invokes a compiled single-frame reduction bound at launch via <code>--service examples/vesh/slow.vesh</code>.</li>
+            <li><code>oxbow info | list | get | load | save | put | mkdir | checkpoint</code> — Reads or transactionally updates an attached <code>--volume IMAGE</code> (requires <code>--write-volume</code> for mutations).</li>
+          </ul>
+          <div class="doc-pager">
+            <span></span>
+            <button type="button" class="btn btn-sm" data-goto-doc="nucleus">Next: Nucleus, MMU &amp; ABI →</button>
+          </div>
+        </article>
+
+        <!-- Doc 2: Nucleus & Ports -->
+        <article class="doc-pane" id="doc-nucleus" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">nucleus/ · engines/ · contracts/vspace.ves</div>
+            <h3>Modal Nucleus, translation models &amp; task ABI</h3>
+            <p style="margin:0">Bounded software custody with <code>capability_ceiling = []</code>, polymorphic VSpace engines, shootdown quarantine, and freestanding tri-architecture trap paths.</p>
+          </div>
+
+          <h4>Custody invariants</h4>
+          <p><code>nucleus/</code> declares an empty capability ceiling—omitting ambient heap allocation and host FFI. Physical memory enters as validated 1–64 frame extents (4 KiB per frame) with non-overlapping region IDs. A bit scan moves a linear token out of its pool, delegates disjoint masks across a donated 64-slot capability derivation tree (rotating cells in place under <code>@fip</code>), and refuses pool retirement while any frame remains outstanding.</p>
+          <p>Unmapping a frame quarantines both its physical slot and virtual address. Recovery requires matching the root incarnation, mapping serial, slot, address, ASID, and acknowledging every participating hart exactly once. Timed-out RDMA/CXL windows stay locked inside a linear <code>RdmaReap</code> value, and 16-entry DMA queues require CQE or drain evidence plus an independent IOTLB fence before frame release.</p>
+
+          <h4>Lexical VSpace translation engines</h4>
+          <p><code>engines/src/lib.ves</code> implements <code>MmuEngine</code> with three interchangeable 16-leaf software translation indices—bit-sliced Sv48 radix, two-bank cuckoo table with overflow stash, and sorted flat map. The quotient contract in <code>contracts/vspace.ves</code> rejects observers that leak private rehash history while ensuring architectural mapping equality.</p>
+
+          <h4>Initial task syscall ABI</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Op (a7 / X17 / RDI)</th>
+                  <th>Arguments (a0..a2 / X10..X12 / RAX,RBX,RDX)</th>
+                  <th>Behavior &amp; return (a0 / X10 / RAX)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>1</code></td>
+                  <td><code>root = 0, rights = 3</code></td>
+                  <td>Retypes the task donation and returns a local selector (6-bit slot + grant epoch).</td>
+                </tr>
+                <tr>
+                  <td><code>2</code></td>
+                  <td><code>selector, window, rights (3 or 0)</code></td>
+                  <td>Installs or removes the user mapping at <code>0x480000</code> with shootdown; returns <code>0</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>3</code></td>
+                  <td><code>selector, mode (2=read, 3=write, 4=query), block</code></td>
+                  <td>Unmaps frame, lends to VirtIO 4 KiB volume queue (with <code>FLUSH</code> on write), resets on error, and remaps on completion.</td>
+                </tr>
+                <tr>
+                  <td><code>4</code></td>
+                  <td><code>subop 0..4, arg</code></td>
+                  <td><code>0</code>: yield &amp; read ticks · <code>1</code>: putchar · <code>2</code>: nonblocking getchar · <code>3</code>: exit · <code>4</code>: one-shot fault upcall.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-box">
+            <div class="code-head">
+              <span>Reproduce Nucleus, translation engine, and board port checks</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-nuc-1">Copy</button>
+            </div>
+            <pre id="doc-nuc-1">sh scripts/test-nucleus.sh
+sh scripts/test-engines.sh
+sh scripts/test-rv64.sh
+sh scripts/test-ports.sh</pre>
+          </div>
+          <div class="doc-pager">
+            <button type="button" class="btn btn-sm" data-goto-doc="quickstart">← Quickstart &amp; guest shell</button>
+            <button type="button" class="btn btn-sm" data-goto-doc="vesh">Next: Vesh, Conduit &amp; Prism →</button>
+          </div>
+        </article>
+
+        <!-- Doc 3: Vesh, Conduit & Prism -->
+        <article class="doc-pane" id="doc-vesh" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">services/vesh · services/conduit · prism/</div>
+            <h3>Vesh shell, Conduit protocol &amp; Prism CLI</h3>
+            <p style="margin:0">Typed columnar pipelines, wallet-projected authority, speculative Oxbow directory transactions, and 24 schema-checked AoSoA SIMD tools.</p>
+          </div>
+
+          <h4>Typed pipe operators &amp; job control</h4>
+          <p>The Vesh parser and planner validate field names, effect traces, and explicit wallet projections (such as <code>[@cwd=src]</code> or <code>[@net=api_grant]</code>) before any stage runs—never invoking a host POSIX shell. Operators distinguish stream representations explicitly:</p>
+          <ul>
+            <li><code>|&gt;</code> — Typed row stream pipe across verified schemas.</li>
+            <li><code>|&gt;&gt;</code> — 16-lane AoSoA columnar tile pipe backed by sealed Conduit memory frames.</li>
+            <li><code>|~&gt;</code> — Validated printable UTF-8 boundary (rejects control sequences and directional overrides).</li>
+            <li><code>!&gt;</code> — Diagnostic capture route consuming failures into a single redacted diagnostic row and rolling back uncommitted edits.</li>
+            <li><code>spawn j = ... within 10s; await_job j</code> &amp; <code>fork { ... } join pair</code> — Deadline-bounded asynchronous jobs and two-table equijoins.</li>
+          </ul>
+
+          <div class="code-box">
+            <div class="code-head">
+              <span>Columnar CSV telemetry scan, transactional preview/commit, and standalone compilation</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-vesh-1">Copy</button>
+            </div>
+            <pre id="doc-vesh-1"># Filter 6-column telemetry tiles, project columns, and sort descending
+printf '10,8,14,200,3,0\n11,5,51,404,4,0\n' | \
+  bin/vesh -c 'vscan --metrics |&gt;&gt; vrel --field=@latency_us --gt=20 --project="service_id,latency_us" |&gt;&gt; vsort --by=latency_us --reverse'
+
+# Speculative stacked Oxbow edits with diff and commit
+bin/vesh --image example.oxbow --cwd work --write --unlink -c '
+  try --preview draft { cp-ref [@cwd=cwd] hello clone }
+  diff draft
+  commit draft'
+
+# Compile a closed streaming reduction into a standalone binary
+bin/vesh --build examples/vesh/slow.vesh -o build/slow</pre>
+          </div>
+
+          <h4>Prism 24-schema catalogue</h4>
+          <p><code>prism/src/args.ves</code> declares up to 32 typed fields per command with an empty-effect packet decoder and Lean 4 distinct-key witnesses. Core tools include <code>sysinfo</code>, <code>vscan</code>, <code>vrel</code>, <code>vsort</code>, <code>lsd</code>, <code>walk</code>, <code>cp-ref</code>, <code>xmv</code>, <code>unlink</code>, <code>scrub</code>, <code>vault</code>, <code>astral</code>, <code>try</code>, <code>graft</code>, <code>net-cap</code>, <code>fetch</code>, <code>ps-cap</code>, and <code>pulse-top</code>. Run <code>bin/prism --help</code> or <code>sh scripts/test-prism.sh</code>.</p>
+          <div class="doc-pager">
+            <button type="button" class="btn btn-sm" data-goto-doc="nucleus">← Nucleus, MMU &amp; ABI</button>
+            <button type="button" class="btn btn-sm" data-goto-doc="oxbow">Next: Oxbow CoW &amp; Strata →</button>
+          </div>
+        </article>
+
+        <!-- Doc 4: Oxbow & Strata -->
+        <article class="doc-pane" id="doc-oxbow" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">services/oxbow · services/</div>
+            <h3>Oxbow split-journal CoW storage &amp; Strata</h3>
+            <p style="margin:0">Crash-recoverable 4096-byte block volumes shared cleanly between Linux hosts and RV64, AArch64, and x86-64 guests, alongside Strata regional memory services.</p>
+          </div>
+
+          <h4>Volume format v1 (<code>NOSPLIT1</code>)</h4>
+          <p>An Oxbow v1 image contains 11 to 4,096 little-endian 4 KiB blocks: blocks <code>0</code> and <code>1</code> hold alternating CRC-32C root checkpoints, blocks <code>2..9</code> form an eight-slot foreground commit ring, and block <code>10</code> begins file data (supporting 31 directory/file objects, 40-byte names, eight data blocks per file, and checksum-verified reflinks).</p>
+          <p>Streaming recovery (<code>services/oxbow/recovery</code>, empty capability ceiling) validates both checkpoints and every data block's CRC-32C and EOF zero-padding, walking unbroken generation and parent-CRC links across the log ring in at most 2,490 block reads.</p>
+
+          <div class="code-box">
+            <div class="code-head">
+              <span>Create, populate, clone, checkpoint, and verify an Oxbow volume</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-ox-1">Copy</button>
+            </div>
+            <pre id="doc-ox-1">bin/oxbow sample.oxbow new --blocks 256
+bin/oxbow sample.oxbow mkdir notes
+printf 'Vesper\n' | bin/oxbow sample.oxbow put notes/hello
+bin/oxbow sample.oxbow reflink notes/hello notes/copy
+bin/oxbow sample.oxbow checkpoint
+bin/oxbow sample.oxbow verify
+bin/oxbow sample.oxbow info
+
+# Run Oxbow durability/wrap tests and Strata CoW &amp; SIMD dirty-scan checks
+sh scripts/test-oxbow.sh
+sh scripts/test-services.sh
+sh scripts/test-pulse.sh</pre>
+          </div>
+          <div class="doc-pager">
+            <button type="button" class="btn btn-sm" data-goto-doc="vesh">← Vesh, Conduit &amp; Prism</button>
+            <button type="button" class="btn btn-sm" data-goto-doc="astral">Next: Astral &amp; Crucible →</button>
+          </div>
+        </article>
+
+        <!-- Doc 5: Astral & Crucible -->
+        <article class="doc-pane" id="doc-astral" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">astral/ · bin/astral · bin/crucible</div>
+            <h3>Astral packages, signed machines &amp; Crucible</h3>
+            <p style="margin:0">Content-addressed BLAKE3 Castore shards, proof-gated system generations, live tenant policy grafts, closed integer Wasm guests, and locked five-role sysroots.</p>
+          </div>
+
+          <h4>Signed <code>.vpkg</code> generations &amp; bootable machines</h4>
+          <p>Astral packages immutable 4 KiB LZ4/raw shards into Oxbow stores, verifying publisher signatures (<code>bin/prism vault</code>), attenuating dependency ceilings in both Vesper and Lean (<code>proofs/Astral.lean</code>), and executing zero install hooks. Bootable <code>kernel</code> packages pin the board, user ELFs, hart count, display flag, volume access (<code>diskless</code>, <code>read</code>, or <code>write</code>), and optional single origin—rebuilding locally and replaying Sundance + Lean/Logos proofs on <code>switch</code> and boot.</p>
+
+          <div class="code-box">
+            <div class="code-head">
+              <span>Provision a publisher key, sign an RV64 machine generation, and boot from the store</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-ast-1">Copy</button>
+            </div>
+            <pre id="doc-ast-1">bin/nocturne build riscv64
+mkdir -m 700 boot-demo boot-demo/keys
+bin/prism --vault boot-demo/keys vault --action=create --key=builder
+bin/prism --vault boot-demo/keys vault --action=public --key=builder &gt; boot-demo/builder.npb
+
+bin/astral init boot-demo/store --publisher boot-demo/builder.npb --allow-boot write
+bin/astral machine --images build/console/riscv64 --access write \
+  --vault boot-demo/keys --key builder &gt; boot-demo/serial.vpkg
+
+bin/prism --store boot-demo/store astral import &lt; boot-demo/serial.vpkg
+bin/prism --store boot-demo/store astral switch 1
+cp build/console/riscv64/evening.oxbow boot-demo/notes.oxbow
+bin/nocturne run riscv64 --store boot-demo/store --volume boot-demo/notes.oxbow --write-volume</pre>
+          </div>
+
+          <h4>Crucible locked workspaces</h4>
+          <p><code>bin/crucible</code> pins five self-contained Castore roots (<code>vesper</code>, <code>lean</code>, <code>logos42</code>, <code>headers</code>, and <code>prism</code>) into a Crucible v1 <code>Loom.lock</code>, supporting zero-extraction range reads (<code>bin/crucible inspect</code>, <code>read</code>) and read-only Linux FUSE mounts (<code>bin/crucible mount</code>).</p>
+          <div class="doc-pager">
+            <button type="button" class="btn btn-sm" data-goto-doc="oxbow">← Oxbow CoW &amp; Strata</button>
+            <button type="button" class="btn btn-sm" data-goto-doc="desktop">Next: VesperGlass &amp; Lumen →</button>
+          </div>
+        </article>
+
+        <!-- Doc 6: VesperGlass & Lumen -->
+        <article class="doc-pane" id="doc-desktop" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">vesperglass/ · lumen/</div>
+            <h3>VesperGlass compositor &amp; Lumen browser</h3>
+            <p style="margin:0">Choreographed 120 Hz desktop surfaces rasterized via Vello on Vulkan, X-Ray selection transfers without an ambient clipboard, and origin-capsule web browsing.</p>
+          </div>
+
+          <h4>Desktop workflows &amp; GlassTerm</h4>
+          <ul>
+            <li><strong>Interactive tables &amp; plots:</strong> Nonempty Prism tables open an 8 MiB / 131,072-row interactive grid (<code>Ctrl+G</code> to toggle, <code>Enter</code> to cycle sort, <code>Ctrl+P</code> on a numeric column to plot values and min/max envelopes).</li>
+            <li><strong>Linked diagnostics:</strong> Press <code>F8</code> or click an underlined <code>DIAG1</code> error span to highlight the offending flag in the submitted prompt.</li>
+            <li><strong>X-Ray capability transfer:</strong> Select text, press <code>F12</code> then <code>Ctrl+Shift+C</code> (or drag across windows in X-Ray), and paste with <code>Ctrl+Shift+V</code>. No host clipboard is read, and pasted text never auto-executes in Conduit.</li>
+          </ul>
+
+          <h4>Lumen origin capsules &amp; Wasm sandboxes</h4>
+          <p>Lumen assigns every navigation a fresh <code>(surface, arena)</code> pair under a private HMAC epoch. HTML tokenization, DOM indexing (up to 16,384 rows), and SIMD 16-lane CSS selector matching run inside Linux <code>seccomp</code> workers restricted to stdin/stdout pipes. Cross-origin links pause for physical <code>F12</code> + <code>Ctrl+Enter</code> scanout confirmation. Optional flags enable the import-free Wasm media reactor (<code>--media</code>: libwebp 1.6.0, dav1d 1.6.0, libogg 1.3.6, HarfBuzz 14.4.0), proof-checked native integer Wasm (<code>--wasm</code>), and the bounded Servo HTML/Boa lane (<code>--servo</code>).</p>
+
+          <div class="code-box">
+            <div class="code-head">
+              <span>Launch VesperGlass with an Oxbow workspace or run headless Lumen</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-desk-1">Copy</button>
+            </div>
+            <pre id="doc-desk-1">bin/oxbow example.img new
+bin/oxbow example.img mkdir project
+bin/oxbow example.img put project/evening.ves &lt; examples/evening/src/lib.ves
+bin/vesperglass --image example.img --cwd project --write --file evening.ves
+
+# Headless JSON reader with explicit HTTPS origin grant
+bin/lumen --net-origin https://example.org --json https://example.org/
+sh scripts/test-glass.sh &amp;&amp; sh scripts/test-lumen.sh</pre>
+          </div>
+          <div class="doc-pager">
+            <button type="button" class="btn btn-sm" data-goto-doc="astral">← Astral &amp; Crucible</button>
+            <button type="button" class="btn btn-sm" data-goto-doc="atelier">Next: Atelier, Folio &amp; Chronicle →</button>
+          </div>
+        </article>
+
+        <!-- Doc 7: Atelier & Folio -->
+        <article class="doc-pane" id="doc-atelier" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">atelier/ · folio/ · bin/atelier</div>
+            <h3>Atelier IDE, Folio SumTree &amp; Chronicle replay</h3>
+            <p style="margin:0">Hole-driven Vesper completion, Sundance QF_UFBV verification lenses, verified RV64 and eBPF instruction inspection, and reversible execution traces.</p>
+          </div>
+
+          <h4>Typed holes, Sundance obligations &amp; machine lenses</h4>
+          <p>Atelier links the Vesper recovery parser over immutable Folio ropes (updating marks under <code>@fip</code>). Its Q8 ranker and BF16 KV cache propose up to 64 candidates for named holes (such as <code>?retire</code>), filtering up to eight standalone modules through the full Wasmtime-isolated semantic checker so only well-typed, linear-clean edits appear. <code>lense</code> generates straight-line and loop verification conditions for the Sundance QF_UFBV solver and re-evaluates counterexamples in an independent integer interpreter.</p>
+
+          <div class="code-box">
+            <div class="code-head">
+              <span>Inspect holes, discharge QF_UFBV goals, and view RV64 / eBPF / Lean outputs</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-atl-1">Copy</button>
+            </div>
+            <pre id="doc-atl-1">src=examples/atelier/handoff.ves.txt
+bin/atelier holes "$src"
+at=$(python3 -c 'import sys; print(open(sys.argv[1], "rb").read().index(b"?retire"))' "$src")
+bin/atelier lense "$src" --at "$at"
+bin/atelier complete "$src" --at "$at" --apply 0 | bin/atelier check -
+
+# Disassemble verified RV64 codegen or BTF-validated XDP eBPF, and replay Lean policy proofs
+bin/atelier code pod/examples/sum.ves --target rv64
+bin/atelier code drivers/xdp/ingress.ves --target bpf
+bin/atelier proof contracts/policy.ves --replay
+
+# Interactive Folio Atelier mode
+bin/vesperglass --atelier</pre>
+          </div>
+          <div class="doc-pager">
+            <button type="button" class="btn btn-sm" data-goto-doc="desktop">← VesperGlass &amp; Lumen</button>
+            <button type="button" class="btn btn-sm" data-goto-doc="pods">Next: CXL Pods, proofs &amp; Loom →</button>
+          </div>
+        </article>
+
+        <!-- Doc 8: Pods, Proofs & Loom -->
+        <article class="doc-pane" id="doc-pods" role="tabpanel">
+          <div class="doc-pane-head">
+            <div class="section-label">pod/ · proofs/ · Loom.toml</div>
+            <h3>Chorus CXL Pods, mechanized proofs &amp; Loom</h3>
+            <p style="margin:0">State-partitioned software RDMA transfers, streaming pipeline and RV64 task migration, bounded crash reconciliation, and Lean 4 + Logos42 verification.</p>
+          </div>
+
+          <h4>Operating a multi-node pod</h4>
+          <p><code>bin/pod</code> manages an exclusive Oxbow coordination queue and 2–8 node-local volumes using 24-byte <code>NCXL</code> RDMA headers and an empty-ceiling 128-byte Vesper ledger. Leases track fabric, group, owner, and epoch across 39 exhaustively tested transfer states, supporting Type-2 and HDM windows, live Vesh numeric reduction migration, RV64 instruction-stepped task migration with Chronicle <code>.ncr</code> recording, and tick-bounded <code>reconcile</code> repair (proven terminating in <code>proofs/Reconcile.lean</code>).</p>
+
+          <div class="code-box">
+            <div class="code-head">
+              <span>Replicate and migrate leases, step an RV64 task across nodes, and audit traces</span>
+              <button type="button" class="copy-btn" data-copy-target="doc-pod-1">Copy</button>
+            </div>
+            <pre id="doc-pod-1">bin/pod my-pod --admin new --nodes 3
+job=$(bin/pod my-pod --admin start 73 1 &lt; pod/examples/sum.ves)
+job=$(bin/pod my-pod step "$job" --budget 24 | python3 -c 'import json,sys; print(json.load(sys.stdin)["lease"])')
+job=$(bin/pod my-pod move "$job" 2)
+bin/pod my-pod record "$job" task.ncr --budget 1024 &lt; pod/examples/sum.ves
+
+# Run pod, compiler codegen proof audit, kernel arithmetic receipts, and full suite
+sh scripts/test-pod.sh
+sh scripts/test-codegen.sh
+python3 scripts/test_source_receipts.py
+sh scripts/test-all.sh</pre>
+          </div>
+
+          <h4>Verification boundaries</h4>
+          <p>Nocturne combines Vesper modal lint, Anvil empty-ceiling sandboxes, Sundance QF_UFBV bitvector receipts (14 kernel arithmetic functions, 34 postconditions), and external Lean 4.37.1 + Logos42 closure replay (Astral dependency calculus, Workspace Fugue merge, DMA loan bounds, Machine capability policy, Vesh tiled numeric reductions, and Pod reconciliation). These verify the modeled theorems and straight-line expressions under stated assumptions; physical IOMMU confinement, hardware timing claims, and end-to-end machine-code refinement of the entire OS remain open obligations.</p>
+          <div class="doc-pager">
+            <button type="button" class="btn btn-sm" data-goto-doc="atelier">← Atelier, Folio &amp; Chronicle</button>
+            <span></span>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Chapter Implementation Status Matrix -->
+  <section id="status" class="section" aria-labelledby="status-title">
+    <div class="section-head">
+      <div>
+        <div class="section-label">Implementation coverage</div>
+        <h2 id="status-title">What runs in QEMU, on Linux, and in proof replay</h2>
+        <p class="section-intro">Chapter-by-chapter mapping between the monograph specification, working repository components, scope boundaries, and local reproduction scripts.</p>
+      </div>
+    </div>
+
+    <div class="filter-row">
+      <div class="tab-bar" style="margin-bottom:0" role="group" aria-label="Filter chapters by runtime target">
+        <button type="button" class="tab-btn" aria-selected="true" data-status-filter="all">All chapters (15)</button>
+        <button type="button" class="tab-btn" aria-selected="false" data-status-filter="qemu">QEMU guest</button>
+        <button type="button" class="tab-btn" aria-selected="false" data-status-filter="host">Linux host</button>
+        <button type="button" class="tab-btn" aria-selected="false" data-status-filter="proof">Proofs &amp; build</button>
+      </div>
+      <input type="search" class="filter-input" id="status-search" placeholder="Filter by chapter, subsystem, or script" aria-label="Filter implementation matrix">
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Ch.</th>
+            <th>Subsystem</th>
+            <th>Target</th>
+            <th>Implemented repository path</th>
+            <th>Scope &amp; remaining hardware/proof work</th>
+            <th>Local check</th>
+          </tr>
+        </thead>
+        <tbody id="status-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Manuscript Reader Navigation (exact TOC block maintained by scripts/manuscript.py) -->
+  <section id="contents" class="section" aria-labelledby="contents-title"><div class="section-label">Reader navigation</div><h2 id="contents-title">Monograph contents</h2><p class="section-intro" style="margin-bottom:24px">Open any chapter directly in the full December 2026 architecture manuscript PDF.</p><div class="toc">
     <article class="part"><h3>Part I · Foundations, Motivation, and Architectural Synthesis</h3><a class="chapter" href="nocturne.pdf#page=4"><span>01</span><span>The Post-Rust Operating System Design Space</span><span>↗</span></a></article>
     <article class="part"><h3>Part II · The Modal Nucleus: Ownership, Capabilities, and Hardware State</h3><a class="chapter" href="nocturne.pdf#page=9"><span>02</span><span>Four-Axis Modal Ownership and Capability Derivation</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=13"><span>03</span><span>Polymorphic Memory Translation, Quotients, and Scoped Regions</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=17"><span>04</span><span>Tri-Architecture Nucleus: RV64, AArch64, and x86_64</span><span>↗</span></a></article>
     <article class="part"><h3>Part III · Execution, Graded Extensibility, and Asynchronous I/O</h3><a class="chapter" href="nocturne.pdf#page=22"><span>05</span><span>Lexical Effect Kernel Loop, Resource Budgets, and Extensible Policies</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=25"><span>06</span><span>Continuation Fission, Coordinated I/O, and Foreign Driver Envelopes</span><span>↗</span></a></article>
     <article class="part"><h3>Part IV · User-Space Environment: Shell, CLI Suite, Package Manager, Desktop, Browser, and IDE</h3><a class="chapter" href="nocturne.pdf#page=29"><span>07</span><span>Vesh: Formal Shell Language, Conduit Terminal Protocol, Capability Job Control, and Speculative Dataflow Engine</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=34"><span>08</span><span>Prism: Capability-Safe, Columnar SIMD Coreutils and System CLI Suite</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=38"><span>09</span><span>Astral: Functional Content-Addressed and Proof-Carrying System Management</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=40"><span>10</span><span>VesperGlass: Minimal-TCB Choreographed Compositor and Modal Reactive Desktop</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=43"><span>11</span><span>Lumen: Capability-Compartmentalized and Verified Web Browser</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=47"><span>12</span><span>Atelier and Folio: Live Hole-Driven Editor, Proof Infoview, and Deterministic Development Environment</span><span>↗</span></a></article>
     <article class="part"><h3>Part V · Distributed CXL Pods, Mechanized Proofs, and Build Governance</h3><a class="chapter" href="nocturne.pdf#page=52"><span>13</span><span>State-Partitioned CXL Single-System Image via Chorus</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=53"><span>14</span><span>End-to-End Verification, Logical Clocks, and Build Governance</span><span>↗</span></a><a class="chapter" href="nocturne.pdf#page=57"><span>15</span><span>References</span><span>↗</span></a></article>
   </div></section>
-  <section id="read" aria-labelledby="reader-title"><div class="eyebrow">Complete manuscript</div><h2 id="reader-title">Read online</h2><div class="reader"><div class="reader-head"><span>PDF edition · December 2026</span><a href="nocturne.pdf">Open in full screen ↗</a></div><iframe src="nocturne.pdf#view=FitH" title="Nocturne manuscript PDF reader" loading="lazy"></iframe></div><p class="intro" style="margin-top:14px;font-size:.9rem">If your browser does not display embedded PDFs, <a href="nocturne.pdf">open the manuscript directly</a> or download it. </p></section>
+
+  <!-- Embedded PDF Reader -->
+  <section id="read" class="section" aria-labelledby="reader-title">
+    <div class="section-head">
+      <div>
+        <div class="section-label">Complete manuscript</div>
+        <h2 id="reader-title">Read monograph online</h2>
+      </div>
+    </div>
+    <div class="reader" id="pdf-reader-container">
+      <div class="reader-head">
+        <span>PDF edition · December 2026 · Typst 0.15.1</span>
+        <div style="display:flex;gap:16px;flex-wrap:wrap">
+          <a href="nocturne.pdf" download>Download PDF ↓</a>
+          <a href="nocturne.pdf">Open full screen ↗</a>
+        </div>
+      </div>
+      <iframe src="nocturne.pdf#view=FitH" title="Nocturne manuscript PDF reader" loading="lazy"></iframe>
+    </div>
+  </section>
 </main>
-<footer><div class="wrap"><span>Nocturne Architecture Group · December 2026</span><span><a href="https://github.com/robot-head/nocturne">Repository</a> · <a href="nocturne_vesper_os_manuscript_typ_v2.txt" download>Revised source</a> · <a href="nocturne_vesper_os_manuscript_typ.txt" download>Original source</a> · <a href="https://github.com/robot-head/vesper">Vesper language</a></span></div></footer>
+
+<!-- Quick Search Modal -->
+<div class="modal-backdrop" id="search-backdrop" role="dialog" aria-modal="true" aria-label="Search Nocturne documentation">
+  <div class="search-modal">
+    <div class="search-box-row">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" class="search-modal-input" id="search-modal-input" placeholder="Search topics, CLI binaries (bin/nocturne, bin/astral), or chapters" autocomplete="off">
+      <button type="button" class="preset-chip" id="close-search-btn">Esc</button>
+    </div>
+    <div class="search-results" id="search-results"></div>
+  </div>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>Nocturne 0.1.0 · Experimental Vesper framekernel &amp; December 2026 monograph</span>
+    <div class="footer-links">
+      <a href="https://github.com/robot-head/nocturne">GitHub repository</a>
+      <a href="https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml">QEMU boot images</a>
+      <a href="nocturne_vesper_os_manuscript_typ_v2.txt" download>Revised source</a>
+      <a href="nocturne_vesper_os_manuscript_typ.txt" download>Original source</a>
+      <a href="https://github.com/robot-head/vesper">Vesper language</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // 1. Mobile navigation toggle
+  var menuBtn = document.getElementById("mobile-menu-btn");
+  var siteNav = document.getElementById("site-nav");
+  if (menuBtn && siteNav) {
+    menuBtn.addEventListener("click", function () {
+      var open = siteNav.classList.toggle("open");
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    siteNav.addEventListener("click", function (e) {
+      if (e.target && e.target.tagName === "A") {
+        siteNav.classList.remove("open");
+        menuBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+
+  // 2. Hero workbench tabs
+  var wbTabs = document.querySelectorAll("[data-wb]");
+  wbTabs.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var target = btn.getAttribute("data-wb");
+      wbTabs.forEach(function (b) {
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      ["console", "splash", "sysinfo", "cover"].forEach(function (id) {
+        var panel = document.getElementById("wb-" + id);
+        if (panel) panel.classList.toggle("active", id === target);
+      });
+    });
+  });
+
+  // 3. Interactive Guest Vesh Console simulation (grounded in STATUS.md & services/vesh/console)
+  var consoleState = {
+    mapped: true,
+    note: "evening star",
+    ticks: 1842,
+    switches: 14,
+    preemptions: 3,
+    replies: 6,
+    retired: false
+  };
+  var consoleOut = document.getElementById("console-output");
+  var consoleWallet = document.getElementById("console-wallet");
+  var consoleForm = document.getElementById("console-form");
+  var consoleInput = document.getElementById("console-cmd");
+
+  function updateWalletBadge() {
+    if (!consoleWallet) return;
+    if (consoleState.retired) {
+      consoleWallet.textContent = "wallet [retired]";
+    } else {
+      consoleWallet.textContent = consoleState.mapped
+        ? "wallet [frame:rw | oxbow:ro]"
+        : "wallet [frame:-- | oxbow:ro]";
+    }
+  }
+
+  function appendConsole(text, cls) {
+    if (!consoleOut) return;
+    var div = document.createElement("div");
+    if (cls) div.className = cls;
+    div.textContent = text;
+    consoleOut.appendChild(div);
+    consoleOut.scrollTop = consoleOut.scrollHeight;
+  }
+
+  function findOffsets(haystack, needle) {
+    var hits = [];
+    if (!needle) return hits;
+    for (var i = 0; i <= haystack.length - needle.length; i++) {
+      if (haystack.slice(i, i + needle.length) === needle) hits.push(i);
+    }
+    return hits;
+  }
+
+  function runGuestCommand(raw) {
+    var cmd = (raw || "").trim();
+    if (!cmd) return;
+    appendConsole("vesh> " + cmd, "console-line-cmd");
+    consoleState.ticks += 37;
+
+    if (consoleState.retired && cmd !== "boot") {
+      appendConsole("session retired; run 'boot' to start a fresh RV64 guest donation", "console-line-warn");
+      return;
+    }
+
+    if (cmd === "boot") {
+      consoleState.mapped = true;
+      consoleState.note = "evening star";
+      consoleState.retired = false;
+      consoleState.switches = 14;
+      consoleState.replies = 6;
+      updateWalletBadge();
+      appendConsole("Nocturne 0.1.0 · rv64gc-sv48 (2 harts) · donation retyped slot=1 epoch=1", "console-line-ok");
+      return;
+    }
+    if (cmd === "clear") {
+      consoleOut.innerHTML = "";
+      return;
+    }
+    if (cmd === "help") {
+      appendConsole(
+        "Commands: prism sysinfo | frame put \"TEXT\" | frame show | frame unmap | frame map | frame scrub | prism vscan PAT | prism ps-cap | prism pulse-top | oxbow info | oxbow list | prism net-cap | clear | exit"
+      );
+      return;
+    }
+    if (cmd === "prism sysinfo") {
+      appendConsole(
+        "OS        Nocturne 0.1.0 (Modal Framekernel)\n" +
+        "Board     riscv64-virt · Sv48 · Sstc 10 MHz · harts=2\n" +
+        "Selector  slot=1 epoch=1 window=0x480000 (" + (consoleState.mapped ? "RW mapped" : "unmapped") + ")\n" +
+        "Proofs    serial guest (no host attestation service attached)\n" +
+        "Wallet    [" + (consoleState.mapped ? "frame:rw" : "frame:--") + " | oxbow:ro | net:none]"
+      );
+      return;
+    }
+    if (cmd === "frame unmap") {
+      if (!consoleState.mapped) {
+        appendConsole("frame already unmapped", "console-line-warn");
+      } else {
+        consoleState.mapped = false;
+        consoleState.switches += 2;
+        updateWalletBadge();
+        appendConsole("sfence.vma asid=1 addr=0x480000 acked on harts 0..1 · frame quarantined -> unmapped", "console-line-ok");
+      }
+      return;
+    }
+    if (cmd === "frame map") {
+      consoleState.mapped = true;
+      consoleState.switches += 1;
+      updateWalletBadge();
+      appendConsole("mapped 4096-byte frame at 0x480000 [RW]", "console-line-ok");
+      return;
+    }
+    if (cmd === "frame show") {
+      if (!consoleState.mapped) {
+        appendConsole("frame unavailable (unmapped at 0x480000)", "console-line-warn");
+      } else {
+        appendConsole("note (" + consoleState.note.length + " bytes): " + JSON.stringify(consoleState.note));
+      }
+      return;
+    }
+    if (cmd === "frame scrub") {
+      if (!consoleState.mapped) {
+        appendConsole("frame unavailable; remap before scrub", "console-line-warn");
+      } else {
+        consoleState.note = "";
+        appendConsole("scrubbed 4096 bytes at 0x480000", "console-line-ok");
+      }
+      return;
+    }
+    if (cmd.indexOf("frame put ") === 0) {
+      if (!consoleState.mapped) {
+        appendConsole("frame unavailable; run 'frame map' first", "console-line-warn");
+        return;
+      }
+      var val = cmd.slice(10).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      consoleState.note = val.slice(0, 4096);
+      appendConsole("wrote " + consoleState.note.length + " bytes to 0x480000", "console-line-ok");
+      return;
+    }
+    if (cmd.indexOf("prism vscan") === 0 || cmd.indexOf("vscan") === 0) {
+      if (!consoleState.mapped) {
+        appendConsole("frame unavailable: worker received no mapped loan", "console-line-warn");
+        return;
+      }
+      var CountPipe = cmd.indexOf("vrel --count") !== -1;
+      var RevPipe = cmd.indexOf("vsort --reverse") !== -1;
+      var baseCmd = cmd.split("|")[0].trim();
+      var pat = baseCmd.replace(/^prism\s+vscan\s*/, "").replace(/^vscan\s*/, "").trim();
+      if ((pat.startsWith('"') && pat.endsWith('"')) || (pat.startsWith("'") && pat.endsWith("'"))) {
+        pat = pat.slice(1, -1);
+      }
+      if (!pat) {
+        appendConsole("vscan requires a nonempty pattern", "console-line-warn");
+        return;
+      }
+      var offsets = findOffsets(consoleState.note, pat);
+      if (RevPipe) offsets.reverse();
+      consoleState.switches += 4;
+      consoleState.replies += Math.max(1, Math.ceil(Math.max(1, consoleState.note.length) / 7));
+      if (CountPipe) {
+        appendConsole(JSON.stringify({ count: offsets.length }), "console-line-ok");
+      } else {
+        appendConsole(
+          "matches=" + offsets.length + (offsets.length ? " " + offsets.join(" ") : ""),
+          "console-line-ok"
+        );
+      }
+      return;
+    }
+    if (cmd === "prism ps-cap") {
+      appendConsole(
+        "task 0  vesh-console   asid=1  caps=[slot1:frame, console, oxbow:ro]\n" +
+        "task 1  prism-worker   asid=2  caps=[endpoint:word-ipc] (0 console/disk/frame grants)"
+      );
+      return;
+    }
+    if (cmd === "prism pulse-top") {
+      appendConsole(
+        "ticks=" + consoleState.ticks +
+        "  switches=" + consoleState.switches +
+        "  preemptions=" + consoleState.preemptions +
+        "  worker_replies=" + consoleState.replies
+      );
+      return;
+    }
+    if (cmd === "oxbow info" || cmd === "oxbow list" || cmd === "prism lsd") {
+      if (!consoleState.mapped) {
+        appendConsole("storage loan unavailable while frame is unmapped", "console-line-warn");
+      } else {
+        appendConsole("magic=NOSPLIT1  blocks=64 (256 KiB)  gen=4  entries=[welcome, greeting, notes/]");
+      }
+      return;
+    }
+    if (cmd === "oxbow load greeting") {
+      if (!consoleState.mapped) {
+        appendConsole("remap frame before loading from Oxbow", "console-line-warn");
+      } else {
+        consoleState.note = "evening star";
+        appendConsole("loaded 'greeting' (12 bytes) into 0x480000", "console-line-ok");
+      }
+      return;
+    }
+    if (cmd === "prism net-cap") {
+      appendConsole("net: disabled (pass --net-origin https://... or --local-origin http://127.0.0.1:PORT)");
+      return;
+    }
+    if (cmd.indexOf("echo ") === 0) {
+      appendConsole(cmd.slice(5));
+      return;
+    }
+    if (cmd === "exit") {
+      consoleState.mapped = false;
+      consoleState.note = "";
+      consoleState.retired = true;
+      updateWalletBadge();
+      appendConsole("scrubbed 0x480000 · unmapped · Nucleus  donation retired (type 'boot' to restart)", "console-line-ok");
+      return;
+    }
+    appendConsole("unknown guest command: " + cmd + " (try 'help')", "console-line-warn");
+  }
+
+  // Seed initial interactive transcript matching STATUS.md walkthrough
+  appendConsole("Nocturne 0.1.0 · rv64gc-sv48 (2 harts) · U-mode task at 0x400000", "console-line-prompt");
+  runGuestCommand("prism sysinfo");
+  runGuestCommand('frame put "evening star"');
+  runGuestCommand("prism vscan e");
+
+  if (consoleForm) {
+    consoleForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      runGuestCommand(consoleInput.value);
+      consoleInput.value = "";
+    });
+  }
+  document.querySelectorAll("[data-cmd]").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      var c = chip.getAttribute("data-cmd");
+      if (consoleState.retired && c !== "exit") runGuestCommand("boot");
+      runGuestCommand(c);
+    });
+  });
+
+  // 4. Architecture Stack Explorer
+  var archLayers = {
+    nucleus: {
+      label: "Layer 1 · nucleus/ & engines/",
+      title: "Modal Nucleus & Lexical Translation Engines",
+      doc: "nucleus",
+      ceiling: "capability_ceiling = []",
+      packages: "nucleus/, engines/, contracts/vspace.ves",
+      check: "sh scripts/test-nucleus.sh && sh scripts/test-engines.sh",
+      summary: "Dependency-free Vesper custody core tracking 1–64 4 KiB frame pools across four modal axes (linearity, pinning, contention, and LIFO). Delegates subtrees from a 64-slot capability derivation tree under @fip, enforces per-hart shootdown quarantine before frame reuse, holds timed-out RDMA windows in linear RdmaReap tokens, and pairs with Sv48 radix, two-bank cuckoo, and flat-map VSpace engines."
+    },
+    ports: {
+      label: "Layer 2 · nucleus/rv64 & nucleus/ports",
+      title: "Tri-Architecture Freestanding HAL Ports",
+      doc: "nucleus",
+      ceiling: "Ffi[Virt] / Ffi[Board]",
+      packages: "nucleus/rv64/, nucleus/ports/, nucleus/dispatcher/",
+      check: "sh scripts/test-rv64.sh && sh scripts/test-ports.sh",
+      summary: "Links the shared Vesper Nucleus and trap loop into freestanding kernels with no C runtime or host OS calls. RV64 virt runs 1–4 harts with Sv48, Sstc timers, machine-mode PMP, VirtIO MMIO, and PCIe NVMe tests; AArch64 virt runs EL1h/EL0 with TTBR0 ASID 1 and GICv3; x86-64 PC boots via Multiboot v1 into long mode with NX, PML4, TSS, PIT IRQ0, and PKRU permission overlays."
+    },
+    storage: {
+      label: "Layer 3 · services/ & services/oxbow",
+      title: "Strata Memory Regions & Oxbow Split-Journal CoW",
+      doc: "oxbow",
+      ceiling: "Empty ceiling in recovery",
+      packages: "services/, services/oxbow/, drivers/",
+      check: "sh scripts/test-oxbow.sh && sh scripts/test-services.sh",
+      summary: "Strata provides mount lookup, transactional copy-on-write splits, SIMD dirty-bitmap scanning, and bounded parallel clearing via Pulse. Oxbow formats 4096-byte block devices with alternating CRC-32C checkpoints (blocks 0–1), an eight-slot journal ring (blocks 2–9), checksummed reflinks, and nested speculative layers portable across all three guest architectures."
+    },
+    vesh: {
+      label: "Layer 4 · services/vesh, conduit & prism/",
+      title: "Vesh Shell, Conduit Protocol & 24-Tool Prism CLI",
+      doc: "vesh",
+      ceiling: "Projected session wallets",
+      packages: "services/vesh/, services/conduit/, prism/",
+      check: "sh scripts/test-vesh.sh && sh scripts/test-prism.sh",
+      summary: "Vesh compiles capability-projected pipelines with typed row (|>), 16-lane AoSoA tile (|>>), UTF-8 (|~>), and redacted diagnostic (!>) routes, deadline-bounded jobs, and speculative directory commits. Prism generates 24 zero-heap-decoder CLI schemas backed by SIMD literal scanning, tournament external merge sort, and streaming relational joins."
+    },
+    astral: {
+      label: "Layer 5 · astral/, grafts/ & Crucible",
+      title: "Astral Proof-Carrying Packages & Crucible Workspaces",
+      doc: "astral",
+      ceiling: "Attenuated BLAKE3 DAGs",
+      packages: "astral/, grafts/, scripts/crucible.py",
+      check: "sh scripts/test-astral.sh && sh scripts/test-grafts.sh",
+      summary: "Packs immutable 4 KiB records into signed .vpkg archives, checking ELF64 W^X segment plans and attenuating dependency ceilings in Vesper and Lean. Activates signed bootable machine profiles via fresh local rebuilds and Sundance/Logos proof replay, installs live FaultPolicy grafts, runs closed integer Wasm guests, and mounts five-role locked Crucible sysroots."
+    },
+    desktop: {
+      label: "Layer 6 · vesperglass/, lumen/, atelier/ & pod/",
+      title: "VesperGlass, Lumen, Atelier/Folio & Chorus CXL Pods",
+      doc: "desktop",
+      ceiling: "Seccomp + origin capsules",
+      packages: "vesperglass/, lumen/, atelier/, folio/, pod/",
+      check: "sh scripts/test-glass.sh && sh scripts/test-lumen.sh && sh scripts/test-atelier.sh && sh scripts/test-pod.sh",
+      summary: "VesperGlass composites 120 Hz desktop views via Vello on Vulkan with interactive table plots and F12 X-Ray transfers. Lumen isolates origins in HMAC capsules, seccomp-confined DOM/CSS workers, and an import-free Wasm media reactor. Atelier and Folio add hole-driven completion, Sundance QF_UFBV lenses, and Chronicle replay; Chorus Pods coordinate RDMA/CXL leases and task migration."
+    }
+  };
+
+  var archPanel = document.getElementById("arch-detail-panel");
+  function renderArchLayer(key) {
+    var d = archLayers[key];
+    if (!d || !archPanel) return;
+    archPanel.innerHTML =
+      '<div class="arch-detail-head">' +
+        '<div><div class="section-label">' + d.label + '</div><h3>' + d.title + '</h3></div>' +
+        '<button type="button" class="btn btn-sm" data-goto-doc="' + d.doc + '">Open in docs →</button>' +
+      '</div>' +
+      '<p style="margin:0;color:var(--ink-sec);font-size:14.5px;line-height:1.65">' + d.summary + '</p>' +
+      '<div class="arch-meta-grid">' +
+        '<div class="meta-tile"><div class="meta-tile-lbl">Authority model</div><div class="meta-tile-val">' + d.ceiling + '</div></div>' +
+        '<div class="meta-tile"><div class="meta-tile-lbl">Repository paths</div><div class="meta-tile-val">' + d.packages + '</div></div>' +
+        '<div class="meta-tile"><div class="meta-tile-lbl">Verification entry</div><div class="meta-tile-val">' + d.check + '</div></div>' +
+      '</div>';
+    wireDocJumpButtons(archPanel);
+  }
+  document.querySelectorAll("[data-layer]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      document.querySelectorAll("[data-layer]").forEach(function (b) {
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      renderArchLayer(btn.getAttribute("data-layer"));
+    });
+  });
+  renderArchLayer("nucleus");
+
+  // 5. Download & Install tabs + architecture selector
+  var installTabs = document.querySelectorAll("[data-install-tab]");
+  function selectInstallTab(name) {
+    installTabs.forEach(function (b) {
+      b.setAttribute("aria-selected", b.getAttribute("data-install-tab") === name ? "true" : "false");
+    });
+    ["prebuilt", "source", "optional", "archives"].forEach(function (id) {
+      var p = document.getElementById("install-" + id);
+      if (p) p.classList.toggle("active", id === name);
+    });
+  }
+  installTabs.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      selectInstallTab(btn.getAttribute("data-install-tab"));
+    });
+  });
+
+  var archConfigs = {
+    riscv64: {
+      title: "Ubuntu 24.04 · RISC-V 64 virt quick boot (Sv48, Sstc, PMP)",
+      pkg: "qemu-system-misc",
+      notes: "Freestanding RV64GC ELF (-bios none)",
+      volTitle: "Attach read-only or writable Oxbow volume (riscv64)"
+    },
+    aarch64: {
+      title: "Ubuntu 24.04 · AArch64 virt quick boot (EL1h/EL0, GICv3, TTBR0)",
+      pkg: "qemu-system-arm",
+      notes: "Freestanding Armv8/v9 ELF on virt,gic-version=3",
+      volTitle: "Attach read-only or writable Oxbow volume (aarch64)"
+    },
+    x86_64: {
+      title: "Ubuntu 24.04 · x86-64 PC quick boot (Multiboot v1, PML4, PKRU, status 33)",
+      pkg: "qemu-system-x86 qemu-system-data seabios",
+      notes: "Multiboot v1 .bin with debug-exit status 33",
+      volTitle: "Attach read-only or writable Oxbow volume (x86_64)"
+    }
+  };
+  var archChips = document.querySelectorAll("[data-arch]");
+  archChips.forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      var arch = chip.getAttribute("data-arch");
+      var cfg = archConfigs[arch];
+      if (!cfg) return;
+      archChips.forEach(function (c) {
+        c.setAttribute("aria-pressed", c === chip ? "true" : "false");
+      });
+      document.getElementById("prebuilt-code-label").textContent = cfg.title;
+      document.getElementById("prebuilt-code").textContent =
+        "# Install QEMU emulator for " + arch + " on Ubuntu 24.04\n" +
+        "sudo apt install " + cfg.pkg + " unzip\n\n" +
+        "# Verify outer archive digest against the Actions run summary, then unpack\n" +
+        "sha256sum nocturne-serial.zip\n" +
+        "unzip nocturne-serial.zip\n" +
+        "cd nocturne\n\n" +
+        "# Verify board checksums and launch (" + cfg.notes + ")\n" +
+        "(cd " + arch + " && sha256sum -c SHA256SUMS)\n" +
+        "sh " + arch + "/boot.sh";
+      document.getElementById("prebuilt-vol-label").textContent = cfg.volTitle;
+      document.getElementById("prebuilt-vol-code").textContent =
+        "# Read-only session (wallet grants oxbow:r)\n" +
+        "python3 " + arch + "/volume.py " + arch + "/evening.oxbow\n\n" +
+        "# Writable copy (wallet grants oxbow:rw; portable across riscv64, aarch64, and x86_64)\n" +
+        "cp " + arch + "/evening.oxbow my.oxbow\n" +
+        "python3 " + arch + "/volume.py my.oxbow --write-volume";
+    });
+  });
+
+  // 6. Documentation sidebar switcher
+  var docLinks = document.querySelectorAll("[data-doc]");
+  function openDocTopic(topic, scrollIntoView) {
+    docLinks.forEach(function (btn) {
+      btn.setAttribute("aria-selected", btn.getAttribute("data-doc") === topic ? "true" : "false");
+    });
+    document.querySelectorAll(".doc-pane").forEach(function (pane) {
+      pane.classList.toggle("active", pane.id === "doc-" + topic);
+    });
+    if (scrollIntoView) {
+      var sec = document.getElementById("docs");
+      if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+  docLinks.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      openDocTopic(btn.getAttribute("data-doc"), false);
+    });
+  });
+  function wireDocJumpButtons(root) {
+    (root || document).querySelectorAll("[data-goto-doc]").forEach(function (btn) {
+      btn.onclick = function () {
+        openDocTopic(btn.getAttribute("data-goto-doc"), true);
+      };
+    });
+  }
+  wireDocJumpButtons(document);
+
+  // 7. Clipboard copy helper with execCommand fallback
+  function copyText(text, btn) {
+    function markCopied() {
+      var prev = btn.textContent;
+      btn.textContent = "Copied";
+      btn.classList.add("copied");
+      setTimeout(function () {
+        btn.textContent = prev === "Copied" ? "Copy" : prev;
+        btn.classList.remove("copied");
+      }, 1600);
+    }
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); markCopied(); } catch (err) {}
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(markCopied).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+  document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var el = document.getElementById(btn.getAttribute("data-copy-target"));
+      if (el) copyText(el.textContent, btn);
+    });
+  });
+
+  // 8. Chapter Implementation Status Matrix (grounded in STATUS.md)
+  var statusRows = [
+    { ch: "01", name: "Architecture", env: "qemu", envLabel: "QEMU guest", path: "nucleus/dispatcher/ — Boot and dispatch between two isolated tasks with explicit donations", scope: "Bounded boot configuration; comparative latency benchmarks require separate hardware runs", check: "sh scripts/test-console.sh" },
+    { ch: "02", name: "Ownership", env: "qemu", envLabel: "QEMU + Host", path: "nucleus/ — Frame custody, 4 modal axes, 64-slot delegation, revocation, generation checks", scope: "Boot supplies disjoint ranges; lineage proof covers modeled history and operations", check: "sh scripts/test-nucleus.sh" },
+    { ch: "03", name: "Translation & regions", env: "qemu", envLabel: "QEMU + Host", path: "engines/ & services/ — Sv48 radix, cuckoo, flat map, shootdown quarantine, Strata CoW & Pulse", scope: "16-leaf software blocks; hosted Strata services use Linux adapters", check: "sh scripts/test-engines.sh" },
+    { ch: "04", name: "Architecture ports", env: "qemu", envLabel: "QEMU guest", path: "nucleus/rv64/ & nucleus/ports/ — RV64 Sv48/PMP, Arm EL0/GICv3, x86-64 CPL3/PKRU, vector state", scope: "QEMU CPU models and fallbacks; physical hardware, FRED, and Arm S1POE need silicon tests", check: "sh scripts/test-rv64.sh && sh scripts/test-ports.sh" },
+    { ch: "05", name: "Execution & policy", env: "host", envLabel: "QEMU + Host", path: "grafts/ — Closed syscall decode, graded policies, fuel/realtime checks, tuner, XDP programs", scope: "Source cost bounds do not establish physical interrupt latency or hard real-time deadlines", check: "sh scripts/test-grafts.sh && sh scripts/test-xdp.sh" },
+    { ch: "06", name: "I/O & storage", env: "qemu", envLabel: "QEMU + Host", path: "drivers/ & services/oxbow/ — 16-entry DMA escrow, VirtIO, RV64 NVMe tests, NOSPLIT1 recovery", scope: "QEMU coherent DMA and reset semantics; physical IOMMU fault containment unvalidated", check: "sh scripts/test-drivers.sh && sh scripts/test-oxbow.sh" },
+    { ch: "07", name: "Vesh & Conduit", env: "host", envLabel: "QEMU + Host", path: "services/vesh/ & services/conduit/ — Typed shell, jobs, wallets, speculative layers, sealed tiles", scope: "Guest console runs a compact subset and one worker; full data lanes run on Linux", check: "sh scripts/test-vesh.sh && sh scripts/test-conduit.sh" },
+    { ch: "08", name: "Prism CLI", env: "host", envLabel: "QEMU + Host", path: "prism/ — 24 command schemas, zero-heap packet decoder, SIMD scan, relational joins, external sort", scope: "Subset runs inside guest boot images; full file/table dispatcher runs on Linux", check: "sh scripts/test-prism.sh && sh scripts/test-pipeline.sh" },
+    { ch: "09", name: "Astral", env: "host", envLabel: "Linux host", path: "astral/ — ELF64 admission, BLAKE3 .vpkg generations, signed machine rebuilds, Wasm & Crucible", scope: "Signing, admission, and store management run on the Linux host with local keys", check: "sh scripts/test-astral.sh" },
+    { ch: "10", name: "VesperGlass", env: "host", envLabel: "QEMU + Host", path: "vesperglass/ — 120 Hz Vello/Vulkan desktop, table plots, X-Ray transfer, 1024x512 guest ramfb", scope: "Guest ramfb has one surface and no VBlank fence; physical trusted input needs hardware", check: "sh scripts/test-glass.sh" },
+    { ch: "11", name: "Lumen", env: "host", envLabel: "QEMU + Host", path: "lumen/ — Origin capsules, single-origin broker, seccomp DOM/CSS workers, Wasm media & Servo lane", scope: "Strict HTML/CSS subset and bounded compatibility guest; not general WPT conformance", check: "sh scripts/test-lumen.sh && sh scripts/test-codecs.sh" },
+    { ch: "12", name: "Atelier & Folio", env: "host", envLabel: "Linux host", path: "atelier/ & folio/ — SumTree ropes, hole completion, Sundance QF_UFBV lenses, Chronicle .ncr replay", scope: "Hosted IDE; Crucible workspace mounting requires Linux unprivileged FUSE3", check: "sh scripts/test-atelier.sh && sh scripts/test-folio.sh" },
+    { ch: "13", name: "CXL Pods", env: "host", envLabel: "Linux host", path: "pod/ — Capsule handoff, NCXL software RDMA, 39-state ledger, RV64 task migration, reconcile ticks", scope: "Software transport on one host; physical CXL coherence and RNIC ordering need hardware", check: "sh scripts/test-pod.sh && sh scripts/test-pod-cli.sh" },
+    { ch: "14", name: "Verification", env: "proof", envLabel: "Proofs & build", path: "proofs/ & Loom.toml — Lean 4.37.1 + Logos42 closure replay, 34 arithmetic receipts, Loom SBOM", scope: "Covers named theorem roots and straight-line expressions; not whole-OS binary refinement", check: "sh scripts/test-certified.sh && sh scripts/test-loom.sh" },
+    { ch: "15", name: "References", env: "proof", envLabel: "Monograph", path: "nocturne-vesper-os-manuscript.typ & nocturne.pdf — Typst monograph, vector emblem, cards", scope: "Verifies code listings, bibliography registry, emblem export, and PDF chapter anchors", check: "python3 scripts/manuscript.py" }
+  ];
+
+  var activeStatusFilter = "all";
+  var statusSearchInput = document.getElementById("status-search");
+  var statusTbody = document.getElementById("status-tbody");
+
+  function renderStatusTable() {
+    if (!statusTbody) return;
+    var q = ((statusSearchInput && statusSearchInput.value) || "").toLowerCase().trim();
+    var htmlRows = statusRows.filter(function (r) {
+      if (activeStatusFilter !== "all" && r.env !== activeStatusFilter) return false;
+      if (!q) return true;
+      return (r.ch + " " + r.name + " " + r.path + " " + r.scope + " " + r.check).toLowerCase().indexOf(q) !== -1;
+    }).map(function (r) {
+      var dot = r.env === "qemu" ? "dot-qemu" : (r.env === "host" ? "dot-host" : "dot-proof");
+      return (
+        "<tr>" +
+          '<td class="mono">' + r.ch + "</td>" +
+          "<td><strong>" + r.name + "</strong></td>" +
+          '<td><span class="env-tag"><span class="' + dot + '"></span>' + r.envLabel + "</span></td>" +
+          "<td>" + r.path + "</td>" +
+          "<td>" + r.scope + "</td>" +
+          "<td><code>" + r.check + "</code></td>" +
+        "</tr>"
+      );
+    });
+    statusTbody.innerHTML = htmlRows.length
+      ? htmlRows.join("")
+      : '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--ink-muted)">No matching chapters found</td></tr>';
+  }
+  document.querySelectorAll("[data-status-filter]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      activeStatusFilter = btn.getAttribute("data-status-filter");
+      document.querySelectorAll("[data-status-filter]").forEach(function (b) {
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      renderStatusTable();
+    });
+  });
+  if (statusSearchInput) statusSearchInput.addEventListener("input", renderStatusTable);
+  renderStatusTable();
+
+  // 9. Quick Search Modal (/ or Cmd+K / Ctrl+K)
+  var searchItems = [
+    { title: "Download prebuilt QEMU boot images", sub: "nocturne-serial.zip & nocturne-display.zip for RV64, AArch64, x86-64", kind: "Install", act: function () { selectInstallTab("prebuilt"); location.hash = "#install"; } },
+    { title: "Build Nocturne from Vesper main", sub: "scripts/build-vesper.sh --locked, Python requirements, Zig 0.14.1", kind: "Install", act: function () { selectInstallTab("source"); location.hash = "#install"; } },
+    { title: "Install VesperGlass, Lean 4.37.1 & Logos42", sub: "Vello on Vulkan, external proof kernel, Crucible FUSE, Loom SBOM", kind: "Install", act: function () { selectInstallTab("optional"); location.hash = "#install"; } },
+    { title: "Monograph PDF & preserved raw sources", sub: "nocturne.pdf, Typst 0.15.1 source, SHA-256 verified uploads", kind: "Download", act: function () { selectInstallTab("archives"); location.hash = "#install"; } },
+    { title: "Quickstart & Guest Vesh Console", sub: "bin/nocturne run, frame put/unmap, prism vscan, --display, --local-origin", kind: "Docs", act: function () { openDocTopic("quickstart", true); } },
+    { title: "Modal Nucleus, VSpace Engines & Task ABI", sub: "capability_ceiling = [], 4-axis ownership, Sv48/cuckoo/flat MMU, syscalls 1..4", kind: "Docs", act: function () { openDocTopic("nucleus", true); } },
+    { title: "Vesh Shell, Conduit & 24-Tool Prism CLI", sub: "bin/vesh, bin/conduit, bin/prism, |>, |>>, |~>, !>, speculative try/commit", kind: "Docs", act: function () { openDocTopic("vesh", true); } },
+    { title: "Oxbow Split-Journal CoW Volume & Strata", sub: "bin/oxbow, NOSPLIT1 format, CRC-32C recovery, reflinks, Strata CoW", kind: "Docs", act: function () { openDocTopic("oxbow", true); } },
+    { title: "Astral Signed Generations & Crucible", sub: "bin/astral, bin/crucible, BLAKE3 .vpkg, signed machines, FaultPolicy, Wasm", kind: "Docs", act: function () { openDocTopic("astral", true); } },
+    { title: "VesperGlass Desktop & Lumen Browser", sub: "bin/vesperglass, bin/lumen, 120 Hz Vello, X-Ray F12, seccomp, Wasm media", kind: "Docs", act: function () { openDocTopic("desktop", true); } },
+    { title: "Atelier IDE, Folio & Chronicle Replay", sub: "bin/atelier, ?retire typed holes, Sundance QF_UFBV lense, .ncr traces", kind: "Docs", act: function () { openDocTopic("atelier", true); } },
+    { title: "Chorus CXL Pods, Proof Replay & Loom", sub: "bin/pod, NCXL RDMA, RV64 task migration, source_receipts.py, CycloneDX SBOM", kind: "Docs", act: function () { openDocTopic("pods", true); } },
+    { title: "Chapter Implementation Status Matrix", sub: "What runs in QEMU vs Linux host across all 15 chapters", kind: "Status", act: function () { location.hash = "#status"; } },
+    { title: "Monograph Table of Contents", sub: "Parts I–V · Direct PDF chapter links", kind: "Manuscript", act: function () { location.hash = "#contents"; } }
+  ];
+
+  var backdrop = document.getElementById("search-backdrop");
+  var modalInput = document.getElementById("search-modal-input");
+  var resultsBox = document.getElementById("search-results");
+  var openSearchBtn = document.getElementById("open-search-btn");
+  var closeSearchBtn = document.getElementById("close-search-btn");
+  var focusedIdx = 0;
+  var currentMatches = searchItems.slice();
+
+  function openSearch() {
+    if (!backdrop) return;
+    backdrop.classList.add("open");
+    modalInput.value = "";
+    renderSearch("");
+    setTimeout(function () { modalInput.focus(); }, 20);
+  }
+  function closeSearch() {
+    if (backdrop) backdrop.classList.remove("open");
+  }
+  function renderSearch(q) {
+    var needle = (q || "").toLowerCase().trim();
+    currentMatches = searchItems.filter(function (it) {
+      return !needle || (it.title + " " + it.sub + " " + it.kind).toLowerCase().indexOf(needle) !== -1;
+    });
+    focusedIdx = 0;
+    resultsBox.innerHTML = "";
+    if (!currentMatches.length) {
+      var empty = document.createElement("div");
+      empty.style.cssText = "padding:20px;text-align:center;color:var(--ink-muted);font-size:13.5px";
+      empty.textContent = "No matching topics or commands";
+      resultsBox.appendChild(empty);
+      return;
+    }
+    currentMatches.forEach(function (it, idx) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "search-hit" + (idx === 0 ? " focused" : "");
+      btn.innerHTML =
+        '<div><span class="search-hit-title">' + it.title + '</span><span class="search-hit-sub">' + it.sub + '</span></div>' +
+        '<span class="search-hit-kind">' + it.kind + '</span>';
+      btn.addEventListener("click", function () {
+        closeSearch();
+        it.act();
+      });
+      resultsBox.appendChild(btn);
+    });
+  }
+
+  if (openSearchBtn) openSearchBtn.addEventListener("click", openSearch);
+  if (closeSearchBtn) closeSearchBtn.addEventListener("click", closeSearch);
+  if (backdrop) {
+    backdrop.addEventListener("click", function (e) {
+      if (e.target === backdrop) closeSearch();
+    });
+  }
+  if (modalInput) {
+    modalInput.addEventListener("input", function () { renderSearch(modalInput.value); });
+    modalInput.addEventListener("keydown", function (e) {
+      var nodes = resultsBox.querySelectorAll(".search-hit");
+      if (e.key === "ArrowDown" && nodes.length) {
+        e.preventDefault();
+        focusedIdx = (focusedIdx + 1) % nodes.length;
+        nodes.forEach(function (n, i) { n.classList.toggle("focused", i === focusedIdx); });
+        nodes[focusedIdx].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "ArrowUp" && nodes.length) {
+        e.preventDefault();
+        focusedIdx = (focusedIdx - 1 + nodes.length) % nodes.length;
+        nodes.forEach(function (n, i) { n.classList.toggle("focused", i === focusedIdx); });
+        nodes[focusedIdx].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter" && currentMatches[focusedIdx]) {
+        e.preventDefault();
+        var chosen = currentMatches[focusedIdx];
+        closeSearch();
+        chosen.act();
+      }
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    var tag = (e.target && e.target.tagName) || "";
+    var inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (e.key === "Escape" && backdrop && backdrop.classList.contains("open")) {
+      closeSearch();
+    } else if ((e.key === "/" && !inField) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
+      e.preventDefault();
+      openSearch();
+    }
+  });
+})();
+</script>
 </body>
 </html>
