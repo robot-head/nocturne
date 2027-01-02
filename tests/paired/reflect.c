@@ -112,13 +112,8 @@ static inline __attribute__((always_inline)) uint64_t request(uint64_t value) {
 #endif
 }
 
-#ifdef __riscv
-static void vector_write(uint64_t value) { (void)value; }
-static int vector_read(uint64_t value) { (void)value; return 1; }
-#else
 extern void vector_write(uint64_t value);
 extern int vector_read(uint64_t value);
-#endif
 
 static uint64_t tls_cookie(void) {
     uint64_t value;
@@ -133,6 +128,9 @@ static uint64_t tls_cookie(void) {
 }
 
 _Noreturn void task(void) {
+#ifdef __riscv
+    if (!vector_read(0)) (void)request(0);
+#endif
     CELL(0x520010) = CELL(0x5ffff0);
     if (expected != CELL(0x520010)) (void)request(0);
 #ifdef __aarch64__

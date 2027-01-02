@@ -24,6 +24,7 @@ fn capsule_text() -> u64;
 fn worker_text() -> u64;
 fn reflection_entry() -> u64;
 fn select_space(slot: u64);
+fn peer_context(command: u64);
 
 // This board supplies an inert adapter unless explicitly linked with a NIC.
 fn network(action: u64, word: u64) -> u64;

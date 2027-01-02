@@ -409,10 +409,6 @@ fn reflect(
                     state.client.words[10] = DENIED;
                     return AGAIN;
                 };
-                if event.isa == RV64 {
-                    state.client.words[10] = 0;
-                    return AGAIN;
-                }
                 state.client.words[10] = command;
                 return PEER_CONTEXT;
             }

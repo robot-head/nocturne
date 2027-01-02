@@ -121,6 +121,7 @@
         "install_pte",
         "keyboard",
         "network",
+        "peer_context",
         "pmp_exchange",
         "queue_address",
         "queue_load",

@@ -66,8 +66,13 @@ class Release(unittest.TestCase):
                 names.insert(index, symbol)
 
     def test_legacy_virt(self):
-        self.header["foreign"][0]["symbols"].remove("reflection_entry")
-        self.rejected("abi::foreign")
+        names = self.header["foreign"][0]["symbols"]
+        for symbol in ("reflection_entry", "peer_context"):
+            with self.subTest(symbol=symbol):
+                index = names.index(symbol)
+                names.remove(symbol)
+                self.rejected("abi::foreign")
+                names.insert(index, symbol)
 
     def test_source_label(self):
         # Changing an argument name can leave the native calling convention

@@ -83,9 +83,10 @@ Bank indices run from 0 through 3. The stack must be aligned to
 with space immediately below it in a writable region of the user
 layout. The supervisor checks page permissions. A zero TLS field
 inherits the existing pointer. Otherwise the field encodes the
-pointer plus one, with the pointer below 0x600000. Arm saves TPIDR_EL0
+pointer plus one, with the pointer below the end of the slot. Arm saves TPIDR_EL0
 and FP/SIMD, x86 saves FS and FXSAVE64 state, and RV64 preserves
-`tp` in the integer bank. Each port retains sole access to its FP
+`tp` in the integer bank and all F/D registers and `fcsr` separately.
+Each port retains sole access to its FP
 images. A copy inherits the source bank's current FP state.
 
 No native syscall decoder sees the peer's call. An invalid return PC or

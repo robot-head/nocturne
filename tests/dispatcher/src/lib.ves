@@ -1,4 +1,13 @@
-use @nocturne/dispatcher::{BUDGET, MESSAGE, Tasks, serving, start, start_with_reflection, step};
+use @nocturne/dispatcher::{
+    BUDGET,
+    MESSAGE,
+    PEER_CONTEXT,
+    Tasks,
+    serving,
+    start,
+    start_with_reflection,
+    step,
+};
 use @nocturne/nucleus::arch::{ARM64, CALL, Event, LOAD_FAULT, RV64, TICK, X64};
 use @nocturne/nucleus::trap::{AGAIN, CONSOLE, NETWORK, RETYPE, USER_PC, WINDOW};
 
@@ -289,8 +298,8 @@ fn banks() -> bool {
     for i in 1u64..4 {
         if call(inout t, 5, 11, i) != AGAIN
             || t.client.words[10] != 13
-            || call(inout t, 5, 10, (i <<% 48) | spec) != AGAIN
-            || t.client.words[10] != 0
+            || call(inout t, 5, 10, (i <<% 48) | spec) != PEER_CONTEXT
+            || t.client.words[10] != ((0x520001u64 <<% 8) | 16 | ((i -% 1) <<% 2) | i)
             || t.service.words[4] != 0x520000
             || t.service.words[2] != 0x5e0000
             || t.service.words[9] != 986 +% i
@@ -310,8 +319,8 @@ fn banks() -> bool {
         let next = 2 -% i;
         if call(inout t, 5, 10, (next <<% 48) | spec) != AGAIN
             || t.client.words[10] != 13
-            || call(inout t, 5, 12, next) != AGAIN
-            || t.client.words[10] != 0
+            || call(inout t, 5, 12, next) != PEER_CONTEXT
+            || t.client.words[10] != (((next +% 1) <<% 2) | next)
             || t.service.words[9] != 987 +% next
             || call(inout t, 5, 5, next) != AGAIN
             || !serving(in t)
