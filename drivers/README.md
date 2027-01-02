@@ -189,7 +189,12 @@ An unpublished failure returns the idle mapping to its caller.
 The AD102 path shares its [GPFIFO encoder](nv_ad102/gpfifo/) with
 the GSP driver and checks the channel object and tile IOVA before
 encoding. The AGX profile uses a 16 KiB page and advances by 0x100
-per stamp.
+per stamp. Call `bind_agx` with the RTKit receipt before the first
+kick. The queue domain and submission queue ID encode stream and lane
+plus one. The cookie names the UAT context. The queue state stays in
+the linear arena between transfers. The [AGX driver](#agx-compute-channel)
+encoder and event reader handle the actual wire messages. A generic
+signal cannot complete an AGX transfer.
 
 The board reports a matching event and a separate invalidation
 completion. Only the latter lets the [Nucleus waiter](../nucleus/src/escrow.ves)
@@ -201,7 +206,8 @@ custody and command publication. A physical board still has to order
 its cache operations and perform the MMIO write.
 
 Run `sh scripts/test-gpu.sh` for both page sizes, stale identities, a
-lost fence, duplicate publication, both terminal outcomes and a
+lost fence, duplicate publication, early flags, cancellation before
+publication, malformed events, both terminal outcomes and a
 compiler rejection for dropping the pending transfer.
 
 ## Block transport

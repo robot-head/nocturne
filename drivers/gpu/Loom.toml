@@ -5,5 +5,6 @@ edition = "2026"
 capability_ceiling = []
 
 [dependencies]
+"@nocturne/apple-agx-dcp" = { version = "^0.1", path = "../apple_agx_dcp" }
 "@nocturne/nv-gpfifo" = { version = "^0.1", path = "../nv_ad102/gpfifo" }
 "@nocturne/nucleus" = { version = "^0.1", path = "../../nucleus" }

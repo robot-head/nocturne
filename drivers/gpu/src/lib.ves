@@ -21,6 +21,22 @@ use @nocturne/nucleus::dma::{
     submit_16k,
 };
 use @nocturne/nucleus::escrow::deliver;
+use @nocturne/apple-agx-dcp::{
+    FENCED,
+    FLAG,
+    POST,
+    READY,
+    REAP,
+    RESET,
+    RESET_DONE,
+    RESUME,
+    TIMEOUT,
+    UNMAP,
+    compute,
+    dispatch,
+    event,
+    event_head,
+};
 use @nocturne/nv-gpfifo::encode;
 
 pub const AD102: u64 = 0xc9c0;
@@ -39,6 +55,8 @@ pub linear struct VelloTileArena {
     iova: u64,
     stamp: u64,
     ring: Ring,
+    agx: [u64; 22],
+    bound: bool,
 }
 
 pub linear struct TilePass {
@@ -89,20 +107,67 @@ pub fn attach(
     }
     let q = if engine == AD102 && pfn < 0x100000000000 && iova < 0x8000000000 {
         new_ring(key, iova)
-    } else if engine == AGX && pfn < 0x400000000 && iova < 0x10000000000 {
+    } else if engine == AGX
+        && pfn < 0x400000000
+        && iova < 0x10000000000
+        && cookie <= 63
+        && key.domain <= 256
+        && key.sqid <= 4
+    {
         new_ring_16k(key, iova)
     } else {
         return Option::None;
     };
     match q {
-        Option::Some(ring) =>
-            Option::Some(VelloTileArena { key, engine, cookie, pfn, iova, stamp: 0, ring }),
+        Option::Some(ring) => Option::Some(VelloTileArena {
+            key,
+            engine,
+            cookie,
+            pfn,
+            iova,
+            stamp: 0,
+            ring,
+            agx: [0u64; 22],
+            bound: engine == AD102,
+        }),
         Option::None => Option::None,
     }
 }
 
+// Stream and lane zero are legal on Apple hardware. The Nucleus reserves
+// zero for invalid grants, so these two queue fields use one-based values.
+pub fn bind_agx(
+    inout arena.{agx, bound, cookie, engine, iova, key}: VelloTileArena,
+    in grant: Slice[u64],
+    in proof: Slice[u8],
+) -> bool {
+    if arena.engine != AGX
+        || arena.bound
+        || grant.try_get(0) != Option::Some(arena.key.domain -% 1)
+        || grant.try_get(1) != Option::Some(arena.key.epoch)
+        || grant.try_get(2) != Option::Some(arena.cookie)
+        || grant.try_get(3) != Option::Some((arena.key.sqid as% u64) -% 1)
+        || grant.try_get(15) != Option::Some(arena.iova)
+        || compute(inout arena.agx[0..22], in grant, in proof) != READY
+    {
+        return false;
+    }
+    arena.bound = true;
+    true
+}
+
 pub fn detach(sink arena: VelloTileArena) -> u64 {
-    let VelloTileArena { key: _, engine: _, cookie: _, pfn, iova: _, stamp: _, ring: _ } = arena;
+    let VelloTileArena {
+        key: _,
+        engine: _,
+        cookie: _,
+        pfn,
+        iova: _,
+        stamp: _,
+        ring: _,
+        agx: _,
+        bound: _,
+    } = arena;
     pfn
 }
 
@@ -123,7 +188,12 @@ pub fn kick(sink tile: VelloTileArena, bytes: u64) -> Result[TilePass, VelloTile
     let quad = arena.engine == AGX;
     let size = if quad { QUAD } else { PAGE };
     let stride = if quad { 256u64 } else { 1u64 };
-    if bytes == 0 || bytes > size || (bytes & 15) != 0 || arena.stamp > LAST -% stride {
+    if !arena.bound
+        || bytes == 0
+        || bytes > size
+        || (bytes & 15) != 0
+        || arena.stamp > LAST -% stride
+    {
         return Result::Err(arena);
     }
     let pfn = arena.pfn;
@@ -183,6 +253,58 @@ pub fn encode_ad102(
     true
 }
 
+pub fn encode_agx(
+    inout pass.{arena.agx, encoded, command, resetting}: TilePass,
+    in queues: Slice[u8],
+    inout packet: Slice[u8],
+    inout publish: Slice[u64],
+) -> bool {
+    let cmd = pass.command;
+    if cmd.engine != AGX || pass.resetting || pass.encoded {
+        return false;
+    }
+    let key = cmd.dma.id.queue;
+    let loan = [
+        key.domain -% 1,
+        key.epoch,
+        cmd.cookie,
+        cmd.dma.iova,
+        cmd.dma.id.cid as% u64,
+        cmd.bytes,
+    ];
+    if dispatch(inout pass.arena.agx[0..22], in loan[0..6], in queues, inout packet, inout publish)
+        != POST
+    {
+        return false;
+    }
+    pass.encoded = true;
+    publish.try_get(4) == Option::Some(cmd.stamp)
+}
+
+pub fn agx_cursor(in pass: TilePass) -> u64 {
+    if pass.command.engine == AGX && pass.encoded && !pass.resetting {
+        event_head(in pass.arena.agx[0..22])
+    } else {
+        256
+    }
+}
+
+fn observe(inout pass.{arena.agx, command, encoded}: TilePass, op: u64, in data: Slice[u8]) -> u64 {
+    let cmd = pass.command;
+    let q = cmd.dma.id.queue;
+    // A reset can also cancel a prepared transfer before queue publication.
+    let reserved = if pass.encoded { 0u64 } else { 1u64 };
+    let cid = (cmd.dma.id.cid as% u64) -% reserved;
+    let stamp = cmd.stamp -% reserved *% 256;
+    let key = [q.domain -% 1, q.epoch, cmd.cookie, cmd.dma.iova, cid, stamp, op];
+    event(inout pass.arena.agx[0..22], in key[0..7], in data)
+}
+
+fn control(inout pass.{arena.agx, command, encoded}: TilePass, op: u64) -> u64 {
+    let empty = [0u8; 1];
+    observe(inout pass, op, in empty[0..0])
+}
+
 pub fn mapped(in pass: TilePass) -> bool {
     let a = pass.arena.iova;
     let domain = pass.arena.key.domain;
@@ -202,11 +324,37 @@ fn authentic(in pass: TilePass, s: Signal) -> bool {
 // Invoke only after the engine-specific queue has validated the stamp.
 // Once reset starts even the proper completion cannot resume the client.
 pub fn signal(inout pass: TilePass, observed: Signal) -> Option[IotlbFence] {
-    if pass.resetting
-        || pass.released
-        || (pass.command.engine == AD102 && !pass.encoded)
-        || !authentic(in pass, observed)
-    {
+    if pass.command.engine != AD102 {
+        return Option::None;
+    }
+    release(inout pass, observed)
+}
+
+pub fn agx_event(inout pass: TilePass, in data: Slice[u8]) -> Option[IotlbFence] {
+    if pass.command.engine != AGX || pass.resetting || pass.released || !pass.encoded {
+        return Option::None;
+    }
+    let action = observe(inout pass, FLAG, in data);
+    if action == RESET {
+        let _reset = reset(inout pass);
+        return Option::None;
+    }
+    if action != UNMAP {
+        return Option::None;
+    }
+    let c = pass.command;
+    let s = Signal {
+        engine: c.engine,
+        cookie: c.cookie,
+        stamp: c.stamp,
+        queue: c.dma.id.queue,
+        cid: c.dma.id.cid,
+    };
+    release(inout pass, s)
+}
+
+fn release(inout pass: TilePass, observed: Signal) -> Option[IotlbFence] {
+    if pass.resetting || pass.released || !pass.encoded || !authentic(in pass, observed) {
         return Option::None;
     }
     let phase = expected_phase(in pass.arena.ring);
@@ -220,10 +368,21 @@ pub fn signal(inout pass: TilePass, observed: Signal) -> Option[IotlbFence] {
 }
 
 pub fn reset(
-    inout pass.{arena.ring.cancelled, arena.ring.live, arena.ring.stopping, resetting}: TilePass
+    inout pass.{
+        arena.ring.cancelled,
+        arena.ring.live,
+        arena.ring.stopping,
+        arena.agx,
+        command,
+        encoded,
+        resetting
+    }: TilePass
 ) -> bool {
     if pass.resetting || !stop_queue(inout pass.arena.ring) {
         return false;
+    }
+    if pass.command.engine == AGX {
+        let _stopped = control(inout pass, TIMEOUT);
     }
     pass.resetting = true;
     true
@@ -231,7 +390,9 @@ pub fn reset(
 
 pub fn drained(inout pass: TilePass, observed: Signal) -> Option[IotlbFence] {
     if !pass.resetting
+        || pass.stopped
         || !authentic(in pass, observed)
+        || (pass.command.engine == AGX && control(inout pass, RESET_DONE) != UNMAP)
         || !accept_drain(inout pass.arena.ring, observed.queue)
     {
         return Option::None;
@@ -256,6 +417,12 @@ pub fn collect(sink pending: TilePass, done: IotlbFence) -> Result[Option[VelloT
         || !accept_fence(inout pass.arena.ring, done)
     {
         return Result::Err(pass);
+    }
+    if pass.command.engine == AGX {
+        let expected = if pass.resetting { REAP } else { RESUME };
+        if control(inout pass, FENCED) != expected {
+            return Result::Err(pass);
+        }
     }
     let id = pass.command.dma.id;
     let Option::Some(value) = deliver(inout pass.arena.ring, id) else {

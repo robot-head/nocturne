@@ -11,6 +11,8 @@ check_package drivers/gpu
 reject tests/abandon-gpu E0302
 mkdir -p "$scratch/drivers"
 cp -R drivers/gpu "$scratch/drivers/"
+ln -s "$root/drivers/apple_agx_dcp" "$scratch/drivers/apple_agx_dcp"
+ln -s "$root/drivers/rtkit" "$scratch/drivers/rtkit"
 ln -s "$root/drivers/nv_ad102" "$scratch/drivers/nv_ad102"
 ln -s "$root/nucleus" "$scratch/nucleus"
 cat tests/gpu.ves >> "$scratch/drivers/gpu/src/lib.ves"

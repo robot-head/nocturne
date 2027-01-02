@@ -1882,7 +1882,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.9fbce9d3571e03eadad7732acc89d176d4eaddf7077d689426ed13b654257594",
+          "version": "0.1.0+blake3.dc53d371b243cb56f13086ea805fb5c71d47d17cdeab7c6620157755147ce8f2",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -4258,6 +4258,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/apple-agx-dcp": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../apple_agx_dcp"
+          },
           "@nocturne/nucleus": {
             "version": "^0.1",
             "effects": [],
