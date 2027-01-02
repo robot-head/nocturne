@@ -247,7 +247,7 @@
 {"blake3":"0b7b116f8d8a7845c885ddcf50fac60a8b555d89c82c7a896c12ee3239ed1cd0","path":"nocturne/prism/relation/src/lib.ves"}
 {"blake3":"05ee4b9c1a45232222a229d3f14acd710180671e4e947bd4e21c802ec33937ee","ceiling":["Isa","Pulse"],"package":"@nocturne/prism-scan","path":"nocturne/prism/scan/Loom.toml"}
 {"blake3":"78dfd954226bd2aae00f2cf7ef946d2cc8056fa919fad833d7613b8c8347e49a","path":"nocturne/prism/scan/src/lib.ves"}
-{"blake3":"b9c7505fb50cbe75bc28c08af5d18809e7cead05f1a5d00ce932fffebb239ccc","path":"nocturne/prism/src/args.ves"}
+{"blake3":"defd166b35f58f7f4b5c81049994d37ad1beef9f2d7dbafc1003cb31b472e975","path":"nocturne/prism/src/args.ves"}
 {"blake3":"e6fe4d94a7f3fdad23e19721d7522ea950c7d67cd0f0c1729074e9727911f233","path":"nocturne/prism/src/lib.ves"}
 {"blake3":"342cc76c9bcd8def2aa318abba5ace40c65abc21330f6db083c3c2adf8d654f6","path":"nocturne/prism/src/rows.ves"}
 {"blake3":"2069240f0ae2d796ebf1ea240985332203831178fa65b73d3404d000c9cb6527","ceiling":[],"package":"@nocturne/vault","path":"nocturne/prism/vault/Loom.toml"}
@@ -488,7 +488,7 @@
 {"blake3":"b36b7a601628d2b9b5ce62307fdd65c42f95a5219642e5d446e82f5c039b9381","path":"nocturne/tests/negative/reversed_irq.ves"}
 {"blake3":"e018490941704a1c643f364ecb8cf4ecd50d9d3baefbff16b50499fa51ba73ea","path":"nocturne/tests/negative/root_directory.ves"}
 {"blake3":"83fc55c7a320c1baccb6d9f9c605fd1a1879b9318ac7628bb79d078897094c3a","path":"nocturne/tests/negative/stale_region.ves"}
-{"blake3":"f818e7b9ef5d23a24b2f59afbdab32c158a960b6ae3370a72fb0677b0162b914","path":"nocturne/tests/negative/thread_cap.ves"}
+{"blake3":"3d26ada2778c00827bc602f039405160b637aac9560e52cbc1cb9e77653afc85","path":"nocturne/tests/negative/thread_cap.ves"}
 {"blake3":"16ecb36777c3866f7628216b25d2e81aae1489f5753ab131a6e2b3aa7c7e88bb","path":"nocturne/tests/negative/unclosed_span.ves"}
 {"blake3":"f7ae8cc80fe04aaf95c3d958d6f07bef2637dcf69169f2da73cf118a3ac6626b","ceiling":[],"package":"@nocturne/nic-check","path":"nocturne/tests/nic/Loom.toml"}
 {"blake3":"807307ba0bb9ebf4dc1d5e5f2b8ff54d7f06ace7d3d1a385702789ba436b7210","path":"nocturne/tests/nic/src/lib.ves"}

@@ -150,7 +150,8 @@ def parser():
 def catalogue(source):
     limits = {"u64": ("u64", 0, MAX_WORD)}
     for name, base, lo, hi in re.findall(
-            r"pub type (\w+) = \{\s*n: (u16|u64) \| n >= (\d+) && n <= (\d+)\s*\};", source):
+            r"pub type (\w+)Value = \{\s*n: (u16|u64) \| n >= (\d+) && n <= (\d+)\s*\};"
+            r"\s*pub copy struct \1 \{\s*pub value: \1Value,\s*\}", source):
         if name in limits or name in KINDS or not 0 <= int(lo) <= int(hi) < 1 << int(base[1:]):
             raise ValueError("invalid refinement declaration")
         limits[name] = (base, int(lo), int(hi))
@@ -214,6 +215,21 @@ end {name}
 """
 
 
+def constructor(name, bounds):
+    # Wave 204 can prove the scalar field invariant in a standalone
+    # function. The impl handles decoding, optionality and diagnostics.
+    base, lo, hi = bounds
+    guard = (f"n >= {lo} && " if lo else "") + f"n <= {hi}"
+    return f"""fn checked_{name.lower()}(n: {base}) -> Option[{name}] eff [] {{
+    if {guard} {{
+        Option::Some({name} {{ value: n }})
+    }} else {{
+        Option::None
+    }}
+}}
+"""
+
+
 def typed_field(param, index):
     at = index * SLOT.size
     present = f"view.try_read_u64_le({at}).unwrap_or(0)"
@@ -228,10 +244,11 @@ def typed_field(param, index):
         checks = f"""let bits = {payload};
             if bits < {lo} || bits > {hi} {{ return Result::Err(invalid()); }}
             let n = bits as% {base};""" if base != "u64" else f"let n = {payload};"
-        condition = (f"n < {lo} || " if lo else "")+f"n > {hi}"
         checks += f"""
-            if {condition} {{ return Result::Err(invalid()); }}
-            let checked: {param.type} = n;"""
+            let checked = match checked_{param.type.lower()}(n) {{
+                Option::Some(x) => x,
+                Option::None => return Result::Err(invalid()),
+            }};"""
         value = "checked"
     elif not param.bounds:
         glob = f", glob: {present} == 4" if param.type == "Pattern" else ""
@@ -251,6 +268,8 @@ def target(tool):
     tool_type = tool.args.removesuffix("Args")+"Tool"
     imports = sorted({tool.args} | {p.type for p in tool.params if p.type not in ("bool", "u64")})
     rows = sorted({tool.in_row, tool.out_row})
+    refined = {p.type: p.bounds for p in tool.params if p.bounds and p.type != "u64"}
+    constructors = "\n".join(constructor(name, bounds) for name, bounds in refined.items())
     declarations = "\n        ".join(typed_field(p, i) for i, p in enumerate(tool.params))
     fields = ", ".join(f"{p.name}: v{i}" for i, p in enumerate(tool.params))
     return f"""// Derived from prism/src/args.ves
@@ -263,6 +282,7 @@ fn invalid() -> CliDiag eff [] {{
     CliDiag {{ err_code: 1, byte_offset: 0, undo_tx_epoch: 0 }}
 }}
 
+{constructors}
 impl CliTool for {tool_type} {{
     type Args = {tool.args};
     type InRow = {tool.in_row};

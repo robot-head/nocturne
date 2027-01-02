@@ -4,7 +4,7 @@ import sys
 import unittest
 
 from local_library import load
-from prism_schema import (CliDiag, ENTRY, MAX_WORD, SLOT, TOOLS, Value, parser)
+from prism_schema import (CliDiag, ENTRY, MAX_WORD, ROOT, SLOT, TOOLS, Value, catalogue, parser)
 
 
 def packet(name, value, tag=1, offset=40):
@@ -13,7 +13,7 @@ def packet(name, value, tag=1, offset=40):
     return ENTRY.pack(offset, len(key), tag, len(raw))+key+raw
 
 
-def valid_arguments(tool):
+def valid_arguments(tool, numbers=None):
     example = b""
     for param in tool.params:
         key = "" if param.position else param.flag
@@ -23,9 +23,18 @@ def valid_arguments(tool):
         elif param.type == "SecretToken":
             tag = 2
         elif param.bounds:
-            value = str(param.bounds[2])
+            value = str((numbers or {}).get(param.name, param.bounds[2]))
         example += packet(key, value, tag)
     return example
+
+
+def boundary_packets(tool):
+    """Keep every other field valid so the chosen bound decides the result."""
+    for param in tool.params:
+        if param.bounds:
+            _, lo, hi = param.bounds
+            for value in (lo - 1, lo, hi, hi + 1):
+                yield valid_arguments(tool, {param.name: value}), lo <= value <= hi
 
 
 def replay(directory):
@@ -63,12 +72,26 @@ def check_targets(directory):
             expected = parser().call("parse_flags", tool.schema, data, slots)
             if expected != actual or data == example and actual:
                 failures[data] = (expected, actual)
+        for data, valid in boundary_packets(tool):
+            actual = validator.call("validate", data)
+            slots = bytearray(SLOT.size*len(tool.params))
+            expected = parser().call("parse_flags", tool.schema, data, slots)
+            if expected != actual or (actual == 0) != valid:
+                failures[data] = (expected, actual, valid)
         if failures:
             raise AssertionError((tool.name, failures))
         print("checked", tool.name, flush=True)
 
 
 class Parse(unittest.TestCase):
+    def test_refinements(self):
+        source = (ROOT / "prism/src/args.ves").read_text()
+        for old, new in (("value: ThreadCapValue", "value: u16"),
+                         ("value: WidthValue", "value: LengthValue"),
+                         ("n <= 256", "n <= 65536")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                catalogue(source.replace(old, new))
+
     def test_schema(self):
         self.assertEqual(len(TOOLS), 24)
         for tool in TOOLS.values():

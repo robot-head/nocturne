@@ -1,5 +1,5 @@
-type ThreadCap = {
-    n: u16 | n >= 1 && n <= 256
-};
+use @nocturne/prism::args::ThreadCap;
 
-fn oversubscribed() -> ThreadCap { 257u16 }
+pub fn oversubscribed() -> ThreadCap {
+    ThreadCap { value: 257u16 }
+}

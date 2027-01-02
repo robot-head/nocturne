@@ -14,6 +14,15 @@ The parser and common decoder declare an empty effect row. Per-target
 ceilings match Table 4. Service rights are checked separately by Vesh
 against an actual wallet. The labels in a manifest confer no authority.
 
+Each bounded argument is a one-field record. For example, `ThreadCap`
+contains a `ThreadCapValue` refined to 1 through 256. The generated pure
+constructor establishes that bound before returning a record. This keeps
+the refinement on a scalar even for optional fields. The decoder checks
+the wire value before narrowing it to the scalar type. The test suite
+compares each target with the common decoder at both endpoints and just
+outside the interval, and checks that Vesper rejects a literal 257 in
+the real `ThreadCap` record.
+
 The current Vesper Forge expression interface cannot consume a struct
 as macro input. [The build adapter](../scripts/prism_schema.py) recognizes
 a deliberately small subset of formatted Vesper declarations. It rejects

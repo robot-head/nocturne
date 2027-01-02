@@ -9,7 +9,12 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package prism
 check_package prism/bridge
 replay_package tests/prism
-reject tests/negative/thread_cap.ves E1599
+mkdir -p "$scratch/tests/invalid/src"
+ln -s "$root/prism" "$scratch/prism"
+ln -s "$root/services" "$scratch/services"
+cp tests/prism/Loom.toml "$scratch/tests/invalid/"
+cp tests/negative/thread_cap.ves "$scratch/tests/invalid/src/lib.ves"
+reject "$scratch/tests/invalid" E1599
 reject tests/prism-budget E0401
 python3 scripts/test_schema.py
 python3 scripts/prism_schema.py "$scratch/targets"

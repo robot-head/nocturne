@@ -21,24 +21,49 @@ pub copy struct SecretToken {
     pub span: u64,
 }
 
-pub type ThreadCap = {
+// Each numeric argument keeps a refined scalar, even under Option.
+// The generated parser constructs the record only in its range guard.
+pub type ThreadCapValue = {
     n: u16 | n >= 1 && n <= 256
 };
-pub type Depth = {
+pub copy struct ThreadCap {
+    pub value: ThreadCapValue,
+}
+
+pub type DepthValue = {
     n: u64 | n >= 1 && n <= 31
 };
-pub type Limit = {
+pub copy struct Depth {
+    pub value: DepthValue,
+}
+
+pub type LimitValue = {
     n: u64 | n >= 1 && n <= 65536
 };
-pub type Length = {
+pub copy struct Limit {
+    pub value: LimitValue,
+}
+
+pub type LengthValue = {
     n: u64 | n >= 0 && n <= 1048576
 };
-pub type Rights = {
+pub copy struct Length {
+    pub value: LengthValue,
+}
+
+pub type RightsValue = {
     n: u64 | n >= 0 && n <= 8191
 };
-pub type Width = {
+pub copy struct Rights {
+    pub value: RightsValue,
+}
+
+pub type WidthValue = {
     n: u64 | n >= 1 && n <= 8
 };
+pub copy struct Width {
+    pub value: WidthValue,
+}
 
 // prism walk Start DirEntryWire LOOKUP,READ FsRead
 // Walk a delegated directory in byte order. Depth starts at one.
