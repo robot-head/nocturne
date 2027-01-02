@@ -37,6 +37,41 @@ def _until(process, marker):
     return bytes(data)
 
 
+def _chord(control, *keys):
+    events = [{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}
+              for down in (True, False) for key in (keys if down else reversed(keys))]
+    _query(control, "input-send-event", events=events)
+
+
+class Keys:
+    """An edited command typed on the emulated keyboard, one echo at a time."""
+
+    def __init__(self, line):
+        self.line = line
+
+    def send(self, process, control):
+        require(self.line.endswith((b"\n", b"\x03")), "keyboard line needs a terminator")
+        typed = bytearray()
+        codes = {" ": ("spc",), "\b": ("backspace",), "-": ("minus",),
+                 '"': ("shift", "apostrophe"), "|": ("shift", "backslash"), ">": ("shift", "dot")}
+        for char in self.line[:-1].decode("ascii"):
+            if char in codes:
+                _chord(control, *codes[char])
+            elif char.isupper():
+                _chord(control, "shift", char.lower())
+            else:
+                require(char.isalnum(), "missing QEMU key code")
+                _chord(control, char)
+            echo = b"\b \b" if char == "\b" else char.encode("ascii")
+            require(_until(process, echo) == echo, "unexpected keyboard echo")
+            typed.extend(echo)
+        if self.line.endswith(b"\x03"):
+            _chord(control, "ctrl", "c")
+        else:
+            _chord(control, "ret")
+        return typed
+
+
 def capture(arch, command, steps, final, *, fds=(), last_only=False):
     """Synchronize with each guest marker and capture the requested frames."""
     device, host = socket.socketpair()
@@ -54,7 +89,9 @@ def capture(arch, command, steps, final, *, fds=(), last_only=False):
                 frames = []
                 trace = bytearray()
                 for index, (line, marker) in enumerate(steps):
-                    if line:
+                    if isinstance(line, Keys):
+                        trace.extend(line.send(process, channel))
+                    elif line:
                         process.stdin.write(line)
                         process.stdin.flush()
                     trace.extend(_until(process, marker))
@@ -66,6 +103,8 @@ def capture(arch, command, steps, final, *, fds=(), last_only=False):
                     raw = path.read_bytes()
                     require(raw.startswith(b"P6\n1024 512\n255\n"), "unexpected framebuffer representation")
                     frames.append(raw[16:])
+                if final is None:
+                    _chord(channel, "ctrl", "d")
                 data, _ = process.communicate(input=final, timeout=90)
                 trace.extend(data)
                 require(process.returncode == (33 if arch == "x86_64" else 0),

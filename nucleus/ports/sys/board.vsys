@@ -34,3 +34,6 @@ fn pci_bind(address: u64) -> u64;
 
 // This board supplies an inert adapter unless explicitly linked with a NIC.
 fn network(action: u64, word: u64) -> u64;
+
+// Configure, start, poll and reset the optional console input device.
+fn keyboard(action: u64) -> u64;

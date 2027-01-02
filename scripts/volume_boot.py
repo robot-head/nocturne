@@ -55,15 +55,17 @@ def test(work, loader, command, retired, *, arch="riscv64"):
         print(f"{arch} {message.decode()}, {count} completed device requests")
 
 
-def link_session(work, loader, harts, grant, *, arch="riscv64", display=False):
+def link_session(work, loader, harts, grant, *, arch="riscv64", display=False, keyboard=False):
     size, peer = (loader.call("capsule", TARGETS[arch][0], (work/f"{n}.elf").read_bytes())
                   for n in ("user", "worker"))
     require(size and peer, "volume client or worker was not admitted")
     image = work/(grant+".elf")
     if arch == "riscv64":
-        rv64.link(work, harts, pair(work), image, disk=grant, text=size, peer=peer, display=display)
+        rv64.link(work, harts, pair(work), image, disk=grant, text=size, peer=peer, display=display,
+                  keyboard=keyboard)
     else:
-        image = ports.link(work, arch, image, work/"board.o", False, pair(work), size, peer, disk=grant, display=display)
+        image = ports.link(work, arch, image, work/"board.o", False, pair(work), size, peer,
+                           disk=grant, display=display, keyboard=keyboard)
     machine_image.inspect(work, arch, image)
     return image
 
@@ -279,11 +281,11 @@ def failure_session(work, loader, harts, command, retired, *, arch="riscv64"):
         print(f"{arch} failed data, commit, checkpoint and retirement writes preserved prior roots")
 
 
-def portable(work, loader, harts, command, *, arch="riscv64", display=False):
+def portable(work, loader, harts, command, *, arch="riscv64", display=False, keyboard=False):
     """Create the two disk-specific kernels and a disposable example filesystem."""
     from hashlib import sha256
     from oxbow import Volume, format_volume
-    boards = [link_session(work, loader, harts, grant, arch=arch, display=display)
+    boards = [link_session(work, loader, harts, grant, arch=arch, display=display, keyboard=keyboard)
               for grant in ("volume-ro", "volume-rw")]
     if arch == "x86_64":
         boards += [image.with_suffix(".elf") for image in boards]
@@ -297,6 +299,9 @@ def portable(work, loader, harts, command, *, arch="riscv64", display=False):
     launcher = work/"volume.py"
     hashes = {path.name: sha256(path.read_bytes()).hexdigest() for path in boards}
     require(command[-2] == "-kernel", "unexpected QEMU kernel argument")
+    if keyboard:
+        from guest_keyboard import device
+        command = [*command[:-2], *device(arch, mmio_configured=True), *command[-2:]]
     launcher.write_text("#!/usr/bin/env python3\n"+(ROOT/"scripts/guest_disk.py").read_text()
                         +f"\n\nif __name__ == '__main__':\n    raise SystemExit(standalone({command[:-1]!r}, {hashes!r}, {arch!r}))\n")
     launcher.chmod(0o755)

@@ -108,7 +108,8 @@ def render(arch, access, text, packets=()):
     return bytes(rgb)
 
 
-def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0):
+def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keyboard=False):
+    from guest_keyboard import device
     from test_ramfb_terminal import grid_packet, plot_packet
 
     grant = (b"", b" | oxbow:r", b" | oxbow:rw")[access]
@@ -122,10 +123,21 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0):
              (b"vscan aa |>> conduit --grid\n", prompt),
              (b"vscan aa |>> conduit --plot\n", prompt),
              (b"vscan z |>> conduit --grid\n", prompt)]
-    trace, frames = display_session.capture(arch, args, steps, b"exit\n", fds=fds)
+    if keyboard:
+        args.extend(device(arch, mmio_configured=bool(access)))
+        # Both input sources stay live. Type more than a queue's worth
+        # of keys, then exercise cancellation and retirement without UART.
+        for i in (1, 4, 5):
+            steps[i] = display_session.Keys(steps[i][0]), prompt
+        steps += [(display_session.Keys(b"frame scrub\x03"), prompt),
+                  (display_session.Keys(b"echo Ok\n"), prompt)]
+    trace, frames = display_session.capture(arch, args, steps, None if keyboard else b"exit\n", fds=fds)
     splash = SPLASH.read_bytes()
     require(trace.startswith(splash) and trace.endswith(retired), "incomplete graphical session")
     rows = trace.split(prompt)
+    if keyboard:
+        require(rows[-3:] == [b"frame scrub\ncancelled\n", b"echo Ok\nOk\n", b"\n"+retired],
+                "keyboard command, cancellation or Ctrl-D failed")
     require(len(rows) == len(steps)+1 and len(frames) == len(steps)
             and wallet in rows[0] and wallet in rows[3]
             and b"12 bytes written\n" in rows[1] and b"matches=2 0 2\n" in rows[2]
@@ -152,5 +164,6 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0):
             text += prompt
         require(captured == render(arch, access, text, packets),
                 f"{arch} terminal pixels differ at step {index}")
-    print(f"{arch} guest and host terminal match on {len(frames)} full frames")
+    print(f"{arch} guest and host terminal match on {len(frames)} full frames"
+          + (" with VirtIO keyboard" if keyboard else ""))
     return trace

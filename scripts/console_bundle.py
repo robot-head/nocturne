@@ -34,10 +34,14 @@ The write grant covers the entire image. Only use disposable data here.
     edition, usage = "Serial", ""
     if graphical:
         edition = "Display"
-        usage = """
-A 1024x512 QEMU window displays the guest terminal. Type commands in the
-launching terminal. The guest has a serial input device. The display
-mirrors the session after login. Use a QEMU build that supports ramfb.
+        keyboards = [name for name in graphical if any(
+            p.name == "boot.sh" and b"virtio-keyboard-" in p.read_bytes() for p in arches[name])]
+        keys = ("Type directly in the QEMU window (US keyboard) on " + ", ".join(keyboards) + ".\n"
+                if keyboards else "")
+        usage = f"""
+A 1024x512 QEMU window displays the guest terminal. Use a QEMU build
+that supports ramfb. Serial input in the launching terminal stays live.
+{keys}Use Ctrl-C to cancel a command, Ctrl-D at an empty prompt to shut down.
 To run with no window, set NOCTURNE_HEADLESS=1 in the environment.
 Each board's FONT.txt contains the license for the glyph atlas.
 

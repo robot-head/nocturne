@@ -15,6 +15,7 @@ from boot_abi import verify as verify_abi
 from capsule import ABI, TARGETS, capsule, pair
 from console_bundle import pack
 from guest_disk import attach
+from guest_keyboard import device as keyboard_device
 from native import Library, compile_object
 import machine_image
 import paired
@@ -49,7 +50,7 @@ def command(arch, image, harts):
 
 
 def boot(arch, image, harts, commands=None, *, volume=None, writable=False,
-         display=False, capture=None, show=False, broker=None):
+         display=False, capture=None, show=False, broker=None, keyboard=False):
     # Use a pipe for a scripted run. An interactive run hands the TTY to
     # QEMU directly, with signal processing disabled on the serial input.
     if commands is None and not sys.stdin.isatty():
@@ -59,6 +60,7 @@ def boot(arch, image, harts, commands=None, *, volume=None, writable=False,
         if commands and not commands.endswith((b"\r", b"\n")):
             commands += b"\n"
     require(not writable or volume is not None, "a writable grant requires a volume")
+    require(not keyboard or display or capture, "keyboard requires a display")
     disk = attach(volume, writable=writable, arch=arch) if volume is not None else nullcontext(([], ()))
     with ExitStack() as resources:
         devices, fds = resources.enter_context(disk)
@@ -73,6 +75,8 @@ def boot(arch, image, harts, commands=None, *, volume=None, writable=False,
             require(args[index+1] == "none", "unexpected network configuration")
             args[index:index+2] = extra
             fds = (*fds, *inherited)
+        if keyboard:
+            args.extend(keyboard_device(arch, mmio_configured=broker is not None or volume is not None))
         if capture:
             return terminal_boot.scripted(arch, args, fds, commands, capture, PROMPT, RETIRED)
         if commands is not None:
@@ -214,7 +218,7 @@ def compile_worker(work, arch, service=None, *, quiet=False):
 
 
 def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-          service=None):
+          service=None, keyboard=False):
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
@@ -224,10 +228,12 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, 
         rv64.compile_nucleus(work, quiet=quiet)
     else:
         ports.compile_board(work, arch, quiet=quiet)
-    return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network)
+    return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network,
+                      keyboard=keyboard)
 
 
-def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False):
+def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
+               keyboard=False):
     module = work/"bootsh.o"
     if display:
         _, size = terminal_boot.user(work, arch, loader, module, USER/"task.c", quiet=quiet)
@@ -237,17 +243,19 @@ def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=Fa
     init = pair(work)
     image = work/"board.elf"
     if arch == "riscv64":
-        rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer, display=display, network=network)
+        rv64.link(work, harts, init, image, disk=disk, text=size, peer=peer, display=display, network=network,
+                  keyboard=keyboard)
     else:
         image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
-                           disk=disk, display=display, network=network)
+                           disk=disk, display=display, network=network, keyboard=keyboard)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
 
 
-def export(work, folder, arch, image, harts, transcript, loader, *, display=False):
+def export(work, folder, arch, image, harts, transcript, loader, *, display=False, keyboard=False):
+    require(not keyboard or display, "keyboard requires a display")
     folder.mkdir(exist_ok=True, parents=True)
     files = []
     for source in sorted({work/"board.elf", work/"user.elf", work/"worker.elf", image}):
@@ -263,12 +271,14 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
         args = terminal_boot.arguments(args, show=True)
         files.append(folder/"FONT.txt")
         shutil.copyfile(terminal_boot.TERMINAL/"data/FONT.txt", files[-1])
-    for path in volume_boot.portable(work, loader, harts, args, arch=arch, display=display):
+    for path in volume_boot.portable(work, loader, harts, args, arch=arch, display=display, keyboard=keyboard):
         files.append(folder/path.name)
         shutil.copyfile(path, files[-1])
         if path.name == "volume.py":
             files[-1].chmod(0o755)
     launcher = folder/"boot.sh"
+    if keyboard:
+        args[-2:-2] = keyboard_device(arch)
     script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
     launch = shlex.join(args)
     if display:
@@ -324,6 +334,8 @@ def main():
     view.add_argument("--display", action="store_true",
                       help="grant the shell a display and use a QEMU window with serial keyboard input")
     view.add_argument("--capture", type=Path, help="save the final guest prompt to a new PNG, then exit")
+    parser.add_argument("--keyboard", action="store_true",
+                        help="also accept keys from the QEMU window (requires --display)")
     net = parser.add_mutually_exclusive_group()
     net.add_argument("--net-origin", action="append", help="grant one public HTTPS origin to the private guest broker")
     net.add_argument("--local-origin", action="append", help="grant one literal loopback HTTP(S) origin")
@@ -331,6 +343,10 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.keyboard and not args.display:
+        parser.error("--keyboard requires --display")
+    if args.keyboard and args.store:
+        parser.error("the signed machine profile does not grant a keyboard")
     service = None
     if args.service is not None:
         from guest_service import reduction
@@ -389,11 +405,13 @@ def main():
             display = args.display or args.capture is not None
             image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
                           display=display and args.mode != "test",
+                          keyboard=args.keyboard and args.mode != "test",
                           network=broker is not None, service=service)
             if args.mode == "run":
                 try:
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,
-                                  display=display, show=args.display, capture=args.capture, broker=broker)
+                                  display=display, show=args.display, capture=args.capture, broker=broker,
+                                  keyboard=args.keyboard)
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     parser.error(str(exc))
                 if result:
@@ -420,16 +438,20 @@ def main():
                 for name in ("bootsh", "worker", "rv64" if arch == "riscv64" else "board"):
                     for suffix in (".o", ".json"):
                         shutil.copyfile(work/(name+suffix), screen/(name+suffix))
-                graphical = link_tasks(screen, arch, args.harts, loader, display=True)
-                trace = terminal_boot.check(arch, command(arch, graphical, args.harts), PROMPT, RETIRED)
+                keys = args.keyboard or not display
+                graphical = link_tasks(screen, arch, args.harts, loader, display=True, keyboard=keys)
+                trace = terminal_boot.check(arch, command(arch, graphical, args.harts), PROMPT, RETIRED,
+                                            keyboard=keys)
                 if display:
                     work, image, transcript = screen, graphical, trace
             elif display:
-                transcript = terminal_boot.check(arch, command(arch, image, args.harts), PROMPT, RETIRED)
+                transcript = terminal_boot.check(arch, command(arch, image, args.harts), PROMPT, RETIRED,
+                                                 keyboard=args.keyboard)
             if args.mode == "build" or args.output or args.archive:
                 destination = ROOT/("build/display" if display else "build/console")
                 folder = (args.output or destination)/arch
-                images[arch] = export(work, folder, arch, image, args.harts, transcript, loader, display=display)
+                images[arch] = export(work, folder, arch, image, args.harts, transcript, loader, display=display,
+                                      keyboard=args.keyboard)
         if args.mode == "test" and args.arch is None:
             volume_boot.interchange(base, boot)
         if args.archive:

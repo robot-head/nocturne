@@ -29,6 +29,17 @@ This device exposes one persistent, directly visible surface.
 It provides no fences, VBlank interrupt or guarantee against tearing.
 Do not treat the pixels as a trusted path for secret input.
 
+## Optional keyboard
+
+The graphical Vesh profile can also link a [VirtIO input adapter](../../drivers/keyboard/adapter.c).
+The console reads one record per empty serial poll. Only the supervisor
+can access the register window and 4 KiB event queue. RV64 selects
+`virtio-mmio-bus.2` at 0x10003000 with PMP entry 9. Arm selects the
+same bus at offset 0x400 in the privileged transport page. The PC binds
+modern function 00:07.0 to BAR 4 at 0xe0020000. No user registers
+control a DMA address. The device is reset before returning from the
+boot entry point. The board trusts QEMU to honor the descriptor bounds.
+
 ## Reproduce
 
 Run `sh scripts/test-drivers.sh` for selector and placement tests.

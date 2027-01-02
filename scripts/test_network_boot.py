@@ -38,7 +38,7 @@ def session(arch, image, harts, boot, *, disk=None, capture=None):
             rows.append(("oxbow save empty", "committed generation=3"))
         commands = "\n".join(line for line, _ in rows).encode("ascii")
         trace = boot(arch, image, harts, commands, broker=link, volume=disk,
-                     writable=disk is not None, capture=capture)
+                     writable=disk is not None, capture=capture, keyboard=capture is not None)
         require(link.closed.is_set() and link.pending is None, "guest network remained open")
         require(calls == ["/", "/large", "/binary", "/empty"], f"unexpected requests {calls!r}")
         require(link.last == 6, "unexpected transaction count")
@@ -76,5 +76,5 @@ def test(work, arch, harts, loader, boot, link_tasks):
         session(arch, image, harts, boot)
         disk = root/"download.oxbow"
         format_volume(disk, blocks=48, volume=71)
-        image = link_tasks(root, arch, harts, loader, network=True, disk="volume-rw", display=True)
+        image = link_tasks(root, arch, harts, loader, network=True, disk="volume-rw", display=True, keyboard=True)
         session(arch, image, harts, boot, disk=disk, capture=root/"download.png")

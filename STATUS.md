@@ -31,6 +31,10 @@ The first scan should report offsets 0 and 2. After unmapping, the
 second scan should report that the frame is unavailable. Reaching
 `Nucleus  donation retired` checks that the session returned its resources.
 
+For the graphical edition, use `--display --keyboard`. The QEMU window
+and the launching terminal share one line editor. After mapping the
+frame again, try `vscan e |>> conduit --grid` or `vscan e |>> conduit --plot`.
+
 ## Coverage by chapter
 
 The linked checks are reproduction entry points. A passing model,

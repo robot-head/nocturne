@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           options=()
-          if [[ "$EDITION" == display ]]; then options+=(--display); fi
+          if [[ "$EDITION" == display ]]; then options+=(--display --keyboard); fi
           bin/nocturne build "${options[@]}" --output build/images --archive "nocturne-$EDITION.zip"
           python3 scripts/test_machine_image.py build/images
 

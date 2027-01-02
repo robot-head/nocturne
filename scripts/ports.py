@@ -85,11 +85,16 @@ def audit(image, arch, capsule=False, peer=False):
     return image
 
 
-def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False, network=False):
+def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
+         network=False, keyboard=False):
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
     objects = []
+    if keyboard:
+        import guest_keyboard
+        require(display and peer > 0 and not negative, "keyboard requires the graphical console")
+        objects.extend(guest_keyboard.driver(work, arch, network=network))
     if network:
         import nic
         require(0 < peer and not negative, "invalid network grant")
@@ -104,6 +109,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
         source = PORTS / arch / (name + ".S")
         if display:
             args.append("-DNOCTURNE_DISPLAY")
+        if keyboard:
+            args.append("-DNOCTURNE_KEYBOARD")
         if network:
             args.append("-DNOCTURNE_NIC")
         if name == "disk" and disk:

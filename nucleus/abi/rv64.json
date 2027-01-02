@@ -119,6 +119,7 @@
         "disk_write",
         "enter_user",
         "install_pte",
+        "keyboard",
         "network",
         "pmp_exchange",
         "queue_address",

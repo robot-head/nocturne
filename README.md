@@ -124,8 +124,10 @@ sh riscv64/boot.sh
 
 Use `sh aarch64/boot.sh` or `sh x86_64/boot.sh` for the other boards.
 Try `prism sysinfo`, `help` and `exit`. For the graphical edition, extract
-the display ZIP into a separate directory. Type in the terminal where
-you started QEMU. Set `NOCTURNE_HEADLESS=1` to suppress the display window.
+the display ZIP into a separate directory. Type in the QEMU window with
+a US keyboard layout or in the terminal where you started QEMU. Try
+`frame put "evening star"` and `vscan e |>> conduit --grid`.
+Set `NOCTURNE_HEADLESS=1` to suppress the display window.
 The default launchers attach neither a disk nor a network interface.
 
 The [workflow](.github/workflows/boot-images.yml) runs on pushes to
@@ -156,13 +158,14 @@ python3 build/console/riscv64/volume.py build/console/riscv64/evening.oxbow
 ```
 
 Use the [guest display](vesperglass/terminal/) to see the boot splash,
-login glyph and live Prism card on the board's framebuffer. Type into the
-terminal that launches QEMU. Capture works on a headless host.
+login glyph and live Prism card on the board's framebuffer. Add
+`--keyboard` to type in the QEMU window. The serial terminal remains
+available. Capture works on a headless host.
 
 ```sh
-bin/nocturne run riscv64 --display
+bin/nocturne run riscv64 --display --keyboard
 printf 'prism sysinfo\n' | bin/nocturne run aarch64 --capture build/guest.png
-bin/nocturne build --display --archive build/nocturne-display.zip
+bin/nocturne build --display --keyboard --archive build/nocturne-display.zip
 sh build/display/x86_64/boot.sh
 ```
 

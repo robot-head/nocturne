@@ -4,6 +4,15 @@
 .option norelax
 .text
 
+#ifndef NOCTURNE_KEYBOARD
+.globl keyboard
+keyboard:
+    addi a0, a0, -2
+    seqz a0, a0
+    neg a0, a0
+    ret
+#endif
+
 #ifndef NOCTURNE_NIC
 .globl network
 network:

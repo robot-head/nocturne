@@ -68,15 +68,25 @@ _start:
     csrw pmpcfg0, t0
     csrr t1, pmpcfg0
     bne t0, t1, fatal
+#if defined(NOCTURNE_NIC) || defined(NOCTURNE_KEYBOARD)
+    li t2, 0
 #ifdef NOCTURNE_NIC
     // Reserve exactly the second VirtIO MMIO page. Do not widen the UART
     // or include the block-device page on network-only boots.
     li t0, (0x10002000 >> 2) | (4096 / 8 - 1)
     csrw pmpaddr8, t0
-    li t0, 0x1b
-    csrw pmpcfg2, t0
+    li t2, 0x1b
+#endif
+#ifdef NOCTURNE_KEYBOARD
+    // Entry 9 grants only virtio-mmio-bus.2 to the supervisor.
+    li t0, (0x10003000 >> 2) | (4096 / 8 - 1)
+    csrw pmpaddr9, t0
+    li t0, 0x1b00
+    or t2, t2, t0
+#endif
+    csrw pmpcfg2, t2
     csrr t1, pmpcfg2
-    bne t0, t1, fatal
+    bne t2, t1, fatal
 #endif
     lla t0, machine_call
     csrw mtvec, t0

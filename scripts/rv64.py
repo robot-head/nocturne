@@ -77,9 +77,15 @@ def audit(image, capsule=False, peer=False):
                     "user image outside its slot")
 
 
-def link(work, harts, init, image, disk=False, text=0, peer=0, *, display=False, network=False):
+def link(work, harts, init, image, disk=False, text=0, peer=0, *, display=False, network=False,
+         keyboard=False):
     objects = [work / "rv64.o"]
     options = [f"-DNOCTURNE_SPLASH={json.dumps(str(SPLASH))}"]
+    if keyboard:
+        import guest_keyboard
+        require(display and peer > 0, "keyboard requires the graphical console")
+        options.append("-DNOCTURNE_KEYBOARD")
+        objects.extend(guest_keyboard.driver(work, "riscv64", network=network))
     if network:
         import nic
         require(0 < peer and disk in (False, "volume-ro", "volume-rw"), "invalid network grant")

@@ -2,6 +2,14 @@
 // one device page and limits accesses to its first 512-byte register bank.
 .text
 
+#ifndef NOCTURNE_KEYBOARD
+.globl keyboard
+keyboard:
+    cmp x0, #2
+    csetm x0, eq
+    ret
+#endif
+
 #ifndef NOCTURNE_NIC
 .globl network
 network:

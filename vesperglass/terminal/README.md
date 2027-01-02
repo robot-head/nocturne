@@ -1,8 +1,9 @@
 # Guest display
 
-Run `bin/nocturne run riscv64 --display` from the repository root. The
-same option works on AArch64 and x86-64. Type commands on the launching
-terminal. Try `prism sysinfo`, `frame put "evening star"` and
+Run `bin/nocturne run riscv64 --display --keyboard` from the repository
+root. The same options work on AArch64 and x86-64. Type in QEMU with
+a US layout or in the launching terminal. Try `prism sysinfo`,
+`frame put "evening star"` and
 `prism vscan e`. Use `exit` to shut down. See the
 [session guide](../../services/vesh/console/) for captures and disk grants.
 
@@ -20,8 +21,14 @@ and mirrors the shell's output bytes before writing them to the serial
 device. It replays the same splash as the kernel and clears the screen on
 retirement. Supervisor diagnostics stay on serial. Text uses printable
 ASCII, CR, LF, backspace and tabs, with deferred wrap at column 96. This is
-a single software surface with no GPU commands, refresh guarantee, keyboard
-driver or compositing. The [hosted desktop](../) is a separate application.
+a single software surface with no GPU commands, refresh guarantee or
+compositing. The [hosted desktop](../) is a separate application.
+
+With `--keyboard`, [VirtIO input](../../drivers/keyboard/) supplies one
+byte at a time through the existing console syscall. The supervisor checks
+serial first. Both sources edit the same line. Ctrl-C cancels a command
+and Ctrl-D at an empty prompt shuts down. The keyboard is optional on
+local display builds and present in the Actions display archive.
 
 ## Scan results
 
@@ -38,6 +45,8 @@ and all pixels unchanged. The panel scrolls with the surrounding text.
 
 `bin/nocturne test` checks all three targets. A private QMP socket captures
 the scanout after login, line editing, a worker search and `prism sysinfo`.
+The keyboard run types edited commands via QMP key events, exercises both
+input sources, checks cancellation, and exits through the keyboard.
 The test also checks tables and plots against a native build of the same
 renderer, deriving packets independently from the expected matches. It
 compares every pixel. The [unit suite](../../scripts/test_ramfb_terminal.py)

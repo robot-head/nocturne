@@ -49,10 +49,15 @@ class Packaging(unittest.TestCase):
             for name in archive.namelist():
                 self.assertTrue(name.startswith("nocturne/") and ".." not in Path(name).parts)
             guide = archive.read("nocturne/README.txt")
+            keyboard = b"virtio-keyboard-" in archive.read("nocturne/riscv64/boot.sh")
+            self.assertEqual(b"US keyboard" in guide, keyboard)
             archive.extractall(root)
         for arch in ("riscv64", "aarch64", "x86_64"):
             with self.subTest(arch=arch):
                 self.assertIn(f"{arch}/volume.py {arch}/evening.oxbow".encode(), guide)
+                for name in ("boot.sh", "volume.py"):
+                    self.assertEqual(b"virtio-keyboard-" in (root/"nocturne"/arch/name).read_bytes(),
+                                     keyboard)
                 self.check_launch(root, root/"nocturne"/arch)
 
     def check_launch(self, root, folder):

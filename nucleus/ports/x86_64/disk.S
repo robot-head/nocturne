@@ -3,6 +3,16 @@
 .text
 .code64
 
+#ifndef NOCTURNE_KEYBOARD
+.globl keyboard
+keyboard:
+    xorl %eax, %eax
+    cmpq $2, %rdi
+    sete %al
+    negq %rax
+    ret
+#endif
+
 #ifndef NOCTURNE_NIC
 .globl network
 network:
