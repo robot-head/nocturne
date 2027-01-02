@@ -302,11 +302,13 @@ install_pte:
     ret
 
 #ifdef NOCTURNE_REFLECT
-// A reflected one-hart image may replace only the private arena in
-// the second root. Check the physical frame, U, NX and R or RW bits.
+// A reflected one-hart image may replace private arena pages or
+// drop W from an existing data leaf in a two-image layout.
 .Lpeer_leaf:
     li t0, 11
     bne a0, t0, fatal
+    li t0, 320
+    bltu a1, t0, .Lpeer_seal
     addi t0, a1, -320
     li t1, 64
     bgeu t0, t1, fatal
@@ -324,6 +326,28 @@ install_pte:
     add t0, t0, t1
     slli a1, a1, 3
     add t0, t0, a1
+    sd a2, 0(t0)
+    fence rw, rw
+    ret
+.Lpeer_seal:
+    li t0, WORKER_TEXT
+    srli t0, t0, 62
+    li t1, 1
+    bne t0, t1, fatal
+    // Require the same private PFN, V|R|U|A|D and no execute bit.
+    li t0, (0x80400000 >> 2)
+    slli t1, a1, 10
+    add t0, t0, t1
+    ori t0, t0, 211
+    bne t0, a2, fatal
+    lla t0, tables
+    li t1, 11 * 4096
+    add t0, t0, t1
+    slli a1, a1, 3
+    add t0, t0, a1
+    ld t1, 0(t0)
+    andi t1, t1, -5
+    bne t1, a2, fatal
     sd a2, 0(t0)
     fence rw, rw
     ret

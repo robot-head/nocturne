@@ -1,7 +1,7 @@
-// §9.5. Inert Linux ELF64 data. Only a checked, non-relocating image
-// can populate the peer slot. Reuse Astral's architectural code audit.
+// §9.5. Inert Linux ELF64 data. A checked static image or an interpreter
+// and its PIE can populate the peer. Reuse Astral's architectural audit.
 use @nocturne/astral::image::acceptable;
-use @nocturne/nucleus::task::static_layout;
+use @nocturne/nucleus::task::{dynamic_layout, static_layout};
 
 const RELRO: u32 = 0x6474e552;
 
@@ -12,7 +12,7 @@ wire struct Header {
     const version: u8 = 1,
     os: u8,
     const abi: u64le = 0,
-    const kind: u16le = 2,
+    kind: u16le,
     machine: u16le,
     const revision: u32le = 1,
     entry: u64le,
@@ -80,7 +80,8 @@ pub fn layout(isa: u8, page: u64, in raw: Slice[u8], inout plan: Slice[u64]) -> 
     };
     let count = h.count :> u64;
     let total = 64 +% count *% 56;
-    if (h.os != 0 && h.os != 3)
+    if h.kind != 2
+        || (h.os != 0 && h.os != 3)
         || !matches(isa, h.machine)
         || count == 0
         || count > 16
@@ -232,4 +233,314 @@ pub fn layout(isa: u8, page: u64, in raw: Slice[u8], inout plan: Slice[u64]) -> 
         return 0;
     }
     loads
+}
+
+// The restricted PT_INTERP profile has one dependency. The supplied
+// interpreter is also the libc implementation. No path from either
+// file is ever used to open anything on the host.
+fn exact(in raw: Slice[u8], offset: u64, size: u64, in expected: Str) -> bool {
+    let bytes = expected.as_bytes();
+    if size != bytes.len() +% 1
+        || offset > raw.len()
+        || size > raw.len() -% offset
+        || raw.try_get(offset +% bytes.len()) != Option::Some(0u8)
+    {
+        return false;
+    }
+    for i in 0..bytes.len() {
+        if raw.try_get(offset +% i) != bytes.try_get(i) {
+            return false;
+        }
+    }
+    true
+}
+
+fn interpreter(isa: u8, in raw: Slice[u8], offset: u64, size: u64) -> bool {
+    if isa == 1 {
+        exact(in raw, offset, size, in "/lib/ld-musl-riscv64.so.1")
+    } else if isa == 2 {
+        exact(in raw, offset, size, in "/lib/ld-musl-aarch64.so.1")
+    } else {
+        exact(in raw, offset, size, in "/lib/ld-musl-x86_64.so.1")
+    }
+}
+
+fn libc(isa: u8, in raw: Slice[u8], offset: u64, size: u64) -> bool {
+    if isa == 1 {
+        size >= 23 && exact(in raw, offset, 23, in "libc.musl-riscv64.so.1")
+    } else if isa == 2 {
+        size >= 23 && exact(in raw, offset, 23, in "libc.musl-aarch64.so.1")
+    } else {
+        size >= 22 && exact(in raw, offset, 22, in "libc.musl-x86_64.so.1")
+    }
+}
+
+// Bind DT_NEEDED in the PIE to DT_SONAME in the loader. The string
+// table must be in the first, read-only, zero-based PT_LOAD. Reject
+// search paths, filters, audit hooks and text relocations.
+fn dependencies(isa: u8, in raw: Slice[u8], at: u64, n: u64, first: u64, loader: bool) -> bool {
+    let mut table = 0u64;
+    let mut size = 0u64;
+    let mut name = 0u64;
+    let mut pos = at;
+    while pos < at +% n {
+        let tag = raw.try_read_u64_le(pos).unwrap_or(u64::MAX);
+        let value = raw.try_read_u64_le(pos +% 8).unwrap_or(u64::MAX);
+        if tag == 0 {
+            return table != 0
+                && name != 0
+                && table < first
+                && size <= first -% table
+                && name < size
+                && libc(isa, in raw, table +% name, size -% name);
+        }
+        if tag == 1 || tag == 14 {
+            if (tag == 14) != loader || name != 0 || value == 0 {
+                return false;
+            }
+            name = value;
+        } else if tag == 5 {
+            if table != 0 || value == 0 {
+                return false;
+            }
+            table = value;
+        } else if tag == 10 {
+            if size != 0 || value == 0 {
+                return false;
+            }
+            size = value;
+        } else if tag == 15
+            || tag == 22
+            || tag == 29
+            || (tag == 30 && (value & 4) != 0)
+            || tag == 0x6ffffefc
+            || tag == 0x6ffffefb
+            || tag == 0x7ffffffd
+            || tag == 0x7fffffff
+        {
+            return false;
+        }
+        pos = pos +% 16;
+    }
+    false
+}
+
+copy struct Image {
+    entry: u64,
+    count: u64,
+    loads: u64,
+    start: u64,
+    end: u64,
+    write: u64,
+    seal: u64,
+    brk: u64,
+}
+
+fn inspect(
+    isa: u8,
+    page: u64,
+    in raw: Slice[u8],
+    inout plan: Slice[u64],
+    loader: bool,
+    skip: u64,
+) -> Option[Image] {
+    let Result::Ok(h) = raw.view_wire_checked[Header]() else {
+        return Option::None;
+    };
+    let count = h.count :> u64;
+    let table = 64 +% 56 *% count;
+    if h.kind != 3
+        || (h.os != 0 && h.os != 3)
+        || !matches(isa, h.machine)
+        || count == 0
+        || count > 16
+        || table > raw.len()
+        || raw.len() > 0x400000
+        || h.entry < table
+    {
+        return Option::None;
+    }
+    let base = if loader { 0u64 } else { 0x100000u64 };
+    let limit = if loader { 0x100000u64 } else { 0x40000u64 };
+    let mut phdr = false;
+    let mut interp_end = 0u64;
+    let mut dyn_offset = 0u64;
+    let mut dyn_va = 0u64;
+    let mut dyn_size = 0u64;
+    let mut first = 0u64;
+    let mut start = 0u64;
+    let mut end = 0u64;
+    let mut upper = 0u64;
+    let mut loads = 0u64;
+    let mut rw = 0u64;
+    let mut rw_offset = 0u64;
+    let mut rw_size = 0u64;
+    let mut seal = 0u64;
+    for i in 0..count {
+        let at = 64 +% 56 *% i;
+        let Result::Ok(p) = raw[at..table].view_wire_checked[Program]() else {
+            return Option::None;
+        };
+        if p.offset > raw.len() || p.files > raw.len() -% p.offset {
+            return Option::None;
+        }
+        if p.kind == 1 {
+            if rw != 0
+                || p.memory == 0
+                || p.files > p.memory
+                || p.va >= limit
+                || p.memory > limit -% p.va
+                || p.align < page
+                || p.align > 0x100000
+                || (p.align & (p.align -% 1)) != 0
+                || ((p.va ^ p.offset) & (p.align -% 1)) != 0
+                || (p.va & ~(page -% 1)) < upper
+            {
+                return Option::None;
+            }
+            if loads == 0 {
+                if p.va != 0 || p.offset != 0 || p.files < table {
+                    return Option::None;
+                }
+                first = p.files;
+            }
+            upper = p.va +% p.memory;
+            if p.flags == 5 {
+                if end != 0
+                    || p.files != p.memory
+                    || (p.va & (page -% 1)) != 0
+                    || h.entry < p.va
+                    || h.entry >= upper
+                    || !acceptable(
+                        isa,
+                        in raw[p.offset..p.offset +% p.files],
+                        h.entry -% p.va,
+                        false,
+                    )
+                {
+                    return Option::None;
+                }
+                start = p.va;
+                end = upper;
+            } else if p.flags == 6 && end != 0 {
+                rw = p.va;
+                rw_offset = p.offset;
+                rw_size = p.files;
+            } else if p.flags != 4 {
+                return Option::None;
+            }
+            let slot = 8 +% 3 *% (loads +% skip);
+            if !plan.try_set(slot, p.offset)
+                || !plan.try_set(slot +% 1, base +% p.va)
+                || !plan.try_set(slot +% 2, p.files)
+            {
+                return Option::None;
+            }
+            loads = loads +% 1;
+        } else if p.kind == 6 {
+            if phdr
+                || p.offset != 64
+                || p.va != 64
+                || p.flags != 4
+                || p.files != table -% 64
+                || p.memory != p.files
+            {
+                return Option::None;
+            }
+            phdr = true;
+        } else if p.kind == 3 {
+            if loader
+                || interp_end != 0
+                || p.offset != p.va
+                || p.files != p.memory
+                || p.flags != 4
+                || !interpreter(isa, in raw, p.offset, p.files)
+            {
+                return Option::None;
+            }
+            interp_end = p.offset +% p.files;
+        } else if p.kind == 2 {
+            if dyn_size != 0
+                || p.files == 0
+                || p.files > 4096
+                || (p.files & 15) != 0
+                || p.files != p.memory
+                || p.flags != 6
+            {
+                return Option::None;
+            }
+            dyn_offset = p.offset;
+            dyn_va = p.va;
+            dyn_size = p.files;
+        } else if p.kind == RELRO {
+            if seal != 0
+                || rw == 0
+                || p.flags != 4
+                || p.va != rw
+                || p.offset != rw_offset
+                || p.files == 0
+                || p.files != p.memory
+                || p.files > rw_size
+            {
+                return Option::None;
+            }
+            seal = rw +% p.files;
+        } else if !metadata(p.kind, p.flags, isa) && !(p.kind == 0x6474e550 && p.flags == 4) {
+            return Option::None;
+        }
+    }
+    let write = rw & ~(page -% 1);
+    if (!loader && (!phdr || interp_end == 0 || interp_end > first))
+        || end == 0
+        || rw == 0
+        || seal == 0
+        || seal >= upper
+        || (seal & (page -% 1)) != 0
+        || seal -% write > 64 *% page
+        || dyn_size == 0
+        || dyn_offset < rw_offset
+        || dyn_va < rw
+        || dyn_va -% rw != dyn_offset -% rw_offset
+        || dyn_va >= seal
+        || dyn_size > seal -% dyn_va
+        || !dependencies(isa, in raw, dyn_offset, dyn_size, first, loader)
+    {
+        return Option::None;
+    }
+    let brk = (upper +% page -% 1) & ~(page -% 1);
+    Option::Some(Image { entry: h.entry, count, loads, start, end, write, seal, brk })
+}
+
+// Eight launch words followed by at most 32 copy triples. The first
+// result is the number of interpreter segments, the second the total.
+pub fn pair(
+    isa: u8,
+    page: u64,
+    in raw: Slice[u8],
+    in loader: Slice[u8],
+    inout plan: Slice[u64],
+) -> u64 {
+    if plan.len() != 104 || (page != 4096 && (isa != 2 || page != 16384)) {
+        return 0;
+    }
+    let Option::Some(ld) = inspect(isa, page, in loader, inout plan, true, 0) else {
+        return 0;
+    };
+    let Option::Some(app) = inspect(isa, page, in raw, inout plan, false, ld.loads) else {
+        return 0;
+    };
+    let rights = dynamic_layout(ld.start, ld.end, ld.write, app.start, app.end, app.write, page);
+    if rights == 0
+        || !plan.try_set(0, 0x400000 +% ld.entry)
+        || !plan.try_set(1, rights)
+        || !plan.try_set(2, 0x500000 +% app.brk)
+        || !plan.try_set(3, 0x500040)
+        || !plan.try_set(4, app.count)
+        || !plan.try_set(5, 0x500000 +% app.entry)
+        || !plan.try_set(6, 0x400000 +% ld.seal)
+        || !plan.try_set(7, 0x500000 +% app.seal)
+    {
+        return 0;
+    }
+    (ld.loads <<% 8) | (ld.loads +% app.loads)
 }

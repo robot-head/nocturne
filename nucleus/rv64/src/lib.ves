@@ -162,8 +162,12 @@ fn peer_page(word: u64) -> u64 eff [Ffi[Virt]] {
     let access = (word & 3) as% u8;
     let frame = USER_FRAME +% PEER_OFFSET +% (va -% peer_base(peer));
     let slot = (va >>% 12) & 511;
-    install_pte(11, slot, 0);
-    board_flush(0, va, 2);
+    // Keep an image leaf present so the authorized installer can
+    // compare old and new PFNs and permit only a W-to-R downgrade.
+    if slot >= 320 {
+        install_pte(11, slot, 0);
+        board_flush(0, va, 2);
+    }
     if access != 0 {
         leaf(11, va, frame, access, true);
         board_flush(0, va, 2);

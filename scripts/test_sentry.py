@@ -27,6 +27,7 @@ class Handler(unittest.TestCase):
         self.stack = bytearray(256)
         self.out = bytearray(65536+4*8192)
         self.stdin = b"abcdef"
+        self.code, self.ro = b"code", b"text"
 
     def get(self, index):
         return unpack_from("<Q", self.state, 8*index)[0]
@@ -35,9 +36,37 @@ class Handler(unittest.TestCase):
         frame = [0]*32
         for i, value in zip((10, 17, 1, 12, 6, 4, 5), (nr, a, b, c, d, e, f)):
             frame[i] = value & ALL
-        n = self.sentry.call("dispatch", self.state, pack("<32Q", *frame), b"code", b"text",
+        n = self.sentry.call("dispatch", self.state, pack("<32Q", *frame), self.code, self.ro,
                              self.stdin, self.data, self.stack, self.out)
         return n if n <= ALL//2 else n-ALL-1
+
+    def test_relro(self):
+        self.state.extend(bytes(32))
+        self.code, self.ro = bytes(0xa0000), b""
+        self.data = bytearray(0xe0000)
+        for slot, value in ((13, 0x400000), (16, 4096), (31, 0x4a0000)):
+            pack_into("<Q", self.state, slot*8, value)
+        pack_into("<3Q", self.state, 304*8, 0x511000, 0x4a1000, 0x513000)
+        for addr in (0x4fffff, 0x500000, 0x503000, 0x510fff):
+            self.assertEqual(self.syscall(0, 0, addr, 2), -14)
+        self.assertEqual(self.syscall(1, 1, 0x503000, 2), 2)
+        self.assertEqual(self.syscall(0, 0, 0x4a0000, 1), 1)
+        self.assertEqual(self.syscall(0, 0, 0x511000, 1), 1)
+        for addr, size, prot in ((0x511000, 4096, 1), (0x511000, 8192, 3), (0x4a0000, 8192, 1),
+                                 (0x4a1000, 4096, 1), (0x503000, 4096, 1)):
+            self.assertLess(self.syscall(10, addr, size, prot), 0)
+            self.assertEqual(self.get(307), 0)
+        self.assertEqual(self.syscall(10, 0x4a0000, 4096, 1), 0)
+        self.assertEqual((self.get(20), self.get(21), self.get(307)), (0x4a0001, 1, 1))
+        self.assertEqual(self.syscall(0, 0, 0x4a0000, 1), -14)
+        self.assertEqual(self.syscall(0, 0, 0x4a1000, 1), 1)
+        self.assertEqual(self.syscall(10, 0x511000, 8192, 1), 0)
+        self.assertEqual((self.get(20), self.get(21), self.get(307)), (0x511001, 2, 3))
+        self.assertEqual(self.syscall(0, 0, 0x512fff, 2), -14)
+        self.assertEqual(self.syscall(0, 0, 0x513000, 1), 1)
+        self.assertLess(self.syscall(10, 0x511000, 8192, 3), 0)
+        self.assertEqual(self.get(307), 3)
+        self.assertEqual(self.syscall(1, 1, 0x511000, 1), 1)
 
     def test_vector(self):
         # Overwriting the second descriptor during the first read must

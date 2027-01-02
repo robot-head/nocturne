@@ -38,7 +38,75 @@ def program(work, arch, *, sealed=False):
     return elf
 
 
+def pie(work, arch, *, loader=False):
+    """A minimal ET_DYN for checking both RX intervals and the live PTEs."""
+    obj = work/"probe.o"
+    path = work/"probe.bin"
+    flags = ["-DINTERPRETER"] if loader else []
+    subprocess.run([*zig(), "cc", "-target", arch+"-linux-gnu", "-c", *flags,
+                    ROOT/"tests/aegis-linux/pair.S", "-o", obj], check=True)
+    subprocess.run([*zig(), "ld.lld", "-m", TARGETS[arch][2], "--no-relax", "--oformat=binary",
+                    "-Ttext=0x400", obj, "-o", path], check=True)
+    code = path.read_bytes()
+    ident = b"\x7fELF\x02\x01\x01"+bytes(9)
+    machine = {"x86_64": 62, "aarch64": 183, "riscv64": 243}[arch]
+    raw = bytearray(0x8040)
+    struct.pack_into("<16sHHI3QI6H", raw, 0, ident, 3, machine, 1, 0x400, 64, 0, 0, 64, 56, 7, 0, 0, 0)
+
+    def header(i, kind, access, offset, size, align=8):
+        struct.pack_into("<II6Q", raw, 64+56*i, kind, access, offset, offset, offset, size, size, align)
+
+    header(0, 6, 4, 64, 56*7)
+    if not loader:
+        name = f"/lib/ld-musl-{arch}.so.1\0".encode()
+        raw[0x200:0x200+len(name)] = name
+        header(1, 3, 4, 0x200, len(name), 1)
+    header(2, 1, 5, 0, 0x400+len(code), 16384)
+    header(3, 1, 6, 0x4000, 0x4040, 16384)
+    header(4, 2, 6, 0x4000, 64)
+    header(5, 0x6474e552, 4, 0x4000, 0x4000, 1)
+    header(6, 0x6474e551, 6, 0, 0)
+    lib = f"\0libc.musl-{arch}.so.1\0".encode()
+    raw[0x300:0x300+len(lib)] = lib
+    raw[0x400:0x400+len(code)] = code
+    struct.pack_into("<8Q", raw, 0x4000, 5, 0x300, 10, len(lib), 14 if loader else 1, 1, 0, 0)
+    return bytes(raw)
+
+
 class Linux(unittest.TestCase):
+    def test_pair(self):
+        with TemporaryDirectory() as tmp:
+            app = pie(Path(tmp), "x86_64")
+            ld = pie(Path(tmp), "x86_64", loader=True)
+        plan = sentry.dynamic_layout("x86_64", app, ld)
+        self.assertEqual((plan.entry, plan.program, plan.phdr), (0x400400, 0x500400, 0x500040))
+        self.assertEqual((plan.loader_seal, plan.program_seal), (0x408000, 0x508000))
+        self.assertEqual(plan.payload[0x400:0x410], ld[0x400:0x410])
+        self.assertEqual(plan.payload[0x100400:0x100410], app[0x400:0x410])
+        stack = sentry.stack(plan, app, [b"p"], [], b"/bin/p", 11, 12, 4096, bytes(16))
+        aux = struct.unpack_from("<26Q", stack, 32)
+        items = dict(zip(aux[::2], aux[1::2]))
+        self.assertEqual([items[k] for k in (3, 5, 7, 9)], [0x500040, 7, 0x400000, 0x500400])
+        for images in [(app, app), (ld, ld), (ld, app), (app[:0x8000], ld), (app, ld[:64])]:
+            with self.assertRaises(ValueError):
+                sentry.dynamic_layout("x86_64", *images)
+        rx, rw, dynamic, seal = (64+56*i for i in range(2, 6))
+        for offset, kind, value in ((16, "H", 2), (18, "H", 183), (24, "Q", 0x7000), (64, "I", 0),
+                                    (0x200, "B", 0), (0x301, "B", 0), (0x400, "I", 0xef010f),
+                                    (rx+4, "I", 7), (rw+16, "Q", 0x40000), (rw+48, "Q", 0),
+                                    (dynamic+8, "Q", 0x4010), (seal+16, "Q", 0x4008),
+                                    (0x4008, "Q", 0x5000), (0x4018, "Q", 10), (0x4028, "Q", 8),
+                                    (0x4030, "Q", 1), (0x4030, "Q", 22)):
+            for loader in (True, False):
+                if loader and offset in (64, 0x200):
+                    continue
+                with self.subTest(loader=loader, offset=offset, value=value):
+                    modified = bytearray(ld if loader else app)
+                    struct.pack_into("<"+kind, modified, offset, value)
+                    with self.assertRaises(ValueError):
+                        sentry.dynamic_layout("x86_64", app if loader else bytes(modified),
+                                              bytes(modified) if loader else ld)
+
     def test_thread_trace(self):
         head = sentry.SPLASH.read_bytes()+b"boot\n"
         end = sentry.BANNER+struct.pack("<4I", 0, 0, 0, 2)+sentry.RETIRED
@@ -147,8 +215,10 @@ class Linux(unittest.TestCase):
         elf = program(work, arch)
         raw = elf.read_bytes()
         sealed = program(work, arch, sealed=True).read_bytes()
-        root = fixture(work, unpacker, name, raw, tier=1, user="guest:team",
-                       extra=(("etc/locked", b"private", 0o600), ("bin/sealed", sealed, 0o755)))
+        extra = [("etc/locked", b"private", 0o600), ("bin/sealed", sealed, 0o755),
+                 ("bin/pie", pie(work, arch), 0o755),
+                 (f"lib/ld-musl-{arch}.so.1", pie(work, arch, loader=True), 0o755)]
+        root = fixture(work, unpacker, name, raw, tier=1, user="guest:team", extra=extra)
         payload = b"\0\n"+bytes(range(96))
         expected = Result(37, b"hello World"+payload, b"done\n")
         if shutil.which("qemu-"+arch):
@@ -167,6 +237,15 @@ class Linux(unittest.TestCase):
                     sentry.prepare(img, ["read"], None, b"", files=bad)
             sentry.compile_pair(work, arch)
             for large in ([False, True] if arch == "aarch64" else [False]):
+                for args in (["ok"], ["fault", "app"], ["fault", "ld", "page"]):
+                    with self.subTest(arch=arch, pie=args, arm16=large):
+                        _, plan, profile = sentry.prepare(img, args, "/bin/pie", b"", arm16=large)
+                        board = sentry.link(work, arch, plan, profile, arm16=large)
+                        if args[0] == "ok":
+                            self.assertEqual(sentry.execute(arch, board, 10, img.fuel), Result(42, b"", b""))
+                        else:
+                            with self.assertRaises(ValueError):
+                                sentry.execute(arch, board, 10, img.fuel)
                 for arg in ("World", "seal", "threads"):
                     with self.subTest(arch=arch, sealed=arg, arm16=large):
                         _, plan, profile = sentry.prepare(img, [arg], "/bin/sealed", payload, arm16=large)

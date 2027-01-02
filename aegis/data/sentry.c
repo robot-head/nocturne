@@ -16,7 +16,7 @@ extern _Noreturn void exit(int);
 extern void *memcpy(void *, const void *, size_t);
 extern u64 vesper_sentry_dispatch(View *, View *, View *, View *, View *, View *, View *, View *);
 extern const u64 launch[];
-static u64 context[304], frame[32];
+static u64 context[308], frame[32];
 // Two 32 KiB serial streams and four private 8 KiB pipe queues.
 static u8 streams[65536 + 4 * 8192];
 #define HELD (UINT64_C(1) << 63)
@@ -30,12 +30,14 @@ static void send(const void *bytes, unsigned size) {
 
 _Noreturn void task(void) {
     const u64 layout = launch[4], stack_length = launch[5], input_length = launch[6];
-    const int custom = (layout & HELD) != 0;
-    const int low = custom && (layout & (HELD >> 1));
+    const int dynamic = layout >> 62 == 1;
+    const int custom = (layout & HELD) != 0 || dynamic;
+    const int low = layout >> 62 == 3;
     const u64 first = low ? 0x10000 : 0;
     const u64 base = low ? 0 : 0x400000;
-    const u64 writable = custom ? ((layout >> 30) & 511) * 4096 : 0x120000;
-    const u8 *initial = (const u8 *)(launch + 11);
+    const u64 writable = dynamic ? ((layout >> 26) & 255) * 4096
+                       : custom ? ((layout >> 30) & 511) * 4096 : 0x120000;
+    const u8 *initial = (const u8 *)(launch + (dynamic ? 13 : 11));
     if ((!custom && layout > 0x100000) || writable <= first || writable >= 0x140000
         || stack_length > 98304 || !stack_length
         || stack_length % 16 || input_length > 65536 || launch[10] > 1) exit(42);
@@ -46,15 +48,21 @@ _Noreturn void task(void) {
         context[13] = base + first;
         context[31] = base + writable;
     }
+    if (dynamic) {
+        context[304] = 0x500000 + ((layout >> 56) & 63) * 4096;
+        context[305] = launch[11];
+        context[306] = launch[12];
+    }
     context[15] = launch[8];
     context[16] = launch[9];
     context[30] = launch[10];
     memcpy((void *)(0x800000 - stack_length), initial, stack_length);
-    VIEW(state, context, 304);
+    VIEW(state, context, dynamic ? 308 : 304);
     VIEW(regs, frame, 32);
-    // Custom layouts expose one contiguous read-only view containing
-    // headers, code and sealed constants. Guest addresses never become
-    // supervisor pointers. Aliases always start in slot three.
+    // The automatic first view ends at the first writable page. For
+    // dynamic images the second set of immutable pages lies inside the
+    // data span. Both the page tables and the sentry check write access.
+    // Guest addresses never become supervisor pointers.
     VIEW(code, 0x600000 + first, custom ? writable - first : layout);
     VIEW(constants, 0x700000, custom ? 0 : 0x20000);
     VIEW(input, initial + stack_length, input_length);

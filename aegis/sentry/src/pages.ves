@@ -36,6 +36,22 @@ fn control(in state: Slice[u64], ptr: u64, bytes: u64) -> bool {
 }
 
 pub fn access(in state: Slice[u64], ptr: u64, length: u64, write: bool) -> bool {
+    if state.len() == 308 && write && length != 0 {
+        // The second ELF header, code and constants sit inside the data
+        // span. They are never writable. A successful mprotect also
+        // closes the corresponding GNU RELRO prefix through this alias.
+        let bits = get(in state, 307);
+        let program = if (bits & 2) != 0 {
+            get(in state, 306)
+        } else {
+            get(in state, 304)
+        };
+        if (ptr < program && ptr +| length > 0x500000)
+            || ((bits & 1) != 0 && ptr < get(in state, 305) && ptr +| length > data_at(in state))
+        {
+            return false;
+        }
+    }
     if length == 0 || ptr >= arena_end(in state) || ptr +| length <= arena(in state) {
         return true;
     }
@@ -243,6 +259,19 @@ pub fn update(
             get(in frame, arg +% 1),
             page,
         );
+    }
+    if op == 226 && rights == 1 && state.len() == 308 && addr < arena(in state) {
+        let program = addr == get(in state, 304);
+        let stop = get(in state, if program { 306u64 } else { 305u64 });
+        if (!program && addr != data_at(in state)) || addr +| length != stop {
+            return INVALID;
+        }
+        let bit = if program { 2u64 } else { 1u64 };
+        let bits = get(in state, 307);
+        let _protect = state.try_set(307, bits | bit);
+        let _base = state.try_set(20, addr | 1);
+        let _count = state.try_set(21, length >>% page_shift(page));
+        return 0;
     }
     if !position(in state, addr, page, length) {
         return INVALID;

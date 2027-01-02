@@ -64,8 +64,9 @@ daemon, kernel mount, GPU or network connection is required to import.
 
 ## Static Linux on Nocturne
 
-The default tier runs a single static Linux ELF64 program on a serial
-Nocturne QEMU board. Use a signed generation with an executable regular
+The default tier runs one Linux ELF64 process on a serial Nocturne
+QEMU board. It accepts static executables and [a bounded dynamic
+musl profile](#dynamic-musl). Use a signed generation with an executable regular
 file and a Linux entrypoint. Omit `--kernel`. For example, if the
 entrypoint is the included [Linux test program](../tests/aegis-linux/),
 these commands produce `hello World` followed by the input on stdout,
@@ -94,8 +95,7 @@ The fixed layout starts code at 0x400000, constants at 0x500000 and
 writable data at 0x520000. Both profiles reject interpreters, dynamic
 segments, executable stacks and unsupported program headers. Loadable
 bytes are copied without patching. The static profile supports threads
-within a process. It does not yet support fork, a file tree mount or a
-dynamic linker.
+within a process. Neither launch path supports fork or a file tree mount.
 
 Implemented operations cover standard descriptor reads, writes, close,
 scatter/gather I/O with up to 64 iovecs, process and user IDs, break
@@ -160,6 +160,59 @@ including 16 KiB Arm. The default suite builds a separate
 the sealed range traps. Other BusyBox versions or applets can require
 additional calls or a different layout. A binary that fails Astral's
 instruction audit cannot enter this profile.
+
+### Dynamic musl
+
+Tier 1 can also run an unmodified ELF64 position-independent executable
+with a musl interpreter. Install both as executable regular files in
+the same signed Tier 1 generation. The only accepted interpreter path is
+`/lib/ld-musl-ARCH.so.1` with `ARCH` set to `x86_64`, `aarch64` or
+`riscv64`. The loader supplies the program's sole dependency,
+`libc.musl-ARCH.so.1`. Both names are checked in Vesper. The launcher
+does not consult the workstation's library paths.
+
+For example, with Alpine 3.22 sed 4.9-r2 and musl 1.2.5-r14 in the image,
+this command prints `evening star`.
+
+~~~sh
+printf 'evening sky\n' | bin/aegis run --store demo/linux-store 1 \
+  --entrypoint /bin/sed --stdin -- 's/sky/star/'
+~~~
+
+The [ELF checker](elf/src/lib.ves) admits two ET_DYN files with
+disjoint, page-aligned permission boundaries. The interpreter has
+1 MiB at `0x400000`. The program has 256 KiB at `0x500000`, including
+its zero-fill area. Both must fit the [board descriptor](../nucleus/dispatcher/#on-the-boards)
+and pass Astral's code audit. The first load of each contains its ELF
+headers, and there is one RX range and one final writable segment.
+Each dynamic table must lie inside the GNU RELRO prefix. Other library
+dependencies, text relocations, search paths and executable stacks
+are rejected. Neither executable file becomes a guest file grant.
+
+The peer starts at the interpreter. The initial stack carries the
+interpreter base in `AT_BASE` and the program's header table and entry
+point in `AT_PHDR` and `AT_ENTRY`. Relocation runs as ordinary user code.
+The loader may use `mprotect(PROT_READ)` on either exact RELRO range.
+The Nucleus removes write permission from the peer's pages. The sentry
+also refuses syscall writes through its aliases. The transition cannot
+be reversed, and neither image can obtain new executable pages.
+
+The standard [ELF tests](../scripts/test_aegis_elf.py) generate a
+two-image fixture, check malformed headers, exit from the second RX
+range and fault on stores to either sealed prefix. To repeat the stock
+distribution tests, place the original interpreter as `musl` and the
+two Alpine executables as `tree` (2.2.1-r0) and `sed` under each of
+`x86_64/`, `aarch64/` and `riscv64/`. Run after the Aegis build.
+
+~~~sh
+AEGIS_DYNAMIC_ROOT=/path/to/files python3 scripts/test_aegis_dynamic.py
+~~~
+
+This test imports and signs the files, runs both programs, checks
+read-only file access and replays a sed invocation with Chronicle.
+It exercises both Arm page sizes. Other binaries may exceed the
+payload, heap or private mapping budget or require unsupported calls.
+For glibc's runtime linker and arbitrary shared-library sets use Tier 2.
 
 ### Threads and I/O
 

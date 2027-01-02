@@ -236,8 +236,8 @@ board, user programs, hart count, display, broker origin and volume access.
 
 For Linux workloads, [Aegis](aegis/) imports local OCI layouts into
 an Astral store and reads individual image pages. On all three QEMU
-system emulators, `bin/aegis run` boots [a small static Linux process
-on Nocturne](aegis/#static-linux-on-nocturne) for Tier 1. For Tier 2
+system emulators, `bin/aegis run` boots [a static Linux process](aegis/#static-linux-on-nocturne)
+or [a musl PIE with its own loader](aegis/#dynamic-musl) on Nocturne for Tier 1. For Tier 2
 give it a matching Linux kernel with `--kernel`.
 
 All three serial boards can mount the same Oxbow image one at a time.

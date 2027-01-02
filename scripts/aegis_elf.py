@@ -1,4 +1,4 @@
-"""Tier 1. Boot a stopped static Linux process and its Nocturne supervisor."""
+"""Tier 1. Boot a stopped Linux process and its Nocturne supervisor."""
 from dataclasses import dataclass
 from functools import lru_cache
 import os
@@ -13,7 +13,7 @@ from aegis_vm import Result, TARGET
 from astral_manifest import check
 from boot_abi import check_manifests
 from capsule import ABI, TARGETS, capsule, pair
-from capsule_layout import MAX_TEXT, PAYLOAD, PEER, peer_base
+from capsule_layout import ENTRY, MAX_TEXT, PAYLOAD, PEER, peer_base
 from castore import canonical
 from console_boot import RETIRED, command
 import local_library
@@ -37,12 +37,17 @@ class Plan:
     phdr: int
     phnum: int
     payload: bytes
+    program: int = 0
+    loader_seal: int = 0
+    program_seal: int = 0
 
 
 @lru_cache(maxsize=1)
 def checker():
-    return local_library.load("aegis/elf", "linuxelf", {"layout": ["u8", "u64", "bytes", "word_buffer"]},
-                              ("astral", "nucleus"))
+    return local_library.load("aegis/elf", "linuxelf", {
+        "layout": ["u8", "u64", "bytes", "word_buffer"],
+        "pair": ["u8", "u64", "bytes", "bytes", "word_buffer"],
+    }, ("astral", "nucleus"))
 
 
 def layout(arch, raw, *, arm16=False):
@@ -55,6 +60,21 @@ def layout(arch, raw, *, arm16=False):
         check(dest+size <= PAYLOAD and offset+size <= len(raw))
         payload[dest:dest+size] = raw[offset:offset+size]
     return Plan(*struct.unpack_from("<5Q", words), bytes(payload))
+
+
+def dynamic_layout(arch, raw, loader, *, arm16=False):
+    words = bytearray(104*8)
+    result = checker().call("pair", TARGETS[arch][0], 16384 if arm16 else 4096, raw, loader, words)
+    first, count = divmod(result, 256)
+    check(0 < first <= 16 and first < count <= first+16, "unsupported musl interpreter or PIE layout")
+    payload = bytearray(PAYLOAD)
+    for i in range(count):
+        offset, dest, size = struct.unpack_from("<3Q", words, 64+i*24)
+        image = loader if i < first else raw
+        start, end = (0, MAX_TEXT) if i < first else (MAX_TEXT, PAYLOAD)
+        check(start <= dest <= end and dest+size <= end and offset+size <= len(image))
+        payload[dest:dest+size] = image[offset:offset+size]
+    return Plan(*struct.unpack_from("<5Q", words), bytes(payload), *struct.unpack_from("<3Q", words, 40))
 
 
 def permitted(image, cwd, name, uid, gid, need):
@@ -79,7 +99,7 @@ def permitted(image, cwd, name, uid, gid, need):
 
 def executable(image, cwd, name, uid, gid):
     key, item = permitted(image, cwd, name, uid, gid, 1)
-    check(item.size <= 4 << 20, "static executable exceeds 4 MiB")
+    check(item.size <= 4 << 20, "executable exceeds 4 MiB")
     return image.file(key)
 
 
@@ -115,7 +135,8 @@ def stack(plan, raw, argv, env, name, uid, gid, pagesize, seed=None):
     random = push(os.urandom(16) if seed is None else seed)
     push(bytes((-len(area)) % 8))
     phdr = plan.phdr or push(raw[64:64+56*plan.phnum])
-    aux = [3, phdr, 4, 56, 5, plan.phnum, 6, pagesize, 7, 0, 9, plan.entry, 11, uid, 12, uid,
+    base = ENTRY if plan.program else 0
+    aux = [3, phdr, 4, 56, 5, plan.phnum, 6, pagesize, 7, base, 9, plan.program or plan.entry, 11, uid, 12, uid,
            13, gid, 14, gid, 17, 100, 23, 0, 25, random, 31, path, 0, 0]
     words = [len(argv), *values, 0, *environ, 0, *aux]
     push(bytes((-len(area)-8*len(words)) % 16))
@@ -134,13 +155,21 @@ def prepare(image, args, entry, stdin, *, arm16=False, files=(), trace=None):
     cwd = cwd.rstrip(b"/") or b"/"
     check(len(strings) == argc+envc and argc)
     raw = executable(image, cwd, name, uid, gid)
-    plan = layout(arch, raw, arm16=arm16)
+    if raw[16:18] == b"\x03\0":
+        # Only a fixed regular file inside this signed generation.
+        # The Vesper checker independently verifies the PT_INTERP bytes.
+        path = f"/lib/ld-musl-{arch}.so.1".encode("ascii")
+        plan = dynamic_layout(arch, raw, executable(image, cwd, path, uid, gid), arm16=arm16)
+    else:
+        plan = layout(arch, raw, arm16=arm16)
     initial = stack(plan, raw, strings[:argc], strings[argc:], name, uid, gid,
                     16384 if arm16 else 4096, trace.seed if trace else None)
     grants = grant_files(image, files, cwd, uid, gid, 65536-len(stdin))
     head = struct.pack("<11Q", TARGETS[arch][0], uid, gid, image.fuel, plan.text,
                        len(initial), len(stdin)+len(grants), plan.brk, len(grants),
                        16384 if arm16 else 4096, int(trace is not None))
+    if plan.program:
+        head += struct.pack("<2Q", plan.loader_seal, plan.program_seal)
     check(len(head)+len(initial)+len(stdin)+len(grants) <= RESERVED, "launch data exceeds 120 KiB")
     profile = head+initial+stdin+grants
     if trace is not None:

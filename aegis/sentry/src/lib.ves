@@ -912,7 +912,9 @@ fn remember(inout state: Slice[u64], in frame: Slice[u64], isa: u64) {
 // Rows 32..95 are descriptors,
 // 96..111 are pipe queues, 112..127 hold one io_uring and its cursors,
 // 128..255 are epoll registrations. Rows 256..303 hold the cooperative
-// scheduler and four thread records (see threads.ves).
+// scheduler and four thread records (see threads.ves). For a pair of
+// ELF images only, 304..307 hold the program's first writable address,
+// the two RELRO ends and the monotonic sealing bits.
 pub fn dispatch(
     inout state: Slice[u64],
     in frame: Slice[u64],
@@ -925,7 +927,7 @@ pub fn dispatch(
 ) -> u64 {
     let isa = word(in state, 0);
     let seq = word(in state, 4);
-    if state.len() != 304
+    if (state.len() != 304 && state.len() != 308)
         || frame.len() != 32
         || isa < 1
         || isa > 3
