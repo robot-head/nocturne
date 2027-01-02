@@ -19,10 +19,11 @@ def load_size(size, capsule, peer):
 # interpretation as an ELF layout is restricted to the reflected peer.
 STATIC_ELF = 1 << 63
 LOW = 1 << 62
+DYNAMIC_ELF = 1 << 62
 
 
 def peer_base(word):
-    return 0 if word & LOW else ENTRY
+    return 0 if word >> 62 == 3 else ENTRY
 
 
 def valid_peer(word, entry, *, rv64=False, arm16=False):
@@ -30,6 +31,17 @@ def valid_peer(word, entry, *, rv64=False, arm16=False):
         return False
     if word <= MAX_TEXT:
         return entry == 0 or ENTRY <= entry < ENTRY + word
+    if word >> 62 == 1:
+        # The launch PC is in the interpreter. Subsequent reflected
+        # calls can also come from the relocated program at 5 MiB.
+        start = (word >> 20 & 63)*PAGE
+        end = word & 0xfffff
+        write = (word >> 26 & 255)*PAGE
+        code = (word >> 52 & 15)*PAGE
+        limit = word >> 34 & 0x3ffff
+        data = (word >> 56 & 63)*PAGE
+        return (start <= entry-ENTRY < end <= write and code < limit <= data
+                and (not arm16 or (start | write | code | data) % 16384 == 0))
     if not word & STATIC_ELF or not entry or word & LOW and not rv64 or word >> 39 & 0x7fffff:
         return False
     base = peer_base(word)

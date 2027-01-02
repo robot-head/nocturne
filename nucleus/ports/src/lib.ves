@@ -6,7 +6,7 @@ use @nocturne/nucleus::task::{
     PEER_OFFSET,
     SLOT_PAGES,
     alias_rights,
-    loan_address,
+    peer_loan,
     peer_rights,
     rights,
     valid_peer,
@@ -348,7 +348,7 @@ fn enter(inout ctx.{words}: UserContext, arm: bool) -> Event eff [Ffi[Board]] {
 }
 
 fn peer_page(arm: bool, word: u64) -> u64 eff [Ffi[Board]] {
-    if reflection_entry() == 0 || !loan_address(word, PAGE_BYTES) {
+    if reflection_entry() == 0 || !peer_loan(worker_text(), word, PAGE_BYTES) {
         return 13;
     }
     if architecture() == ARM16 {

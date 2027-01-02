@@ -5,10 +5,23 @@ import tempfile
 import unittest
 
 from boot_abi import BASE, compare, verify
-from capsule_layout import ENTRY, LOW, MAX_TEXT, STATIC_ELF, valid_peer
+from capsule_layout import DYNAMIC_ELF, ENTRY, LOW, MAX_TEXT, STATIC_ELF, peer_base, valid_peer
 
 
 class Release(unittest.TestCase):
+    def test_dynamic_peer(self):
+        word = DYNAMIC_ELF | (20 << 20) | 0x6ae55 | (161 << 26) | (2 << 52) | (0x9890 << 34) | (15 << 56)
+        self.assertEqual(peer_base(word), ENTRY)
+        self.assertTrue(valid_peer(word, 0x414000))
+        self.assertFalse(valid_peer(word, 0x414000, arm16=True))
+        for entry in (0, 0x413fff, 0x46ae55, 0x502000, 0x600000):
+            self.assertFalse(valid_peer(word, entry))
+        arm = DYNAMIC_ELF | 0xa1d84 | (188 << 26) | (0xe080 << 34) | (28 << 56)
+        self.assertTrue(valid_peer(arm, ENTRY+0x69840, arm16=True))
+        for bad in (arm | (1 << 20), arm | (1 << 26), arm | (1 << 52), arm | (1 << 56),
+                    arm | (0xff << 44), arm & ~(255 << 26)):
+            self.assertFalse(valid_peer(bad, ENTRY+0x69840, arm16=True))
+
     def test_peer_layout(self):
         high = STATIC_ELF | (252 << 30) | (1 << 21) | 0xc9a4e
         low = STATIC_ELF | LOW | (257 << 30) | (16 << 21) | 0xfdfb8

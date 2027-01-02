@@ -8,9 +8,8 @@ use @nocturne/nucleus::task::{
     MAX_TEXT,
     PEER_OFFSET,
     SLOT_PAGES,
-    STATIC_ELF,
     alias_rights,
-    loan_address,
+    peer_loan,
     peer_rights,
     rights,
     valid_peer,
@@ -72,7 +71,7 @@ fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
         // The text, RO and private arenas are independently aligned.
         // Zero padding may share a leaf only within a single arena.
         let mut access = 0u8;
-        if reflect && (text & STATIC_ELF) != 0 {
+        if reflect && text > MAX_TEXT {
             // Both permission boundaries start on a 16 KiB leaf.
             // The ELF checker isolates the zero-filled executable
             // tail up to its end. A trap PC must still be in code.
@@ -164,7 +163,7 @@ pub fn prepare_arm16(base: u64, start: u64, text: u64, ro: u64, guard: u64, end:
 }
 
 pub fn peer_arm16(word: u64) -> u64 eff [Ffi[Board]] {
-    if !loan_address(word, PAGE) || reflection_entry() == 0 {
+    if !peer_loan(worker_text(), word, PAGE) || reflection_entry() == 0 {
         return 13;
     }
     let va = word & ~3u64;

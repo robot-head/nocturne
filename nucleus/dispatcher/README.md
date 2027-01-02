@@ -128,6 +128,26 @@ offsets from `0x600000`. For low RV64 guests, the privileged QEMU
 finisher is reachable at `0x10004000` in both roots because guest
 data can now occupy virtual address `0x100000`.
 
+The top two bits `01` select a separate two-image profile for a
+reflected program with an interpreter. The first image starts at
+`0x400000` and the second at `0x500000`. Each field is relative to
+its own base.
+
+| Image | First RX page | Exclusive RX byte end | First RW page |
+| --- | --- | --- | --- |
+| Interpreter | 20–25 | 0–19 | 26–33 |
+| Program | 52–55 | 34–51 | 56–61 |
+
+The page numbers count 4 KiB units. Both pairs of permission boundaries
+must respect the board granule. Each RX range must start before its
+byte end and finish by the first writable page. The linker starts in
+the interpreter. Traps from either RX range can be reflected, including
+system calls in the program after relocation. An instruction in the
+zero padding past either byte end cannot serve as a resume address.
+The supervisor mapping has no execute rights. The peer-leaf operation
+also admits a one-way transition from writable image data to read-only
+for GNU RELRO. It cannot introduce write or execute access to an image.
+
 Rebuild the board and both tasks together when upgrading from the
 previous 1 MiB layout. The loan moved from `0x480000` to `0x580000`.
 An old client cannot use the new board's window. Astral checks the
