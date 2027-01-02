@@ -18,6 +18,9 @@ python3 scripts/test_broker_wire.py
 check_package drivers/nic
 replay_package tests/nic
 python3 scripts/test_nic.py
+check_package drivers/keyboard
+replay_package tests/keyboard
+python3 scripts/test_keyboard.py
 check_package astral/loader
 check_package drivers/phy
 python3 scripts/phy.py test

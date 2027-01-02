@@ -1440,7 +1440,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.8c96844dcc9056fdaf3690816a50e9b1efebf3db1c51f36180fa61a3dd375631",
+          "version": "0.1.0+blake3.291af9ab560852ea37c6b09cbc4683cee9a9dc51e3ad55918bb12f934f311725",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1882,6 +1882,12 @@
             "features": []
           },
           "@nocturne/journal-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/keyboard-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -3688,6 +3694,58 @@
             "optional": false,
             "features": [],
             "path": "../../services/oxbow"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/keyboard",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/block-transport": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../transport"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/keyboard-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/keyboard": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/keyboard"
           }
         },
         "build-sandbox": null,

@@ -45,6 +45,10 @@ pub fn network(in words: Slice[u64]) -> bool {
     function(in words, 0x10411af4, 0x200)
 }
 
+pub fn keyboard(in words: Slice[u64]) -> bool {
+    function(in words, 0x10521af4, 0x900)
+}
+
 fn function(in words: Slice[u64], device: u64, class_code: u64) -> bool {
     if words.len() != 64
         || words.try_get(0).unwrap_or(0) != device

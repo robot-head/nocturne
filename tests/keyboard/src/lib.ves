@@ -1,0 +1,68 @@
+use @nocturne/keyboard::{completion, pci, phase, stroke};
+
+// A modern input function at the top page of the 32-bit DMA aperture.
+fn start() -> bool {
+    let base = 0xfffff000u64;
+    let mut last = 0u64;
+    let mut configured = 0u64;
+    for step in 0..31 {
+        let word = phase(step, base, last);
+        let op = word >>% 60;
+        let reg = (word >>% 32) & 65535;
+        let value = word & 0xffffffff;
+        if op == 0 || op > 2 || pci(reg, op -% 1) == 0 {
+            return false;
+        }
+        last = 0;
+        if op == 1 {
+            last = match reg {
+                0 => 0x74726976,
+                4 => 2,
+                8 => 18,
+                16 => if step == 7 { 0 } else { 1 },
+                52 => 64,
+                68 => if step == 18 { 0 } else { 1 },
+                112 => if step == 3 {
+                    0
+                } else if step == 15 {
+                    11
+                } else {
+                    15
+                },
+                _ => u64::MAX,
+            };
+        } else if reg == 56 && value == 64 {
+            configured = configured | 1;
+        } else if reg == 128 && value == base {
+            configured = configured | 2;
+        } else if reg == 144 && value == base +% 1024 {
+            configured = configured | 4;
+        } else if reg == 160 && value == base +% 1280 {
+            configured = configured | 8;
+        } else if reg == 80 && value == 0 {
+            configured = configured | 16;
+        }
+    }
+    configured == 31 && phase(31, base, last) == 3u64 <<% 60
+}
+
+pub fn main() -> u64 {
+    if !start() || phase(3, 4096, 1) != 0 || phase(18, 4096, 32) != 0 {
+        return 1;
+    }
+    if completion(65535, 0, 63, 8) != 1
+        || completion(65535, 64, 63, 8) != 0
+        || completion(0, 1, 1, 8) != 0
+        || completion(0, 1, 0, 7) != 0
+    {
+        return 2;
+    }
+    let shift = stroke(0, 0x1002a0001);
+    let star = stroke(shift >>% 8, 0x100090001);
+    let release = stroke(star >>% 8, 0x2a0001);
+    if shift == 256 && release == 0 {
+        star & 255
+    } else {
+        3
+    }
+}

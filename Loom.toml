@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.8c96844dcc9056fdaf3690816a50e9b1efebf3db1c51f36180fa61a3dd375631"
+version = "0.1.0+blake3.291af9ab560852ea37c6b09cbc4683cee9a9dc51e3ad55918bb12f934f311725"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -65,6 +65,7 @@ forbid_unsafe_ffi = false
 "@nocturne/input" = { version = "=0.1.0", effects = ["Ffi[SeatPipe]"] }
 "@nocturne/integer-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/journal-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/keyboard-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/kms" = { version = "=0.1.0", effects = ["Ffi[DisplayPipe]"] }
 "@nocturne/kv-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/layout-box-check" = { version = "=0.1.0", effects = ["Alloc"] }

@@ -1,0 +1,181 @@
+// QEMU VirtIO input. The bus adapter owns one supervisor page for the
+// lifetime of the device. The shell only sees bytes from console poll.
+use @nocturne/block-transport::pci::keyboard;
+use @nocturne/block-transport::stream::{action, common};
+use @nocturne/block-transport::virtio::{DEVICE_WRITE, descriptor};
+
+pub fn bind(in config: Slice[u64]) -> u64 {
+    if keyboard(in config) { 0xe0020000 } else { 0 }
+}
+
+pub fn phase(step: u64, base: u64, last: u64) -> u64 {
+    action(step, base, last, true)
+}
+
+pub fn pci(reg: u64, store: u64) -> u64 {
+    common(reg, store, true)
+}
+
+// The device can write one eight-byte input event per descriptor.
+// Descriptors, avail and used rings and payloads are pairwise disjoint.
+pub fn prepare(inout page: Slice[u8], base: u64) -> u64 {
+    if page.len() != 4096 || base == 0 || base > 0xfffff000 || (base & 4095) != 0 {
+        return 0;
+    }
+    for i in 0..4096 {
+        let _ = page.try_set(i, 0);
+    }
+    for slot in 0u64..64u64 {
+        let at = slot *% 16;
+        let target = base +% 2048 +% slot *% 8;
+        let Result::Ok(true) = descriptor(
+            inout page[at..(at +% 16)],
+            target,
+            8,
+            DEVICE_WRITE,
+            0,
+        ) else {
+            return 0;
+        };
+        if !page.try_write_u16_le(1028 +% slot *% 2, slot as% u16) {
+            return 0;
+        }
+    }
+    // Polling only. The adapter publishes the page before DRIVER_OK.
+    if !page.try_write_u16_le(1024, 1) || !page.try_write_u16_le(1026, 64) {
+        return 0;
+    }
+    1
+}
+
+// This QEMU input profile returns descriptors in the order posted.
+// A successful check releases one slot. The id in the used ring is
+// never used to compute the address of a buffer.
+pub fn completion(head: u64, producer: u64, id: u64, bytes: u64) -> u64 {
+    if head > 65535 || producer > 65535 || bytes != 8 || id != (head & 63) {
+        return 0;
+    }
+    let ready = (producer -% head) & 65535;
+    if ready == 0 || ready > 64 { 0 } else { 1 }
+}
+
+// Linux input key codes, US layout. Keep the two sides of a modifier
+// independent. Caps Lock is edge triggered and applies only to letters.
+const SHIFT: u64 = 3;
+const CONTROL: u64 = 12;
+const ALT_META: u64 = 240;
+const CAPS: u64 = 256;
+const HELD: u64 = 512;
+const LOST: u64 = 1024;
+
+fn modifier(code: u64) -> u64 {
+    match code {
+        42 => 1,
+        54 => 2,
+        29 => 4,
+        97 => 8,
+        56 => 16,
+        100 => 32,
+        125 => 64,
+        126 => 128,
+        _ => 0,
+    }
+}
+
+fn letter(in row: Slice[u8], i: u64, upper: bool) -> u64 {
+    let c = widen_u64(row.try_get(i).unwrap_or(0));
+    if upper && c >= 97 && c <= 122 {
+        c -% 32
+    } else {
+        c
+    }
+}
+
+fn character(code: u64, flags: u64) -> u64 {
+    if (flags & ALT_META) != 0 {
+        return 0;
+    }
+    if (flags & CONTROL) != 0 {
+        return match code {
+            46 => 3,
+            32 => 4,
+            _ => 0,
+        };
+    }
+    let shift = (flags & SHIFT) != 0;
+    let upper = shift != ((flags & CAPS) != 0);
+    if code >= 2 && code <= 13 {
+        return if shift {
+            letter(in "!@#$%^&*()_+".as_bytes(), code -% 2, false)
+        } else {
+            letter(in "1234567890-=".as_bytes(), code -% 2, false)
+        };
+    }
+    if code >= 16 && code <= 25 {
+        return letter(in "qwertyuiop".as_bytes(), code -% 16, upper);
+    }
+    if code >= 30 && code <= 38 {
+        return letter(in "asdfghjkl".as_bytes(), code -% 30, upper);
+    }
+    if code >= 44 && code <= 50 {
+        return letter(in "zxcvbnm".as_bytes(), code -% 44, upper);
+    }
+    if code == 28 || code == 96 {
+        return 13;
+    }
+    match code {
+        14 => 8,
+        26 => if shift { 123 } else { 91 },
+        27 => if shift { 125 } else { 93 },
+        39 => if shift { 58 } else { 59 },
+        40 => if shift { 34 } else { 39 },
+        41 => if shift { 126 } else { 96 },
+        43 => if shift { 124 } else { 92 },
+        51 => if shift { 60 } else { 44 },
+        52 => if shift { 62 } else { 46 },
+        53 => if shift { 63 } else { 47 },
+        57 => 32,
+        _ => 0,
+    }
+}
+
+// event is one little endian (type:u16, code:u16, value:u32) record.
+// Return the next modifiers above a byte. Zero byte means no input.
+pub fn stroke(flags: u64, event: u64) -> u64 {
+    let kind = event & 65535;
+    let code = (event >>% 16) & 65535;
+    let value = event >>% 32;
+    if flags >= LOST || (kind == 0 && code == 3) {
+        return if kind == 0 && code == 0 {
+            0
+        } else {
+            LOST <<% 8
+        };
+    }
+    if kind != 1 || value > 2 {
+        return flags <<% 8;
+    }
+    let bit = modifier(code);
+    if bit != 0 {
+        let next = if value == 0 {
+            flags & ~bit
+        } else {
+            flags | bit
+        };
+        return next <<% 8;
+    }
+    if code == 58 {
+        let next = if value == 0 {
+            flags & ~HELD
+        } else if value == 1 && (flags & HELD) == 0 {
+            (flags ^ CAPS) | HELD
+        } else {
+            flags
+        };
+        return next <<% 8;
+    }
+    if value == 0 {
+        return flags <<% 8;
+    }
+    (flags <<% 8) | character(code, flags)
+}

@@ -11,6 +11,21 @@ validate the DMA descriptor before making that projection. Only the
 kernel handles the loan. The transport shares the VirtIO codecs with
 the public driver API.
 
+The [keyboard](keyboard/src/lib.ves) and [NIC](nic/src/lib.ves) share
+[modern VirtIO configuration](transport/src/stream.ves). The input
+profile accepts type 18 with VERSION_1. It sets up 64 eight-byte event
+buffers in one 4 KiB page, checks the FIFO completion id and length,
+and uses wrapping 16-bit indices. The profile assumes QEMU returns
+entries in the order it took them. A key event emits at most one
+printable US-layout byte, Enter, Backspace, Ctrl-C or Ctrl-D. The
+decoder clears its modifier state and discards input through the next
+synchronization report after a dropped-event notification.
+
+`python3 scripts/test_keyboard.py` checks the complete page against an
+independent layout, ring wrap, invalid completions, PCI identity and
+key combinations. The regular driver suite also runs the Vesper setup
+and event tests under the evaluator, JIT and native executable.
+
 [The split queue controller](transport/src/device.ves) has no FFI
 authority. A cycle consumes one reply at a time and emits a register
 access, a queue word access, a clock sample, a blocking reset or a
