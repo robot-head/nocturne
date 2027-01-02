@@ -42,6 +42,26 @@ four-pixel gutters. Focus changes preserve positions. If there is too
 little room for 320×200 panes, the front pane fills the workspace.
 Manual dragging suspends tiling on that workspace until you restore it.
 
+## Reshaping views
+
+Open a table in GlassTerm and press **Super+M**. Select a detail
+placement or toggle a field. Inline detail stays in the footer. Right
+and bottom splits show the selected record, falling back to the footer
+in small panes. Canvas uses the entire pane for the record. Enter,
+Ctrl+P and X-Ray continue to operate on the selected source column.
+The first field stays visible. Tables with more than 16 fields use
+the original full-width grid.
+
+Settings last for the session. Use `bin/vesperglass --lens-state views.nml`
+to retain them across launches. Each NML1 entry is a 64-bit schema
+digest and a 32-bit shape. The file holds no table contents, paths
+or credentials. It is user preference data and carries no authority.
+[Meridian](src/shell.ves) validates the schema, projection, layout and
+detail masks during reshape and again before linking the donated view
+pair. A new schema starts with a separate entry. If the available
+fields change under a stricter contract the old choice falls back to
+the default for that view.
+
 ## Inspecting command errors
 
 Enter `vscan β |>> vsort --fieldz=latency_us`. Click the underlined
@@ -125,6 +145,7 @@ A large read-only SumTree can be streamed independently of that log.
 | Super+Arrow keys | Focus a neighboring pane |
 | Super+H, J, Shift+K, L | Focus left, down, up, right. Super+K opens the palette |
 | Super+T | Restore tiled placement on this workspace |
+| Super+M | Reshape a supported view |
 | F11 or double-click the title bar | Maximize or restore |
 | Drag the title bar or lower right corner | Move or resize |
 | Click a dock icon | Show or hide the app. The session keeps its document |

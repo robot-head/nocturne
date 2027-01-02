@@ -14,8 +14,9 @@ class ConsoleApp:
     label, domain, icon, accent = "GlassTerm", "@nocturne/conduit", "terminal", TEAL
     note = "vesh"
 
-    def __init__(self, console: Console):
+    def __init__(self, console: Console, preferences=None):
         self.console = console
+        self.preferences = preferences
         self.drag = self.chosen = None
         self.page = ()
         self.displayed = -1
@@ -28,9 +29,18 @@ class ConsoleApp:
     def _sync_table(self):
         current = self.console.table
         if current is not (self.grid.table if self.grid else None):
-            self.grid = Grid(current, self.console.worker) if current else None
+            self.grid = Grid(current, self.console.worker, self.preferences) if current else None
             self.chosen = self.drag = self.state = None
             self.page = ()
+
+    @property
+    def lens(self):
+        return self.grid.lens if self.grid and self.grid.visible else None
+
+    def reshape(self, mode, detail, toggle):
+        if self.lens is None:
+            raise ValueError("no active table")
+        self.grid.reshape(mode, detail, toggle)
 
     def _transcript(self):
         if self.grid and self.grid.visible:

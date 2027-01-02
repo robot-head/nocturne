@@ -294,3 +294,22 @@ pub fn hit(in scene: Scene, x: u64, y: u64) -> Option[LayerNode] {
     }
     chosen
 }
+
+use self::shell::{MeridianLensSpec, respects};
+
+// Mounting consumes the one donated view pair. Denial returns it to
+// the compositor for explicit abandonment. No lens can mint a view.
+pub fn mount_lens(
+    inout scene: Scene,
+    sink ticket: Pair,
+    bounds: Rect,
+    order: u64,
+    schema: u64,
+    contract: u64,
+    in lens: MeridianLensSpec,
+) -> Result[Key, Pair] {
+    if !respects(schema, contract, in lens) {
+        return Result::Err(ticket);
+    }
+    link(inout scene, sink ticket, bounds, order)
+}

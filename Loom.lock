@@ -1092,7 +1092,15 @@
           "forbid_unsafe_ffi": true
         },
         "features": {},
-        "dependencies": {},
+        "dependencies": {
+          "@nocturne/vesperglass": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null
@@ -1583,7 +1591,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.d0afe535759762133c2766d77b8684ad4771be7671563723af17e36962459236",
+          "version": "0.1.0+blake3.90ca23cb7e1b93977e6951f45269193b021b9416128474c2ecae778a61c07df9",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [

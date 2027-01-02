@@ -11,6 +11,7 @@ from glass_console import ConsoleApp
 from glass_folio import FolioApp
 from glass_input import Gesture, Seat
 from glass_lumen import LumenApp
+from glass_lens import Preferences
 from glass_manager import HEADER, SPACES, Manager, Rect
 from glass_planes import Picker
 from glass_render import Renderer, Scene
@@ -36,6 +37,7 @@ class Desktop:
         self.connections = {}
         self.inspector = None
         self.shell = Shell()
+        self.preferences = Preferences(getattr(args, "lens_state", None))
         self.review_frame = self.visible_review = None
         self.apps = {}
         self._minute = None
@@ -45,7 +47,7 @@ class Desktop:
             self.picker = stack.enter_context(Picker())
             self.desk = Manager(seat, width, height, tiled=True)
             self.console = stack.enter_context(Console(self.wallet, args, connections=self.facts))
-            self.apps[CONDUIT] = ConsoleApp(self.console)
+            self.apps[CONDUIT] = ConsoleApp(self.console, self.preferences)
             atelier = getattr(args, "atelier", False)
             self.apps[FOLIO] = FolioApp(self.wallet, args.file, atelier=atelier,
                                         trace=getattr(args, "chronicle", None))
@@ -103,6 +105,7 @@ class Desktop:
             self.desk.focus(owner)
         else:
             self.desk.open(owner, self._initial(owner))
+        self.desk.windows[owner].lens = getattr(self.apps[owner], "lens", None)
         self.changed(owner)
 
     def changed(self, owner=None):
@@ -200,6 +203,9 @@ class Desktop:
 
     def panel(self, name):
         self.drag = None
+        if name == "reshape" and not getattr(self.apps.get(self.desk.front), "lens", None):
+            self.hint("The focused view has a fixed layout")
+            return
         self.shell.open(name, self.desk)
         self.changed()
 
@@ -211,6 +217,14 @@ class Desktop:
         kind, value = action
         if kind == "space":
             self.desk.switch(value)
+        elif kind == "reshape":
+            self.panel("reshape")
+        elif kind == "setting":
+            owner, source, setting = value
+            if self.desk.front != owner or getattr(self.apps[owner], "lens", None) is not source:
+                self.hint("The selected view changed")
+                return
+            self._app(self.apps[owner].reshape, setting.mode, setting.detail, setting.toggle)
         elif kind == "overview":
             self.panel("overview")
         elif kind == "tile":
@@ -261,6 +275,8 @@ class Desktop:
                 self.changed()
             elif key == "t":
                 self.launch(("tile", None))
+            elif key == "m":
+                self.panel("reshape")
             return
         if self.shell.panel:
             self.launch(self.shell.key(key, desk, self.apps))
@@ -444,6 +460,8 @@ class Desktop:
             self._background = Scene(d.width, d.height)
             ui.wallpaper(self._background)
         frame.extend(self._background)
+        for owner, window in d.windows.items():
+            window.lens = getattr(self.apps[owner], "lens", None)
         layout = d.layout()
         # The hosted sink has one primary plane. Never advertise display
         # overlays merely because a window happens to be aligned.

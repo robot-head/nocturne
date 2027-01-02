@@ -30,8 +30,8 @@ class Rect:
 @lru_cache(maxsize=1)
 def mason():
     return local_library.load("vesperglass/shell", "mason", {
-        "tile": ("u64", "u64", "word_buffer"),
-        "neighbor": ("words", "u64", "u64")})
+        "tile": ("u64", "u64", "word_buffer"), "reshape": ("u64",)*5,
+        "neighbor": ("words", "u64", "u64")}, ("vesperglass",))
 
 
 @lru_cache(maxsize=64)
@@ -51,6 +51,7 @@ class Surface:
     space: int
     zoom: bool = False
     hidden: bool = False
+    lens: object = None
 
 
 class Manager:
@@ -140,7 +141,8 @@ class Manager:
         layers = []
         for i, key in enumerate(self.paintable(), 1):
             a = self.bounds(key)
-            layers.append(Layer(key, i, a.x, a.y, a.w, a.h))
+            lens = self.windows[key].lens
+            layers.append(Layer(key, i, a.x, a.y, a.w, a.h, lens=lens.wire if lens else None))
         return compose(self.width, self.height, layers, pointer=pointer)
 
     def open(self, owner, bounds):

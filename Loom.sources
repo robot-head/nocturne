@@ -661,7 +661,7 @@
 {"blake3":"92a94a4464840b0cd4bf5c30ffa6d6d0f2066f41aa58c229148b765828e64513","ceiling":[],"package":"@nocturne/shared-worker","path":"nocturne/tests/shared-worker/Loom.toml"}
 {"blake3":"27c11cfe347a57207efbbe74326104d20b41ab182dbdfa4f3ff2d0b78be18e08","path":"nocturne/tests/shared-worker/src/lib.ves"}
 {"blake3":"235daf61f0682c211fe6837644741193caeadc807fcfbe66915930d168080a92","ceiling":[],"package":"@nocturne/constellation-check","path":"nocturne/tests/shell/Loom.toml"}
-{"blake3":"0ab8f8930664c5bbc2c42c364514bf4baad93bbb7056593696b490a6aec8aacb","path":"nocturne/tests/shell/src/lib.ves"}
+{"blake3":"3f5117d93b4e9a31f4ac93b4a7fed7d78612593c0732784a48845105b0891f29","path":"nocturne/tests/shell/src/lib.ves"}
 {"blake3":"ab38139da09e90f524f09142def36cd2bbcbb6edfec463324888cd0fa2f62822","ceiling":["Alloc"],"package":"@nocturne/spine-check","path":"nocturne/tests/spine/Loom.toml"}
 {"blake3":"6d612a044d421ce4e114c769fc5879c182a6ee4e5c2836a098162501cf172d93","path":"nocturne/tests/spine/src/lib.ves"}
 {"blake3":"e0ec719eb86561e25a48b961865a03468f1b83de46b4b579a14a66b470b4e98c","ceiling":[],"package":"@nocturne/strata-check","path":"nocturne/tests/strata/Loom.toml"}
@@ -722,7 +722,7 @@
 {"blake3":"fa35393ba871b01a2d2553e2146c25390ac486deef74a1d6044c6e5d8862d3ee","path":"nocturne/vesperglass/kms/src/display.vsys"}
 {"blake3":"9f234fea3bc0d4bacecc63323423ac130a116dea8febb91dbc3de94f6f0e4ac9","path":"nocturne/vesperglass/kms/src/lib.ves"}
 {"blake3":"561a60180a8a7e6df1ec9972ccbfd2734dc7c28927be3fbbc9e9dc4ea4b4899e","ceiling":[],"package":"@nocturne/layout","path":"nocturne/vesperglass/layout/Loom.toml"}
-{"blake3":"361301bf40819538eae32f8cdddd1d4678c2926659d1985fa5c7b703d0a067db","path":"nocturne/vesperglass/layout/src/lib.ves"}
+{"blake3":"2f4f145f634e1c5ebb71f532cd345bbc170f495014e9d8a6c69809017032fad4","path":"nocturne/vesperglass/layout/src/lib.ves"}
 {"blake3":"549a493e991e660cede3dcec02f415fca915ec5475276a725148051b13ea6981","ceiling":["Ffi[DisplayPipe]"],"package":"@nocturne/planes","path":"nocturne/vesperglass/planes/Loom.toml"}
 {"blake3":"fa35393ba871b01a2d2553e2146c25390ac486deef74a1d6044c6e5d8862d3ee","path":"nocturne/vesperglass/planes/src/display.vsys"}
 {"blake3":"c77e770e7b8849eb761eda16042169ff6404dd601cedefa27228c89f465e5a8a","path":"nocturne/vesperglass/planes/src/lib.ves"}
@@ -732,11 +732,12 @@
 {"blake3":"ebd9481c0fa2adeaa74d591618131285e30680672988561a07f4eab2da12c115","path":"nocturne/vesperglass/scan/src/lib.ves"}
 {"blake3":"94394ed1f02ff40283b24057e5b843f3938904a5503ee84883ae59e2443b6e8e","ceiling":[],"package":"@nocturne/seat","path":"nocturne/vesperglass/seat/Loom.toml"}
 {"blake3":"45b9c18176757d1c55f06ec2b094390c75d62b247d58ca447516db9dece534e3","path":"nocturne/vesperglass/seat/src/lib.ves"}
-{"blake3":"92c61c93a5722cfbe14a188d112e2db30e7c07f5881734defdae5d6de8f56138","ceiling":[],"package":"@nocturne/constellation","path":"nocturne/vesperglass/shell/Loom.toml"}
-{"blake3":"885b31c09fe1cd7dfcee43c7d9947d694bf604599762c9d517d16b3acdbc93af","path":"nocturne/vesperglass/shell/src/lib.ves"}
+{"blake3":"538f199e7b91c1bb58cab3b04e6074d2780d2fb15fd699ea96d1fb3012e3d99a","ceiling":[],"package":"@nocturne/constellation","path":"nocturne/vesperglass/shell/Loom.toml"}
+{"blake3":"0e44833d94ea43b58968f035fe5408a61f95de6b232412968a1511f4fb055401","path":"nocturne/vesperglass/shell/src/lib.ves"}
 {"blake3":"8393d640a5faf48354abe0fe7ae647fb1cf73c19bb133857af6f8da3134c26b4","ceiling":["Alloc"],"package":"@nocturne/spine","path":"nocturne/vesperglass/spine/Loom.toml"}
 {"blake3":"23e9ae60ba111aff03eadaf655afc48375ef23ca011edb114bd2c091575abf22","path":"nocturne/vesperglass/spine/src/lib.ves"}
-{"blake3":"35f771afd81383c5a7af609cd3623545512c43e1d4b48b92ed0573ec778bc9e5","path":"nocturne/vesperglass/src/lib.ves"}
+{"blake3":"6873747d7a1c5bbdc4189aa93f443428aa61c6c383f3109195fa59dd04265183","path":"nocturne/vesperglass/src/lib.ves"}
+{"blake3":"3f06417426ae2f07573690a73744ddada361df4082c1931f1de35d680358dd21","path":"nocturne/vesperglass/src/shell.ves"}
 {"blake3":"16b2650ba55537c646b5620b5d848f7aecac73f719b0a503b21176f249cc60e9","ceiling":[],"package":"@nocturne/swap","path":"nocturne/vesperglass/swap/Loom.toml"}
 {"blake3":"46695dcd27e5030309f9c5fe49146e243225e7f998de4828cc7105ba7a7c0bfd","path":"nocturne/vesperglass/swap/src/lib.ves"}
 {"blake3":"3fbf5732233c507c06735254ebcfbc04ed8b453c2f81b498d42dc34ec03a7e8c","ceiling":[],"package":"@nocturne/glass-terminal","path":"nocturne/vesperglass/terminal/Loom.toml"}

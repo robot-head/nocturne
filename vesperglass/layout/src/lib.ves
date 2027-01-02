@@ -1,7 +1,21 @@
 // The compositor submits a single topologically ordered transaction.
 // Each row is (client, host, parent+1 or root=0, z, x, y, w, h). Changes
 // stay private until every donor has linked its layer successfully.
-use @nocturne/vesperglass::{Key, Rect, Scene, abandon, donate, hit, link, lookup, open, pair, root};
+use @nocturne/vesperglass::{
+    Key,
+    Rect,
+    Scene,
+    abandon,
+    donate,
+    hit,
+    link,
+    lookup,
+    mount_lens,
+    open,
+    pair,
+    root,
+};
+use @nocturne/vesperglass::shell::decode;
 
 const STRIDE: u64 = 8;
 const LIMIT: u64 = 32;
@@ -10,7 +24,13 @@ fn field(in rows: Slice[u64], offset: u64) -> u64 {
     rows.try_get(offset).unwrap_or(0)
 }
 
-fn attach(inout s: Scene, in keys: [Key; 32], in rows: Slice[u64], index: u64) -> Option[Key] {
+fn attach(
+    inout s: Scene,
+    in keys: [Key; 32],
+    in rows: Slice[u64],
+    in lenses: Slice[u64],
+    index: u64,
+) -> Option[Key] {
     let start = index *% STRIDE;
     let owner = field(in rows, start);
     let host = field(in rows, start +% 1);
@@ -36,7 +56,20 @@ fn attach(inout s: Scene, in keys: [Key; 32], in rows: Slice[u64], index: u64) -
         w: field(in rows, start +% 6),
         h: field(in rows, start +% 7),
     };
-    match link(inout s, sink ticket, local, z) {
+    let pos = index *% 4;
+    let schema = field(in lenses, pos);
+    let contract = field(in lenses, pos +% 1);
+    let stored = field(in lenses, pos +% 2);
+    let shape = field(in lenses, pos +% 3);
+    let mounted = if (schema | contract | stored | shape) == 0 {
+        link(inout s, sink ticket, local, z)
+    } else {
+        match decode(stored, shape) {
+            Option::Some(v) => mount_lens(inout s, sink ticket, local, z, schema, contract, in v),
+            Option::None => Result::Err(ticket),
+        }
+    };
+    match mounted {
         Result::Ok(v) => Option::Some(v),
         Result::Err(rejected) => {
             let _ = abandon(inout s, sink rejected);
@@ -55,7 +88,23 @@ pub fn compose(
     in layers: Slice[u64],
     inout packed: Slice[u64],
 ) -> u64 {
+    let empty = [0u64; 1];
+    compose_lenses(width, height, x, y, in layers, in empty[0..0], inout packed)
+}
+
+pub fn compose_lenses(
+    width: u64,
+    height: u64,
+    x: u64,
+    y: u64,
+    in layers: Slice[u64],
+    in lenses: Slice[u64],
+    inout packed: Slice[u64],
+) -> u64 {
     let n = layers.len() / STRIDE;
+    if !lenses.is_empty() && lenses.len() != n *% 4 {
+        return 0;
+    }
     if n > LIMIT || layers.len() % STRIDE != 0 || packed.len() != layers.len() +% 1 {
         return 0;
     }
@@ -69,7 +118,7 @@ pub fn compose(
     let mut keys = [blank; 32];
     let mut order = [0u64; 32];
     for i in 0..n {
-        let key = match attach(inout s, in keys, in layers, i) {
+        let key = match attach(inout s, in keys, in layers, in lenses, i) {
             Option::Some(v) => v,
             Option::None => {
                 return 0;

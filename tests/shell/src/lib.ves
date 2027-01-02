@@ -1,4 +1,4 @@
-use @nocturne/constellation::{neighbor, tile};
+use @nocturne/constellation::{neighbor, reshape, tile};
 
 pub fn main() -> u64 {
     let mut boxes = [0u64; 33];
@@ -24,6 +24,14 @@ pub fn main() -> u64 {
         || neighbor(in boxes[0..2], 2, 0) != 0
     {
         return 3;
+    }
+    let contract = 0xf700010007u64;
+    if reshape(42, contract, 42, 7, 0x90004) != 0x90003
+        || reshape(42, contract, 41, 7, 4) != 0
+        || reshape(42, contract, 42, 7, 1) != 0
+        || reshape(42, contract, 42, 7, 0x30000) != 0
+    {
+        return 4;
     }
     42
 }

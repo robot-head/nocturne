@@ -44,6 +44,13 @@ class Shell:
 
     def choices(self, desk, apps):
         text = self.query.strip()
+        lens = getattr(apps.get(desk.front), "lens", None)
+        if self.panel == "reshape":
+            if not lens:
+                return []
+            return [Choice("setting", (desk.front, lens, setting), setting.label,
+                           "Selected" if setting.active else "", "check" if setting.active else "layers",
+                           TEAL if setting.active else ui.MUTED) for setting in lens.settings()]
         if text.startswith(">"):
             line = text[1:].strip()
             return [Choice("command", line, line, "Prepare in GlassTerm", "terminal", TEAL)] if line else []
@@ -59,6 +66,8 @@ class Shell:
             Choice("tile", None, "Tile this workspace", "Super + T", "layers", TEAL),
             Choice("command", "prism sysinfo", "System information", "Prepare in GlassTerm", "terminal", TEAL),
         ])
+        if lens:
+            options.append(Choice("reshape", None, "Reshape view", "Super + M", "layers", TEAL))
         words = text.casefold().split()
         return [c for c in options if all(part in (c.label+" "+c.note+
                 (" conduit vesh" if c.symbol == "terminal" else "")).casefold() for part in words)]
@@ -82,7 +91,7 @@ class Shell:
                 return "space", self.index
             elif key == "return":
                 return "space", self.index
-        elif self.panel == "palette":
+        elif self.panel in ("palette", "reshape"):
             choices = self.choices(desk, apps)
             if key == "backspace":
                 self.query = self.query[:-1]
@@ -105,7 +114,7 @@ class Shell:
         s.rect(0, 0, s.width, s.height, "040a14dc")
         if self.panel == "overview":
             self._overview(s, desk, apps)
-        elif self.panel == "palette":
+        elif self.panel in ("palette", "reshape"):
             self._palette(s, desk, apps)
 
     def _overview(self, s, desk, apps):
@@ -155,6 +164,8 @@ class Shell:
         ui.inset(s, b, ui.BODY, "486072", 16)
         icon(s, "search", b.x+20, b.y+19, 21, TEAL)
         line = self.query or "Find an app, open an address, or type > for Vesh"
+        if self.panel == "reshape":
+            line = "Reshape view    /    "+getattr(apps.get(desk.front), "label", "")
         with s.clip(b.x+55, b.y+7, b.w-124, 40):
             ui.label(s, b.x+55, b.y+35, line[-51:], MOON if self.query else ui.MUTED, 15)
         ui.mono(s, b.x+b.w-48, b.y+35, "Esc", ui.MUTED, 12)

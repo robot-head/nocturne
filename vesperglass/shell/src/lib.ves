@@ -136,3 +136,37 @@ pub fn neighbor(in boxes: Slice[u64], origin: u64, direction: u64) -> u64 {
     }
     choice
 }
+
+use @nocturne/vesperglass::shell::{decode, encode, reshape_lens_without_copy, respects};
+
+// The upper bits of requested contain the next layout and placement.
+// The low sixteen bits are a toggle mask. The caller receives only a
+// shape, never a replacement schema or document.
+pub fn reshape(schema: u64, contract: u64, stored: u64, shape: u64, requested: u64) -> u64 {
+    let active = match decode(stored, shape) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 0;
+        },
+    };
+    if !respects(schema, contract, in active) {
+        return 0;
+    }
+    let change = match decode(schema, requested) {
+        Option::Some(v) => v,
+        Option::None => {
+            return 0;
+        },
+    };
+    let next = reshape_lens_without_copy(
+        in active,
+        change.overview_mode,
+        change.detail_mode,
+        change.projected_hot_mask,
+    );
+    if respects(schema, contract, in next) {
+        encode(in next)
+    } else {
+        0
+    }
+}

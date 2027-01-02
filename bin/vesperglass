@@ -25,6 +25,8 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     add_grants(cli)
     cli.add_argument("--size", type=geometry, default=(1560, 910), help="desktop size in pixels")
+    cli.add_argument("--lens-state", type=Path, metavar="FILE",
+                     help="load and save schema-specific view settings in this file")
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
     cli.add_argument("--file", help="open a UTF-8 file in the granted Oxbow directory")
     cli.add_argument("--review", type=Path, metavar="PLAN",
