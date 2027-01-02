@@ -1,8 +1,8 @@
 """Keyboard, selection and Vello surface for the Conduit client."""
-from glass_art import TEAL, MOON, icon
+from glass_art import TEAL, MOON, emblem, icon
 from glass_chrome import FAINT, MUTED, RED, TEXT, VIOLET, cell, label, mono
 from glass_grid import Grid
-from glass_terminal import Console
+from glass_terminal import Console, Line
 from rv64 import ROOT
 from vesh_plan import Bindings, Compiler
 from wallet import RO
@@ -10,6 +10,40 @@ from wallet import RO
 CARD = tuple(row[:39] for row in (ROOT/"brand/sysinfo.txt").read_text().splitlines())
 GLYPH = tuple(row[:17].rstrip() for row in (ROOT/"brand/login.txt").read_text().splitlines())
 COLUMNS = 99
+
+
+def reflow(lines, columns):
+    """Collapse only a complete sysinfo card. Keep the source line indices."""
+    result, compact = list(lines), set()
+    login = lines[1:6]
+    if (len(login) == len(GLYPH) and lines[0].text == ""
+            and all(row.style == "output" and row.text.startswith(prefix)
+                    for row, prefix in zip(login, GLYPH))
+            and all(login[i].text == GLYPH[i] for i in (0, 3, 4))
+            and max(len(login[i].text) for i in (1, 2)) > columns):
+        system, mark, proof = login[1].text[19:].partition(" [")
+        host, dot, wallet = login[2].text[19:].partition("  •  ")
+        if mark and dot and system.startswith("Nocturne ") and host.startswith("vesh @ "):
+            facts = (system, "["+proof, host, wallet, "")
+            glyph = max(map(len, facts))+19 <= columns
+            for i, fact in enumerate(facts):
+                text = GLYPH[i].ljust(19)+fact if glyph else fact
+                result[i+1] = Line(text.rstrip(), "output")
+            compact.add(-1 if glyph else -2)
+    n = len(CARD)
+    for i, prompt in enumerate(lines):
+        if prompt.style != "prompt" or prompt.text.strip() not in ("prism sysinfo", "sysinfo"):
+            continue
+        rows = lines[i+1:i+1+n]
+        if (len(rows) != n or all(len(row.text) <= columns for row in rows)
+                or any(row.style != "output" or not row.text.startswith(prefix)
+                       for row, prefix in zip(rows, CARD))):
+            continue
+        compact.add(i)
+        for j, row in enumerate(rows):
+            style = ("account", "underline")[j] if j < 2 else "fact"
+            result[i+j+1] = Line(("     " if j < 2 else "")+row.text[39:], style)
+    return result, compact
 
 
 class ConsoleApp:
@@ -28,6 +62,7 @@ class ConsoleApp:
         self.sources = {}
         self.waiting = False
         self.folders = []
+        self.compact = set()
 
     def _sync_table(self):
         current = self.console.table
@@ -124,6 +159,8 @@ class ConsoleApp:
         revision, a, b = self.chosen
         if revision != tick:
             return ""
+        if self.compact:
+            lines, _ = reflow(lines, self.wrap[0])
         (i, left), (j, right) = sorted((a, b))
         return "\n".join(lines[k].text[left if k == i else 0:right if k == j else None]
                          for k in range(i, j+1))
@@ -197,6 +234,8 @@ class ConsoleApp:
         self.drag = None
         self.chosen = tick, (index-1, start), (index-1, end)
         columns, rows = self.wrap
+        if self.compact:
+            lines, _ = reflow(lines, columns)
         after = sum(1+max(0, len(line.text)-1)//self._width(line.style, columns)
                     for line in lines[index:])
         width = self._width("prompt", columns)
@@ -242,8 +281,10 @@ class ConsoleApp:
     def _rows(self, columns, height):
         term = self.console
         tick, lines = term.tape.snapshot()
-        if tick != self.displayed:
+        lines, compact = reflow(lines, columns)
+        if tick != self.displayed or compact != self.compact:
             self.chosen = self.drag = None
+        self.compact = compact
         self.displayed = tick
         self.wrap = columns, height
         self.sources = {i: line.source for i, line in enumerate(lines)
@@ -273,7 +314,17 @@ class ConsoleApp:
                 hi = min(len(text), k-offset) if i == end else len(text)
                 if hi > lo:
                     scene.rect(x+lo*advance, y-size, (hi-lo)*advance, size+5, "21495e", 1)
-        if style == "output" and text[:39] in CARD:
+        if style == "account":
+            if not offset:
+                emblem(scene, x, y-size, size*2.15, "0c1520")
+            mono(scene, x, y, text, MOON, size)
+        elif style == "underline":
+            mono(scene, x, y, text, TEAL, size)
+        elif style == "fact":
+            prefix = max(0, 10-offset)
+            mono(scene, x, y, text[:prefix], TEAL, size)
+            mono(scene, x+prefix*advance, y, text[prefix:], TEXT, size)
+        elif style == "output" and text[:39] in CARD:
             mono(scene, x, y, text[:39], TEAL, size)
             right = text[39:]
             if ":" in right and right.index(":") < 10:

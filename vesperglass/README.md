@@ -23,6 +23,10 @@ The Cartograph example uses the Oxbow image created below.
 The terminal uses the same checked Vesh plan and Conduit lanes as the command
 line. Startup runs `prism sysinfo`. Values reflect this session, including the
 host account and wallet. A plain launch grants no directory.
+GlassTerm keeps the original ASCII card in scrollback. When it would
+wrap through the emblem, the pane shows the vector mark beside the
+account and the same system fields below. Widen the pane to see the
+ASCII card again.
 
 ## Constellation
 
