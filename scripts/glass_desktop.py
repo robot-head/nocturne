@@ -11,6 +11,7 @@ from glass_cartograph import Cartograph
 from glass_console import ConsoleApp
 from glass_folio import FolioApp
 from glass_input import Gesture, Seat
+from glass_keystone import Keystone
 from glass_lumen import LumenApp
 from glass_lens import Preferences
 from glass_manager import HEADER, SPACES, Manager, Rect
@@ -25,9 +26,9 @@ from observatory import Sampler
 from wallet import RO, relative
 
 CONDUIT, FOLIO, LUMEN = 2, 3, 4
-CARTOGRAPH, OBSERVATORY = 5, 6
+CARTOGRAPH, OBSERVATORY, KEYSTONE = 5, 6, 7
 APPS = {"cartograph": CARTOGRAPH, "glassterm": CONDUIT, "folio": FOLIO, "lumen": LUMEN,
-        "observatory": OBSERVATORY}
+        "observatory": OBSERVATORY, "keystone": KEYSTONE}
 
 
 class Desktop:
@@ -66,6 +67,8 @@ class Desktop:
             stack.callback(self.apps[LUMEN].close)
             self.apps[CARTOGRAPH] = Cartograph(self.wallet, self.preferences, self.launch)
             self.apps[OBSERVATORY] = Observatory(Sampler(self.console))
+            self.apps[KEYSTONE] = Keystone(self.console.runtime)
+            stack.callback(self.apps[KEYSTONE].model.close)
             self.show(FOLIO)
             self.show(CONDUIT)
             if args.file or atelier:
@@ -89,6 +92,8 @@ class Desktop:
             if getattr(args, "app", None) and not self.desk.seat.xray:
                 owner = APPS[args.app]
                 self.show(owner)
+                if owner == KEYSTONE and getattr(args, "capture", None):
+                    self.apps[KEYSTONE].model.refresh(wait=True)
                 if not self.desk.windows[owner].zoom:
                     self.desk.maximize(owner)
             self._stack = stack.pop_all()
@@ -119,7 +124,7 @@ class Desktop:
         if owner == LUMEN:
             self.apps[LUMEN].open()
             self.connections["browser"] = "Lumen (origin capsules, Vello)"
-        elif owner in (CARTOGRAPH, OBSERVATORY):
+        elif owner in (CARTOGRAPH, OBSERVATORY, KEYSTONE):
             self.apps[owner].open()
         if owner in self.desk.windows:
             self.desk.focus(owner)
@@ -163,9 +168,9 @@ class Desktop:
 
     def tick(self):
         for k, app in self.apps.items():
-            if k == OBSERVATORY and k not in self.desk.windows:
+            if k in (OBSERVATORY, KEYSTONE) and k not in self.desk.windows:
                 if app.active:
-                    app.close()
+                    app.hide()
                 continue
             if app.poll() and k in self.desk.visible():
                 self.changed(k)
@@ -190,6 +195,7 @@ class Desktop:
         self.drag = None
         self.status = ""
         self.desk.transfer(Gesture.ATTENTION, self.apps)
+        self.apps[KEYSTONE].attention(self.desk.seat, KEYSTONE)
         self.changed()
 
     def _drop_review(self):
@@ -363,6 +369,9 @@ class Desktop:
         if desk.seat.xray:
             if key == "escape":
                 self.attention()
+            elif self.apps[KEYSTONE].trusted(desk.seat, KEYSTONE):
+                self.apps[KEYSTONE].step(key)
+                self.changed()
             return
         if alt and desk.front == LUMEN and key in ("left", "right"):
             self._app(self.apps[LUMEN].browser.history_step, -1 if key == "left" else 1)
@@ -535,6 +544,7 @@ class Desktop:
 
     def scene(self, *, now=None, cursor=True):
         d = self.desk
+        inventory = self.apps[KEYSTONE].trusted(d.seat, KEYSTONE)
         frame = Scene(d.width, d.height, ui.INK)
         if self._background is None:
             self._background = Scene(d.width, d.height)
@@ -584,7 +594,9 @@ class Desktop:
         ui.bar(frame, d, self.apps, now, staged=action)
         ui.dock(frame, d, self.apps, self.mouse)
         self.review_frame = self.review()
-        if d.seat.xray and not self.review_frame:
+        if inventory and not self.review_frame and self.apps[KEYSTONE].trusted(d.seat, KEYSTONE):
+            self.apps[KEYSTONE].inventory(frame)
+        elif d.seat.xray and not self.review_frame:
             message = "X-Ray   Ctrl+Shift+C  Copy    Ctrl+Shift+V  Paste    Esc  Return"
             ui.hint(frame, self.status or message, trusted=True)
         elif self.status and not self.review_frame:

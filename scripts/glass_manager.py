@@ -270,10 +270,13 @@ class Manager:
                 if receive is None:
                     raise PermissionError("This app cannot accept directory grants")
                 return receive(child)
+        receive = getattr(apps[self.front], "paste", None)
+        if receive is None:
+            raise PermissionError("This app cannot accept text")
         text = source.selection(grant.revision)
         if not text or source.version() != grant.revision:
             return False
         # Transfer a fresh document. Its causal past must not disclose
         # deleted text or a command the user did not select.
         packet = Document(text).export()
-        return apps[self.front].paste(Document.restore(packet))
+        return receive(Document.restore(packet))

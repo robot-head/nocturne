@@ -8,7 +8,7 @@ import struct
 from threading import RLock
 
 import astral_pcc
-from astral_manifest import ISA, SLOTS, Manifest, caps, check, closure, load, root_bytes
+from astral_manifest import ISA, SLOTS, Manifest, caps, check, closure, inventory, load, root_bytes
 from astral_profile import Profile
 from astral_shards import POINTER, Shards
 from castore import Tree
@@ -258,3 +258,37 @@ class Store:
                         records=len(self.shards.locations),
                         profiles={k: dict(current=p.current, previous=p.previous, epoch=p.epoch)
                                   for k, p in self.profiles.items()})
+
+    def timeline(self, slot, known=None):
+        """Consistent, read-only A/B metadata. Never start or wait for a proof replay."""
+        check(slot in HEADS)
+        if not self._lock.acquire(blocking=False):
+            raise BlockingIOError()
+        try:
+            self.fs._open()
+            profile = self.profiles[slot]
+            seen, live = self._admissions.get(slot, (None, None))
+            evidence = live if seen == profile else None
+            roots = len(evidence.external.roots) if evidence and evidence.external else 0
+            stamp = (slot, profile, self.fs.generation, bool(evidence), roots)
+            if stamp == known:
+                return None
+
+            def describe(number):
+                if not number:
+                    return None
+                top = self.package(number)
+
+                def lookup(root):
+                    return top.manifest if root == top.header.root else self.package(root).manifest
+
+                count, bits = inventory(top.header.root, lookup, self.policy)
+                return dict(name=top.manifest.name, version=top.manifest.version_text, number=number,
+                            root=top.header.root, publisher=top.header.key, packages=count,
+                            cbom=bits)
+
+            return dict(stamp=stamp, slot=slot, epoch=profile.epoch, arch=self.arch,
+                        policy=self.policy, current=describe(profile.current),
+                        previous=describe(profile.previous), live=bool(evidence), roots=roots)
+        finally:
+            self._lock.release()

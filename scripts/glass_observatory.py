@@ -53,7 +53,7 @@ class Observatory:
         self.next_check = 0
         self.poll()
 
-    def close(self):
+    def hide(self):
         self.active = self.paused = self.trace = False
         self.tasks = self.spans = ()
         self.authority = (0, 0)

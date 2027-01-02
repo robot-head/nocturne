@@ -1643,7 +1643,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.9ccf897459fe8c8343a45ad34b85a0bc04230b4518399de5cc70bd3e4ab4f774",
+          "version": "0.1.0+blake3.0b139016c7bde0deab4cc005db593e2b026fbcd606e09340dd52d4b93a684ff6",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2683,6 +2683,12 @@
               "Isa",
               "Pulse"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-keystone": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -4234,6 +4240,32 @@
             "optional": false,
             "features": [],
             "path": "../../drivers/keyboard"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/keystone",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/seat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../vesperglass/seat"
           }
         },
         "build-sandbox": null,
@@ -8241,6 +8273,32 @@
             "optional": false,
             "features": [],
             "path": "../../astral/fault"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-keystone",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/keystone": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../keystone"
           }
         },
         "build-sandbox": null,

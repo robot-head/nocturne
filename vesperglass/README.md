@@ -1,8 +1,8 @@
 # VesperGlass
 
 The Linux host runs the Constellation desktop with GlassTerm (Conduit),
-Folio, the [Lumen browser](../lumen/), [Cartograph](../cartograph/)
-and [Observatory](../observatory/).
+Folio, the [Lumen browser](../lumen/), [Cartograph](../cartograph/),
+[Observatory](../observatory/) and [Keystone](../keystone/).
 Install the [Python dependencies](../tools/requirements.txt).
 Use the Vesper installation and source checkout in the [build guide](../README.md).
 Install SDL2, a Vulkan compute driver, Rust with Cargo, Open Sans and DejaVu

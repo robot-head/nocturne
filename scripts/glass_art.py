@@ -87,6 +87,11 @@ def icon(scene, name, x, y, size, paint=MOON, weight=None):
         line((12, 12), (19, 5))
         circle(scene, x+12*s, y+12*s, s*1.7, paint)
         circle(scene, x+6*s, y+16*s, s*1.35, paint)
+    elif name == "key":
+        ring(8, 8, 5.5)
+        ring(8, 8, 1.4)
+        line((12, 12), (21, 21), (22, 18))
+        line((17, 17), (20, 14))
     elif name == "folder":
         line((2, 19), (2, 5), (9, 5), (12, 8), (22, 8), (22, 19), (2, 19))
         line((3, 11), (21, 11))

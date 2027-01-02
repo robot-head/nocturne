@@ -5,7 +5,7 @@ import tomllib
 from types import MappingProxyType
 
 from astral_profile import Realisation, satisfies
-from calculus import MAX_VERSION, MAX_KEY, MAX_EDGES, Package, Requirement, resolve
+from calculus import MAX_VERSION, MAX_KEY, MAX_EDGES, Package, Requirement, native, resolve, words
 from castore import canonical
 from castore_hash import digest
 
@@ -252,7 +252,7 @@ def load(tree, *, policy=ALL_CAPS, stamp=0):
                     tuple(startup), edges, stubs, MappingProxyType(pinned), model, text)
 
 
-def closure(root, lookup, policy):
+def _locked_graph(root, lookup):
     """Load only exact requested roots. Refuse shadowing and cycles."""
     pending = [(root, False)]
     active, known, names = set(), {}, {}
@@ -287,5 +287,20 @@ def closure(root, lookup, policy):
             check(child.name == e.name and child.version == e.pinned, "lock identity mismatch")
             edges.append(Requirement(slots[e.root], e.low, e.high, e.grant))
         graph.append(Package(slots[item.root], item.version, item.identity.cbom, tuple(edges)))
-    check(resolve(policy, graph) == slots[root])
+    return order, graph, slots[root]
+
+
+def inventory(root, lookup, policy):
+    """Only aggregate counts for an inspector. No selection or admission result."""
+    order, graph, target = _locked_graph(root, lookup)
+    check(native(policy, words(graph)) == target+1)
+    bits = 0
+    for item in order:
+        bits |= item.identity.cbom
+    return len(order), bits
+
+
+def closure(root, lookup, policy):
+    order, graph, target = _locked_graph(root, lookup)
+    check(resolve(policy, graph) == target)
     return tuple(order)
