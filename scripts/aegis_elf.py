@@ -57,9 +57,9 @@ def layout(arch, raw):
     return Plan(*struct.unpack_from("<5Q", words), bytes(payload))
 
 
-def executable(image, cwd, name, uid, gid):
+def permitted(image, cwd, name, uid, gid, need):
     # Guest names are inert byte keys. Only canonical directories and a
-    # regular executable can designate pages in the peer.
+    # regular file can designate pages in the peer or its file grants.
     check(cwd.startswith(b"/"))
     if cwd != b"/":
         parent = image.entries.get(canonical(cwd[1:]))
@@ -69,12 +69,36 @@ def executable(image, cwd, name, uid, gid):
     pieces = key.split(b"/")
     for depth in range(1, len(pieces)+1):
         item = image.entries.get(b"/".join(pieces[:depth]))
-        check(item, "guest executable not found")
+        check(item, "guest file not found")
         bits = item.mode >> (6 if uid == item.uid else 3 if gid == item.gid else 0)
-        check(bits & 1 and (stat.S_ISREG(item.mode) if depth == len(pieces)
-                            else stat.S_ISDIR(item.mode)), "guest executable access denied")
+        final = depth == len(pieces)
+        check(bits & (need if final else 1) and (stat.S_ISREG(item.mode) if final
+              else stat.S_ISDIR(item.mode)), "guest file access denied")
+    return key, item
+
+
+def executable(image, cwd, name, uid, gid):
+    key, item = permitted(image, cwd, name, uid, gid, 1)
     check(item.size <= 4 << 20, "static executable exceeds 4 MiB")
     return image.file(key)
+
+
+def grant_files(image, names, cwd, uid, gid, budget):
+    if not names:
+        return b""
+    check(len(names) <= 16 and len(set(names)) == len(names), "expected up to 16 distinct file grants")
+    prefix = cwd if cwd == b"/" else cwd+b"/"
+    packet = bytearray(struct.pack("<I", len(prefix))+prefix)
+    for name in names:
+        check(name.startswith("/"), "grant an absolute guest path")
+        raw = name.encode()
+        key, item = permitted(image, cwd, raw, uid, gid, 4)
+        check(len(raw) <= 4095 and len(packet)+20+len(raw)+item.size <= budget,
+              "file grants exceed the launch budget")
+        packet.extend(struct.pack("<5I", len(raw), item.size, item.mode, item.uid, item.gid))
+        packet.extend(raw)
+        packet.extend(image.read(key, 0, item.size))
+    return bytes(packet)
 
 
 def stack(plan, raw, argv, env, name, uid, gid, pagesize):
@@ -99,7 +123,7 @@ def stack(plan, raw, argv, env, name, uid, gid, pagesize):
     return bytes(area)
 
 
-def prepare(image, args, entry, stdin, *, arm16=False):
+def prepare(image, args, entry, stdin, *, arm16=False, files=()):
     check(image.tier == 1 and (not arm16 or image.arch == "aarch64"), "wrong Linux personality")
     check(len(stdin) <= 65536, "Tier 1 input exceeds 64 KiB")
     arch = TARGET[image.arch][0]
@@ -110,10 +134,11 @@ def prepare(image, args, entry, stdin, *, arm16=False):
     raw = executable(image, cwd, name, uid, gid)
     plan = layout(arch, raw)
     initial = stack(plan, raw, strings[:argc], strings[argc:], name, uid, gid, 16384 if arm16 else 4096)
-    head = struct.pack("<8Q", TARGETS[arch][0], uid, gid, image.fuel, plan.text,
-                       len(initial), len(stdin), plan.brk)
-    check(len(head)+len(initial)+len(stdin) <= RESERVED, "launch data exceeds 120 KiB")
-    return arch, plan, head+initial+stdin
+    grants = grant_files(image, files, cwd, uid, gid, 65536-len(stdin))
+    head = struct.pack("<9Q", TARGETS[arch][0], uid, gid, image.fuel, plan.text,
+                       len(initial), len(stdin)+len(grants), plan.brk, len(grants))
+    check(len(head)+len(initial)+len(stdin)+len(grants) <= RESERVED, "launch data exceeds 120 KiB")
+    return arch, plan, head+initial+stdin+grants
 
 
 def compile_pair(work, arch):
@@ -194,8 +219,8 @@ def execute(arch, kernel, timeout, fuel):
     return parse(result.stdout, fuel)
 
 
-def run(image, args=(), *, stdin=b"", entry=None, timeout=45, arm16=False):
-    arch, plan, profile = prepare(image, args, entry, stdin, arm16=arm16)
+def run(image, args=(), *, stdin=b"", entry=None, timeout=45, arm16=False, files=()):
+    arch, plan, profile = prepare(image, args, entry, stdin, arm16=arm16, files=files)
     with TemporaryDirectory(prefix="sentry-") as tmp:
         work = Path(tmp)
         compile_pair(work, arch)

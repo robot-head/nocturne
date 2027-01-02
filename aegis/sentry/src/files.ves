@@ -1,0 +1,249 @@
+// File grants live after stdin in the private input view. The host
+// supplies absolute canonical names and the signed image's mode bits.
+// Neither the Linux address nor the name can reach a host syscall.
+const NO_ENTRY: u64 = 0xfffffffffffffffe;
+const INVALID: u64 = 0xffffffffffffffea;
+const DENIED: u64 = 0xfffffffffffffff3;
+const ADDRESS: u64 = 0xfffffffffffffff2;
+const BAD_FD: u64 = 0xfffffffffffffff7;
+const SLOT: u64 = 0x520000;
+const STACK: u64 = 0x5a0000;
+
+fn value(in state: Slice[u64], at: u64) -> u64 {
+    state.try_get(at).unwrap_or(0)
+}
+
+pub fn base(fd: u64) -> u64 {
+    32 +% (fd -% 3) *% 4
+}
+
+pub fn opened(in state: Slice[u64], fd: u64) -> bool {
+    if fd < 3 {
+        return (value(in state, 9) & (1u64 <<% (fd as% u32))) == 0;
+    }
+    fd < 19 && value(in state, base(fd)) != 0
+}
+
+pub fn close(inout state: Slice[u64], fd: u64) -> u64 {
+    if fd < 3 {
+        let closed = value(in state, 9) | (1u64 <<% (fd as% u32));
+        let _ok = state.try_set(9, closed);
+        return 0;
+    }
+    if fd >= 19 {
+        return BAD_FD;
+    }
+    for i in 0u64..4 {
+        let _ok = state.try_set(base(fd) +% i, 0);
+    }
+    0
+}
+
+fn byte(
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    addr: u64,
+) -> Option[u8] {
+    if addr >= STACK {
+        stack.try_get(addr -% STACK)
+    } else if addr >= SLOT {
+        data.try_get(addr -% SLOT)
+    } else if addr >= 0x500000 {
+        ro.try_get(addr -% 0x500000)
+    } else if addr >= 0x400000 {
+        code.try_get(addr -% 0x400000)
+    } else {
+        Option::None
+    }
+}
+
+fn install(inout state: Slice[u64], meta: u64, at: u64, length: u64) -> u64 {
+    let mut fd = 3u64;
+    while fd < 19 {
+        if !opened(in state, fd) {
+            let row = base(fd);
+            if !state.try_set(row, meta)
+                || !state.try_set(row +% 1, at)
+                || !state.try_set(row +% 2, length)
+                || !state.try_set(row +% 3, 0)
+            {
+                return INVALID;
+            }
+            return fd;
+        }
+        fd = fd +% 1;
+    }
+    0 -% 24
+}
+
+fn count(in packet: Slice[u8], index: u64) -> u64 {
+    packet.try_read_u32_le(index).unwrap_or(u32::MAX) :> u64
+}
+
+fn locate(inout state: Slice[u64], in packet: Slice[u8], in name: Slice[u8]) -> u64 {
+    let grants = value(in state, 15);
+    if grants < 4 || grants > packet.len() {
+        return DENIED;
+    }
+    let start = packet.len() -% grants;
+    let cwd = count(in packet, start);
+    if cwd < 1 || cwd > grants -% 4 {
+        return INVALID;
+    }
+    let prefix = if name.try_get(0).unwrap_or(0) == 47 {
+        0u64
+    } else {
+        cwd
+    };
+    let mut at = start +% 4 +% cwd;
+    let mut rows = 0u64;
+    while at < packet.len() {
+        if rows >= 16 || packet.len() -% at < 20 {
+            return INVALID;
+        }
+        let n = count(in packet, at);
+        let size = count(in packet, at +% 4);
+        let data = at +% 20 +% n;
+        if n == 0 || n > 4095 || data +% size > packet.len() {
+            return INVALID;
+        }
+        if prefix +% name.len() == n {
+            let mut i = 0u64;
+            while i < n {
+                let want = if i < prefix {
+                    packet.try_get(start +% 4 +% i).unwrap_or(0)
+                } else {
+                    name.try_get(i -% prefix).unwrap_or(0)
+                };
+                if want != packet.try_get(at +% 20 +% i).unwrap_or(0) {
+                    break;
+                }
+                i = i +% 1;
+            }
+            if i == n {
+                return install(inout state, at, data, size);
+            }
+        }
+        rows = rows +% 1;
+        at = data +% size;
+    }
+    NO_ENTRY
+}
+
+pub fn openat(
+    inout state: Slice[u64],
+    in packet: Slice[u8],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    dir: u64,
+    ptr: u64,
+    flags: u64,
+) -> u64 {
+    // Only O_RDONLY with optional CLOEXEC, LARGEFILE, NONBLOCK or NOFOLLOW.
+    if (flags & ~0xa8800u64) != 0 || value(in state, 15) == 0 {
+        return DENIED;
+    }
+    let mut name = [0u8; 4096];
+    let mut i = 0u64;
+    while i < 4096 {
+        let Option::Some(c) = byte(in code, in ro, in data, in stack, ptr +| i) else {
+            return ADDRESS;
+        };
+        if c == 0 {
+            if i == 0 {
+                return NO_ENTRY;
+            }
+            if name[0] != 47 && (dir & 0xffffffff) != 0xffffff9c {
+                return BAD_FD;
+            }
+            return locate(inout state, in packet, in name[0..i]);
+        }
+        name[i & 4095] = c;
+        i = i +% 1;
+    }
+    0 -% 36
+}
+
+pub fn seek(inout state: Slice[u64], fd: u64, offset: u64, whence: u64) -> u64 {
+    if fd < 3 {
+        return 0 -% 29;
+    }
+    if whence > 2 {
+        return INVALID;
+    }
+    let row = base(fd);
+    let from = if whence == 0 {
+        0u64
+    } else if whence == 1 {
+        value(in state, row +% 3)
+    } else {
+        value(in state, row +% 2)
+    };
+    let pos = from +% offset;
+    if pos >= 0x8000000000000000 {
+        return INVALID;
+    }
+    let _ok = state.try_set(row +% 3, pos);
+    pos
+}
+
+fn attributes(
+    inout target: Slice[u8],
+    at: u64,
+    in state: Slice[u64],
+    in packet: Slice[u8],
+    fd: u64,
+) -> u64 {
+    let x64 = value(in state, 0) == 3;
+    let bytes = if x64 { 144u64 } else { 128u64 };
+    if at > target.len() || bytes > target.len() -% at {
+        return ADDRESS;
+    }
+    let row = base(fd);
+    let meta = value(in state, row);
+    let size = value(in state, row +% 2);
+    let mut i = 0u64;
+    while i < bytes {
+        let _clear = target.try_set(at +% i, 0);
+        i = i +% 1;
+    }
+    let mode = count(in packet, meta +% 8) as% u32;
+    let uid = count(in packet, meta +% 12) as% u32;
+    let gid = count(in packet, meta +% 16) as% u32;
+    let shift = if x64 { 4u64 } else { 0u64 };
+    if !target.try_write_u64_le(at, 1)
+        || !target.try_write_u64_le(at +% 8, meta)
+        || !target.try_write_u32_le(at +% 16 +% (shift *% 2), mode)
+        || !target.try_write_u32_le(at +% 20 -% shift, 1)
+        || !target.try_write_u32_le(at +% 24 +% shift, uid)
+        || !target.try_write_u32_le(at +% 28 +% shift, gid)
+        || !target.try_write_u64_le(at +% 48, size)
+        || !target.try_write_u32_le(at +% 56, 4096)
+        || !target.try_write_u64_le(at +% 64, (size +% 511) >>% 9)
+    {
+        return ADDRESS;
+    }
+    0
+}
+
+pub fn fstat(
+    in state: Slice[u64],
+    in packet: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    fd: u64,
+    ptr: u64,
+) -> u64 {
+    if fd < 3 {
+        return 0 -% 38;
+    }
+    if ptr >= STACK {
+        attributes(inout stack, ptr -% STACK, in state, in packet, fd)
+    } else {
+        attributes(inout data, ptr -% SLOT, in state, in packet, fd)
+    }
+}

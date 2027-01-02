@@ -55,7 +55,8 @@ class Linux(unittest.TestCase):
         work = Path(self.enterContext(TemporaryDirectory()))
         elf = program(work, arch)
         raw = elf.read_bytes()
-        root = fixture(work, unpacker, name, raw, tier=1, user="guest:team")
+        root = fixture(work, unpacker, name, raw, tier=1, user="guest:team",
+                       extra=(("etc/locked", b"private", 0o600),))
         payload = b"\0\n"+bytes(range(96))
         expected = Result(37, b"hello World"+payload, b"done\n")
         if shutil.which("qemu-"+arch):
@@ -68,7 +69,14 @@ class Linux(unittest.TestCase):
                 Image(store, root.hex(), tiers=2)
             with self.assertRaises(ValueError):
                 sentry.prepare(img, [], "/bin/sh", b"")
+            for bad in (["/etc/locked"], ["/bin/sh"], ["../etc/passwd"], ["/etc"],
+                        ["/etc/passwd", "/etc/passwd"]):
+                with self.assertRaises(ValueError):
+                    sentry.prepare(img, ["read"], None, b"", files=bad)
             sentry.compile_pair(work, arch)
+            _, plan, profile = sentry.prepare(img, ["read"], None, b"", files=["/etc/passwd"])
+            board = sentry.link(work, arch, plan, profile)
+            self.assertEqual(sentry.execute(arch, board, 10, img.fuel), Result(0, b"1234", b""))
             for arg in ("World", "policy", "fault"):
                 with self.subTest(arch=arch, arg=arg):
                     _, plan, profile = sentry.prepare(img, [arg], None, payload)

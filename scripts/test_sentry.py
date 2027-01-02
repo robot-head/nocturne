@@ -84,6 +84,50 @@ class Handler(unittest.TestCase):
             self.assertEqual(self.get(14), STACK+129)
         self.assertEqual(self.syscall(158, 0x1001, STACK), -22)
 
+    def grant(self):
+        path = b"/dir/file"
+        packet = pack("<I", 5)+b"/dir/"+pack("<5I", len(path), 5, 0o100640, 99, 22)+path+b"12345"
+        self.stdin += packet
+        pack_into("<Q", self.state, 15*8, len(packet))
+        self.data[:len(path)+1] = path+b"\0"
+
+    def test_grant(self):
+        self.assertEqual(self.syscall(257, -100, DATA, 0), -13)
+        self.grant()
+        self.assertEqual(self.syscall(0, 0, STACK, 255), 6)
+        self.assertEqual(self.stack[:7], b"abcdef\0")
+        self.assertEqual(self.syscall(257, -100, DATA, 1), -13)
+        self.assertEqual(self.syscall(257, 0, DATA+5, 0), -9)
+        self.assertEqual(self.syscall(257, -100, DATA+2, 0), -2)
+        self.assertEqual(self.syscall(257, -100, DATA, 0x80000), 3)
+        self.assertEqual(self.syscall(2, DATA+5, 0), 4)
+        self.assertEqual(self.syscall(0, 3, STACK, 2), 2)
+        self.assertEqual(self.syscall(17, 3, STACK+2, 2, 3), 2)
+        self.assertEqual(self.syscall(0, 3, STACK+4, 3), 3)
+        self.assertEqual(self.stack[:7], b"1245345")
+        self.assertEqual(self.syscall(0, 3, STACK, 1), 0)
+        self.assertEqual(self.syscall(8, 4, -2, 2), 3)
+        self.assertEqual(self.syscall(8, 4, -4, 1), -22)
+        self.assertEqual(self.syscall(8, 4, 0, 1), 3)
+        self.assertEqual(self.syscall(1, 4, DATA, 2), -9)
+        self.assertEqual(self.syscall(5, 4, STACK+112), 0)
+        self.assertEqual(unpack_from("<3I", self.stack, 112+24), (0o100640, 99, 22))
+        self.assertEqual(unpack_from("<Q", self.stack, 112+48), (5,))
+        self.assertEqual(self.syscall(5, 4, STACK+113), -14)
+        self.assertEqual(self.syscall(3, 4), 0)
+        self.assertEqual(self.syscall(0, 4, STACK, 1), -9)
+        self.assertEqual(self.syscall(2, DATA, 0), 4)
+        self.assertEqual(self.syscall(8, 4, 0, 1), 0)
+
+    def test_capacity(self):
+        self.grant()
+        for slot in range(3, 19):
+            self.assertEqual(self.syscall(2, DATA, 0), slot)
+        self.assertEqual(self.syscall(2, DATA, 0), -24)
+        self.assertEqual(self.syscall(2, ALL, 0), -14)
+        self.assertEqual(self.syscall(3, 18), 0)
+        self.assertEqual(self.syscall(2, DATA, 0), 18)
+
     def test_lifetime(self):
         self.assertEqual(self.syscall(12, 0), DATA)
         self.assertEqual(self.syscall(12, DATA+96), DATA+96)

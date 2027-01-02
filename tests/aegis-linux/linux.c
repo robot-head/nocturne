@@ -2,8 +2,10 @@
 typedef unsigned long word;
 #ifdef __x86_64__
 enum { READ = 0, WRITE = 1, EXIT = 60, USER = 102, SOCKET = 41 };
+enum { OPENAT = 257, SEEK = 8, CLOSE = 3, FSTAT = 5 };
 #else
 enum { READ = 63, WRITE = 64, EXIT = 93, USER = 174, SOCKET = 198 };
+enum { OPENAT = 56, SEEK = 62, CLOSE = 57, FSTAT = 80 };
 #endif
 
 static word call(word op, word a, word b, word c) {
@@ -42,6 +44,18 @@ static char buffer[32];
 _Noreturn void probe(word *sp) {
     if ((word)sp % 16 || sp[0] != 2 || sp[3] != 0 || !sp[4]) stop(82);
     char *arg = (char *)sp[2];
+    if (*arg == 'r') {
+        word info[18];
+        word fd = call(OPENAT, -100, (word)"etc/passwd", 0);
+        if (fd != 3 || call(FSTAT, fd, (word)info, 0) || info[6] < 10) stop(88);
+        if (call(OPENAT, -100, (word)"/etc/group", 0) != (word)-2) stop(89);
+        if (call(OPENAT, -100, (word)"/etc/passwd", 1) != (word)-13) stop(90);
+        if (call(SEEK, fd, 8, 0) != 8 || call(READ, fd, (word)buffer, 4) != 4) stop(91);
+        write_bytes(1, buffer, 4);
+        if (call(CLOSE, fd, 0, 0) || call(READ, fd, (word)buffer, 1) != (word)-9) stop(92);
+        if (call(READ, 0, (word)buffer, 1)) stop(93);
+        stop(0);
+    }
     if (*arg == 'p') {
         // Run only inside the sentry. Check OCI identity and policy.
         if (call(USER, 0, 0, 0) != 1234 || call(SOCKET, 2, 1, 0) != (word)-13) stop(83);

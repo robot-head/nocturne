@@ -29,12 +29,13 @@ static void send(const void *bytes, unsigned size) {
 
 _Noreturn void task(void) {
     const u64 code_length = launch[4], stack_length = launch[5], input_length = launch[6];
-    const u8 *initial = (const u8 *)(launch + 8);
+    const u8 *initial = (const u8 *)(launch + 9);
     if (code_length > 0x100000 || stack_length > 98304 || !stack_length
         || stack_length % 16 || input_length > 65536) exit(42);
     memcpy(context, launch, 4 * sizeof(u64));
     context[10] = context[11] = launch[7];
     context[12] = 0x540000;
+    context[15] = launch[8];
     memcpy((void *)(0x800000 - stack_length), initial, stack_length);
     VIEW(state, context, 128);
     VIEW(regs, frame, 32);

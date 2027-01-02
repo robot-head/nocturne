@@ -2,6 +2,7 @@
 // stay in the unprivileged personality. The peer is stopped for this
 // entire call. The scoped slices belong to its supervisor.
 use @nocturne/aegis::fd::admits;
+use self::files::{base, close, fstat, openat, opened, seek};
 
 pub copy struct Request {
     pub op: u64,
@@ -48,6 +49,7 @@ fn generic(isa: u64, nr: u64) -> u64 {
         11 => 215,
         12 => 214,
         16 => 29,
+        17 => 67,
         19 => 65,
         20 => 66,
         39 => 172,
@@ -75,6 +77,14 @@ fn generic(isa: u64, nr: u64) -> u64 {
 
 fn invoke(isa: u64, in frame: Slice[u64]) -> Request eff [LinuxSyscall] {
     if isa == X64 {
+        if word(in frame, 10) == 2 {
+            return LinuxSyscall::sys_dispatch(
+                257,
+                0xffffff9c,
+                word(in frame, 17),
+                word(in frame, 1),
+            );
+        }
         return LinuxSyscall::sys_dispatch(
             word(in frame, 10),
             word(in frame, 17),
@@ -119,22 +129,39 @@ fn input_read(
     in input: Slice[u8],
     inout data: Slice[u8],
     inout stack: Slice[u8],
+    fd: u64,
     addr: u64,
     count: u64,
+    offset: Option[u64],
 ) -> u64 {
-    let pos = word(in state, 8);
-    if pos >= input.len() || count == 0 {
+    let row = base(fd);
+    let start = if fd == 0 {
+        0u64
+    } else {
+        word(in state, row +% 1)
+    };
+    let length = if fd == 0 {
+        input.len() -% word(in state, 15)
+    } else {
+        word(in state, row +% 2)
+    };
+    let slot = if fd == 0 { 8u64 } else { row +% 3 };
+    let pos = offset.unwrap_or(word(in state, slot));
+    if pos >= 0x8000000000000000 {
+        return EINVAL;
+    }
+    if pos >= length || count == 0 {
         return 0;
     }
-    let remaining = input.len() -% pos;
+    let remaining = length -% pos;
     let n = if count < remaining { count } else { remaining };
     let result = if addr >= STACK {
-        copyout(in input, pos, inout stack, addr -% STACK, n)
+        copyout(in input, start +| pos, inout stack, addr -% STACK, n)
     } else {
-        copyout(in input, pos, inout data, addr -% SLOT, n)
+        copyout(in input, start +| pos, inout data, addr -% SLOT, n)
     };
-    if result == n {
-        let _ok = state.try_set(8, pos +% n);
+    if result == n && offset.is_none() {
+        let _ok = state.try_set(slot, pos +% n);
     }
     result
 }
@@ -222,7 +249,7 @@ fn scatter(
         return EINVAL;
     }
     let read = call.op == 65;
-    if read != (call.a == 0) {
+    if read != (call.a == 0 || call.a >= 3) {
         return EBADF;
     }
     let mut desc = [Iovec { base: 0, count: 0 }; 64];
@@ -246,7 +273,16 @@ fn scatter(
     while j < call.c {
         let item = desc[j & 63];
         let n = if read {
-            input_read(inout state, in input, inout data, inout stack, item.base, item.count)
+            input_read(
+                inout state,
+                in input,
+                inout data,
+                inout stack,
+                call.a,
+                item.base,
+                item.count,
+                Option::None,
+            )
         } else {
             emit(
                 inout state,
@@ -291,7 +327,10 @@ fn service(
         let _ok = state.try_set(5, (a & 255) +% 1);
         return 0;
     }
-    if op == 198 || op == 199 || op == 56 {
+    if op == 56 {
+        return openat(inout state, in input, in code, in ro, in data, in stack, a, b, c);
+    }
+    if op == 198 || op == 199 {
         return EACCES;
     }
     if op == 158 && word(in state, 0) == X64 {
@@ -306,14 +345,18 @@ fn service(
         let _ok = state.try_set(14, b +% 1);
         return 0;
     }
-    if op == 63 || op == 64 || op == 65 || op == 66 || op == 57 || op == 29 {
-        if !admits(a) || a > 2 || (word(in state, 9) & (1u64 <<% (a as% u32))) != 0 {
+    if (op >= 62 && op <= 67) || op == 57 || op == 29 || op == 80 {
+        if !admits(a) || !opened(in state, a) {
             return EBADF;
         }
         if op == 57 {
-            let closed = word(in state, 9) | (1u64 <<% (a as% u32));
-            let _ok = state.try_set(9, closed);
-            return 0;
+            return close(inout state, a);
+        }
+        if op == 80 {
+            return fstat(in state, in input, inout data, inout stack, a, b);
+        }
+        if op == 62 {
+            return seek(inout state, a, b, c);
         }
         if op == 29 {
             return 0 -% 25;
@@ -333,10 +376,33 @@ fn service(
         if op == 64 {
             return emit(inout state, in code, in ro, in data, in stack, inout output, a, b, c);
         }
-        if a != 0 {
+        if a == 1 || a == 2 {
             return EBADF;
         }
-        return input_read(inout state, in input, inout data, inout stack, b, c);
+        if op == 67 {
+            if a == 0 {
+                return 0 -% 29;
+            }
+            let isa = word(in state, 0);
+            let arg = if isa == ARM {
+                3u64
+            } else if isa == X64 {
+                6u64
+            } else {
+                13u64
+            };
+            return input_read(
+                inout state,
+                in input,
+                inout data,
+                inout stack,
+                a,
+                b,
+                c,
+                Option::Some(word(in frame, arg)),
+            );
+        }
+        return input_read(inout state, in input, inout data, inout stack, a, b, c, Option::None);
     }
     if op == 214 {
         if a >= word(in state, 10) && a <= word(in state, 12) && a <= LIMIT {
@@ -388,6 +454,7 @@ pub fn dispatch(
         || stack.len() > 0x60000
         || output.len() > 2 *% MAX_OUT
         || input.len() > 65536
+        || word(in state, 15) > input.len()
         || word(in state, 5) != 0
         || seq >= word(in state, 3)
     {

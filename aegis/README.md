@@ -100,13 +100,29 @@ linker in this profile.
 Implemented operations cover standard descriptor reads, writes, close,
 scatter/gather I/O with up to 64 iovecs, process and user IDs, break
 adjustment, x86-64 FS base setup, clear-TID registration and exit.
-Socket and open requests return EACCES. Unsupported calls return ENOSYS.
-Input is at most 64 KiB and shares a 120 KiB budget with the initial
-stack and launch header. Each output stream holds up to 32 KiB. Each
+Sockets and ungranted file access are denied. Unsupported calls return ENOSYS.
+Input and file grants together are at most 64 KiB and share a 120 KiB
+budget with the initial stack and launch header. Each output stream holds
+up to 32 KiB. Each
 reflected call spends one fuel unit. A fault, 128 uninterrupted guest
 timer ticks, exhausted call budget or failed boot stops the run.
 `--timeout` bounds the emulator. The launcher returns 125 on failure.
 Tier 1 cannot fall back to a guest kernel.
+
+Grant individual read-only files with a repeated `--file`. For example,
+the following selects two regular files from the **signed image**.
+
+~~~sh
+bin/aegis run --store demo/linux-store 1 --file /etc/settings --file /data/input
+~~~
+
+Up to 16 canonical absolute paths are allowed. Aegis checks the guest UID
+and GID, search permission on the parent directories and read permission
+on the file. A directory, link or inaccessible file fails the launch.
+The Astral pager supplies the granted bytes. `openat` accepts the exact
+path or a name relative to the image working directory. Descriptors
+support `read`, `readv`, `pread64`, `lseek`, `fstat` and `close`.
+The static profile reserves descriptors 0–2 for the three streams.
 
 `sh scripts/test-aegis.sh` builds a signed image for each architecture.
 With the corresponding QEMU user emulator installed it checks the same

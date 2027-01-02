@@ -30,6 +30,8 @@ def main(argv):
         if name == "run":
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
             sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
+            sub.add_argument("--file", action="append", default=[], metavar="GUEST_PATH",
+                             help="grant a Tier 1 process read access to one absolute image path")
             sub.add_argument("--entrypoint", help="override OCI executable")
             sub.add_argument("--stdin", action="store_true", help="pass up to 1 MiB from stdin")
             sub.add_argument("--timeout", type=float, default=45, help="wall time in seconds")
@@ -42,8 +44,8 @@ def main(argv):
     try:
         with Store(args.store) as store:
             if args.action == "run":
-                if args.kernel and args.arm16:
-                    parser.error("--arm16 requires Tier 1")
+                if args.kernel and (args.arm16 or args.file):
+                    parser.error("--arm16 and --file require Tier 1")
                 image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel,
                               tiers=2 if args.kernel else 1)
                 data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
@@ -53,7 +55,7 @@ def main(argv):
                 else:
                     from aegis_elf import run as native
                     result = native(image, argv[split+1:], entry=args.entrypoint, arm16=args.arm16,
-                                    stdin=data, timeout=args.timeout)
+                                    stdin=data, timeout=args.timeout, files=args.file)
                 output(sys.stdout, result.stdout)
                 output(sys.stderr, result.stderr)
                 return result.status
