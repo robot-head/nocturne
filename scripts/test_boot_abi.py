@@ -39,12 +39,16 @@ class Release(unittest.TestCase):
         self.before = BASE/"board.json"
         self.header = json.loads(self.before.read_bytes())
         names = self.header["foreign"][0]["symbols"]
-        for symbol in ("disk_reset", "pci_config", "queue_address", "timebase", "vtd_window"):
+        for symbol in ("disk_reset", "pci_config", "queue_address", "timebase", "vtd_window", "reflection_entry"):
             with self.subTest(symbol=symbol):
                 index = names.index(symbol)
                 names.remove(symbol)
                 self.rejected("abi::foreign")
                 names.insert(index, symbol)
+
+    def test_legacy_virt(self):
+        self.header["foreign"][0]["symbols"].remove("reflection_entry")
+        self.rejected("abi::foreign")
 
     def test_source_label(self):
         # Changing an argument name can leave the native calling convention

@@ -4,13 +4,36 @@ import struct
 import subprocess
 
 from capsule import TARGETS, capsule, pair
-from capsule_layout import CONSTANTS, MAX_TEXT, PAGE, PRIVATE
+from capsule_layout import CONSTANTS, ENTRY, MAX_TEXT, PAGE, PRIVATE
 import ports
 import rv64
 from rv64 import ROOT, SPLASH, require
 
 
+def reflection(work, arch, loader, boot):
+    path = work/"reflect"
+    path.mkdir(exist_ok=True)
+    fixture = [ROOT/"tests/paired/reflect.c"]
+    _, text = capsule(path, arch, None, loader, fixture, name="user", defines=["-DCLIENT"])
+    _, peer = capsule(path, arch, None, loader, fixture, name="worker")
+    init = pair(path)
+    if arch == "riscv64":
+        shutil.copyfile(work/"rv64.o", path/"rv64.o")
+    for arm16 in ([False, True] if arch == "aarch64" else [False]):
+        image = path/"probe.elf"
+        if arch == "riscv64":
+            rv64.link(path, 1, init, image, text=text, peer=peer, reflect=ENTRY)
+        else:
+            image = ports.link(path, arch, image, work/"board.o", False, init, text, peer,
+                               reflect=ENTRY, arm16=arm16)
+        trace = boot(arch, image, 1, b"")
+        require(b"paired  reflection passed\n" in trace, "missing reflection reply")
+        print(arch, "16K" if arm16 else "4K", "reflected calls and private reverse map passed")
+
+
 def test(work, arch, harts, loader, boot, command):
+    if harts == 1:
+        reflection(work, arch, loader, boot)
     fixture = ROOT/"tests/paired"
     for case in ("fault", "timeout", "display", "source", "inspection"):
         timeout = case == "timeout"

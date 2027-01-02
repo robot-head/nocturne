@@ -1,6 +1,6 @@
 // Legacy IDT path (§4.2). Multiboot address fields describe a flat image,
 // including the zero gap between the kernel and the disjoint user page.
-#ifdef NOCTURNE_DISPLAY
+#if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
 #include "vector.h"
 #endif
 .section .boot,"ax"
@@ -155,6 +155,25 @@ long_mode:
     movb $0xee, %dl            // only INT 0x80 permits DPL3
     call gate
     lidt idtr(%rip)
+#ifdef NOCTURNE_REFLECT
+    // SYSCALL enters CS 8, SS 16 with interrupts and tracing masked.
+    // We always return through the checked IRETQ path, never SYSRET.
+    movl $0xc0000081, %ecx
+    movl $8, %edx
+    xorl %eax, %eax
+    wrmsr
+    incl %ecx
+    movl $syscall_entry, %eax
+    xorl %edx, %edx
+    wrmsr
+    movl $0xc0000084, %ecx
+    movl $0x47700, %eax
+    wrmsr
+    movl $0xc0000080, %ecx
+    rdmsr
+    orl $1, %eax
+    wrmsr
+#endif
     call serial_init
     // OS-managed PKU is optional on the IDT path. Query hardware before
     // setting CR4.PKE. Reset to deny all nonzero keys before enabling users.
@@ -252,7 +271,7 @@ architecture:
 
 .globl install
 install:
-    cmpq $12, %rdi
+    cmpq $13, %rdi
     jae stop_bad_mapping
     cmpq $512, %rsi
     jae stop_bad_mapping
@@ -381,7 +400,7 @@ run_user:
     pushq %rax
     pushq $0x23
     pushq 256(%rdi)
-#ifdef NOCTURNE_DISPLAY
+#if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
     fxsave64 kernel_vectors(%rip)
     vector_context
     fxrstor64 user_vectors(%rax)
@@ -410,6 +429,18 @@ run_user:
     movq 136(%rdi), %rdi
     iretq
 
+#ifdef NOCTURNE_REFLECT
+// Single CPU and no interruptible window. Save user RSP without
+// dereferencing it, then synthesize the same frame as the IDT gate.
+syscall_entry:
+    movq %rsp, saved_usp(%rip)
+    movq tss+4(%rip), %rsp
+    pushq $0x1b
+    pushq saved_usp(%rip)
+    pushq %r11
+    pushq $0x23
+    pushq %rcx
+#endif
 service:
     pushq $0
     pushq $128
@@ -426,7 +457,7 @@ save:
     clts
     cld
     pushq %rax
-#ifdef NOCTURNE_DISPLAY
+#if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
     vector_context
     fxsave64 user_vectors(%rax)
     fxrstor64 kernel_vectors(%rip)
@@ -501,6 +532,9 @@ gdt_end:
 tss: .space 104
 .balign 16
 idt: .space 4096
+#ifdef NOCTURNE_REFLECT
+saved_usp: .space 8
+#endif
 
 
 #ifndef CAPSULE_TEXT
@@ -514,6 +548,15 @@ capsule_text:
 
 .text
 .code64
+.globl reflection_entry
+reflection_entry:
+#ifdef NOCTURNE_REFLECT
+    movl $NOCTURNE_REFLECT, %eax
+#else
+    xorl %eax, %eax
+#endif
+    ret
+
 .globl worker_text
 worker_text:
 #ifdef WORKER_TEXT

@@ -1,6 +1,6 @@
 // QEMU virt, one PE, GICv3 and a physical EL1 timer. Enter with the MMU
 // off. The final TTBR0 uses 4 or 16 KiB granules and a 48-bit VA.
-#ifdef NOCTURNE_DISPLAY
+#if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
 #include "vector.h"
 #endif
 .section .boot,"ax"
@@ -34,7 +34,7 @@ _start:
     cmp x0, #1
     b.hi stop_bad_mapping
 #endif
-#ifdef NOCTURNE_DISPLAY
+#if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
     mov x0, #(3 << 20)         // FP/SIMD at EL0, SVE and SME disabled
 #else
     mov x0, #(1 << 20)         // FP/SIMD only at EL1
@@ -194,7 +194,7 @@ architecture:
 
 .globl install
 install:
-    cmp x0, #12
+    cmp x0, #13
     b.hs stop_bad_mapping
 #ifdef NOCTURNE_ARM16
     cmp x1, #2048
@@ -314,7 +314,7 @@ run_user:
     stp x27, x28, [sp, #64]
     stp x29, x30, [sp, #80]
     str x0, [sp, #96]
-#ifdef NOCTURNE_DISPLAY
+#if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
     ldr x9, =kernel_vectors
     save_vectors
     vector_context
@@ -397,7 +397,7 @@ saved:
     mrs x2, esr_el1
     mrs x3, far_el1
     stp x2, x3, [x0, #272]
-#ifdef NOCTURNE_DISPLAY
+#if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
     vector_context
     save_vectors
     ldr x9, =kernel_vectors
@@ -448,6 +448,15 @@ capsule_text:
     ret
 
 .text
+.globl reflection_entry
+reflection_entry:
+#ifdef NOCTURNE_REFLECT
+    ldr x0, =NOCTURNE_REFLECT
+#else
+    mov x0, #0
+#endif
+    ret
+
 .globl worker_text
 worker_text:
 #ifdef WORKER_TEXT

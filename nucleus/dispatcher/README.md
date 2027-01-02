@@ -40,6 +40,28 @@ A pending client and a receiver waiting for a request stay off the run
 list. The tests cover both rendezvous orders, role checks, register
 preservation, preemption, worker failure, timeout and single-task behavior.
 
+## Reflecting a peer
+
+A serial pair linked with a nonzero `reflection_entry` replaces the word
+channel with a supervisor in user space. Only this client gets an NX alias
+of the other task's mapped frames, starting at 0x600000. The alias excludes
+the loan, preserves holes and cannot write code or constants. The reverse
+alias is absent. Device grants, SMP and display are excluded by the linker.
+
+The client uses operation 5 with a zero third argument. Method 5 starts
+the task once with an aligned stack in the peer's stack range. A trap
+returns the top bit plus the call sequence. While the peer is stopped,
+method 7 reads a general register by slot (0–31). Methods 5 and 6 resume
+with the result high bit clear or set. Return PC, status and all other
+registers stay under kernel control. Only the next trap enables a new
+resume. The client can still use the console and exit.
+
+No native syscall decoder sees the peer's call. An invalid return PC or
+fault closes the endpoint with 32. A slice lasting 128 timer ticks closes
+it with 110. The [board probe](../../tests/paired/reflect.c) checks the
+initial stack, register access, negative result, alias direction and
+terminal fault on RV64, x86-64 and both Arm page sizes.
+
 ## On the boards
 
 Each image carries either one linked program or an independently

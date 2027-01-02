@@ -153,6 +153,7 @@
         "queue_load",
         "queue_store",
         "read_overlay",
+        "reflection_entry",
         "run_user",
         "select_space",
         "stop_bad_mapping",

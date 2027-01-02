@@ -13,6 +13,7 @@ use self::sys::board::{
     keyboard,
     network,
     overlay_supported,
+    reflection_entry,
     stop_bad_mapping,
     worker_text,
 };
@@ -53,6 +54,7 @@ fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
     if text > MAX_TEXT {
         return false;
     }
+    let reflect = table == 11 && reflection_entry() != 0;
     for i in 0..SLOT_PAGES / 4 {
         // The text, RO and private arenas are independently aligned.
         // Zero padding may share a leaf only within a single arena.
@@ -73,6 +75,13 @@ fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
                 return false;
             }
             install(table, ((USER_PC +% off) >>% 14) & 2047, bits);
+            if reflect {
+                let alias = leaf(image +% off, access & (READ | WRITE), true);
+                if alias == 0 {
+                    return false;
+                }
+                install(6, ((USER_PC +% PEER_OFFSET +% off) >>% 14) & 2047, alias);
+            }
         }
     }
     true
@@ -86,7 +95,7 @@ pub fn prepare_arm16(base: u64, start: u64, text: u64, ro: u64, guard: u64, end:
         || ro < text
         || base < ro
         || base > guard
-        || guard -% base < 12 *% PAGE
+        || guard -% base < 13 *% PAGE
         || guard >= end
         || end > IMAGE
         || disk_capability() != 0

@@ -24,7 +24,7 @@ SECTIONS {
         *(.bss .bss.* COMMON)
         . = ALIGN(granule);
         tables = .;
-        . += 12 * granule;
+        . += 13 * granule;
         stack_guard = .;
         . += granule;
         . += 256 * 1024;

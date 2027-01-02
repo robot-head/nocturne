@@ -9,7 +9,7 @@ import struct
 import subprocess
 import tempfile
 
-from capsule_layout import MAX_TEXT, PAGE, STACK_TOP, WINDOW, load_size
+from capsule_layout import ENTRY, MAX_TEXT, PAGE, STACK_TOP, WINDOW, load_size
 from rv64 import ROOT, SPLASH, VESPER, require, zig
 
 PORTS = ROOT / "nucleus/ports"
@@ -86,7 +86,7 @@ def audit(image, arch, capsule=False, peer=False):
 
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
-         network=False, keyboard=False, firmware=False, arm16=False, entry_objects=()):
+         network=False, keyboard=False, firmware=False, arm16=False, entry_objects=(), reflect=0):
     require(not arm16 or (arch == "aarch64" and not (disk or network or display or keyboard or firmware)),
             "16 KiB TTBR0 requires the serial AArch64 board without devices")
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
@@ -95,6 +95,11 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     require(not entry_objects or (arm16 and not init and not negative),
             "the m1n1 handoff check requires the 16 KiB init board")
     objects = list(entry_objects)
+    if reflect:
+        require(type(reflect) is int and ENTRY <= reflect < ENTRY + peer
+                and (arch == "x86_64" or reflect % 4 == 0)
+                and not (disk or display or network or keyboard or firmware or negative or entry_objects),
+                "reflection requires an aligned entry and a serial capsule pair")
     if firmware:
         import uefi
         require(arch == "x86_64" and peer and not (display or network or keyboard or negative),
@@ -115,6 +120,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     for name in ("start", "disk", "init"):
         obj = work / (name + ".o")
         args = ["-DNO_HANDLER"] if negative else []
+        if reflect:
+            args.append(f"-DNOCTURNE_REFLECT={reflect}")
         if arm16:
             args.append("-DNOCTURNE_ARM16")
         if entry_objects and name == "start":

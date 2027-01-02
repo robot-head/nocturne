@@ -283,7 +283,7 @@ board_flush:
 install_pte:
     csrr t0, satp
     bnez t0, fatal
-    li t0, 12
+    li t0, 13
     bgeu a0, t0, fatal
     li t0, 512
     bgeu a1, t0, fatal
@@ -341,6 +341,15 @@ capsule_text:
 // Only hart zero enters U-mode. Other harts remain on the primary root
 // to acknowledge invalidations of the client's dynamic window.
 .text
+.globl reflection_entry
+reflection_entry:
+#ifdef NOCTURNE_REFLECT
+    li a0, NOCTURNE_REFLECT
+#else
+    li a0, 0
+#endif
+    ret
+
 .globl worker_text
 worker_text:
 #ifdef WORKER_TEXT

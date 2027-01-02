@@ -1,4 +1,4 @@
-use @nocturne/dispatcher::{Tasks, serving, start, step};
+use @nocturne/dispatcher::{Tasks, serving, start_with_reflection, step};
 use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::arch::{Event, RV64, rv64_event};
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
@@ -86,7 +86,11 @@ pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
     if input > 1 {
         return 41;
     }
-    let result = handle Machine state regs = start(capsule_text(), worker_text()) in {
+    let result = handle Machine state regs = start_with_reflection(
+        capsule_text(),
+        worker_text(),
+        reflection_entry(),
+    ) in {
         run_initial_task(pfn, harts)
     } with {
         return (status, regs) => if status == 0 {
@@ -123,7 +127,7 @@ pub fn boot_entry(pfn: u64, harts: u64) -> u64 eff [Ffi[Virt]] {
 use @nocturne/nucleus::{EXECUTE, READ, WRITE};
 use @nocturne/nucleus::mmu::{PtePerms, leaf_pte, page_aligned};
 use @nocturne/nucleus::trap::{ASID, USER_PC, WINDOW};
-use sys::virt::{capsule_text, install_pte, select_space, worker_text};
+use sys::virt::{capsule_text, install_pte, reflection_entry, select_space, worker_text};
 
 const RAM: u64 = 0x80000000;
 const USER_FRAME: u64 = 0x80200000;
@@ -152,7 +156,7 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         || ro_end < text_end
         || tables < ro_end
         || tables >= USER_FRAME
-        || guard < tables +% 49152
+        || guard < tables +% 13 *% SIZE
         || guard >= USER_FRAME
         || end <= guard +% SIZE
         || end > USER_FRAME
@@ -230,11 +234,24 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         link(10, 0, tables, 5);
         link(10, 128, tables, 6);
         link(10, 2, tables, 11);
+        let reflect = reflection_entry() != 0;
+        if reflect {
+            link(2, 3, tables, 12);
+        }
         for i in 0..SLOT_PAGES {
             let flags = rights(peer, i);
             if flags != 0 {
                 let off = i *% SIZE;
                 leaf(11, USER_PC +% off, USER_FRAME +% PEER_OFFSET +% off, flags, true);
+                if reflect {
+                    leaf(
+                        12,
+                        USER_PC +% PEER_OFFSET +% off,
+                        USER_FRAME +% PEER_OFFSET +% off,
+                        flags & (READ | WRITE),
+                        true,
+                    );
+                }
             }
         }
     }

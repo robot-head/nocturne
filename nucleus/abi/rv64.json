@@ -125,6 +125,7 @@
         "queue_address",
         "queue_load",
         "queue_store",
+        "reflection_entry",
         "select_space",
         "timebase",
         "worker_text"

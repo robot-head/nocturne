@@ -1,4 +1,4 @@
-// The display profile grants FP and Advanced SIMD. One PE, no nesting.
+// Display and reflection grant FP and Advanced SIMD. One PE, no nesting.
 // FPCR/FPSR and all Q registers are private even across timer traps.
 // Use only scratch GPRs whose user values are already in the bank.
 .macro vector_context
@@ -6,11 +6,14 @@
     and x9, x9, #0xffffffffffff
     ldr x10, =tables
     sub x9, x9, x10
+#ifdef NOCTURNE_ARM16
+    lsr x9, x9, #2
+#endif
     cbz x9, 1f
     cmp x9, #8, lsl #12
     b.ne stop_bad_mapping
 1:
-    // The two page table roots are 32768 bytes apart.
+    // Normalize the distance between the roots to eight 4 KiB pages.
     ldr x10, =user_vectors
     add x9, x10, x9, lsr #5
 .endm

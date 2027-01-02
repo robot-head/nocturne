@@ -18,6 +18,7 @@ fn capsule_text() -> u64;
 
 // A second, disjoint address space is present only in a paired image.
 fn worker_text() -> u64;
+fn reflection_entry() -> u64;
 fn select_space(slot: u64);
 
 // Optional VirtIO or NVMe transport. PCI config is restricted to 00:05.0.
