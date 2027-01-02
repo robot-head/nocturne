@@ -178,6 +178,9 @@
 {"blake3":"ef95b7a54c47841f549e8aac193605bbfc52bf6b0db51dfb0f80dc85c15a0e2d","path":"nocturne/nucleus/display/ramfb.c"}
 {"blake3":"92d7306f755021003a0770963204645baed35c5f9277804cf87a7b339c170b37","path":"nocturne/nucleus/display/src/inspection.ves"}
 {"blake3":"5b982ed72d914d9c7beef093a50ad462ce727e22874ac00ed5873f2e10ee2659","path":"nocturne/nucleus/display/src/lib.ves"}
+{"blake3":"055e1331b4caaaea70c83fa83f4465900092df386dfa170c74ece021f67536b1","ceiling":[],"package":"@nocturne/boot-extents","path":"nocturne/nucleus/firmware/Loom.toml"}
+{"blake3":"b2e19239b1f94a29b0f08effc089c79fdd1b550705b50ee0fc7ccd9f48d2ecb4","path":"nocturne/nucleus/firmware/src/acpi.ves"}
+{"blake3":"28f6d14781ff697150c4a3c5301dffcdc27bd93adc6d0b3e496139a9fbc98e77","path":"nocturne/nucleus/firmware/src/lib.ves"}
 {"blake3":"4277c8a70a41b61c61ac10a6b0ff1450020bdcbf467454b3a135cd51fcc1ad33","ceiling":["Alloc"],"package":"@nocturne/forge","path":"nocturne/nucleus/forge/Loom.toml"}
 {"blake3":"2d389c00400da4faf93519d1bde0012fe437fb15b5dc1cc684a35daeaa6354f4","path":"nocturne/nucleus/forge/data/syscalls.tbl"}
 {"blake3":"4384bc698c437e1d9bfe09b079218838a0796b69dcb85954a369d16b45690406","path":"nocturne/nucleus/forge/data/virtio.svd"}
@@ -443,6 +446,8 @@
 {"blake3":"6908d36b92ea581fcf80d4f13eceef9ee0c990d0287c9bff9425259f0d315b46","path":"nocturne/tests/extent/src/lib.ves"}
 {"blake3":"2d96cf99f8a25c30e832c36a9488e709fdc5ce3a9b823d4a53469a6fcafc1f38","ceiling":["Alloc","Isa","Pulse"],"package":"@nocturne/test-fault","path":"nocturne/tests/fault/Loom.toml"}
 {"blake3":"cd489d64f08050cf6842a6e44b5412e4ff381bb97589903b1e2f2fd456124ed7","path":"nocturne/tests/fault/src/lib.ves"}
+{"blake3":"3359ee95aaab044d6f6901a3a942507bdb7630507e226204cc47bfa466eff4af","ceiling":[],"package":"@nocturne/boot-extents-check","path":"nocturne/tests/firmware/Loom.toml"}
+{"blake3":"8ce1b2b34b7ac6e07cafd213a83ee77ef329900a4707aac3059ed3d89b9621ef","path":"nocturne/tests/firmware/src/lib.ves"}
 {"blake3":"3021dfde9b99ebc9283a1e6518ea5f244b37a43bc87e5240117ab9807cd77af3","ceiling":[],"package":"@nocturne/folio-page-check","path":"nocturne/tests/folio-page/Loom.toml"}
 {"blake3":"8eb7a67c97790ce3d27324ad178c0bbdd82973cc79d024357a590ec6670bfcfe","path":"nocturne/tests/folio-page/src/lib.ves"}
 {"blake3":"8352a6cb9b2cf03331a53a2fe8cff702344d88a1b9536e02f154097c2e2033b2","ceiling":[],"package":"@nocturne/foreign-origin","path":"nocturne/tests/foreign-origin/Loom.toml"}

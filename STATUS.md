@@ -65,6 +65,20 @@ separate measurements.
 | 14 · Verification | [Lean and Logos](proofs/), Sundance source receipts, code generation checks, Loom inventory and ABI gates | Evidence covers the listed theorem roots, expressions and target paths. The entire kernel and all three binaries do not yet have end-to-end proofs | [Proofs](scripts/test-certified.sh), [code generation](scripts/test-codegen.sh), [Loom](scripts/test-loom.sh) |
 | 15 · References | [Buildable monograph](nocturne-vesper-os-manuscript.typ), [PDF](nocturne.pdf), mark, cards and bibliography | Document checks cover rendering and internal references. Performance claims require their own evidence | [Manuscript](scripts/manuscript.py) |
 
+## Bare-metal and development additions
+
+The [expanded manuscript](nocturne.pdf) adds six sections. These
+distinctions matter when choosing hardware or downloading an image.
+
+| Section | Available now | Remaining work |
+| --- | --- | --- |
+| 4.5 · Firmware bootstrap | [Firmware memory maps and ACPI records](nucleus/firmware/), validated at 4 KiB or 16 KiB granularity | Firmware entry, the Apple M4 handoff, physical interrupt controllers and IOMMU programming |
+| 6.4 · Native storage | [NVMe and VirtIO](drivers/) on QEMU, shared Oxbow disk format | Intel ECAM discovery, Apple ANS and RTKit device operation |
+| 9.4 · Provisioning | [Astral machine profiles](astral/), hosted workspaces and volume tools | Board firmware bundles and direct workspace mounts on physical devices |
+| 9.5 · Aegis | Per-task mappings and a capability broker | OCI layers, Linux personality, second-stage translation and device grants |
+| 10.4 · Native graphics | Vello on Linux and framebuffer output under QEMU | AGX, DCP, NVIDIA GSP-RM, native scanout and physical refresh measurements |
+| 12.5 · Crucible-Linux | [Hosted editor and workspaces](atelier/) | Linux devbox activation, Wayland forwarding and deterministic Linux replay |
+
 ## Reproducing checks
 
 Use the [build instructions](README.md#build-and-test-from-vesper-main)

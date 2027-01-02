@@ -487,6 +487,50 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/boot-extents",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/boot-extents-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/boot-extents": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/firmware"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/broker-wire",
           "version": "0.1.0",
           "edition": "2026",
@@ -1469,7 +1513,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.9f236a12f99522f93943979050f3ae1686bbbad057cdd312739a84d5ca73d900",
+          "version": "0.1.0+blake3.8a1ff9ac66959d1fe896a9abffe54bfae033f5014c1a124f366108cff2f4a1a5",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1558,6 +1602,12 @@
             "effects": [
               "Ffi[InitialTask]"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/boot-extents-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },

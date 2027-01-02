@@ -1,0 +1,121 @@
+// ACPI 2.0+ on the Intel port. The firmware adapter bounds each candidate
+// against the firmware map before borrowing these bytes.
+const XSDT: u64 = 0x54445358;
+const MADT: u64 = 0x43495041;
+const MCFG: u64 = 0x4746434d;
+const DMAR: u64 = 0x52414d44;
+
+fn checksum(in bytes: Slice[u8]) -> bool {
+    let mut sum = 0u8;
+    for i in 0..bytes.len() {
+        sum = sum +% bytes.try_get(i).unwrap_or(0);
+    }
+    sum == 0
+}
+
+pub fn xsdt(in rsdp: Slice[u8]) -> u64 {
+    if rsdp.len() != 36
+        || rsdp.try_read_u64_le(0).unwrap_or(0) != 0x2052545020445352
+        || rsdp.try_get(15).unwrap_or(0) < 2
+        || rsdp.try_read_u32_le(20).unwrap_or(0) != 36
+        || !checksum(in rsdp[0..20])
+        || !checksum(in rsdp)
+    {
+        return 0;
+    }
+    rsdp.try_read_u64_le(24).unwrap_or(0)
+}
+
+// Parse variable-length APIC records. A disabled or online-capable CPU
+// does not count as a processor that is ready to start.
+fn processors(in data: Slice[u8]) -> u64 {
+    let mut at = 44u64;
+    let mut n = 0u64;
+    while at < data.len() {
+        let kind = data.try_get(at).unwrap_or(255);
+        let size = data.try_get(at +% 1).unwrap_or(0) :> u64;
+        if size < 2 || at +% size > data.len() {
+            return 0;
+        }
+        if kind == 0 || kind == 9 {
+            if (kind == 0 && size != 8) || (kind == 9 && size != 16) {
+                return 0;
+            }
+            let offset = if kind == 0 { 4u64 } else { 8u64 };
+            if (data.try_read_u32_le(at +% offset).unwrap_or(0) & 1) != 0 {
+                n = n +% 1;
+            }
+        }
+        at = at +% size;
+    }
+    n
+}
+
+fn windows(in data: Slice[u8]) -> u64 {
+    if data.len() < 60
+        || (data.len() -% 44) % 16 != 0
+        || data.try_read_u64_le(36).unwrap_or(1) != 0
+    {
+        return 0;
+    }
+    let count = (data.len() -% 44) / 16;
+    for i in 0..count {
+        let at = 44 +% i *% 16;
+        let base = data.try_read_u64_le(at).unwrap_or(0);
+        let first = data.try_get(at +% 10).unwrap_or(255);
+        let last = data.try_get(at +% 11).unwrap_or(0);
+        let end = ((last :> u64) +% 1) <<% 20;
+        if base == 0
+            || (base & 0xfffff) != 0
+            || base > u64::MAX -% end
+            || last < first
+            || data.try_read_u32_le(at +% 12).unwrap_or(1) != 0
+        {
+            return 0;
+        }
+    }
+    count
+}
+
+// Count hardware definition records, without enabling bus mastering.
+fn units(in data: Slice[u8]) -> u64 {
+    let mut at = 48u64;
+    let mut count = 0u64;
+    while at < data.len() {
+        let n = data.try_read_u16_le(at +% 2).unwrap_or(0) :> u64;
+        if n < 4 || at +% n > data.len() {
+            return 0;
+        }
+        if data.try_read_u16_le(at).unwrap_or(1) == 0 {
+            let address = data.try_read_u64_le(at +% 8).unwrap_or(0);
+            if n < 16 || address == 0 || (address & 4095) != 0 {
+                return 0;
+            }
+            count = count +% 1;
+        }
+        at = at +% n;
+    }
+    count
+}
+
+pub fn entries(in data: Slice[u8], sig: u64) -> u64 {
+    if data.len() < 36
+        || data.len() > 1048576
+        || (data.try_read_u32_le(0).unwrap_or(0) :> u64) != sig
+        || (data.try_read_u32_le(4).unwrap_or(0) :> u64) != data.len()
+        || !checksum(in data)
+    {
+        return 0;
+    }
+    if sig == XSDT && (data.len() -% 36) % 8 == 0 {
+        (data.len() -% 36) / 8
+    } else if sig == MADT {
+        processors(in data)
+    } else if sig == MCFG {
+        windows(in data)
+    } else if sig == DMAR {
+        units(in data)
+    } else {
+        0
+    }
+}

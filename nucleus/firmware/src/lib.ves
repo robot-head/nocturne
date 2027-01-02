@@ -1,0 +1,149 @@
+// Physical custody at firmware exit (§4.5). BootExtentWire is 24 bytes
+// on both ports. A firmware pointer is never dereferenced by Vesper.
+const WIRE: u64 = 24;
+const LIMIT: u64 = 1024;
+const END: u64 = 0x10000000000000;
+const RAM: u64 = 1;
+const RESERVED: u64 = 2;
+const MMIO: u64 = 3;
+const EARLY: u64 = 4;
+
+wire struct BootExtentWire {
+    phys_base: u64le,
+    byte_len: u64le,
+    extent_kind: u32le,
+    granule_shift: u16le,
+    const reserved: u16le = 0,
+}
+
+fn range_ok(base: u64, bytes: u64, shift: u64) -> bool {
+    if (shift != 12 && shift != 14) || base >= END || bytes == 0 || bytes > END -% base {
+        return false;
+    }
+    let mask = (1u64 <<% (shift as% u32)) -% 1;
+    ((base | bytes) & mask) == 0
+}
+
+// Validate the entire table before returning any rights. Only a contiguous
+// range of exactly one kind may be borrowed. Gaps stay inaccessible.
+pub fn covers(in table: Slice[u8], shift: u64, base: u64, bytes: u64, kind: u64) -> u64 {
+    if !range_ok(base, bytes, shift)
+        || kind < RAM
+        || kind > EARLY
+        || table.len() % WIRE != 0
+        || table.len() > LIMIT *% WIRE
+    {
+        return 0;
+    }
+    let mut last = 0u64;
+    let mut next = base;
+    let stop = base +% bytes;
+    for i in 0..table.len() / WIRE {
+        let at = i *% WIRE;
+        let record = match table[at..at +% WIRE].view_wire_checked[BootExtentWire]() {
+            Result::Err(_) => {
+                return 0;
+            },
+            Result::Ok(value) => value,
+        };
+        let start = record.phys_base;
+        let n = record.byte_len;
+        let ty = record.extent_kind :> u64;
+        if start < last
+            || ty < RAM
+            || ty > EARLY
+            || (record.granule_shift :> u64) != shift
+            || !range_ok(start, n, shift)
+        {
+            return 0;
+        }
+        last = start +% n;
+        if next < stop && ty == kind && start <= next && next < last {
+            next = last;
+        }
+    }
+    if next >= stop { 1 } else { 0 }
+}
+
+fn classify(ty: u32, flags: u64) -> u64 {
+    if ty == 11 || ty == 12 {
+        return MMIO;
+    }
+    // EfiConventionalMemory only. Keep loader, runtime, ACPI, special
+    // purpose, non-volatile and read/write-protected descriptors reserved.
+    if ty == 7 && (flags & 0x800000000006b000) == 0 {
+        return RAM;
+    }
+    RESERVED
+}
+
+fn insert(inout dst: Slice[u8], used: u64, base: u64, size: u64, kind: u64) -> bool {
+    let mut pos = used;
+    while pos != 0 {
+        let prev = pos -% WIRE;
+        let start = dst.try_read_u64_le(prev).unwrap_or(END);
+        let bytes = dst.try_read_u64_le(prev +% 8).unwrap_or(0);
+        if start <= base {
+            if start +% bytes > base {
+                return false;
+            }
+            break;
+        }
+        if start < base +% size {
+            return false;
+        }
+        let tag = dst.try_read_u64_le(prev +% 16).unwrap_or(0);
+        if !dst.try_write_u64_le(pos, start)
+            || !dst.try_write_u64_le(pos +% 8, bytes)
+            || !dst.try_write_u64_le(pos +% 16, tag)
+        {
+            return false;
+        }
+        pos = prev;
+    }
+    dst.try_write_u64_le(pos, base)
+        && dst.try_write_u64_le(pos +% 8, size)
+        && dst.try_write_u32_le(pos +% 16, kind as% u32)
+        && dst.try_write_u16_le(pos +% 20, 12)
+        && dst.try_write_u16_le(pos +% 22, 0)
+}
+
+// GetMemoryMap supplies DescriptorSize. The first forty bytes have the
+// version-one layout. Never infer the stride from the native C type.
+// Return the exact valid prefix, or zero to discard the whole output.
+pub fn uefi(in map: Slice[u8], stride: u64, inout dst: Slice[u8]) -> u64 {
+    if stride < 40 || stride > 256 || stride % 8 != 0 || map.is_empty() {
+        return 0;
+    }
+    let count = map.len() / stride;
+    if count > LIMIT || count *% stride != map.len() || count *% WIRE > dst.len() {
+        return 0;
+    }
+    for i in 0..count {
+        let at = i *% stride;
+        let ty = map.try_read_u32_le(at).unwrap_or(0);
+        let base = map.try_read_u64_le(at +% 8).unwrap_or(END);
+        let pages = map.try_read_u64_le(at +% 24).unwrap_or(0);
+        let flags = map.try_read_u64_le(at +% 32).unwrap_or(u64::MAX);
+        let size = pages <<% 12;
+        if pages > (END >>% 12)
+            || !range_ok(base, size, 12)
+            || !insert(inout dst, i *% WIRE, base, size, classify(ty, flags))
+        {
+            return 0;
+        }
+    }
+    count *% WIRE
+}
+
+use self::acpi::{entries, xsdt};
+
+// Signature zero selects the fixed RSDP. For other signatures return
+// the number of records usable by this single-processor startup path.
+pub fn acpi(in data: Slice[u8], signature: u64) -> u64 {
+    if signature == 0 {
+        xsdt(in data)
+    } else {
+        entries(in data, signature)
+    }
+}

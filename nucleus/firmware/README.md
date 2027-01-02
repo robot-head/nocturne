@@ -1,0 +1,24 @@
+# Firmware handoff
+
+The [extent decoder](src/lib.ves) accepts a version-one UEFI memory
+map with a caller-supplied descriptor stride. It sorts disjoint ranges
+and writes 24-byte, little-endian `BootExtentWire` records. A zero
+result invalidates the whole output. Descriptors can be 40 to 256
+bytes, aligned to eight bytes. The table holds at most 1,024 entries.
+
+Only ordinary conventional memory becomes RAM. Runtime, loader, ACPI,
+protected and unknown types remain reserved. Device windows have their
+own type. The coverage check validates the entire table, including
+reserved bytes and the 52-bit physical address ceiling, before approving
+one contiguous interval. The requested and encoded granularities must
+match. The Intel table uses 4 KiB. A 16 KiB table rejects individual
+4 KiB slices, as required for Apple DART.
+
+The [ACPI reader](src/acpi.ves) validates both RSDP checksums, table
+lengths and checksums. It counts enabled Local APIC and x2APIC entries,
+ECAM windows and DMA remapping hardware units. These are discovery
+records. Enabling an IOMMU or granting DMA access requires a separate
+driver transaction.
+
+Run `sh scripts/test-firmware.sh` to check the Vesper package and compare
+native behavior with independently encoded maps and ACPI tables.

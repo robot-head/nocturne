@@ -1,0 +1,49 @@
+use @nocturne/boot-extents::{covers, uefi};
+
+fn region(inout efi: Slice[u8], at: u64, kind: u32, base: u64) -> bool {
+    efi.try_write_u32_le(at, kind)
+        && efi.try_write_u64_le(at +% 8, base)
+        && efi.try_write_u64_le(at +% 24, 4)
+}
+
+pub fn main() -> u64 {
+    let mut efi = [0u8; 144];
+    let mut dst = [0u8; 72];
+    // Reverse the input order and put a loader allocation between two
+    // writable RAM runs. Descriptors have eight opaque trailing bytes.
+    for i in 0..3 {
+        let at = i *% 48;
+        let kind = if i == 1 { 1u32 } else { 7u32 };
+        if !region(inout efi[0..144], at, kind, (3 -% i) *% 16384) {
+            return 1;
+        }
+    }
+    if uefi(in efi[0..144], 48, inout dst[0..72]) != 72
+        || covers(in dst[0..72], 12, 16384, 16384, 1) != 1
+        || covers(in dst[0..72], 12, 32768, 16384, 2) != 1
+        || covers(in dst[0..72], 12, 49152, 16384, 1) != 1
+        || covers(in dst[0..72], 12, 16384, 49152, 1) != 0
+        || covers(in dst[0..72], 14, 16384, 16384, 1) != 0
+    {
+        return 2;
+    }
+    dst[20] = 14;
+    if covers(in dst[0..24], 14, 16384, 16384, 1) != 1
+        || covers(in dst[0..24], 14, 16384, 4096, 1) != 0
+        || covers(in dst[0..24], 14, 20480, 16384, 1) != 0
+    {
+        return 3;
+    }
+    dst[22] = 1;
+    if covers(in dst[0..24], 14, 16384, 16384, 1) != 0
+        || uefi(in efi[0..144], 0, inout dst[0..72]) != 0
+        || uefi(in efi[0..143], 48, inout dst[0..72]) != 0
+        || uefi(in efi[0..144], 48, inout dst[0..71]) != 0
+    {
+        return 4;
+    }
+    if !region(inout efi[0..144], 0, 7, 32768) || uefi(in efi[0..144], 48, inout dst[0..72]) != 0 {
+        return 5;
+    }
+    42
+}
