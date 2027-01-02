@@ -1,6 +1,6 @@
 // Level-triggered epoll with round-robin delivery. Registrations belong to
 // descriptor lifetimes. Close removes all references before fd reuse.
-use self::files::{EPOLL, PIPE_READ, PIPE_WRITE, base, kind, opened};
+use self::files::{EPOLL, PIPE_READ, PIPE_WRITE, URING, base, kind, opened};
 use self::pages::access;
 use self::pipes::{ready, vacant};
 
@@ -80,7 +80,7 @@ pub fn control(
         return INVALID;
     }
     let tag = kind(in state, fd);
-    if tag != PIPE_READ && tag != PIPE_WRITE {
+    if tag != PIPE_READ && tag != PIPE_WRITE && tag != URING {
         return 0 -% 1;
     }
     let mut empty = 0u64;
@@ -140,7 +140,12 @@ fn interested(in state: Slice[u64], slot: u64) -> u64 {
     if (mask & DISARMED) != 0 {
         return 0;
     }
-    let active = ready(in state, value(in state, slot +% 1));
+    let fd = value(in state, slot +% 1);
+    let active = if kind(in state, fd) == URING {
+        value(in state, 122)
+    } else {
+        ready(in state, fd)
+    };
     (active | ((active & 5) <<% 6)) & (mask | 24)
 }
 
@@ -237,6 +242,9 @@ fn available(in state: Slice[u64], fd: u64) -> u64 {
         };
     }
     let tag = kind(in state, fd);
+    if tag == URING {
+        return value(in state, 122);
+    }
     if tag == PIPE_READ || tag == PIPE_WRITE {
         return ready(in state, fd);
     }

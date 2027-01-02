@@ -86,6 +86,9 @@ fn generic(isa: u64, nr: u64) -> u64 {
         291 => 20,
         293 => 59,
         302 => 261,
+        425 => 425,
+        426 => 426,
+        427 => 427,
         _ => u64::MAX,
     }
 }
@@ -268,6 +271,7 @@ fn scatter(
     inout stack: Slice[u8],
     inout output: Slice[u8],
     call: Request,
+    offset: Option[u64],
 ) -> u64 {
     if call.c > 64 {
         return EINVAL;
@@ -331,7 +335,11 @@ fn scatter(
                 call.a,
                 item.base,
                 item.count,
-                Option::None,
+                if offset.is_some() {
+                    Option::Some(offset.unwrap_or(0) +| size)
+                } else {
+                    Option::None
+                },
             )
         } else {
             emit(
@@ -356,6 +364,114 @@ fn scatter(
         j = j +% 1;
     }
     size
+}
+
+// Synchronous calls and io_uring share every descriptor and memory
+// operation. The only positional variants here are reads of a file.
+fn io(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    call: Request,
+    offset: Option[u64],
+) -> u64 {
+    let fd = call.a;
+    let tag = kind(in state, fd);
+    let pipe = tag == PIPE_READ || tag == PIPE_WRITE;
+    if offset.is_some() && (pipe || fd == 0) {
+        return 0 -% 29;
+    }
+    if call.op == 65 || call.op == 66 {
+        return scatter(
+            inout state,
+            in code,
+            in ro,
+            in input,
+            inout data,
+            inout stack,
+            inout output,
+            call,
+            offset,
+        );
+    }
+    if pipe {
+        return transfer(
+            inout state,
+            in code,
+            in ro,
+            inout data,
+            inout stack,
+            inout output,
+            fd,
+            call.b,
+            call.c,
+            call.op == 64,
+        );
+    }
+    if call.op == 64 {
+        return emit(
+            inout state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            inout output,
+            fd,
+            call.b,
+            call.c,
+        );
+    }
+    if fd == 1 || fd == 2 {
+        return EBADF;
+    }
+    input_read(inout state, in input, inout data, inout stack, fd, call.b, call.c, offset)
+}
+
+fn execute(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    entry: self::uring::Work,
+) -> u64 {
+    if entry.error != 0 || entry.code == 0 {
+        return entry.error;
+    }
+    let fd = entry.fd;
+    if !admits(fd) || !opened(in state, fd) {
+        return EBADF;
+    }
+    let tag = kind(in state, fd);
+    if tag == self::files::URING || tag == self::files::EPOLL {
+        return EINVAL;
+    }
+    let op: u64 = match entry.code {
+        1 => 65,
+        2 => 66,
+        22 => 63,
+        23 => 64,
+        _ => {
+            return ENOSYS;
+        },
+    };
+    let stream = fd <= 2 || tag == PIPE_READ || tag == PIPE_WRITE;
+    if stream && entry.offset != 0 && entry.offset != u64::MAX {
+        return 0 -% 29;
+    }
+    let offset = if stream || entry.offset == u64::MAX {
+        Option::None
+    } else {
+        Option::Some(entry.offset)
+    };
+    let call = Request { op, a: fd, b: entry.addr, c: entry.size };
+    io(inout state, in code, in ro, in input, inout data, inout stack, inout output, call, offset)
 }
 
 fn fourth(isa: u64, in frame: Slice[u64]) -> u64 {
@@ -385,6 +501,55 @@ fn service(
     let b = call.b;
     let c = call.c;
     let isa = word(in state, 0);
+    if op == 425 {
+        return self::uring::setup(inout state, inout data, inout stack, a, b);
+    }
+    if op == 427 {
+        return self::uring::registration(
+            in state,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
+    if op == 426 {
+        let sig = word(in frame, if isa == 1 { 14u64 } else { 4u64 });
+        let batch = match self::uring::acquire(
+            inout state,
+            in data,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+            sig,
+        ) {
+            Result::Ok(v) => v,
+            Result::Err(errno) => {
+                return errno;
+            },
+        };
+        for i in 0u64..batch.count {
+            let entry = self::uring::item(in batch, i);
+            let result = execute(
+                inout state,
+                in code,
+                in ro,
+                in input,
+                inout data,
+                inout stack,
+                inout output,
+                entry,
+            );
+            self::uring::complete(inout state, inout data, entry.user, result);
+        }
+        return batch.count;
+    }
+    if op == 7 || op == 73 || op == 22 || op == 232 {
+        self::uring::refresh(inout state, in data);
+    }
     if op == 98 {
         let mask = word(in frame, if isa == 1 { 15u64 } else { 5u64 });
         return self::time::futex(
@@ -490,7 +655,7 @@ fn service(
             }
             return close(inout state, a);
         }
-        if kind(in state, a) == self::files::EPOLL {
+        if kind(in state, a) == self::files::EPOLL || kind(in state, a) == self::files::URING {
             return EINVAL;
         }
         if op == 80 {
@@ -502,58 +667,22 @@ fn service(
         if op == 29 {
             return 0 -% 25;
         }
-        if op == 65 || op == 66 {
-            return scatter(
-                inout state,
-                in code,
-                in ro,
-                in input,
-                inout data,
-                inout stack,
-                inout output,
-                call,
-            );
-        }
-        let tag = kind(in state, a);
-        if tag == PIPE_READ || tag == PIPE_WRITE {
-            if op == 67 {
-                return 0 -% 29;
-            }
-            return transfer(
-                inout state,
-                in code,
-                in ro,
-                inout data,
-                inout stack,
-                inout output,
-                a,
-                b,
-                c,
-                op == 64,
-            );
-        }
-        if op == 64 {
-            return emit(inout state, in code, in ro, in data, in stack, inout output, a, b, c);
-        }
-        if a == 1 || a == 2 {
-            return EBADF;
-        }
-        if op == 67 {
-            if a == 0 {
-                return 0 -% 29;
-            }
-            return input_read(
-                inout state,
-                in input,
-                inout data,
-                inout stack,
-                a,
-                b,
-                c,
-                Option::Some(fourth(isa, in frame)),
-            );
-        }
-        return input_read(inout state, in input, inout data, inout stack, a, b, c, Option::None);
+        let offset = if op == 67 {
+            Option::Some(fourth(isa, in frame))
+        } else {
+            Option::None
+        };
+        return io(
+            inout state,
+            in code,
+            in ro,
+            in input,
+            inout data,
+            inout stack,
+            inout output,
+            call,
+            offset,
+        );
     }
     if op == 214 {
         if a >= word(in state, 10) && a <= word(in state, 12) && a <= LIMIT {
@@ -606,7 +735,8 @@ fn remember(inout state: Slice[u64], in frame: Slice[u64], isa: u64) {
 // input cursor, closed stdio, brk limits, clear_tid, FS, grant size,
 // pages, pending leaves, virtual clock and Chronicle request and flag.
 // Rows 32..95 are descriptors,
-// 96..111 are queues, 128..255 are epoll registrations.
+// 96..111 are pipe queues, 112..127 hold one io_uring and its cursors,
+// 128..255 are epoll registrations.
 pub fn dispatch(
     inout state: Slice[u64],
     in frame: Slice[u64],

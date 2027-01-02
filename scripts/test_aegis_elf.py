@@ -114,6 +114,12 @@ class Linux(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sentry.prepare(img, ["read"], None, b"", files=bad)
             sentry.compile_pair(work, arch)
+            for large in ([False, True] if arch == "aarch64" else [False]):
+                with self.subTest(arch=arch, uring=True, arm16=large):
+                    packet = b"ring\0data"
+                    _, plan, profile = sentry.prepare(img, ["uring"], None, packet, arm16=large)
+                    board = sentry.link(work, arch, plan, profile, arm16=large)
+                    self.assertEqual(sentry.execute(arch, board, 10, img.fuel), Result(0, packet, b""))
             _, plan, profile = sentry.prepare(img, ["read"], None, b"", files=["/etc/passwd"])
             board = sentry.link(work, arch, plan, profile)
             self.assertEqual(sentry.execute(arch, board, 10, img.fuel), Result(0, b"1234", b""))

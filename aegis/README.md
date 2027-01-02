@@ -132,7 +132,7 @@ profile returns EAGAIN when an operation would wait for another task,
 including on a pipe created without `O_NONBLOCK`. Signals are unavailable.
 
 `epoll_create1`, `epoll_ctl` and `epoll_pwait` support 32 registrations
-across the pipe descriptors. x86-64 also accepts `epoll_create` and
+across pipes and the completion ring. x86-64 also accepts `epoll_create` and
 `epoll_wait`. A wait checks the queues in rotation and reports data,
 space, hangup and error. A one-shot registration needs an explicit
 `EPOLL_CTL_MOD` to rearm. Close retires a descriptor's registrations
@@ -141,6 +141,24 @@ sets and signal masks. `ppoll` and x86-64 `poll` accept up to 64
 entries, including streams, files and epoll descriptors. A finite wait
 with no ready events advances the private clock by the timeout and
 returns zero. An indefinite wait in that state returns EAGAIN.
+
+One [`io_uring`](sentry/src/uring.ves) descriptor supports up to 32
+submissions and 64 completions. Use `io_uring_setup` with default flags,
+`CQSIZE` or `CLAMP`, then map the combined SQ/CQ page and the SQE page
+with `MAP_SHARED`. The returned offsets follow the Linux 64-byte SQE,
+16-byte CQE ABI. `IORING_REGISTER_PROBE` reports NOP, READ, WRITE,
+READV and WRITEV. Reads from granted files accept a byte offset or
+−1 for the file's current position. Pipes and streams accept 0 or −1.
+
+`io_uring_enter` processes a batch synchronously while the peer is
+stopped. The sentry checks the private cursors, snapshots all selected
+SQEs, then executes each through the regular descriptor and buffer
+checks. A full completion queue applies backpressure. An empty wait
+with no work returns EAGAIN. Poll and epoll report completions and
+available space. Unmapping either control page disables the ring until
+close. The guest cannot redirect a syscall's writes into live queue
+metadata. There is no host ring, asynchronous DMA, SQPOLL, linked
+submission or registered buffer support in this profile.
 
 The Linux clock starts at zero. Each reflected call adds a microsecond
 of virtual time. `clock_gettime`, `clock_getres` and `gettimeofday`
@@ -212,6 +230,19 @@ AEGIS_MUSL_ROOT=/path/to/extracted/packages python3 scripts/test_aegis_musl.py
 
 The test uses QEMU user mode as an additional Linux reference when
 available. The default tests require only the system emulators.
+
+To exercise the [liburing example](../tests/aegis-linux/liburing.c),
+also extract Debian 13 `liburing-dev` 2.9 for all three targets and
+`libgcc-14-dev` for riscv64 into the corresponding architecture
+directories. The RISC-V library needs the `__clzdi2` runtime helper.
+The test probes available operations, reads a file grant with
+positional vectors, submits NOPs, writes to stdout and wraps both
+queues. It also runs on the 16 KiB Arm profile.
+
+~~~sh
+export AEGIS_MUSL_ROOT=/path/to/extracted/packages
+AEGIS_URING_ROOT="$AEGIS_MUSL_ROOT" python3 scripts/test_aegis_musl.py Musl.test_liburing
+~~~
 
 ## Running Linux under QEMU
 

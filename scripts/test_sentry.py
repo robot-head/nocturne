@@ -313,6 +313,183 @@ class Handler(unittest.TestCase):
         pack_into("<Q", self.state, 16*8, page)
         return 0x540000
 
+    def ring(self, sq=4, page=4096):
+        start = self.arena(page)
+        self.assertEqual(self.syscall(425, sq, DATA), 3)
+        self.assertEqual(unpack_from("<30I", self.data),
+                         (sq, 2*sq, 0, 0, 0, 13, 0, 0, 0, 0,
+                          0, 4, 8, 12, 16, 20, 64, 0, 0, 0,
+                          24, 28, 32, 36, 40, 256, 44, 0, 0, 0))
+        self.assertEqual(self.syscall(9, 0, 256+32*sq, 3, 0x8001, 3, 0), start)
+        self.assertEqual(self.syscall(9, 0, 64*sq, 3, 1, 3, 0x10000000), start+page)
+        self.rings = start-DATA
+        self.entries = self.rings+page
+        self.sq = sq
+        self.assertEqual(unpack_from("<12I", self.data, self.rings),
+                         (0, 0, sq-1, sq, 0, 0, 0, 0, 2*sq-1, 2*sq, 0, 0))
+        return start
+
+    def put(self, field, value):
+        pack_into("<I", self.data, self.rings+field, value & 0xffffffff)
+
+    def submit(self, number, op=0, fd=-1, addr=0, length=0, offset=0):
+        index = number & (self.sq-1)
+        slot = self.sq-1-index
+        self.put(64+index*4, slot)
+        pack_into("<IiQQIIQ24x", self.data, self.entries+64*slot, op, fd, offset, addr,
+                  length, 0, ALL-number)
+        self.put(4, number+1)
+
+    def completed(self, first, *results):
+        for number, result in enumerate(results, first):
+            off = self.rings + 256 + 16*(number & (2*self.sq-1))
+            self.assertEqual(unpack_from("<QiI", self.data, off), (ALL-number, result, 0))
+        tail = (first+len(results)) & 0xffffffff
+        for field in (0, 28):
+            self.assertEqual(unpack_from("<I", self.data, self.rings+field), (tail,))
+
+    def test_uring_setup(self):
+        start = self.arena(4096)
+        self.assertEqual(self.syscall(425, 0, DATA), -22)
+        self.assertEqual(self.syscall(425, 33, DATA), -22)
+        self.assertEqual(self.syscall(425, 1, STACK+137), -14)
+        self.assertEqual(self.syscall(426, 3), -9)
+        self.assertEqual(self.syscall(427, 3), -9)
+        for cq, flags, reserved in [(4, 2, 0), (4, 8, 1), (2, 8, 0), (65, 8, 0)]:
+            pack_into("<10I", self.stack, 0, 0, cq, flags, 0, 0, 0, 0, 0, 0, reserved)
+            self.assertEqual(self.syscall(425, 3, STACK), -22)
+        pack_into("<3I", self.stack, 0, 0, 6, 8)
+        self.assertEqual(self.syscall(425, 3, STACK), 3)
+        self.assertEqual(unpack_from("<3I", self.stack), (4, 8, 8))
+        self.assertEqual(self.syscall(425, 3, DATA), -24)
+        self.assertEqual(self.syscall(426, 3, 1), -22)
+        for size, prot, flags, offset in [(383, 3, 1, 0), (384, 1, 1, 0), (384, 3, 2, 0),
+                                          (4097, 3, 1, 0), (384, 3, 1, 4096),
+                                          (255, 3, 1, 0x10000000)]:
+            self.assertEqual(self.syscall(9, 0, size, prot, flags, 3, offset), -22)
+        self.assertEqual(self.syscall(9, 0, 384, 3, 1, 3, 0x8000000), start)
+        self.assertEqual(self.syscall(9, 0, 384, 3, 1, 3), -16)
+        self.assertEqual(self.syscall(3, 3), 0)
+        pack_into("<3I", self.data, 0, 0, 123, 24)
+        self.assertEqual(self.syscall(425, 123, DATA), 3)
+        self.assertEqual(unpack_from("<3I", self.data), (32, 64, 24))
+        self.assertEqual(self.syscall(427, 3, 0, DATA, 1), -95)
+        self.assertEqual(self.syscall(427, 3, 8, DATA, 1), -22)
+        self.assertEqual(self.syscall(427, 3, 8, DATA+256, 257), -22)
+        self.assertEqual(self.syscall(427, 3, 8, STACK, 256), -14)
+        self.assertEqual(self.syscall(427, 3, 8, DATA+256, 256), 0)
+        self.assertEqual(self.data[256:272], bytes((23, 24))+bytes(14))
+        for i in range(24):
+            self.assertEqual(unpack_from("<BBHI", self.data, 272+8*i),
+                             (i, 0, int(i in (0, 1, 2, 22, 23)), 0))
+
+    def test_uring_batch(self):
+        self.ring(8, 16384)
+        self.grant()
+        self.assertEqual(self.syscall(2, DATA), 4)
+        r, w = self.pipe()
+        pack_into("<4Q", self.data, 0, STACK+8, 2, DATA+48, 3)
+        self.submit(0)
+        self.submit(1, 1, 4, DATA, 2, 1)
+        self.submit(2, 2, w, DATA, 2)
+        self.submit(3, 22, r, STACK+16, 6)
+        self.submit(4, 22, 4, STACK+21, 2, ALL)
+        self.submit(5, 22, 4, STACK+23, 3, ALL)
+        self.submit(6, 23, 1, STACK+16, 10, ALL)
+        self.submit(7, 23, 2, 0x400000, 4)
+        self.assertEqual(self.syscall(426, 3, 1), 1)
+        self.completed(0, 0)
+        self.assertEqual(self.syscall(426, 3, 8, 8, 1, 0, 8), 7)
+        self.completed(0, 0, 4, 5, 5, 2, 3, 10, 4)
+        self.assertEqual(self.out[:10], b"2345\00012345")
+        self.assertEqual(self.out[32768:32772], b"code")
+        self.assertEqual(self.syscall(0, 4, DATA, 1), 0)
+
+    def test_uring_errors(self):
+        start = self.ring(8)
+        self.submit(0, 0x100 | 23, 1, 0x400000, 2)
+        self.submit(1, 3, 1, 0x400000, 2)
+        self.submit(2, 22, 0, start, 1)
+        self.submit(3, 22, 0, start+4096, 1)
+        self.submit(4, 22, 18, STACK, 1)
+        self.submit(5, 1, 0, STACK, 65)
+        self.submit(6, 22, 0, STACK, 4, 1)
+        self.submit(7, 22, 0, STACK+255, 2)
+        self.assertEqual(self.syscall(426, 3, 8), 8)
+        self.completed(0, -22, -95, -14, -14, -9, -22, -29, -14)
+        self.assertEqual((self.get(8), self.get(6)), (0, 0))
+        self.assertEqual(self.syscall(10, start, 4096, 1), -16)
+        self.assertEqual(self.syscall(9, start, 4096, 3, 0x32, -1), -16)
+        self.assertEqual(self.syscall(11, start+4096, 1), 0)
+        self.assertEqual(self.syscall(9, 0, 4096, 3, 0x22, -1), start+4096)
+        self.assertEqual(self.syscall(426, 3, 1), -22)
+        self.assertEqual(self.syscall(9, 0, 512, 3, 1, 3, 0x10000000), -16)
+        self.assertEqual(self.syscall(3, 3), 0)
+        self.assertEqual(self.syscall(10, start, 4096, 1), 0)
+        self.assertEqual(self.syscall(426, 3), -9)
+
+    def test_uring_cursors(self):
+        self.ring(2)
+        self.assertEqual(self.syscall(426, 3, 0, 1, 1), -11)
+        self.submit(0, 23, 1, 0x400000, 4)
+        self.submit(1)
+        for field, invalid in [(0, 1), (4, 3), (8, 3), (12, 3), (24, 1), (28, 1),
+                               (32, 4), (36, 3), (68, 2)]:
+            original, = unpack_from("<I", self.data, self.rings+field)
+            self.put(field, invalid)
+            self.assertEqual(self.syscall(426, 3, 2), -22)
+            self.put(field, original)
+        for args in [(2, 5, 1), (2, 1, 2), (2, 0, 0, DATA)]:
+            self.assertEqual(self.syscall(426, 3, *args), -22)
+        self.assertEqual(self.get(6), 0)
+        self.assertEqual(self.syscall(426, 3, 2), 2)
+        self.assertEqual(self.out[:4], b"code")
+        self.submit(2)
+        self.submit(3)
+        self.assertEqual(self.syscall(426, 3, 2), 2)
+        self.submit(4)
+        self.submit(5)
+        self.assertEqual(self.syscall(426, 3, 2), -16)
+        self.completed(0, 4, 0, 0, 0)
+        self.put(24, 1)
+        self.assertEqual(self.syscall(426, 3, 2), 1)
+        self.completed(1, 0, 0, 0, 0)
+        self.put(24, 0)
+        self.assertEqual(self.syscall(426, 3, 1), -22)
+        self.put(24, 5)
+        self.assertEqual(self.syscall(426, 3, 1), 1)
+        self.completed(5, 0)
+
+    def test_uring_wrap_poll(self):
+        self.ring(2)
+        spin = 0xffffffff
+        pack_into("<3Q", self.state, 8*117, spin, spin, spin)
+        for field in (0, 4, 24, 28):
+            self.put(field, spin)
+        pack_into("<ihh", self.data, 0, 3, 5, 0)
+        ep = self.syscall(291)
+        pack_into("<IQ", self.stack, 0, 1, 456)
+        self.assertEqual(self.syscall(233, ep, 1, 3, STACK), 0)
+        self.assertEqual(self.syscall(7, DATA, 1), 1)
+        self.assertEqual(unpack_from("<ihh", self.data), (3, 5, 4))
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 0)
+        self.submit(spin)
+        self.submit(spin+1)
+        self.assertEqual(self.syscall(426, 3, 2, 1, 1), 2)
+        self.completed(spin, 0, 0)
+        self.assertEqual(self.syscall(7, DATA, 1), 1)
+        self.assertEqual(unpack_from("<ihh", self.data), (3, 5, 5))
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 1)
+        self.assertEqual(unpack_from("<IQ", self.stack), (1, 456))
+        self.put(24, 1)
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 0)
+        self.put(24, spin)
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 1)
+        self.assertEqual(unpack_from("<IQ", self.stack), (8, 456))
+        self.assertEqual(self.syscall(3, 3), 0)
+        self.assertEqual(self.syscall(425, 1, DATA+256), 3)
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 0)
+
     def test_pages(self):
         a = self.arena(4096)
         self.assertEqual(self.syscall(0, 0, a, 2), -14)

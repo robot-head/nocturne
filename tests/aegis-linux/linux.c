@@ -60,6 +60,59 @@ static void write_bytes(word fd, const char *buf, word size) {
 
 static char buffer[32];
 
+// Use the offsets returned by io_uring_setup, including SINGLE_MMAP.
+// The program talks directly to the public Linux ABI on all three ISAs.
+struct offsets {
+    unsigned head, tail, mask, count, flags, dropped, array, reserved;
+    word user;
+};
+static struct {
+    unsigned entries, completions, flags, cpu, idle, features, work, reserved[3];
+    struct offsets sq, cq;
+} params;
+struct sqe {
+    unsigned op, fd;
+    word offset, address;
+    unsigned size, flags;
+    word user, extra[3];
+};
+struct cqe { word user; int result; unsigned flags; };
+_Static_assert(sizeof(params) == 120 && sizeof(struct sqe) == 64 && sizeof(struct cqe) == 16, "ABI");
+
+static _Noreturn void ring(void) {
+    word fd = call(425, 2, (word)&params, 0);
+    if (fd > 1024 || !(params.features & 1) || params.entries != 2) stop(111);
+    // cq_off.cqes occupies the same offset as sq_off.dropped.
+    word length = params.cq.dropped + params.completions * sizeof(struct cqe);
+    word sq_length = params.entries * sizeof(struct sqe);
+    word page = call6(MAP, 0, length, 3, 0x8001, fd, 0);
+    word sqes = call6(MAP, 0, sq_length, 3, 1, fd, 0x10000000);
+    if (page >= (word)-4095 || sqes >= (word)-4095) stop(112);
+    volatile unsigned *indices = (void *)(page + params.sq.array);
+    volatile unsigned *tail = (void *)(page + params.sq.tail);
+    volatile unsigned *done = (void *)(page + params.cq.tail);
+    volatile unsigned *seen = (void *)(page + params.cq.head);
+    volatile struct sqe *sq = (void *)sqes;
+    volatile struct cqe *cq = (void *)(page + params.cq.dropped);
+    for (unsigned i = 0; i < 6; ++i) {
+        unsigned index = (i+1) & 1;
+        sq[index].op = (i & 1) ? 23 : 22;
+        sq[index].fd = i & 1;
+        sq[index].address = (word)buffer;
+        sq[index].size = 3;
+        sq[index].user = 0xface123400000000ul+i;
+        indices[i & 1] = index;
+        __atomic_store_n(tail, i+1, __ATOMIC_RELEASE);
+        if (call6(426, fd, 1, 1, 1, 0, 8) != 1) stop(113);
+        if (__atomic_load_n(done, __ATOMIC_ACQUIRE) != i+1) stop(114);
+        unsigned k = i & (params.completions-1);
+        if (cq[k].user != 0xface123400000000ul+i || cq[k].result != 3 || cq[k].flags) stop(115);
+        __atomic_store_n(seen, i+1, __ATOMIC_RELEASE);
+    }
+    if (call(UNMAP, sqes, sq_length, 0) || call(UNMAP, page, length, 0) || call(CLOSE, fd, 0, 0)) stop(116);
+    stop(0);
+}
+
 static void timers(void) {
     word a[2], b[2], delay[] = {0, 1000000};
     word page = call6(MAP, 0, 4096, 3, 34, -1, 0);
@@ -78,6 +131,7 @@ static void timers(void) {
 _Noreturn void probe(word *sp) {
     if ((word)sp % 16 || sp[0] != 2 || sp[3] != 0 || !sp[4]) stop(82);
     char *arg = (char *)sp[2];
+    if (*arg == 'u') ring();
     if (*arg == 'r') {
         word info[18];
         word fd = call(OPENAT, -100, (word)"etc/passwd", 0);

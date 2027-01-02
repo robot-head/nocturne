@@ -25,12 +25,26 @@ fn mask(first: u64, count: u64) -> u64 {
     ((1u64 <<% (count as% u32)) -% 1) <<% (first as% u32)
 }
 
+fn covers(ptr: u64, bytes: u64, va: u64, page: u64) -> bool {
+    va != 0 && ptr < va +% page && va < ptr +| bytes
+}
+
+// Only the ring protocol may write a control page through a supervisor
+// alias. The guest can of course edit its own queues between traps.
+fn control(in state: Slice[u64], ptr: u64, bytes: u64) -> bool {
+    let page = get(in state, 16);
+    covers(ptr, bytes, get(in state, 115), page) || covers(ptr, bytes, get(in state, 116), page)
+}
+
 pub fn access(in state: Slice[u64], ptr: u64, length: u64, write: bool) -> bool {
     if length == 0 || ptr >= END || ptr +| length <= START {
         return true;
     }
     let page = get(in state, 16);
-    if (page != 4096 && page != 16384) || ptr +| length > END {
+    if (page != 4096 && page != 16384)
+        || ptr +| length > END
+        || (write && control(in state, ptr, length))
+    {
         return false;
     }
     let start = if ptr > START { ptr -% START } else { 0u64 };
@@ -112,6 +126,9 @@ fn allocate(
         if (flags & 0x100000) != 0 && (used & mask(first, total)) != 0 {
             return EXISTS;
         }
+        if control(in state, addr, length) {
+            return 0 -% 16;
+        }
     } else {
         let Option::Some(row) = free(used, total, BYTES >>% page_shift(page)) else {
             return NO_MEMORY;
@@ -144,6 +161,17 @@ fn allocate(
     fill(inout data, in input, va -% 0x520000, length, src, bytes);
     change(inout state, va, total, mask(first, total), rights, false);
     va
+}
+
+// No host mapping is involved. One private, zero-filled arena leaf is
+// shared by the personality and its stopped Linux peer.
+pub fn shared(inout state: Slice[u64], inout data: Slice[u8]) -> u64 {
+    let page = get(in state, 16);
+    if (page != 4096 && page != 16384) || data.len() != 0x60000 {
+        return INVALID;
+    }
+    let empty = [0u8; 1];
+    allocate(inout state, inout data, in empty[0..0], 0, page, 3, 34, 0, 0, page)
 }
 
 pub fn update(
@@ -179,6 +207,20 @@ pub fn update(
             13u64
         };
         let arg = if isa == 1 { 14u64 } else { 4u64 };
+        let fd = get(in frame, arg);
+        if (get(in frame, flags) & 32) == 0
+            && self::files::kind(in state, fd) == self::files::URING
+        {
+            return self::uring::mapping(
+                inout state,
+                inout data,
+                fd,
+                size,
+                rights,
+                get(in frame, flags),
+                get(in frame, arg +% 1),
+            );
+        }
         return allocate(
             inout state,
             inout data,
@@ -187,7 +229,7 @@ pub fn update(
             length,
             rights,
             get(in frame, flags),
-            get(in frame, arg),
+            fd,
             get(in frame, arg +% 1),
             page,
         );
@@ -199,6 +241,19 @@ pub fn update(
     let pages = mask((addr -% START) >>% page_shift(page), count);
     if !remove && (get(in state, 17) & pages) != pages {
         return NO_MEMORY;
+    }
+    if control(in state, addr, length) {
+        if !remove && rights != 3 {
+            return 0 -% 16;
+        }
+        if remove {
+            for i in 115u64..117 {
+                if covers(addr, length, get(in state, i), page) {
+                    let _detach = state.try_set(i, 0);
+                    let _closed = state.try_set(120, 1);
+                }
+            }
+        }
     }
     change(inout state, addr, count, pages, rights, remove);
     0

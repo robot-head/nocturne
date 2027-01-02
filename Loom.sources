@@ -7,12 +7,13 @@
 {"blake3":"163fa7101b193551112ac5788ea3dc6d596c7a29f6b4d41464d24ce7fc0db15d","ceiling":[],"package":"@nocturne/linux-elf","path":"nocturne/aegis/elf/Loom.toml"}
 {"blake3":"cf2dd3a1462dcdce3c9585f6d6f5758bc9244515a68545efa3e006e47dc8da67","path":"nocturne/aegis/elf/src/lib.ves"}
 {"blake3":"19e571bc95b4dff14c76e331700d4cce4442d9fb8f615a7dbbe2aee326ca9e4f","ceiling":[],"package":"@nocturne/linux-sentry","path":"nocturne/aegis/sentry/Loom.toml"}
-{"blake3":"88eb88c7448adf3f4bacea79c562250f83d1f20cb9ecc22b0ee77afbbad95923","path":"nocturne/aegis/sentry/src/events.ves"}
-{"blake3":"dcf768fcff97b5d8beb6b1d88be385153a0ef2bf62d3c57959b03a16cd78eca7","path":"nocturne/aegis/sentry/src/files.ves"}
-{"blake3":"56c914652010828cda5810959f888936687942aaa11c13664f100278e145aeb3","path":"nocturne/aegis/sentry/src/lib.ves"}
-{"blake3":"7313839eb86f6ae94b6080b1564e2cc84f67a1edf8bcf0a26d87a09c250f31d8","path":"nocturne/aegis/sentry/src/pages.ves"}
+{"blake3":"d92ccf943e68bff03f37c935ce7ea37734ae048bafddf046dc24f93cd773a2ae","path":"nocturne/aegis/sentry/src/events.ves"}
+{"blake3":"83ec865f19f35bf0538a822792b644c5677fb6b5ddbbd693c5264cfebb75e7a0","path":"nocturne/aegis/sentry/src/files.ves"}
+{"blake3":"e2e41cfa8ac68ae1a0d0021574ae3079b88302aff3d3de59e2384139ba4277be","path":"nocturne/aegis/sentry/src/lib.ves"}
+{"blake3":"4912ea9c02a0e378b14389c2e50f74cc0539763335133a1d928f148ea29fa240","path":"nocturne/aegis/sentry/src/pages.ves"}
 {"blake3":"e3b1743369483ed8cb2938bb3bb24ab0c8a5aa5aad1d6b1a26a2eb0aab6164b6","path":"nocturne/aegis/sentry/src/pipes.ves"}
 {"blake3":"af2ab985fdc87e0341bdd009aa9d2431c39bb83b68d6a0c2d38be7cc9624ee3f","path":"nocturne/aegis/sentry/src/time.ves"}
+{"blake3":"14616204e3977b09f6d3b1ac12716c47ff9a09b0aca171b5e2449ca707df6d6a","path":"nocturne/aegis/sentry/src/uring.ves"}
 {"blake3":"5cf554434d1def3391233f88a35ebee9562bb369426887a815dd61a902abfa2f","path":"nocturne/aegis/src/fd.ves"}
 {"blake3":"a7e256ddb2aed24518b00d05910566241eb38c1aac6b7bd923545e68efba985f","path":"nocturne/aegis/src/lib.ves"}
 {"blake3":"f482efff5763a75878494c3e56ca1d7c5367e73d1c02c1b8273a66b2ed26cb97","ceiling":[],"package":"@nocturne/astral","path":"nocturne/astral/Loom.toml"}
@@ -435,7 +436,8 @@
 {"blake3":"56e2ad45422e52c0519048ac60f8a522541ecc4f6c4f9abd12c022e9778f07d0","path":"nocturne/tests/abandon-gpu/src/lib.ves"}
 {"blake3":"628233e602e8f2b9700936cc12cd979c293238ed74a064b47bce63027fcf98d2","ceiling":[],"package":"@nocturne/admission-check","path":"nocturne/tests/admission/Loom.toml"}
 {"blake3":"773ade142f86f250f7f73550da4562e7efe21db0d80b15d1bb6518f1bedc32a3","path":"nocturne/tests/admission/src/lib.ves"}
-{"blake3":"5d7e12d989f45c13c5be14baf689295485085e1c4d5aa1176ecc14f7c684afed","path":"nocturne/tests/aegis-linux/linux.c"}
+{"blake3":"fb2f3ed995768c0bb4c68f108457a545489f79074a9900573b65c4a6631d9dce","path":"nocturne/tests/aegis-linux/liburing.c"}
+{"blake3":"cd6deef5a8b601a9ae4bcef87a0eccbbd3001bc690c0aa93ca7f7de8a282e1d4","path":"nocturne/tests/aegis-linux/linux.c"}
 {"blake3":"f9893fff312f23ab02e0714d9b99b2dd06345faca0dc9056c07c93e74648d829","path":"nocturne/tests/aegis-linux/musl.c"}
 {"blake3":"df43ec7e3fef1a532b9b6276836905084c8faaa16cf2d93fd8359410a8628f2b","path":"nocturne/tests/aegis-linux/start.S"}
 {"blake3":"660e0ec5f1a11037938ac034117ce2cea09e454e5e1576f282320076cebed45f","ceiling":[],"package":"@nocturne/test-aegis","path":"nocturne/tests/aegis/Loom.toml"}
