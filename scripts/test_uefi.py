@@ -231,6 +231,23 @@ class Efi(unittest.TestCase):
         self.assertIn(b"\nevening star sky\n", again.stdout)
         self.assertEqual(sample.read_bytes(), original)
 
+        # QEMU delays the second page write by up to four seconds. This
+        # exercises IRQ waiting across a host storage stall without
+        # relaxing the checks on either completion or durable readback.
+        slow = tmp/"slow.oxbow"
+        slow.write_bytes(original)
+        with attach(slow, arch="x86_64", nvme=True, writable=True) as (devices, fds):
+            at = devices.index("-device")
+            self.assertIn("drive=oxbow,", devices[at+1])
+            devices[at+1] = devices[at+1].replace("drive=oxbow,", "drive=delayed,")
+            devices[at:at] = ["-object", "throttle-group,id=slow,x-bps-write=1024",
+                              "-blockdev", "driver=throttle,node-name=delayed,throttle-group=slow,file=oxbow"]
+            result = boot.run(folder/boot.NVME[1], b"oxbow put note twilight\n", devices=devices, fds=fds)
+        self.assertIn(b"committed generation=", result)
+        self.assertNotIn(b"deadline expired", result)
+        with Volume(slow, background=False) as fs:
+            self.assertEqual(fs.read("note"), b"twilight")
+
         # Even a rewritten text manifest cannot turn an RO selection
         # into the program built with write authority.
         ro, rw = (folder/name for name in boot.NVME)

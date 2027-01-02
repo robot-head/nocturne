@@ -341,6 +341,10 @@ put_byte:
     movl %edi, %eax
     outb %al, %dx
     ret
+#ifdef NOCTURNE_NVME
+.globl nvme_diagnostic
+nvme_diagnostic:
+#endif
 puts:
     movzbl (%rsi), %edi
     incq %rsi

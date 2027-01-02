@@ -132,16 +132,23 @@ requester ID 00:05.0 and select physical APIC 0. The guest prints
 
 The [x86 wait](../ports/x86_64/nvme.S) masks the PIC, briefly allows
 interrupts and acknowledges the matching vector through the local APIC.
+Each interrupt has a deadline of 2³⁵ TSC ticks. A separate batch limit
+also bounds the wait if the clock stalls. The deadline leaves room for
+asynchronous writes and host flushes while QEMU executes guest code.
 The queue driver then checks the phase, queue, head, command ID and
 status in the CQE. A missing interrupt triggers reset even when a CQE
-is present. An unexpected vector stops the guest.
+is present. An unexpected vector stops the guest. The
+[storage test](../../scripts/test_uefi.py) also limits the emulated
+drive to 1 KiB/s for a write and checks the result from the host.
 
 The driver resets the controller, verifies that bus mastering stopped,
 masks MSI-X and removes the leaves and interrupt routes. It waits for
 queued context, interrupt-entry and global IOTLB invalidation
 with both drains and checks the completion sequence and queue head
-before returning the frame. A missing remapper, a device fault or a
-timeout stops the guest. This is a coherent, single-CPU QEMU profile.
+before returning the frame. A submission timeout invalidates the mount
+and leaves write status uncertain until recovery. A missing remapper,
+remapping fault or failed reset stops the guest. This is a coherent,
+single-CPU QEMU profile.
 Physical hardware, multiple remappers, PCI bridges and multicore IRQ
 distribution remain untested.
 

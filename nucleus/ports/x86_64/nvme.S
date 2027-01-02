@@ -144,7 +144,17 @@ nvme_wait:
     outb %al, $0x21
     incl %edi
     movl %edi, nvme_expected(%rip)
-    movl $1000000, %ecx
+    // TCG can run many polling iterations while the host still has a
+    // write or fdatasync in flight. Budget 2^35 TSC ticks per command.
+    // Check the clock once per batch. Also bound a stalled guest clock.
+    lfence
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    movq %rax, %r9
+    movl $524288, %r10d
+.Lirq_batch:
+    movl $256, %ecx
 .Lawait_irq:
     sti
     nop
@@ -154,6 +164,22 @@ nvme_wait:
     pause
     decl %ecx
     jnz .Lawait_irq
+    lfence
+    rdtsc
+    shlq $32, %rdx
+    orq %rdx, %rax
+    subq %r9, %rax
+    shrq $35, %rax
+    jnz .Lirq_late
+    decl %r10d
+    jnz .Lirq_batch
+.Lirq_late:
+    // The Vesper bus will reset the controller and revoke the grant.
+    // A timed-out write must never be retried or reported committed.
+    leaq .Lirq_warning(%rip), %rsi
+    subq $8, %rsp
+    call nvme_diagnostic
+    addq $8, %rsp
 .Lirq_done:
     movb %r8b, %al
     outb %al, $0x21
@@ -179,6 +205,10 @@ nvme_io:
     movl $0, nvme_expected(%rip)
 nvme_spurious:
     iretq
+
+.pushsection .rodata
+.Lirq_warning: .asciz "NVMe  MSI-X deadline expired\n"
+.popsection
 
 .pushsection .bss
 .align 4
