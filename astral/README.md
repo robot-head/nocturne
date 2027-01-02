@@ -21,7 +21,10 @@ Use a separate address space if those conditions cannot be established.
 
 Arm considers each aligned instruction and uses the encoding of
 `msr POR_EL0, Xt` from the architecture, as well as the document's two
-reserved encodings. x86 checks the entire byte stream, including unaligned
+reserved encodings. The §4.5 scan also excludes the Apple
+`S3_6_C15_*` write range from every Arm capsule so an admitted image
+can move between Arm boards. This applies to separate address spaces
+as well as shared domains. x86 checks the entire byte stream, including unaligned
 positions, and conservatively rejects extended-state restore groups.
 RISC-V relies on machine-mode PMP and checks halfword alignment.
 

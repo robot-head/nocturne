@@ -11,16 +11,23 @@ fn le32(in data: Slice[u8], i: u64) -> u32 {
     (a :> u32) | ((b :> u32) <<% 8) | ((c :> u32) <<% 16) | ((d :> u32) <<% 24)
 }
 
-fn arm_text(in code: Slice[u8]) -> bool {
+// Arm capsules can be installed on any of the supported Arm boards.
+// Enforce the combined policy before the first executable mapping.
+@must_inspect
+pub fn audit_apple_m4_no_overlay_msr(in code: Slice[u8]) -> bool {
     if (code.len() & 3) != 0 {
         return false;
     }
     let mut off = 0u64;
     while off < code.len() {
         let op = le32(in code, off) & 0xffffffe0;
-        // S3_3_C10_C2_4 with any Rt. Also deny the two different words
-        // reserved by the prose and listing in the original document.
-        if op == 0xd51ba280 || op == 0xd51b3280 || op == 0xd51b3380 {
+        // POR_EL0 (S3_3_C10_C2_4), the two additional reserved words
+        // in §4.3 and the entire Apple S3_6_C15_* write range in §4.5.
+        if op == 0xd51ba280
+            || op == 0xd51b3280
+            || op == 0xd51b3380
+            || (op & 0xfffff000) == 0xd51ef000
+        {
             return false;
         }
         off = off +% 4;
@@ -66,7 +73,7 @@ pub fn acceptable(isa: u8, in code: Slice[u8], entry: u64, shared: bool) -> bool
     if isa == ARM64 {
         return (entry & 3) == 0
             && (!shared || le32(in code, entry) == 0xd503245f)
-            && arm_text(in code);
+            && audit_apple_m4_no_overlay_msr(in code);
     }
     isa == X64 && (!shared || le32(in code, entry) == 0xfa1e0ff3) && x86_text(in code)
 }

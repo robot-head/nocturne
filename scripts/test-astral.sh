@@ -8,6 +8,7 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package astral
 replay_package tests/admission
+python3 scripts/test_arm_admission.py
 check_package astral/machine
 replay_package tests/machine
 "$vesper" check contracts/realisation.ves --json
