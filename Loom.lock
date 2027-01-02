@@ -1643,7 +1643,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.a2bec21900e1ae84f2a1ea1389b3d445d96c0eecda85fae044d0d51a704cb93c",
+          "version": "0.1.0+blake3.54bfd5f8ed378dadd706dbd3154f1ae073e1df8f57c1a7954bb6915c30c926d3",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2009,6 +2009,12 @@
             "features": []
           },
           "@nocturne/extent-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/feedforward-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -3369,9 +3375,7 @@
           },
           "@nocturne/vesh-scope": {
             "version": "^0.1",
-            "effects": [
-              "Alloc"
-            ],
+            "effects": [],
             "optional": false,
             "features": [],
             "path": "../../services/vesh/scope"
@@ -3465,6 +3469,72 @@
             "optional": false,
             "features": [],
             "path": "../../build/vesper/packages/vesper-std/hash"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/feedforward",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/seat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../seat"
+          },
+          "@nocturne/vesh-lease": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/vesh/lease"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/feedforward-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/feedforward": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass/feedforward"
+          },
+          "@nocturne/seat": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass/seat"
           }
         },
         "build-sandbox": null,
@@ -4014,6 +4084,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/feedforward": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../feedforward"
+          },
           "@nocturne/seat": {
             "version": "^0.1",
             "effects": [],
@@ -8531,6 +8608,13 @@
             "features": [],
             "path": "../../nucleus"
           },
+          "@nocturne/vesh-lease": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "lease"
+          },
           "@nocturne/wallet": {
             "version": "^0.1",
             "effects": [],
@@ -8576,6 +8660,24 @@
             "path": "../../services/vesh"
           }
         },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/vesh-lease",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
         "build-sandbox": null,
         "resolver": null,
         "verification": null
@@ -8699,21 +8801,17 @@
           "version": "0.1.0",
           "edition": "2026",
           "license": null,
-          "capability_ceiling": [
-            "Alloc"
-          ],
+          "capability_ceiling": [],
           "forbid_unsafe_ffi": true
         },
         "features": {},
         "dependencies": {
-          "@nocturne/vesh": {
+          "@nocturne/vesh-lease": {
             "version": "^0.1",
-            "effects": [
-              "Alloc"
-            ],
+            "effects": [],
             "optional": false,
             "features": [],
-            "path": ".."
+            "path": "../lease"
           }
         },
         "build-sandbox": null,

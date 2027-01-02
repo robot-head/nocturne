@@ -44,6 +44,31 @@ four-pixel gutters. Focus changes preserve positions. If there is too
 little room for 320×200 panes, the front pane fills the workspace.
 Manual dragging suspends tiling on that workspace until you restore it.
 
+## Feedforward tray
+
+Use an [Atelier edit plan](../atelier/#testing-and-reviewing-a-draft)
+to stage a change without moving keyboard focus.
+
+~~~sh
+bin/vesperglass --image project.ox --cwd work --write --stage change.json
+~~~
+
+The amber **Staged** control counts affected files. Click it or press
+**F12** to view the exact directory, rights, escaped edits and requested
+test results. Page Down advances through a long change. On the final
+page **Ctrl+Enter** publishes the entire change as one generation.
+**Escape** drops it. Use `--review` to go directly to the review.
+An unsaved edit in an affected buffer blocks publication. Other buffers
+and incomplete terminal input remain in place.
+
+The [input worker](feedforward/src/lib.ves) binds the proposal to the
+focused surface, request, plan label, generation, file count and
+directory rights. A clipboard gesture cannot authorize a write. The
+compositor checks the full plan identity and requires a scanout of each
+page. Resizing starts the review over. The [Vesh lease](../services/vesh/lease/)
+settles in LIFO order and Oxbow rejects a changed parent. The Linux
+display host and its event queue are part of the trusted path.
+
 ## Reshaping views
 
 Open a table in GlassTerm and press **Super+M**. Select a detail

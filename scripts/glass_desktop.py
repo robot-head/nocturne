@@ -20,7 +20,7 @@ from glass_shell import Shell
 from glass_terminal import Console, printable
 from glass_views import Change, Tree, View
 from identity import open_wallet
-from wallet import RO
+from wallet import RO, relative
 
 CONDUIT, FOLIO, LUMEN = 2, 3, 4
 CARTOGRAPH = 5
@@ -40,6 +40,8 @@ class Desktop:
         self.epoch = {}
         self.connections = {}
         self.inspector = None
+        self.review_owner = FOLIO
+        self.deferred = bool(getattr(args, "stage", None))
         self.shell = Shell()
         self.preferences = Preferences(getattr(args, "lens_state", None))
         self.review_frame = self.visible_review = None
@@ -73,12 +75,13 @@ class Desktop:
                 from glass_review import Inspector
                 draft = stack.enter_context(Review(self.wallet, args.review))
                 self.inspector = Inspector(draft)
-                self.desk.focus(FOLIO)
-                if not self.desk.windows[FOLIO].zoom:
-                    self.desk.maximize(FOLIO)
-                self.attention()
+                if not self.deferred:
+                    self.desk.focus(FOLIO)
+                    if not self.desk.windows[FOLIO].zoom:
+                        self.desk.maximize(FOLIO)
+                    self.attention()
             self.apps[CONDUIT].start()
-            if getattr(args, "app", None) and not self.inspector:
+            if getattr(args, "app", None) and not self.desk.seat.xray:
                 owner = APPS[args.app]
                 self.show(owner)
                 if not self.desk.windows[owner].zoom:
@@ -174,6 +177,8 @@ class Desktop:
             if self.inspector:
                 self.inspector.review.close()
                 self.inspector = None
+        elif self.inspector:
+            self.show(self.review_owner)
         self.visible_review = None
         self.drag = None
         self.status = ""
@@ -182,7 +187,7 @@ class Desktop:
 
     def review(self):
         d = self.desk
-        if d.seat.xray and d.front == FOLIO and self.inspector:
+        if d.seat.xray and d.front == self.review_owner and self.inspector:
             return d.seat.focus, self.inspector.layout(d.width, d.height), d.width, d.height
         if d.seat.xray and d.front == LUMEN:
             action = self.apps[LUMEN].browser.review
@@ -193,19 +198,26 @@ class Desktop:
     def presented(self, ticket):
         self.visible_review = ticket if ticket == self.review() else None
         if self.visible_review and self.inspector:
-            self.inspector.presented(ticket[1])
+            if self.desk.seat.preview(ticket[0], ticket[1].action):
+                self.inspector.presented(ticket[1])
+            else:
+                self.visible_review = None
 
     def _apply_edit(self, focus, page):
-        from folio import Editor
         panel = self.inspector
+        app = self.apps[FOLIO]
+        opened = relative(app.editor.name) if app.editor.name else None
+        touched = any(relative(file.name) == opened for file in panel.review.files)
+        if touched and (app.editor.dirty or app.dialog):
+            raise ValueError("An affected file has pending edits. Esc drops this draft.")
         try:
             head = panel.approve(self.desk.seat, focus, page)
         finally:
             if not panel.review.action:
                 self.inspector = None
-        app = self.apps[FOLIO]
-        app.editor = Editor.open(app.wallet, panel.review.files[0].name)
-        app.reveal = True
+        if not self.deferred or touched:
+            name = app.editor.name if touched else panel.review.files[0].name
+            app.open_file(name)
         app.message = f"Applied to Oxbow generation {head}"
 
     def _gesture(self, gesture):
@@ -379,7 +391,7 @@ class Desktop:
         if self.shell.panel:
             self.launch(self.shell.click(x, y))
             return
-        if ui.shield(d.width).has(x, y):
+        if ui.shield(d.width).has(x, y) or (self.inspector and ui.tray(d.width).has(x, y)):
             self.attention()
             return
         if not d.seat.xray:
@@ -518,7 +530,8 @@ class Desktop:
             emblem(frame, (d.width-size)//2, (d.height-size)//2-22, size, ui.INK)
         now = now or datetime.now().astimezone()
         self._minute = now.minute
-        ui.bar(frame, d, self.apps, now)
+        action = self.inspector.review.action if self.inspector else None
+        ui.bar(frame, d, self.apps, now, staged=action)
         ui.dock(frame, d, self.apps, self.mouse)
         if d.seat.xray:
             message = "X-Ray   Ctrl+Shift+C  Copy    Ctrl+Shift+V  Paste    Esc  Return"

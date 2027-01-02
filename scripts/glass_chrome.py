@@ -88,6 +88,11 @@ def shield(width):
     return Rect(width-157, 2, 91, TOP-4)
 
 
+def tray(width):
+    w = 114 if width >= 760 else 80
+    return Rect(shield(width).x-w-8, 3, w, TOP-6)
+
+
 def palette(width):
     w = 224 if width >= 1400 else (130 if width >= 1100 else 83)
     return Rect(max(width//2-w//2, spaces(width)[-1].x+64), 3, w, TOP-6)
@@ -97,7 +102,7 @@ def origin(app):
     return getattr(app, "provenance", TEAL)
 
 
-def bar(scene, desk, apps, now=None):
+def bar(scene, desk, apps, now=None, *, staged=None):
     w = scene.width
     now = now or datetime.now().astimezone()
     current = desk.front
@@ -130,7 +135,7 @@ def bar(scene, desk, apps, now=None):
         if left >= 32+len(app.label)*8:
             label(scene, x+22, 18.5, app.label, MOON, 12.5, 1)
         x = command.x+command.w+16
-        end = shield(w).x-(125 if w >= 1300 else 8)
+        end = tray(w).x-6 if staged else shield(w).x-(125 if w >= 1300 else 8)
         if end-x > 100:
             size = min((end-x-20)//7, 60)
             badge = app.badge()
@@ -144,7 +149,13 @@ def bar(scene, desk, apps, now=None):
         scene.rect(b.x, b.y, b.w, b.h, "173b48", 7)
     icon(scene, "xray", b.x+5, 6, 16, color)
     label(scene, b.x+25, 18.5, "F12  X-Ray", color, 12, 1)
-    if w >= 1300:
+    if staged:
+        r = tray(w)
+        scene.rect(r.x, r.y, r.w, r.h, "342f24", 7)
+        circle(scene, r.x+11, 14, 3.5, WARM)
+        text = f"Staged    {staged.count}" if w >= 760 else f"Draft  {staged.count}"
+        mono(scene, r.x+21, 18, text, WARM, 11)
+    elif w >= 1300:
         label(scene, b.x-98, 18.5, now.strftime("%a, %b %d"), TEXT, 12, 1)
     scene.rect(w-61, 6, 1, 16, "334450")
     mono(scene, w-50, 18.5, now.strftime("%H:%M"), MOON, 12.5)

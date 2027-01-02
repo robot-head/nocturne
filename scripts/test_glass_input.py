@@ -1,8 +1,11 @@
+from dataclasses import replace
 from struct import pack
 import subprocess
 import unittest
 
+from atelier_review import Action
 from glass_input import Focus, Gesture, Offer, Seat, worker
+from wallet import RW, Right
 
 
 class Input(unittest.TestCase):
@@ -82,6 +85,32 @@ class Input(unittest.TestCase):
         for data, expected in ((b"", 0), (pack("<Q", 1), 2), (bytes(80), 3)):
             p = subprocess.run([worker()], input=data, capture_output=True, timeout=10)
             self.assertEqual((p.returncode, p.stdout), (expected, b""))
+
+    def test_shown_plan(self):
+        a = Action(41, "39"*32, 8, 2, RW)
+        with Seat() as s:
+            s.select(self.a)
+            self.assertFalse(s.preview(self.a, a))
+            s.physical(Gesture.ATTENTION)
+            self.assertFalse(s.preview(self.b, a))
+            self.assertFalse(s.preview(self.a, replace(a, required=RW | Right.NETWORK)))
+            self.assertFalse(s.physical_review(self.a, a))
+            for changed in (replace(a, root="73"*32), replace(a, request=42), replace(a, generation=9),
+                            replace(a, count=1), replace(a, required=RW ^ Right.CREATE)):
+                self.assertTrue(s.preview(self.a, a))
+                self.assertFalse(s.preview(self.a, changed))
+                self.assertFalse(s.physical_action(self.a, 41, 41))
+                self.assertFalse(s.physical_review(self.a, changed))
+                self.assertFalse(s.physical_review(self.a, a))
+                self.assertTrue(s.xray)
+            self.assertTrue(s.preview(self.a, a))
+            s.select(self.b)
+            s.select(self.a)
+            self.assertFalse(s.physical_review(self.a, a))
+            self.assertTrue(s.preview(self.a, a))
+            self.assertTrue(s.physical_review(self.a, a))
+            self.assertFalse(s.physical_review(self.a, a))
+            self.assertFalse(s.xray)
 
 
 if __name__ == "__main__":

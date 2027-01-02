@@ -15,6 +15,8 @@ reject tests/duplicate-view E0303
 reject tests/private-view E0112
 check_package vesperglass/seat
 replay_package tests/seat
+check_package vesperglass/feedforward
+replay_package tests/feedforward
 check_hole_package vesperglass/cells
 check_hole_package tests/cells
 execute_package tests/cells

@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/feedforward"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/seat" = { version = "^0.1", path = "../seat" }
+"@nocturne/vesh-lease" = { version = "^0.1", path = "../../services/vesh/lease" }

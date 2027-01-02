@@ -105,47 +105,27 @@ class Action:
     request: int
     root: str
     generation: int
+    count: int
+    required: Right
 
 
-class Review:
-    """The supervisor owns the layer. A guest can only submit an immutable plan."""
+class Staged:
+    """A proposal owns the frozen parent until approval or cancellation."""
 
-    def __init__(self, wallet, raw, *, run=None):
-        files = parse(raw)
-        required = RO | Right.TRUNCATE
-        if any(type(f) is dict and f.get("before") is None for f in files):
-            required |= Right.CREATE
-        grant = wallet.project(required, RW, required)
+    def bind(self, grant, raw, count, *, label=b"Review"):
         base = grant._cwd
         self.directory = base.path.decode("utf-8", "surrogateescape")
-        self._layer = Layer(base.image)
-        try:
-            draft = self._layer.delegate(grant)
-            seen, budget = set(), [MAX_EDITS, MAX_TESTS]
-            self.files = tuple(stage(row, draft, seen, budget) for row in files)
-            check(len(self._layer.diff()) == len(self.files), "ambiguous file targets")
-            self.tests = ()
-            if budget[1] != MAX_TESTS:
-                if run is None:
-                    from atelier_unit import unit
-                    run = unit().test
-                self.tests = tuple((file.name, name, run(draft.read(file.name), name))
-                                   for file in self.files for name in file.tests)
-            self.passed = all(t.passed for _, _, t in self.tests)
-            generation = self._layer._base.generation
-            tag = blake3(b"Nocturne/Review/1\0")
-            for value in (base.image.volume, base.inode, generation):
-                tag.update(value.to_bytes(8, "little"))
-            tag.update(raw)
-            self.action = Action(next(_requests), tag.hexdigest(), generation)
-        except BaseException:
-            self.close()
-            raise
+        generation = self._layer._base.generation
+        tag = blake3(b"Nocturne/"+label+b"/1\0")
+        for value in (base.image.volume, base.inode, generation):
+            tag.update(value.to_bytes(8, "little"))
+        tag.update(raw)
+        self.action = Action(next(_requests), tag.hexdigest(), generation, count, grant.rights)
 
     def approve(self, seat, focus, shown):
-        """Called by the trusted X-Ray presenter after showing all edit pages."""
+        """Called by the trusted X-Ray presenter after showing every page."""
         if (not self.passed or not self.action or shown != self.action or not seat.xray
-                or not seat.physical_action(focus, shown.request, self.action.request)):
+                or not seat.preview(focus, shown) or not seat.physical_review(focus, self.action)):
             raise PermissionError("workspace approval denied")
         self.action = None
         try:
@@ -162,3 +142,33 @@ class Review:
 
     def __exit__(self, *_):
         self.close()
+
+
+class Review(Staged):
+    """The supervisor owns the layer. A guest can only submit an immutable plan."""
+
+    def __init__(self, wallet, raw, *, run=None):
+        files = parse(raw)
+        required = RO | Right.TRUNCATE
+        if any(type(f) is dict and f.get("before") is None for f in files):
+            required |= Right.CREATE
+        grant = wallet.project(required, RW, required)
+        base = grant._cwd
+        self._layer = Layer(base.image)
+        try:
+            draft = self._layer.delegate(grant)
+            seen, budget = set(), [MAX_EDITS, MAX_TESTS]
+            self.files = tuple(stage(row, draft, seen, budget) for row in files)
+            check(len(self._layer.diff()) == len(self.files), "ambiguous file targets")
+            self.tests = ()
+            if budget[1] != MAX_TESTS:
+                if run is None:
+                    from atelier_unit import unit
+                    run = unit().test
+                self.tests = tuple((file.name, name, run(draft.read(file.name), name))
+                                   for file in self.files for name in file.tests)
+            self.passed = all(t.passed for _, _, t in self.tests)
+            self.bind(grant, raw, len(self.files))
+        except BaseException:
+            self.close()
+            raise

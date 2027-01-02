@@ -3,7 +3,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from glass_desktop import Desktop, FOLIO, Presenter
+from glass_chrome import tray
+from glass_desktop import CONDUIT, Desktop, FOLIO, Presenter
 from oxbow import Volume, format_volume
 from test_atelier_review import MOON, PAIR, file, plan
 from test_glass_desktop import options
@@ -89,6 +90,50 @@ class Workspace(unittest.TestCase):
             self.assertEqual(d.wallet.read("main.ves"), MOON.encode())
             with self.assertRaises(FileNotFoundError):
                 d.wallet.read("new.ves")
+
+    def test_stage(self):
+        a = settings(self.path)
+        a.stage = True
+        with Desktop(a, 1080, 690) as d:
+            self.assertEqual(d.desk.front, CONDUIT)
+            self.assertFalse(d.desk.seat.xray)
+            self.assertIn(b"Staged", d.scene().finish().packet)
+            d.text("unfinished")
+            d.show(FOLIO)
+            d.text("keep this")
+            editor = d.apps[FOLIO].editor
+            d.show(CONDUIT)
+            r = tray(1080)
+            d.pointer("down", r.x+3, r.y+3)
+            d.pointer("up", r.x+3, r.y+3)
+            self.assertTrue(d.desk.seat.xray)
+            self.assertEqual(d.desk.front, FOLIO)
+            packet = d.scene().finish().packet
+            self.assertIn(b"lookup + read + create + truncate", packet)
+            d.presented(d.review_frame)
+            d.key("return", ctrl=True)
+            self.assertFalse(d.desk.seat.xray)
+            self.assertIsNone(d.inspector)
+            self.assertIs(d.apps[FOLIO].editor, editor)
+            self.assertTrue(editor.dirty)
+            self.assertEqual(d.console.line, "unfinished")
+            self.assertEqual(d.wallet.read("main.ves"), "🌘 sum → sum\n".encode())
+
+    def test_local_changes(self):
+        a = settings(self.path)
+        a.file, a.stage = "./main.ves", True
+        with Desktop(a, 1080, 690) as d:
+            d.text("local")
+            d.key("f12")
+            d.scene()
+            d.presented(d.review_frame)
+            d.key("return", ctrl=True)
+            self.assertIn("pending edits", d.status)
+            self.assertTrue(d.desk.seat.xray)
+            d.key("escape")
+            self.assertTrue(d.apps[FOLIO].editor.dirty)
+            self.assertEqual(d.wallet.read("main.ves"), MOON.encode())
+            self.assertFalse(d.wallet._cwd.image._leases)
 
 
 if __name__ == "__main__":

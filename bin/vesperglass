@@ -30,8 +30,11 @@ def main():
                      help="load and save schema-specific view settings in this file")
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
     cli.add_argument("--file", help="open a UTF-8 file in the granted Oxbow directory")
-    cli.add_argument("--review", type=Path, metavar="PLAN",
-                     help="review a private Oxbow draft in Folio with compositor approval")
+    proposals = cli.add_mutually_exclusive_group()
+    proposals.add_argument("--review", type=Path, metavar="PLAN",
+                           help="review a private Oxbow draft in Folio with compositor approval")
+    proposals.add_argument("--stage", type=Path, metavar="PLAN",
+                           help="place a private edit plan in the feedforward tray without changing focus")
     cli.add_argument("--atelier", action="store_true", help="show the Folio editor with Lense")
     cli.add_argument("--chronicle", metavar=("FILE", "ROOT"), nargs=2,
                      help="open one explicit trace and its BLAKE3 root against the editor source")
@@ -40,11 +43,11 @@ def main():
     lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
     lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
-    if args.review is not None:
-        if args.file or args.chronicle or args.url or args.app:
+    if args.review is not None or args.stage is not None:
+        if args.review and (args.file or args.chronicle or args.url or args.app):
             cli.error("--review opens its own Folio session")
         from atelier_review import MAX_PLAN
-        with args.review.open("rb") as f:
+        with (args.review or args.stage).open("rb") as f:
             args.review = f.read(MAX_PLAN+1)
     if args.chronicle:
         from chronicle import MAX_BYTES

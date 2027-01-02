@@ -70,6 +70,9 @@ class Seat:
         offer = self._offer or Offer(NONE, 0, False)
         row = (action, target.owner, target.serial, first, second, revision,
                offer.source.owner, offer.source.serial, current, int(offer.drag))
+        return self._send(row)
+
+    def _send(self, row):
         if not all(type(n) is int and 0 <= n < 1 << 64 for n in row):
             raise ValueError("invalid seat message")
         process = self._process
@@ -132,6 +135,22 @@ class Seat:
         if self._offer is not None:
             return False
         return self._dispatch(7, target, self._serial, shown, request)
+
+    def _review(self, op, target, action):
+        # The supervisor compares the entire immutable action including
+        # its 256-bit digest. The worker also checks a short label, file
+        # count, folder rights, parent epoch and compositor request ID.
+        label = int(action.root[:16], 16)
+        return self._send((op, target.owner, target.serial, self._serial,
+                           action.request, label, action.generation, action.count,
+                           int(action.required), 0))
+
+    def preview(self, target, shown):
+        return self._offer is None and self._review(8, target, shown)
+
+    def physical_review(self, target, proposal):
+        self.advance()
+        return self._offer is None and self._review(9, target, proposal)
 
     def lock(self):
         if not self._dispatch(5, NONE):
