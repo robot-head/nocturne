@@ -11,6 +11,8 @@ use vello::peniko::{Blob, Color, Fill, FontData, ImageAlphaType, ImageData, Imag
 use vello::{AaConfig, AaSupport, Glyph, RenderParams, Renderer, RendererOptions, Scene};
 use wgpu::{BufferUsages, TextureFormat, TextureUsages};
 
+mod tile;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn word(data: &[u8], offset: usize) -> u32 {
@@ -305,7 +307,12 @@ impl Target {
 
 fn main() -> Result<()> {
     let mut fonts = Vec::new();
-    for name in std::env::args_os().skip(1) {
+    let mut args = std::env::args_os().skip(1).peekable();
+    let compute = args.len() == 1 && args.peek().is_some_and(|v| v == "--tile");
+    if compute {
+        args.next();
+    }
+    for name in args {
         if fonts.len() == 3 || std::fs::metadata(&name)?.len() > 16 << 20 {
             return Err("invalid font grant".into());
         }
@@ -319,6 +326,9 @@ fn main() -> Result<()> {
         "Vello {:?} {:?} {}",
         info.backend, info.device_type, info.name
     );
+    if compute {
+        return tile::serve(&handle.device, &handle.queue);
+    }
     let mut renderer = Renderer::new(
         &handle.device,
         RendererOptions {

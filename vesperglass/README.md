@@ -33,6 +33,25 @@ wrap through the emblem, the pane shows the vector mark beside the
 account and the same system fields below. Widen the pane to see the
 ASCII card again.
 
+## Compute tiles
+
+The same build provides a headless `nocturne-vello --tile` mode.
+It accepts fixed, little-endian requests on stdin. A 16-byte header
+contains `NGP1`, a 32-bit sequence starting at 1, a 32-bit kernel ID
+and a 32-bit dimension N. Each request has one raw response on stdout.
+
+| ID | Operation | Input words | Output words | Limit |
+| --- | --- | --- | --- | --- |
+| 1 | Exclusive prefix scan | N | N | 1–4,096 elements |
+| 2 | Row-major matrix product | 2 × N² | N² | 1–32 rows |
+
+Every word is an unsigned 32-bit integer. Sums and products wrap
+modulo 2³². A single process handles up to 1,024 sequential requests.
+The host selects and compiles both [WGSL kernels](vello/tile.wgsl).
+There is no command for loading code, addressing host memory or
+selecting a file. Run `python3 scripts/test_tile_compute.py` after
+the build to compare Vulkan results with independent calculations.
+
 ## Apple display model
 
 To send Vello output through the [DCP scanout driver](../drivers/#dcp-scanout),
