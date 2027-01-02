@@ -1,0 +1,110 @@
+// Only one line and the requested page are materialized. Continue walking
+// after the page is full to count pages and reject a malformed tail.
+use @nocturne/lumen-view::{BODY, CODE, ITEM, LIMIT, PAGE, ROWS, WIDTH};
+
+pub struct Flow {
+    line: [u8; 84],
+    col: u64,
+    gap: u64,
+    space: bool,
+    style: u64,
+    pub kind: u64,
+    pub rows: u64,
+    first: u64,
+    used: u64,
+}
+
+pub fn start(page: u64) -> Flow {
+    Flow {
+        line: [0; 84],
+        col: 0,
+        gap: 0,
+        space: false,
+        style: BODY,
+        kind: BODY,
+        rows: 0,
+        first: (page -% 1) *% ROWS,
+        used: 0,
+    }
+}
+
+fn push(inout f: Flow, inout dst: Slice[u8], stop: u64) {
+    if f.rows >= f.first && f.rows < f.first +% ROWS {
+        let _kind = dst.try_set(f.used, wrapping_u8(f.style));
+        for j in 0..stop {
+            let _b = dst.try_set(f.used +% 1 +% j, f.line[j % WIDTH]);
+        }
+        let _lf = dst.try_set(f.used +% stop +% 1, 10);
+        f.used = f.used +% stop +% 2;
+    }
+    f.rows = f.rows +% 1;
+    f.col = 0;
+    f.gap = 0;
+    f.space = false;
+    if f.style == ITEM {
+        f.kind = BODY;
+    }
+}
+
+pub fn flush(inout f: Flow, inout dst: Slice[u8], force: bool) {
+    if f.col != 0 || force {
+        if f.col == 0 {
+            f.style = f.kind;
+        }
+        let stop = f.col;
+        push(inout f, inout dst, stop);
+    }
+    f.space = false;
+}
+
+// Prefer the last word boundary. A single long token or verbatim text
+// may span several lines. Do not consume an extra column after a wrap.
+pub fn emit(inout f: Flow, inout dst: Slice[u8], c: u8) {
+    if f.kind == CODE && c == 10 {
+        flush(inout f, inout dst, true);
+        return;
+    }
+    if f.kind != CODE && c <= 32 {
+        f.space = f.col != 0;
+        return;
+    }
+    if f.space {
+        f.space = false;
+        if f.col +% 1 >= WIDTH {
+            flush(inout f, inout dst, false);
+        } else {
+            f.gap = f.col;
+            let pos = f.col;
+            f.line[pos % 84] = 32;
+            f.col = f.col +% 1;
+        }
+    }
+    if f.col == WIDTH {
+        let gap = f.gap;
+        if gap == 0 {
+            flush(inout f, inout dst, false);
+        } else {
+            push(inout f, inout dst, gap);
+            f.col = WIDTH -% gap -% 1;
+            for j in 0..f.col {
+                f.line[j % WIDTH] = f.line[(gap +% 1 +% j) % WIDTH];
+            }
+            f.style = f.kind;
+        }
+    }
+    if f.col == 0 {
+        f.style = f.kind;
+    }
+    let pos = f.col;
+    f.line[pos % 84] = if c < 32 { 32 } else { c };
+    f.col = f.col +% 1;
+}
+
+pub fn finish(inout f: Flow, inout dst: Slice[u8]) -> u64 {
+    let empty = f.rows == 0;
+    flush(inout f, inout dst, empty);
+    if f.rows > LIMIT *% ROWS || f.used > PAGE {
+        return 0;
+    }
+    ((f.rows +% ROWS -% 1) / ROWS <<% 16) | f.used
+}

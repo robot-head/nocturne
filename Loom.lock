@@ -1462,7 +1462,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.e9f88f4a20bc246a8ea6aa26dbc33ddc0e11ebaf30586436f6b762f558ea3b13",
+          "version": "0.1.0+blake3.74da054b448884903b016add1df145d2354066575ab3948bbc55cba7d0413b4b",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2248,6 +2248,12 @@
             "effects": [
               "Alloc"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/reader-check": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -4516,6 +4522,46 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/lumen-reader",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/lumen-html": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../html"
+          },
+          "@nocturne/lumen-view": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../view"
+          },
+          "@nocturne/rope-metrics": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../folio/metrics"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/lumen-reflow",
           "version": "0.1.0",
           "edition": "2026",
@@ -4678,6 +4724,24 @@
             "path": "../../prism/columns"
           }
         },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/lumen-view",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
         "build-sandbox": null,
         "resolver": null,
         "verification": null
@@ -6459,6 +6523,39 @@
             "optional": false,
             "features": [],
             "path": "../../atelier/ranker"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/reader-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/lumen-reader": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../lumen/reader"
+          },
+          "@nocturne/lumen-view": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../lumen/view"
           }
         },
         "build-sandbox": null,

@@ -1,5 +1,26 @@
 # Lumen
 
+## Reading small documents
+
+The [page layout engine](reader/src/) consumes up to 4 KiB of UTF-8
+under an empty capability ceiling. It shares the [HTML tokenizer](html/)
+with the desktop renderer. Its strict profile requires paired tags,
+supports up to 64 open elements and 512 events, and checks the tail even
+when the caller only requests the first page.
+
+Each page contains up to 16 lines of 84 printable cells. The engine
+distinguishes titles, headings, paragraphs, list entries, quotes and
+preformatted text. It decodes common entities, uses image alternatives
+and folds unsupported Unicode scalars to one fallback cell each.
+Scripts, style sheets, embedded frames, templates and hidden elements
+produce no text. The reader never loads a subresource or follows a link.
+It provides a reading view with a fixed layout, without CSS or scripting.
+
+The [page validator](view/) bounds every record before presentation.
+The [native tests](../scripts/test_lumen_reader.py) compare wrapped
+text with an independent implementation and check Unicode, malformed
+tails, nested elements, page boundaries and complete document limits.
+
 ## Origin capsules
 
 The supervisor interns a canonical scheme, ASCII host and explicit port under

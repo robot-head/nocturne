@@ -1,0 +1,95 @@
+// Consume complete UTF-8 scalars, with one fallback cell per glyph
+// outside the console atlas. Only semicolon-terminated entities expand.
+use self::flow::{Flow, emit};
+
+fn digit(c: u8) -> u64 {
+    let b = c :> u64;
+    if b >= 48 && b <= 57 {
+        return b -% 48;
+    }
+    let lower = b | 32;
+    if lower >= 97 && lower <= 102 {
+        lower -% 87
+    } else {
+        16
+    }
+}
+
+fn numeric(in data: Slice[u8]) -> u64 {
+    let hex = (data.try_get(1).unwrap_or(0) | 32) == 120;
+    let base = if hex { 16u64 } else { 10u64 };
+    let start = if hex { 2u64 } else { 1u64 };
+    if data.len() <= start {
+        return 0;
+    }
+    let mut value = 0u64;
+    for i in start..data.len() {
+        let n = digit(data.try_get(i).unwrap_or(0));
+        if n >= base {
+            return 0;
+        }
+        value = value *% base +% n;
+    }
+    if value == 10 || value == 9 || (value >= 32 && value <= 126) {
+        value
+    } else {
+        63
+    }
+}
+
+fn entity(in data: Slice[u8]) -> u64 {
+    if data.try_get(0).unwrap_or(0) == 35 {
+        return numeric(in data);
+    }
+    let mut name = 0u64;
+    if data.len() > 5 {
+        return 0;
+    }
+    for i in 0..data.len() {
+        name = (name <<% 8) | (data.try_get(i).unwrap_or(0) :> u64);
+    }
+    match name {
+        0x616d70 => 38, // amp
+        0x6c74 => 60, // lt
+        0x6774 => 62, // gt
+        0x71756f74 => 34, // quot
+        0x61706f73 => 39, // apos
+        0x6e627370 => 32, // nbsp
+        _ => 0,
+    }
+}
+
+pub fn write(in data: Slice[u8], inout f: Flow, inout dst: Slice[u8]) {
+    let mut i = 0u64;
+    while i < data.len() {
+        let b = data.try_get(i).unwrap_or(0);
+        i = i +% 1;
+        if (b & 192) == 128 {
+            continue;
+        }
+        if b == 38 {
+            let mut end = i;
+            while end < data.len() && end -% i <= 10 && data.try_get(end).unwrap_or(0) != 59 {
+                end = end +% 1;
+            }
+            if end < data.len() && data.try_get(end).unwrap_or(0) == 59 {
+                let code = entity(in data[i..end]);
+                if code != 0 {
+                    emit(inout f, inout dst, wrapping_u8(code));
+                    i = end +% 1;
+                    continue;
+                }
+            }
+        }
+        if b == 13 {
+            if data.try_get(i).unwrap_or(0) == 10 {
+                i = i +% 1;
+            }
+            emit(inout f, inout dst, 10);
+        } else if b == 9 || b == 10 || b == 12 || (b >= 32 && b <= 126) {
+            emit(inout f, inout dst, b);
+        } else {
+            emit(inout f, inout dst, 63);
+        }
+    }
+}

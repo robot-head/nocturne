@@ -1,0 +1,174 @@
+// A single document in the endpoint worker. No host calls or allocations.
+// All spans come from the bounded tokenizer and expire before the reply.
+use @nocturne/lumen-html::names::name;
+use @nocturne/lumen-html::tokenize;
+use @nocturne/lumen-view::{CODE, LIMIT, PAGE, QUOTE};
+use @nocturne/rope-metrics::measure;
+use self::flow::{Flow, finish, flush, start};
+use self::tags::{role, same, silent, singleton};
+use self::text::write;
+
+const HIDDEN: u64 = 1 << 34;
+const HEAD: u64 = 1 << 35;
+const BLOCK: u64 = 1 << 36;
+const BR: u64 = 0x6272;
+const IMG: u64 = 0x696d67;
+const TITLE_TAG: u64 = 0x7469746c65;
+const HEAD_TAG: u64 = 0x68656164;
+
+struct Stack {
+    nodes: [u64; 64],
+    depth: u64,
+    flags: u64,
+}
+
+fn hidden(in stack: Stack) -> bool {
+    (stack.flags & (HIDDEN | HEAD)) != 0
+}
+
+fn close(
+    in data: Slice[u8],
+    inout stack: Stack,
+    inout f: Flow,
+    inout dst: Slice[u8],
+    a: u64,
+    b: u64,
+) -> bool {
+    if stack.depth == 0 {
+        return false;
+    }
+    stack.depth = stack.depth -% 1;
+    let node = stack.nodes[stack.depth & 63];
+    let first = node & 8191;
+    let end = (node >>% 13) & 8191;
+    if !same(in data[first..end], in data[a..b]) {
+        return false;
+    }
+    if (node & BLOCK) != 0 {
+        flush(inout f, inout dst, false);
+        f.kind = (node >>% 26) & 255;
+    }
+    stack.flags = node & (HIDDEN | HEAD);
+    true
+}
+
+fn open(
+    in data: Slice[u8],
+    in events: Slice[u64],
+    at: u64,
+    inout stack: Stack,
+    inout f: Flow,
+    inout dst: Slice[u8],
+) -> bool {
+    let a = events.try_get(at +% 1).unwrap_or(0);
+    let b = events.try_get(at +% 2).unwrap_or(0);
+    let tag = name(in data, a, b);
+    let mut node = a | (b <<% 13) | (f.kind <<% 26) | stack.flags;
+    let mut flags = stack.flags;
+    if tag == HEAD_TAG {
+        flags = flags | HEAD;
+    }
+    if tag == TITLE_TAG {
+        flags = flags & HIDDEN;
+    }
+    if silent(tag) {
+        flags = flags | HIDDEN;
+    }
+    let mut alt = 0u64;
+    let mut end = 0u64;
+    let mut i = at +% 5;
+    while events.try_get(i).unwrap_or(0) == 4 {
+        let key = name(
+            in data,
+            events.try_get(i +% 1).unwrap_or(0),
+            events.try_get(i +% 2).unwrap_or(0),
+        );
+        if key == 0x68696464656e {
+            flags = flags | HIDDEN;
+        } else if tag == IMG && key == 0x616c74 {
+            alt = events.try_get(i +% 3).unwrap_or(0);
+            end = events.try_get(i +% 4).unwrap_or(0);
+        }
+        i = i +% 5;
+    }
+    let single = singleton(tag) || events.try_get(at).unwrap_or(0) == 3;
+    if flags == 0 {
+        let kind = if f.kind != CODE
+            && b -% a == 10
+            && same(in data[a..b], in "blockquote".as_bytes())
+        {
+            QUOTE
+        } else {
+            role(tag, f.kind)
+        };
+        if tag == BR {
+            flush(inout f, inout dst, true);
+        } else if kind != 0 {
+            flush(inout f, inout dst, false);
+            if !single {
+                f.kind = kind;
+                node = node | BLOCK;
+            }
+        } else if end > alt {
+            write(in data[alt..end], inout f, inout dst);
+        }
+    }
+    if !single {
+        let depth = stack.depth;
+        if depth == 64 {
+            return false;
+        }
+        stack.nodes[depth & 63] = node;
+        stack.depth = depth +% 1;
+        stack.flags = flags;
+    }
+    true
+}
+
+fn render(in data: Slice[u8], in events: Slice[u64], page: u64, inout dst: Slice[u8]) -> u64 {
+    let mut stack = Stack { nodes: [0; 64], depth: 0, flags: 0 };
+    let mut f = start(page);
+    for i in 0..events.len() / 5 {
+        let at = i *% 5;
+        let op = events.try_get(at).unwrap_or(0);
+        let a = events.try_get(at +% 1).unwrap_or(0);
+        let b = events.try_get(at +% 2).unwrap_or(0);
+        if op == 1 || op == 3 {
+            if !open(in data, in events, at, inout stack, inout f, inout dst) {
+                return 0;
+            }
+        } else if op == 2 {
+            if !close(in data, inout stack, inout f, inout dst, a, b) {
+                return 0;
+            }
+        } else if op == 5 && !hidden(in stack) {
+            write(in data[a..b], inout f, inout dst);
+        }
+    }
+    if stack.depth != 0 {
+        return 0;
+    }
+    finish(inout f, inout dst)
+}
+
+// Result contains a count of pages in the high bits and byte length in
+// the low 16. Zero rejects the entire document. Never present a partial
+// output on failure. A page past EOF returns the count and zero bytes.
+pub fn layout(in data: Slice[u8], page: u64, inout dst: Slice[u8]) -> u64 {
+    if data.len() > 4096 || page == 0 || page > LIMIT || dst.len() != PAGE {
+        return 0;
+    }
+    if match measure(in data, 0) {
+        Option::None => true,
+        Option::Some(_) => false,
+    }
+    {
+        return 0;
+    }
+    let mut events = [0u64; 2560];
+    let n = tokenize(in data, inout events[0..2560]);
+    if n == 0 || n > 513 {
+        return 0;
+    }
+    render(in data, in events[0..(n -% 1) *% 5], page, inout dst)
+}

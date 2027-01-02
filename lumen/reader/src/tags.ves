@@ -1,0 +1,94 @@
+// The tokenizer yields ASCII name spans. Use the same packed identifiers
+// for short HTML names, but compare the full span for element pairing.
+use @nocturne/lumen-view::{BODY, CODE, HEADING, ITEM, QUOTE, TITLE};
+
+pub fn singleton(tag: u64) -> bool {
+    // area base br col embed hr img input link meta param source track wbr
+    tag == 0x61726561
+        || tag == 0x62617365
+        || tag == 0x6272
+        || tag == 0x636f6c
+        || tag == 0x656d626564
+        || tag == 0x6872
+        || tag == 0x696d67
+        || tag == 0x696e707574
+        || tag == 0x6c696e6b
+        || tag == 0x6d657461
+        || tag == 0x706172616d
+        || tag == 0x736f75726365
+        || tag == 0x747261636b
+        || tag == 0x776272
+}
+
+pub fn silent(tag: u64) -> bool {
+    // script style iframe object template svg math noscript canvas audio video select
+    tag == 0x736372697074
+        || tag == 0x7374796c65
+        || tag == 0x696672616d65
+        || tag == 0x6f626a656374
+        || tag == 0x74656d706c617465
+        || tag == 0x737667
+        || tag == 0x6d617468
+        || tag == 0x6e6f736372697074
+        || tag == 0x63616e766173
+        || tag == 0x617564696f
+        || tag == 0x766964656f
+        || tag == 0x73656c656374
+}
+
+pub fn role(tag: u64, inherited: u64) -> u64 {
+    let block = if inherited == QUOTE { QUOTE } else { BODY };
+    if inherited == CODE {
+        return 0;
+    }
+    match tag {
+        0x7469746c65 => TITLE, // title
+        0x6831 => HEADING, // h1
+        0x6832 => HEADING, // h2
+        0x6833 => HEADING, // h3
+        0x6834 => HEADING, // h4
+        0x6835 => HEADING, // h5
+        0x6836 => HEADING, // h6
+        0x6c69 => ITEM, // li
+        0x707265 => CODE, // pre
+        0x6173696465 => QUOTE, // aside
+        0x70 => block, // p
+        0x646976 => block, // div
+        0x6e6176 => block, // nav
+        0x6d61696e => block, // main
+        0x61727469636c65 => block, // article
+        0x626f6479 => block, // body
+        0x73656374696f6e => block, // section
+        0x686561646572 => block, // header
+        0x666f6f746572 => block, // footer
+        0x6f6c => block, // ol
+        0x756c => block, // ul
+        0x646c => block, // dl
+        0x6474 => block, // dt
+        0x6464 => block, // dd
+        0x666f726d => block, // form
+        0x7461626c65 => block, // table
+        0x7472 => block, // tr
+        0x6872 => block, // hr
+        0x61646472657373 => block, // address
+        0x666967757265 => block, // figure
+        0x73756d6d617279 => block, // summary
+        _ => 0,
+    }
+}
+
+fn lower(c: u8) -> u8 {
+    if c >= 65 && c <= 90 { c +% 32 } else { c }
+}
+
+pub fn same(in left: Slice[u8], in right: Slice[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    for i in 0..left.len() {
+        if lower(left.try_get(i).unwrap_or(0)) != lower(right.try_get(i).unwrap_or(0)) {
+            return false;
+        }
+    }
+    true
+}

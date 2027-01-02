@@ -1,0 +1,45 @@
+use @nocturne/lumen-reader::layout;
+use @nocturne/lumen-view::{PAGE, validate};
+
+fn check(in html: Str, in expected: Slice[u8]) -> bool {
+    let mut dst = [0u8; 1376];
+    let size = layout(in html.as_bytes(), 1, inout dst[0..PAGE]);
+    if size != 65536 +% expected.len() || !validate(in dst[0..expected.len()], 1, 1) {
+        return false;
+    }
+    for i in 0..expected.len() {
+        if dst[i % 1376] != expected.try_get(i).unwrap_or(0) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn main() -> u64 {
+    let expected = [2u8, 65, 10, 3, 66, 32, 38, 32, 67, 10, 1, 88, 10];
+    if !check(
+        in "<head><title>A</title></head><h1>B &amp; C</h1><script>no</script><p>X</p>",
+        in expected[0..13],
+    ) {
+        return 1;
+    }
+    let mut dst = [0u8; 1376];
+    if layout(in "<p>one</x>".as_bytes(), 1, inout dst[0..PAGE]) != 0
+        || layout(in "test".as_bytes(), 2, inout dst[0..PAGE]) != 65536
+        || layout(in "test".as_bytes(), 1, inout dst[0..PAGE -% 1]) != 0
+        || validate(in expected[0..12], 1, 1)
+        || validate(in expected[0..13], 1, 2)
+        || validate(in expected[0..13], 0, 1)
+    {
+        return 2;
+    }
+    let bad = [1u8, 27, 10];
+    if validate(in bad[0..3], 1, 1) {
+        return 3;
+    }
+    let poem = [6u8, 32, 65, 10, 6, 66, 10, 5, 67, 10, 4, 68, 10];
+    if !check(in "<pre> A\nB</pre><blockquote>C</blockquote><li>D</li>", in poem[0..13]) {
+        return 4;
+    }
+    42
+}

@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/reader-check"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/lumen-reader" = { version = "^0.1", path = "../../lumen/reader" }
+"@nocturne/lumen-view" = { version = "^0.1", path = "../../lumen/view" }

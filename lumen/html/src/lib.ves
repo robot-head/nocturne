@@ -1,5 +1,7 @@
 // Strict HTML tokenizer. A caller supplies immutable UTF-8 and a bounded
 // table of byte ranges. No strings, handles, callbacks or pointers escape.
+use self::names::name;
+
 const OPEN: u64 = 1;
 const CLOSE: u64 = 2;
 const SINGLE: u64 = 3;
@@ -52,17 +54,6 @@ fn name_end(in data: Slice[u8], start: u64) -> u64 {
         pos = pos +% 1;
     }
     pos
-}
-
-fn name(in data: Slice[u8], start: u64, end: u64) -> u64 {
-    if end <= start || end -% start > 8 {
-        return 0;
-    }
-    let mut code = 0u64;
-    for i in start..end {
-        code = (code <<% 8) | ((byte(in data, i) | 32) as% u64);
-    }
-    code
 }
 
 fn emit(inout events: Slice[u64], index: u64, op: u64, a: u64, b: u64, c: u64, d: u64) -> bool {

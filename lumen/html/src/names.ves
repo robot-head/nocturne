@@ -1,0 +1,11 @@
+// Packed ASCII name tokens for the tokenizer and the guest reader.
+pub fn name(in data: Slice[u8], start: u64, end: u64) -> u64 {
+    if end <= start || end > data.len() || end -% start > 8 {
+        return 0;
+    }
+    let mut code = 0u64;
+    for i in start..end {
+        code = (code <<% 8) | ((data.try_get(i).unwrap_or(0) | 32) as% u64);
+    }
+    code
+}
