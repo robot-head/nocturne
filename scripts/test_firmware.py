@@ -115,8 +115,8 @@ class Handoff(unittest.TestCase):
         return self.kernel.call("acpi", data, sig)
 
     def test_direct_dmar(self):
-        def route(*scopes, pa=0xfed90000, flags=0, suffix=b"", bdf=40, width=38):
-            record = struct.pack("<BB10xHHIQ", width, 1, 0, 16+8*len(scopes), flags, pa)
+        def route(*scopes, pa=0xfed90000, flags=0, suffix=b"", bdf=40, width=38, ir=1):
+            record = struct.pack("<BB10xHHIQ", width, ir, 0, 16+8*len(scopes), flags, pa)
             return self.kernel.call("remapper", table(b"DMAR", record+b"".join(scopes)+suffix), bdf)
 
         nvme = bytes([1, 8, 0, 0, 0, 0, 5, 0])
@@ -130,7 +130,7 @@ class Handoff(unittest.TestCase):
             damaged[i] = value
             self.assertEqual(route(bytes(damaged)), 0)
         for bad in (dict(flags=1), dict(flags=2), dict(flags=65536), dict(pa=1),
-                    dict(width=31), dict(bdf=41), dict(bdf=65536), dict(suffix=b"\x01\0\x04\0")):
+                    dict(width=31), dict(ir=0), dict(bdf=41), dict(bdf=65536), dict(suffix=b"\x01\0\x04\0")):
             self.assertEqual(route(nvme, **bad), 0)
 
     def test_scalable_translation(self):

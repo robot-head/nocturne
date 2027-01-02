@@ -30,8 +30,10 @@ disk_capability:
 
 .globl pci_config
 .globl pci_bind
+.globl vtd_window
 pci_config:
 pci_bind:
+vtd_window:
     b stop_bad_mapping
 
 .globl disk_read

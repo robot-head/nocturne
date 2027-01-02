@@ -147,6 +147,7 @@ pub fn direct_unit(in data: Slice[u8], bdf: u64) -> u64 {
         || entries(in data, DMAR) != 1
         || data.len() < 64
         || data.try_get(36).unwrap_or(0) != 38
+        || (data.try_get(37).unwrap_or(0) & 1) != 1
         || data.try_read_u16_le(48).unwrap_or(1) != 0
         || (data.try_read_u16_le(50).unwrap_or(0) :> u64) != data.len() -% 48
         || data.try_read_u32_le(52).unwrap_or(2) > 1

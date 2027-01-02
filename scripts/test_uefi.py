@@ -128,6 +128,7 @@ class Efi(unittest.TestCase):
             if ok:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(b"PCIe  q35=1  NVMe=1\n", result.stdout)
+                self.assertIn(b"VT-d  scalable=1  QI=1  IR=1  NVMe=00:05.0\n", result.stdout)
                 self.assertTrue(result.stdout.endswith(boot.RETIRED))
             else:
                 self.assertNotEqual(result.returncode, 0)
@@ -157,6 +158,18 @@ class Efi(unittest.TestCase):
         # Even a rewritten text manifest cannot turn an RO selection
         # into the program built with write authority.
         ro, rw = (folder/name for name in boot.NVME)
+        # Storage-granted guests must stop before the first command when
+        # DMAR is absent or the emulated remapper is legacy-only.
+        for reason, extra in ((b"routing", []),
+                              (b"features", ["-device", "intel-iommu,aw-bits=39,intremap=on"])):
+            with attach(note, arch="x86_64", nvme=True) as (devices, fds):
+                args = boot.command(ro, tmp, iommu=False)
+                result = subprocess.run([*args, *extra, *devices], pass_fds=fds, input=b"",
+                                        timeout=120, capture_output=True)
+            self.assertEqual(result.returncode, 65, result.stderr)
+            self.assertIn(b"VT-d  stopped at "+reason+b"!", result.stdout)
+            self.assertNotIn(boot.PROMPT, result.stdout)
+
         old = sha256(ro.read_bytes()).hexdigest()
         ro.write_bytes(rw.read_bytes())
         manifest = folder/"SHA256SUMS"

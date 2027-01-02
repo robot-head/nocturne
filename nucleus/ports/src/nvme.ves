@@ -2,7 +2,7 @@
 // firmware BAR assignment. Only these three MMIO pages enter the root.
 use @nocturne/block-transport::Command;
 use @nocturne/block-transport::device::Action;
-use @nocturne/block-transport::nvme::{advance, begin};
+use @nocturne/block-transport::nvme::{Cycle, advance, begin, permitted};
 use @nocturne/nucleus::task::DATA_WINDOW;
 use self::sys::board::{
     disk_read,
@@ -13,7 +13,9 @@ use self::sys::board::{
     queue_address,
     queue_load,
     queue_store,
+    stop_bad_mapping,
     timebase,
+    vtd_window,
 };
 
 pub fn pages() -> Option[(u64, u64)] eff [Ffi[Board]] {
@@ -38,12 +40,50 @@ pub fn pages() -> Option[(u64, u64)] eff [Ffi[Board]] {
     Option::Some((ecam, base))
 }
 
+// There is one single-flight requester. A token spans the entire reset
+// protocol, including failure paths. Revocation completes only after QI.
+linear struct VtdDomainGrant {
+    bdf: u16,
+    pasid: u32,
+    slpt_root_pa: u64,
+}
+
+fn revoke(sink domain: VtdDomainGrant) eff [Ffi[Board]] {
+    let VtdDomainGrant { bdf, pasid, slpt_root_pa } = domain;
+    if bdf != 40 || pasid != 0 || vtd_window(0, slpt_root_pa) != 1 {
+        stop_bad_mapping();
+    }
+}
+
 pub fn access(grant: u64, request: Option[Command], index: u64) -> u64 eff [Ffi[Board]] {
     let base = queue_address();
-    if base < 0x100000 || base > 0x200000 -% 20480 {
+    let frame = 0x300000 +% (DATA_WINDOW <<% 12);
+    if base < 0x100000
+        || base > 0x200000 -% 20480
+        || frame != 0x480000
+        || !permitted(grant, frame, base, request, index)
+    {
         return 13;
     }
-    let mut bus = begin(grant, 0x300000 +% (DATA_WINDOW <<% 12), base, request, index);
+    let mode = match request {
+        Option::None => 1u64,
+        Option::Some(d) => if d.write { 3 } else { 2 },
+    };
+    let root = vtd_window(mode, 0);
+    if root == 0 {
+        return 13;
+    }
+    let domain = VtdDomainGrant { bdf: 40, pasid: 0, slpt_root_pa: root };
+    let mut bus = begin(grant, frame, base, request, index);
+    let status = transact(in domain, inout bus);
+    revoke(sink domain);
+    status
+}
+
+fn transact(in domain: VtdDomainGrant, inout bus: Cycle) -> u64 eff [Ffi[Board]] {
+    if domain.slpt_root_pa == 0 {
+        return 13;
+    }
     let mut reply = 0u64;
     loop {
         reply = match advance(inout bus, reply) {

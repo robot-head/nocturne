@@ -106,6 +106,8 @@ disk_write:
     jne .Lbar
     cmpq $0x406, %rdx
     jne stop_bad_mapping
+    cmpl $1, vtd_armed(%rip)
+    jne stop_bad_mapping
     mfence
     movw %dx, 0x09001004
     mfence

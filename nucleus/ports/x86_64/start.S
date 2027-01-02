@@ -190,6 +190,9 @@ long_mode:
 #endif
     movl $tables, %eax
     movq %rax, %cr3
+#ifdef NOCTURNE_NVME
+    call vtd_initialize
+#endif
     leaq greeting(%rip), %rsi
     call puts
     call overlay_supported

@@ -95,7 +95,7 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
         import uefi
         require(arch == "x86_64" and peer and not (display or network or keyboard or negative),
                 "UEFI requires the x86-64 serial capsule pair")
-        objects.extend(uefi.handoff(work))
+        objects.extend(uefi.handoff(work, storage=bool(disk)))
     if keyboard:
         import guest_keyboard
         require(display and peer > 0 and not negative, "keyboard requires the graphical console")
@@ -113,6 +113,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
         args = ["-DNO_HANDLER"] if negative else []
         if firmware and name == "start":
             args.append("-DNOCTURNE_UEFI")
+            if disk:
+                args.append("-DNOCTURNE_NVME")
         source = PORTS / arch / (name + ".S")
         if display:
             args.append("-DNOCTURNE_DISPLAY")

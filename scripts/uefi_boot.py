@@ -49,7 +49,7 @@ def command(image, tmp, *, iommu=True):
             "-no-reboot", "-display", "none", "-monitor", "none", "-nic", "none",
             "-chardev", "stdio,id=console,signal=off", "-serial", "chardev:console",
             "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-            *(["-device", "intel-iommu"] if iommu else []),
+            *(["-device", "intel-iommu,x-scalable-mode=on,aw-bits=39,intremap=on"] if iommu else []),
             "-drive", "if=pflash,unit=0,readonly=on,"+drive(code),
             "-drive", "if=pflash,unit=1,"+drive(variables),
             "-drive", "if=none,id=esp,readonly=on,"+drive(image),
@@ -111,7 +111,12 @@ def session(image, volume, writable, attach, commands=None, *, trace=None):
         return run(image, commands)
     with attach(volume, arch="x86_64", nvme=True, writable=writable) as (devices, fds):
         if trace is not None:
-            devices.extend(["-trace", "enable=pci_nvme_io_cmd,file="+str(trace).replace(",", ",,")])
+            for event in ("pci_nvme_io_cmd", "pci_nvme_mmio_start_success", "pci_nvme_mmio_stopped",
+                          "vtd_reg_dmar_root", "vtd_inv_qi_enable", "vtd_dmar_enable", "vtd_ir_enable",
+                          "vtd_inv_desc_iotlb_global", "vtd_inv_desc_wait_sw", "vtd_iotlb_page_update",
+                          "vtd_dmar_fault"):
+                devices.extend(["-trace", "enable="+event])
+            devices.extend(["-trace", "file="+str(trace).replace(",", ",,")])
         return run(image, commands, devices=devices, fds=fds)
 
 

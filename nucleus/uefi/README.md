@@ -44,7 +44,7 @@ piped input, then sends `exit`. When typing, wait for `vesh>` and enter
    includes Prism, Folio and the Lumen frame reader.
 
 This profile uses one virtual CPU, COM1, the PIC and the PIT.
-Discovering an ACPI remapping unit does not turn on DMA isolation.
+The storage variants require QEMU's scalable Intel IOMMU emulation.
 The default boot grants no data volume, network or display. Use this experimental
 unsigned image only in QEMU. Checksums detect damaged files and do
 not verify who produced the disk.
@@ -66,15 +66,37 @@ printf 'oxbow get note\n' | python3 boot.py --volume notes.oxbow
 ~~~
 
 The [port](../ports/src/nvme.ves) checks the ECAM function, preserves
-the OVMF BAR0 assignment and maps just the configuration page and two
-register pages as supervisor-only, uncached and non-executable. The
+the OVMF BAR0 assignment and maps the configuration page, two BAR pages
+and the VT-d register page as supervisor-only, uncached and non-executable. The
 [queue driver](../../drivers/transport/src/nvme.ves) uses namespace one,
 512-byte LBAs, a single 4 KiB PRP and polled completions. The only
 data PRP is the donated task frame. The five private queue and identify
-pages are separate. The driver resets the controller and the adapter
-checks that bus mastering is off before resuming a loan. A timeout
-during reset stops the machine. This profile assumes a coherent,
-conforming QEMU device. Physical DMA isolation and MSI-X remain untested.
+pages are separate.
+
+### VT-d remapping
+
+The [adapter](remap.c) checks the single q35 DRHD at 0xfed90000.
+It enables queued invalidation, scalable translation and interrupt
+remapping before the driver can enable bus mastering. The guest prints
+`VT-d  scalable=1  QI=1  IR=1  NVMe=00:05.0` before the shell starts.
+All interrupt entries are absent because the controller is polled.
+The [page table](../firmware/src/vtd.ves) permits DMA only from
+00:05.0 with PASID zero. Each linear `VtdDomainGrant` spans one operation.
+
+| Operation | Pages the controller can read | Pages the controller can write |
+| --- | --- | --- |
+| Identify | Admin submission | Admin completion, Identify |
+| Read volume | Both submissions | Both completions, Identify, donated frame |
+| Write volume | Both submissions, donated frame | Both completions, Identify |
+| Revoked | None | None |
+
+The driver resets the controller, verifies that bus mastering stopped
+and removes the leaves. It waits for a queued global IOTLB invalidation
+with both drains and checks the completion sequence and queue head
+before returning the frame. A missing remapper, a device fault or a
+timeout stops the guest. This is a coherent, single-CPU QEMU profile.
+Physical hardware, multiple remappers, PCI bridges and MSI-X delivery
+remain untested.
 
 ## Reproduce the checks
 
@@ -85,7 +107,9 @@ absence of Intel remapping hardware and checks that the disk is
 unchanged. It then changes a byte in a private copy. Both the launcher
 and the EFI program must independently refuse it.
 
-The build also inspects QEMU's NVMe I/O trace. It requires a write
+The build also inspects QEMU's VT-d and NVMe traces. It verifies each
+grant's requester, page addresses, access bits and invalidation order.
+It requires a write
 and flush for the data and again for the journal. The archive tests
 edit a frame in Folio, save to a disposable volume and reopen it from
 the host and a fresh read-only guest. They reject a substituted boot

@@ -137,10 +137,11 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
             return 5;
         };
         child(false, tables, 2, SERIAL >>% 21, 5);
-        // UC, supervisor-only, non-executable ECAM, registers and doorbells.
+        // UC, supervisor-only, non-executable ECAM, BAR and q35 VT-d.
         install(5, 1, config | 0x800000000000001b);
         install(5, 2, registers | 0x800000000000001b);
         install(5, 3, (registers +% 4096) | 0x800000000000001b);
+        install(5, 4, 0x80000000fed9001b);
     } else if drive != 0 {
         return 5;
     }

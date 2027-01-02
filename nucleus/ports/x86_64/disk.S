@@ -26,6 +26,10 @@ network:
 #else
 #define QUEUE_BYTES 4096
 
+.globl vtd_window
+vtd_window:
+    jmp stop_bad_mapping
+
 .globl disk_capability
 disk_capability:
 #ifdef VOLUME_RW

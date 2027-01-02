@@ -159,7 +159,9 @@ To try [NVMe storage](nucleus/uefi/#nvme-storage), start
 `python3 boot.py --volume evening.oxbow`. Enter `oxbow get welcome`
 and `exit`. To save changes, copy the sample and start
 `python3 boot.py --volume copy.oxbow --write-volume` on your copy.
-The boot disk stays read-only.
+The boot disk stays read-only. The storage guests require
+[scalable VT-d](nucleus/uefi/#vt-d-remapping) on q35. The launcher
+configures this automatically in QEMU.
 
 The [workflow](.github/workflows/boot-images.yml) runs on pushes to
 `main` and on manual dispatch. It builds and boots each image, verifies

@@ -132,6 +132,7 @@
         "select_space",
         "stop_bad_mapping",
         "timebase",
+        "vtd_window",
         "worker_text",
         "write_overlay"
       ]

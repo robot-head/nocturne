@@ -31,7 +31,11 @@ manifests. Mixing the old stubs with the new kernel is incompatible.
 
 The Arm and x86 board manifest also includes the block grant, ordered
 register and queue access, timebase, reset, PCI configuration read and
-BAR binding imports. The only imported authority remains `Board`.
+BAR binding imports. The `vtd_window` import opens or revokes a DMA
+window on x86-64 UEFI NVMe guests. The other x86-64 and Arm adapters
+stop if called. Rebuild board objects and regenerate any signed
+profiles that refer to old binaries before deploying this revision.
+The only imported authority remains `Board`.
 The Arm adapter stops on an unexpected PCI operation. The x86 adapter
 restricts configuration to the designated function and BAR. The release
 test rejects an older symbol list even when its scalar exports agree.

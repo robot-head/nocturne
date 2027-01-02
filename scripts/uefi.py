@@ -21,14 +21,17 @@ CFLAGS = ["-ffreestanding", "-nostdlib", "-fno-builtin", "-fno-stack-protector",
           "-mno-red-zone", "-g0", "-Os", "-Wall", "-Wextra", "-Werror"]
 
 
-def handoff(work):
+def handoff(work, *, storage):
     """Called by the x86 port only when the firmware entry is requested."""
     boot = compile_object(ROOT/"nucleus/firmware", work, "boot", EXPORTS, "x86_64-unknown-linux-gnu")
     check_manifests(work, "x86_64", ("boot",))
-    adapter = work/"handoff.o"
-    subprocess.run([*zig(), "cc", "-target", "x86_64-linux-gnu", *CFLAGS, "-mgeneral-regs-only",
-                    "-c", SOURCE/"handoff.c", "-o", adapter], check=True)
-    return [boot, adapter]
+    objects = [boot]
+    for name in ("handoff", "remap") if storage else ("handoff",):
+        adapter = work/(name+".o")
+        subprocess.run([*zig(), "cc", "-target", "x86_64-linux-gnu", *CFLAGS, "-mgeneral-regs-only",
+                        "-c", SOURCE/(name+".c"), "-o", adapter], check=True)
+        objects.append(adapter)
+    return objects
 
 
 def entry(elf):
@@ -110,6 +113,9 @@ Try 'oxbow put note "evening sky"', then exit and reopen without the
 write flag. Read the saved note with 'oxbow get note'. One session can
 hold a data file at a time. The two nvme-*.img files are boot programs
 with separate device grants. Always use boot.py to select the program.
+The storage guests require scalable VT-d and interrupt remapping.
+The launcher enables both on QEMU q35. Look for the VT-d line before
+the prompt. The storage guest stops if the remapper is unavailable.
 
 For other installations set OVMF_CODE and OVMF_VARS to matching
 non-Secure-Boot firmware and variable files. QEMU_X86_64 can point
@@ -164,6 +170,50 @@ def make_disk(work, image, path):
     return path
 
 
+def check_remapping(trace, elf):
+    """Check the emulator's actual IOTLB fills between each pair of QI fences."""
+    symbols = subprocess.check_output(["nm", "-n", elf])
+    locations = re.findall(rb"^([0-9a-f]+) b disk_queue$", symbols, re.M)
+    require(len(locations) == 1, "ambiguous NVMe queue")
+    queue = int(locations[0], 16)
+    start = re.search(rb"vtd_reg_dmar_root addr \S+ scalable 1\n", trace)
+    require(start, "missing scalable-mode VT-d root")
+    trace = trace[start.end():]
+    require(b"vtd_dmar_fault" not in trace, "unexpected VT-d fault")
+    blocks = trace.split(b"vtd_inv_desc_wait_sw")
+    require(len(blocks) >= 4 and len(blocks) % 2 == 0, "incomplete VT-d grant")
+    require(b"vtd_inv_qi_enable enabled 1" in blocks[0] and
+            b"vtd_dmar_enable enable 1" in blocks[1] and b"vtd_ir_enable enable 1" in blocks[1],
+            "translation or interrupt remapping inactive")
+    for ordinal, block in enumerate(blocks):
+        if ordinal:
+            ack = re.match(rb".*? data 0x([0-9a-f]+)\n", block)
+            require(ack and int(ack[1], 16) == ordinal, "incorrect invalidation sequence")
+        require(block.count(b"vtd_inv_desc_iotlb_global") == int(ordinal != len(blocks)-1),
+                "incomplete IOTLB invalidation")
+        if not ordinal or ordinal % 2:
+            require(b"vtd_iotlb_page_update" not in block and b"pci_nvme_" not in block,
+                    "controller access outside VT-d grant")
+            continue
+        begin = block.find(b"pci_nvme_mmio_start_success")
+        end = block.find(b"pci_nvme_mmio_stopped")
+        require(0 < begin < end and block.count(b"pci_nvme_mmio_") == 2, "missing controller reset")
+        expected = {queue: queue | 1, queue+4096: queue+4096 | 2, queue+16384: queue+16384 | 2}
+        opcodes = re.findall(rb"pci_nvme_io_cmd .*?\bopc (0x[0-9a-f]+|[0-9]+)\b", block)
+        if opcodes:
+            expected.update({queue+8192: queue+8192 | 1, queue+12288: queue+12288 | 2,
+                             0x480000: 0x480000 | int(opcodes[0], 0)})
+        seen = {}
+        for item in re.finditer(rb"vtd_iotlb_page_update .*?sid 0x28 iova (0x\w+) slpte (0x\w+) domain 0x1\n",
+                                block):
+            require(begin < item.start() < end, "mapping outside active controller interval")
+            addr, bits = (int(x, 16) for x in item.groups())
+            seen[addr & ~4095] = bits
+            require(expected.get(addr & ~4095) == bits, "incorrect DMA page or direction")
+        require(seen == expected and len(seen) == block.count(b"vtd_iotlb_page_update"),
+                "unexpected VT-d source, domain or mapping")
+
+
 def check_storage(base, work, loader):
     from console_boot import link_tasks
     from guest_disk import attach
@@ -184,8 +234,9 @@ def check_storage(base, work, loader):
                                 b'oxbow get greeting\noxbow put note "evening sky"\n', trace=trace)
         require(b"PCIe  q35=1  NVMe=1\n" in log and b"\nevening star\n" in log,
                 f"missing NVMe read {log[-240:]!r}")
-        events = [int(x, 0) for x in re.findall(rb"pci_nvme_io_cmd .*?\bopc (0x[0-9a-f]+|[0-9]+)\b",
-                                                trace.read_bytes())]
+        raw = trace.read_bytes()
+        check_remapping(raw, work/"board.elf")
+        events = [int(x, 0) for x in re.findall(rb"pci_nvme_io_cmd .*?\bopc (0x[0-9a-f]+|[0-9]+)\b", raw)]
         require(2 in events and set(events) <= {0, 1, 2}, "missing or unexpected NVMe I/O")
         updates = [op for op in events if op != 2]
         if index:
@@ -224,7 +275,7 @@ def execute(args, service):
         trace = check_session(disk)
         print("x86_64 UEFI, ACPI, frame mapping and worker IPC passed")
         variants, sample = check_storage(base, work, loader)
-        print("NVMe grants, write and flush order, and Oxbow recovery passed")
+        print("VT-d grants, interrupt remapping, NVMe write and flush order, and Oxbow recovery passed")
         if args.mode == "build" or args.output or args.archive:
             folder = (args.output or ROOT/"build/uefi")/"x86_64"
             files = export(folder, [disk, *variants], sample, trace)
