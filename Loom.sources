@@ -91,6 +91,9 @@
 {"blake3":"b6103b6fa2fb67276e6d7f16f436d7d4c1eec50ed5c4c2a0253ea21d7081273a","path":"nocturne/folio/metrics/src/lib.ves"}
 {"blake3":"5f4d90d9c72f2ce1556d68ed360fd7cd9774fb7f9816106670069db482b41559","ceiling":[],"package":"@nocturne/rope-nodes","path":"nocturne/folio/nodes/Loom.toml"}
 {"blake3":"846cdf27135bb00685a716322edff8dba5356b30079cb25649410a1b3a4f7d59","path":"nocturne/folio/nodes/src/lib.ves"}
+{"blake3":"17cc2b207948796983e0cd99c57b327c10bd0503fa0b0a501d7c0234953fd258","ceiling":[],"package":"@nocturne/folio-page","path":"nocturne/folio/page/Loom.toml"}
+{"blake3":"1396444f44e253b019246c3c346584f0ec08fef07cce7d1e44f122b5ef801c94","path":"nocturne/folio/page/src/lib.ves"}
+{"blake3":"332f079e0f1bb39b3d1d8939eaebb214e25ccec7e8f31c835825d5739890447e","path":"nocturne/folio/page/src/view.ves"}
 {"blake3":"2faee03edbef54b01712a526792a1bdbafe21873f02c9acb0f695ca36d791e69","ceiling":["Alloc","DetFloat","Isa","Pulse"],"package":"@nocturne/rope-summary","path":"nocturne/folio/summary/Loom.toml"}
 {"blake3":"7973e333a69ea92a01cd557f57869a031dbe408316a96cdf00df1cbee342a0bb","path":"nocturne/folio/summary/src/lib.ves"}
 {"blake3":"164faa6166236feed5aaf1408f0e8593cd346bb108358c3295658dc8831983f0","ceiling":[],"package":"@nocturne/grafts","path":"nocturne/grafts/Loom.toml"}
@@ -427,6 +430,8 @@
 {"blake3":"6908d36b92ea581fcf80d4f13eceef9ee0c990d0287c9bff9425259f0d315b46","path":"nocturne/tests/extent/src/lib.ves"}
 {"blake3":"2d96cf99f8a25c30e832c36a9488e709fdc5ce3a9b823d4a53469a6fcafc1f38","ceiling":["Alloc","Isa","Pulse"],"package":"@nocturne/test-fault","path":"nocturne/tests/fault/Loom.toml"}
 {"blake3":"cd489d64f08050cf6842a6e44b5412e4ff381bb97589903b1e2f2fd456124ed7","path":"nocturne/tests/fault/src/lib.ves"}
+{"blake3":"3021dfde9b99ebc9283a1e6518ea5f244b37a43bc87e5240117ab9807cd77af3","ceiling":[],"package":"@nocturne/folio-page-check","path":"nocturne/tests/folio-page/Loom.toml"}
+{"blake3":"74e8d7a124c10d4d76001f6a60318c332c5afec77a347a180fa6faf735af6e63","path":"nocturne/tests/folio-page/src/lib.ves"}
 {"blake3":"8352a6cb9b2cf03331a53a2fe8cff702344d88a1b9536e02f154097c2e2033b2","ceiling":[],"package":"@nocturne/foreign-origin","path":"nocturne/tests/foreign-origin/Loom.toml"}
 {"blake3":"ca2a9fce348aba77eb15d54373645743ba4377aba411512ce08a23c103e0a261","path":"nocturne/tests/foreign-origin/src/lib.ves"}
 {"blake3":"7b30a6fb58bc1a03fed694a605c8ea2848a976b6002df61c99cac7c4b527d656","ceiling":[],"package":"@nocturne/frame-clock-check","path":"nocturne/tests/frame-clock/Loom.toml"}

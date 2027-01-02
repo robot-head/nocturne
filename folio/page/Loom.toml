@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/folio-page"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/rope-metrics" = { version = "^0.1", path = "../metrics" }

@@ -1,0 +1,93 @@
+// NFE1 is a data-only view borrowed during presentation. The shell
+// validates the same state it lends to the renderer. Serialized bytes
+// can never perform editor actions or supply an address.
+use @nocturne/rope-metrics::{LEAF, measure};
+
+pub const HEADER: u64 = 24;
+pub const PAINT: u64 = 5;
+pub const CLOSE: u64 = 6;
+
+wire struct Envelope {
+    const magic: u32be = 0x4e464531,
+    kind: u8,
+    warning: u8,
+    size: u16le,
+    caret: u16le,
+    undo: u16le,
+    redo: u16le,
+    const reserved: u16le = 0,
+    revision: u64le,
+}
+
+pub copy struct View {
+    pub size: u64,
+    pub caret: u64,
+    pub undo: u64,
+    pub redo: u64,
+    pub revision: u64,
+    pub warning: u64,
+    pub line: u64,
+    pub column: u64,
+    pub lines: u64,
+    pub balance: i64,
+    pub trough: i64,
+}
+
+pub fn inspect(in packet: Slice[u8]) -> Option[View] {
+    if packet.len() < HEADER || packet.len() > HEADER +% LEAF {
+        return Option::None;
+    }
+    let h = match packet.view_wire_checked[Envelope]() {
+        Result::Err(_) => {
+            return Option::None;
+        },
+        Result::Ok(data) => data,
+    };
+    let size = h.size :> u64;
+    let caret = h.caret :> u64;
+    let undo = h.undo :> u64;
+    let redo = h.redo :> u64;
+    if (h.kind :> u64) != PAINT
+        || h.warning > 3
+        || size +% HEADER != packet.len()
+        || caret > size
+        || undo +% redo > 128
+        || undo +% redo > h.revision
+    {
+        return Option::None;
+    }
+    let total = match measure(in packet[HEADER..packet.len()], h.revision) {
+        Option::None => {
+            return Option::None;
+        },
+        Option::Some(s) => s,
+    };
+    // Splitting inside a Unicode scalar is never a valid caret.
+    let prefix = match measure(in packet[HEADER..HEADER +% caret], h.revision) {
+        Option::None => {
+            return Option::None;
+        },
+        Option::Some(s) => s,
+    };
+    Option::Some(View {
+        size,
+        caret,
+        undo,
+        redo,
+        revision: h.revision,
+        warning: h.warning :> u64,
+        line: prefix.line_breaks +% 1,
+        column: prefix.column +% 1,
+        lines: total.line_breaks +% 1,
+        balance: total.delimiter_balance,
+        trough: total.trough,
+    })
+}
+
+pub fn closing(in packet: Slice[u8]) -> bool {
+    packet.len() == HEADER
+        && packet.try_read_u32_be(0).unwrap_or(0) == 0x4e464531
+        && packet.try_read_u32_le(4).unwrap_or(0) == 6
+        && packet.try_read_u64_le(8).unwrap_or(1) == 0
+        && packet.try_read_u64_le(16).unwrap_or(1) == 0
+}

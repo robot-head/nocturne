@@ -1,0 +1,345 @@
+// One private, editable Folio leaf. A change stores the original scalar
+// rather than a borrowed address. No edit touches the caller's frame.
+use @nocturne/rope-metrics::{LEAF, SCALAR, locate, measure};
+
+pub const PENDING: u64 = 1;
+pub const REDRAW: u64 = 2;
+pub const APPLY: u64 = 3;
+pub const DISCARD: u64 = 4;
+
+const INSERT: u64 = 1 << 48;
+const BACK: u64 = 1 << 49;
+const HISTORY: u64 = 128;
+
+pub struct Page {
+    text: [u8; 4096],
+    size: u64,
+    caret: u64,
+    goal: u64,
+    edits: [u64; 128],
+    base: u64,
+    applied: u64,
+    count: u64,
+    version: u64,
+    warning: u64,
+    sequence: [u8; 4],
+    pending: u64,
+}
+
+pub fn begin(in text: Slice[u8]) -> Option[Page] {
+    let used = match measure(in text, 0) {
+        Option::None => {
+            return Option::None;
+        },
+        Option::Some(summary) => summary.utf8_bytes,
+    };
+    let mut page = Page {
+        text: [0; 4096],
+        size: used,
+        caret: used,
+        goal: u64::MAX,
+        edits: [0; 128],
+        base: 0,
+        applied: 0,
+        count: 0,
+        version: 0,
+        warning: 0,
+        sequence: [0; 4],
+        pending: 0,
+    };
+    for i in 0..used {
+        page.text[i % LEAF] = text.try_get(i).unwrap_or(0);
+    }
+    Option::Some(page)
+}
+
+pub fn length(in p: Page) -> u64 {
+    p.size
+}
+
+pub fn point(in p: Page) -> u64 {
+    p.caret
+}
+
+pub fn warning(in p: Page) -> u64 {
+    p.warning
+}
+
+pub fn byte(in p: Page, i: u64) -> u64 {
+    if i < p.size {
+        p.text[i % LEAF] :> u64
+    } else {
+        0
+    }
+}
+
+fn previous(in p: Page, pos: u64) -> u64 {
+    let mut i = pos -| 1;
+    while i != 0 && (byte(in p, i) & 192) == 128 {
+        i = i -% 1;
+    }
+    i
+}
+
+fn following(in p: Page, pos: u64) -> u64 {
+    if pos >= p.size {
+        return p.size;
+    }
+    let mut i = pos +% 1;
+    while i < p.size && (byte(in p, i) & 192) == 128 {
+        i = i +% 1;
+    }
+    i
+}
+
+fn home(in p: Page, pos: u64) -> u64 {
+    let mut i = pos;
+    while i != 0 && byte(in p, i -% 1) != 10 {
+        i = i -% 1;
+    }
+    i
+}
+
+fn end_of_line(in p: Page, pos: u64) -> u64 {
+    let mut i = pos;
+    while i < p.size && byte(in p, i) != 10 {
+        i = i +% 1;
+    }
+    i
+}
+
+fn vertical(inout p: Page, up: bool) {
+    let first = home(in p, p.caret);
+    let last = end_of_line(in p, p.caret);
+    if (up && first == 0) || (!up && last == p.size) {
+        return;
+    }
+    if p.goal == u64::MAX {
+        p.goal = match measure(in p.text[first..p.caret], 0) {
+            Option::Some(s) => s.column,
+            Option::None => 0,
+        };
+    }
+    let start = if up {
+        home(in p, first -% 1)
+    } else {
+        last +% 1
+    };
+    let stop = if up {
+        first -% 1
+    } else {
+        end_of_line(in p, start)
+    };
+    let col = locate(in p.text[start..stop], SCALAR, p.goal).unwrap_or(stop -% start);
+    p.caret = start +% col;
+}
+
+// Bits 0..31 encode the scalar in input order, 32..34 its length,
+// 35..47 the insertion point. INSERT and BACK distinguish insertion,
+// forward deletion and backspace, preserving the pre-edit cursor.
+fn replay(inout p.{text, size, caret, version}: Page, record: u64, undo: bool) {
+    let width = (record >>% 32) & 7;
+    let pos = (record >>% 35) & 8191;
+    let add = ((record & INSERT) != 0) != undo;
+    if add {
+        for j in 0..(p.size -% pos) {
+            let i = p.size -% j -% 1;
+            p.text[(i +% width) % LEAF] = p.text[i % LEAF];
+        }
+        for j in 0..width {
+            p.text[(pos +% j) % LEAF] = wrapping_u8(record >>% (j *% 8));
+        }
+        p.size = p.size +% width;
+    } else {
+        p.size = p.size -% width;
+        for j in pos..p.size {
+            p.text[j % LEAF] = p.text[(j +% width) % LEAF];
+        }
+        for j in 0..width {
+            let at = p.size +% j;
+            p.text[at % LEAF] = 0;
+        }
+    }
+    p.caret = if add && (record & (INSERT | BACK)) != 0 {
+        pos +% width
+    } else {
+        pos
+    };
+    p.version = p.version +| 1;
+}
+
+fn change(inout p.{applied, base, caret, count, edits, size, text, version}: Page, record: u64) {
+    if p.applied == HISTORY {
+        p.base = (p.base +% 1) % HISTORY;
+        p.applied = HISTORY -% 1;
+    }
+    let slot = p.base +% p.applied;
+    p.edits[slot % HISTORY] = record;
+    p.applied = p.applied +% 1;
+    p.count = p.applied;
+    replay(inout p, record, false);
+}
+
+fn restore(
+    inout p.{applied, base, caret, count, edits, size, text, version, warning}: Page,
+    undo: bool,
+) {
+    if (undo && p.applied == 0) || (!undo && p.applied == p.count) {
+        p.warning = 3;
+        return;
+    }
+    if undo {
+        p.applied = p.applied -% 1;
+    }
+    let slot = p.base +% p.applied;
+    let record = p.edits[slot % HISTORY];
+    if !undo {
+        p.applied = p.applied +% 1;
+    }
+    replay(inout p, record, undo);
+}
+
+fn remove(inout p: Page, back: bool) {
+    let start = if back {
+        previous(in p, p.caret)
+    } else {
+        p.caret
+    };
+    let stop = if back {
+        p.caret
+    } else {
+        following(in p, p.caret)
+    };
+    if start == stop {
+        return;
+    }
+    let mut record = (start <<% 35) | ((stop -% start) <<% 32) | (if back { BACK } else { 0 });
+    for j in start..stop {
+        record = record | (byte(in p, j) <<% ((j -% start) *% 8));
+    }
+    change(inout p, record);
+}
+
+fn enter(
+    inout p.{
+        applied,
+        base,
+        caret,
+        count,
+        edits,
+        pending,
+        sequence,
+        size,
+        text,
+        version,
+        warning
+    }: Page,
+    value: u64,
+) -> u64 {
+    let mut n = p.pending;
+    p.pending = 0;
+    if value > 255 || (n != 0 && (value & 192) != 128) {
+        p.warning = 2;
+        return REDRAW;
+    }
+    p.sequence[n & 3] = wrapping_u8(value);
+    n = n +% 1;
+    let head = p.sequence[0];
+    let width = if head < 128 {
+        1u64
+    } else if head >= 194 && head < 224 {
+        2
+    } else if head >= 224 && head < 240 {
+        3
+    } else if head >= 240 && head <= 244 {
+        4
+    } else {
+        0
+    };
+    if n < width {
+        p.pending = n;
+        return PENDING;
+    }
+    if n != width || !match measure(in p.sequence[0..n], 0) {
+        Option::None => false,
+        Option::Some(s) => s.scalars == 1,
+    }
+    {
+        p.warning = 2;
+        return REDRAW;
+    }
+    if p.size +% n > LEAF {
+        p.warning = 1;
+        return REDRAW;
+    }
+    let mut record = INSERT | (p.caret <<% 35) | (n <<% 32);
+    for i in 0..n {
+        record = record | ((p.sequence[i & 3] :> u64) <<% (8 *% i));
+    }
+    change(inout p, record);
+    REDRAW
+}
+
+pub fn press(inout p: Page, key: u64) -> u64 {
+    p.warning = 0;
+    if key == 3 || key == 4 {
+        return DISCARD;
+    }
+    if p.pending != 0 {
+        return enter(inout p, key);
+    }
+    if key == 15 {
+        return APPLY;
+    }
+    if key == 14 || key == 16 {
+        vertical(inout p, key == 16);
+        return REDRAW;
+    }
+    p.goal = u64::MAX;
+    if key == 1 {
+        p.caret = home(in p, p.caret);
+    } else if key == 5 {
+        p.caret = end_of_line(in p, p.caret);
+    } else if key == 2 {
+        p.caret = previous(in p, p.caret);
+    } else if key == 6 {
+        p.caret = following(in p, p.caret);
+    } else if key == 8 || key == 127 || key == 24 {
+        remove(inout p, key != 24);
+    } else if key == 26 || key == 25 {
+        restore(inout p, key == 26);
+    } else if key == 9 || key == 10 || key == 13 || key >= 32 {
+        return enter(inout p, if key == 13 { 10 } else { key });
+    } else if key != 12 {
+        p.warning = 2;
+    }
+    REDRAW
+}
+
+use self::view::{CLOSE, HEADER, PAINT};
+
+pub fn snapshot(in p: Page, inout data: Slice[u8], closing: bool) -> u64 {
+    let size = if closing { 0u64 } else { p.size };
+    let end = HEADER +% size;
+    if data.len() < end {
+        return 0;
+    }
+    let kind = if closing { CLOSE } else { PAINT };
+    let _magic = data.try_write_u32_be(0, 0x4e464531);
+    let _kind = data.try_write_u32_le(4, kind as% u32);
+    let _state = data.try_write_u64_le(8, 0);
+    let _tick = data.try_write_u64_le(16, 0);
+    if closing {
+        return end;
+    }
+    let _warn = data.try_set(5, wrapping_u8(p.warning));
+    let _size = data.try_write_u16_le(6, size as% u16);
+    let _cursor = data.try_write_u16_le(8, p.caret as% u16);
+    let _undo = data.try_write_u16_le(10, p.applied as% u16);
+    let _redo = data.try_write_u16_le(12, (p.count -% p.applied) as% u16);
+    let _version = data.try_write_u64_le(16, p.version);
+    for i in 0..size {
+        let _copied = data.try_set(HEADER +% i, p.text[i % LEAF]);
+    }
+    end
+}

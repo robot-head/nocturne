@@ -1,0 +1,139 @@
+use @nocturne/folio-page::{
+    APPLY,
+    DISCARD,
+    PENDING,
+    Page,
+    REDRAW,
+    begin,
+    byte,
+    length,
+    point,
+    press,
+    warning,
+};
+
+fn same(in p: Page, in text: Str, at: u64) -> bool {
+    let b = text.as_bytes();
+    if point(in p) != at || length(in p) != b.len() {
+        return false;
+    }
+    for i in 0..b.len() {
+        if byte(in p, i) != (b.try_get(i).unwrap_or(0) :> u64) {
+            return false;
+        }
+    }
+    true
+}
+
+fn motion() -> bool {
+    let mut p = match begin(in "abc\nx\nworld".as_bytes()) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(leaf) => leaf,
+    };
+    if press(inout p, 2) != REDRAW
+        || point(in p) != 10
+        || press(inout p, 16) != REDRAW
+        || point(in p) != 5
+        || press(inout p, 16) != REDRAW
+        || point(in p) != 3
+        || press(inout p, 14) != REDRAW
+        || point(in p) != 5
+        || press(inout p, 14) != REDRAW
+        || point(in p) != 10
+        || press(inout p, 1) != REDRAW
+        || point(in p) != 6
+        || press(inout p, 8) != REDRAW
+        || !same(in p, in "abc\nxworld", 5)
+        || press(inout p, 26) != REDRAW
+        || !same(in p, in "abc\nx\nworld", 6)
+        || press(inout p, 25) != REDRAW
+        || !same(in p, in "abc\nxworld", 5)
+    {
+        return false;
+    }
+    press(inout p, 13) == REDRAW && same(in p, in "abc\nx\nworld", 6)
+}
+
+fn unicode() -> bool {
+    let mut p = match begin(in "AλB".as_bytes()) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(leaf) => leaf,
+    };
+    if press(inout p, 2) != REDRAW
+        || point(in p) != 3
+        || press(inout p, 2) != REDRAW
+        || point(in p) != 1
+        || press(inout p, 24) != REDRAW
+        || !same(in p, in "AB", 1)
+        || press(inout p, 26) != REDRAW
+        || !same(in p, in "AλB", 1)
+        || press(inout p, 240) != PENDING
+        || press(inout p, 159) != PENDING
+        || press(inout p, 140) != PENDING
+        || press(inout p, 153) != REDRAW
+        || !same(in p, in "A🌙λB", 5)
+        || press(inout p, 25) != REDRAW
+        || warning(in p) != 3
+        || press(inout p, 8) != REDRAW
+        || !same(in p, in "AλB", 1)
+        || press(inout p, 26) != REDRAW
+        || !same(in p, in "A🌙λB", 5)
+        || press(inout p, 226) != PENDING
+        || press(inout p, 15) != REDRAW
+        || warning(in p) != 2
+    {
+        return false;
+    }
+    press(inout p, 15) == APPLY && press(inout p, 3) == DISCARD
+}
+
+pub fn main() -> u64 {
+    if !motion() {
+        return 1;
+    }
+    if !unicode() {
+        return 2;
+    }
+    let bad = [192u8, 128];
+    match begin(in bad[0..2]) {
+        Option::None => 42,
+        Option::Some(_) => 3,
+    }
+}
+
+use @nocturne/folio-page::snapshot;
+use @nocturne/folio-page::view::{closing, inspect};
+
+// A test bridge for comparison with an independent Unicode string model.
+pub fn simulate(in input: Slice[u8], in keys: Slice[u8], inout output: Slice[u8]) -> u64 {
+    let mut p = match begin(in input) {
+        Option::None => {
+            return 0;
+        },
+        Option::Some(leaf) => leaf,
+    };
+    for i in 0..keys.len() {
+        let action = press(inout p, keys.try_get(i).unwrap_or(0) :> u64);
+        if action == DISCARD {
+            return snapshot(in p, inout output, true);
+        }
+        if action == APPLY {
+            break;
+        }
+    }
+    snapshot(in p, inout output, false)
+}
+
+pub fn validate(in data: Slice[u8]) -> u64 {
+    if closing(in data) {
+        return 1;
+    }
+    match inspect(in data) {
+        Option::None => 0,
+        Option::Some(s) => s.line | (s.column <<% 16) | (s.lines <<% 32),
+    }
+}

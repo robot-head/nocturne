@@ -6,6 +6,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package folio/metrics
+check_package folio/page
+replay_package tests/folio-page
+python3 scripts/test_folio_page.py
 check_hole_package folio/summary
 check_hole_package tests/rope-metrics
 native_package tests/rope-metrics
