@@ -7,6 +7,8 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package aegis
 replay_package tests/aegis
+check_package atelier/linux
+replay_package tests/crucible-linux
 sh scripts/vesper-source.sh
 : "${VESPER_LOGOS42_ROOT:?Set VESPER_LOGOS42_ROOT to the prepared Logos tool directory}"
 if test -z "${VESPER_LOGOS42:-}"; then
@@ -16,3 +18,4 @@ fi
 sh scripts/build-aegis.sh
 python3 scripts/test_aegis_oci.py
 python3 scripts/test_aegis_vm.py
+python3 scripts/test_crucible_linux.py

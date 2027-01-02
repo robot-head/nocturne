@@ -1,6 +1,7 @@
 //! Minimal PID 1 in the *guest* Linux initramfs. No shell, libc,
 //! dynamic loader, filesystem shares or capabilities from the host.
 const std = @import("std");
+const workspace = @import("workspace.zig");
 const os = std.os.linux;
 const Str = [*:0]const u8;
 const max_output = 1 << 20;
@@ -113,6 +114,7 @@ pub fn main() void {
     _ = checked(os.tcsetattr(1, .NOW, &tty), "raw");
     readonly("/rootfs", "/rootfs", nodev);
     readonly("/devices", "/rootfs/dev", 0);
+    const project = workspace.attach() catch stop("workspace");
     _ = checked(os.mount("tmpfs", "/rootfs/tmp", "tmpfs", nosuid | nodev, @intFromPtr("size=16m,mode=1777")), "tmpfs");
     const io = [3]i32{
         @intCast(checked(os.open("/input", .{ .CLOEXEC = true }, 0), "stdin")),
@@ -129,11 +131,21 @@ pub fn main() void {
     const out = checked(os.lseek(io[1], 0, 2), "stdout");
     const err = checked(os.lseek(io[2], 0, 2), "stderr");
     if (out > max_output or err > max_output) stop("overflow");
+    const changed = if (project and status == 0)
+        workspace.snapshot() catch stop("invalid workspace result")
+    else
+        null;
     const header = [_]u32{ status, @intCast(out), @intCast(err) };
     send("\nNOC-AEGIS-1\x00");
     send(std.mem.asBytes(&header));
     sendFile(io[1], out);
     sendFile(io[2], err);
+    if (changed) |files| {
+        const size: u32 = @intCast(files.len);
+        send("\nNOC-PROJECT-1\n");
+        send(std.mem.asBytes(&size));
+        send(files);
+    }
     send("\nNOC-END-1\n");
     finish();
 }

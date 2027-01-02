@@ -1,0 +1,101 @@
+use @nocturne/prism::CliDiag;
+use @nocturne/vesh-lease::{Settlement, begin, settle};
+
+// Prefixes identify pinned objects in telemetry only. Admission compares all
+// four complete BLAKE3 digests before returning a resource policy.
+pub copy struct LinuxDevboxSpec {
+    pub sysroot_blake3: u64,
+    pub toolchain_blake3: u64,
+    pub emulate_4k_granule: bool,
+    pub enable_wayland_gui: bool,
+    pub allow_gpu_compute: bool,
+}
+
+fn same(in pin: Slice[u8], in actual: Slice[u8], start: u64) -> bool {
+    let mut present = 0u64;
+    let mut delta = 0u64;
+    for i in 0..4 {
+        let offset = start +% (i *% 8);
+        let want = pin.try_read_u64_le(offset).unwrap_or(0);
+        let got = actual.try_read_u64_le(offset).unwrap_or(0);
+        present = present | want;
+        delta = delta | (want ^ got);
+    }
+    present != 0 && delta == 0
+}
+
+// Order: Castore rootfs, signed toolchain, trusted kernel, project descriptor.
+// The hosted serial adapter has no GPU, Wayland or subpage mapping authority.
+pub fn admit(in pins: Slice[u8], in actual: Slice[u8], options: u64) -> u64 {
+    if pins.len() != 128 || actual.len() != 128 || options > 7 {
+        return 0;
+    }
+    for i in 0..4 {
+        if !same(in pins, in actual, i *% 32) {
+            return 0;
+        }
+    }
+    let spec = LinuxDevboxSpec {
+        sysroot_blake3: pins.try_read_u64_le(0).unwrap_or(0),
+        toolchain_blake3: pins.try_read_u64_le(32).unwrap_or(0),
+        emulate_4k_granule: (options & 1) != 0,
+        enable_wayland_gui: (options & 2) != 0,
+        allow_gpu_compute: (options & 4) != 0,
+    };
+    if spec.emulate_4k_granule || spec.enable_wayland_gui || spec.allow_gpu_compute {
+        return 0;
+    }
+    1
+}
+
+fn uplift_linux_compiler_diag(
+    exit_status: i32,
+    err_line_byte_off: u64,
+    active_semisolate_epoch: u64,
+) -> Option[CliDiag] {
+    if exit_status == 0 {
+        return Option::None;
+    }
+    Option::Some(CliDiag {
+        err_code: (exit_status as% u32) & 65535,
+        byte_offset: err_line_byte_off,
+        undo_tx_epoch: active_semisolate_epoch,
+    })
+}
+
+pub fn diagnostic(status: u64, offset: u64, epoch: u64, inout words: Slice[u64]) -> u64 {
+    if status > 255 || words.len() != 3 {
+        return 0;
+    }
+    let Option::Some(item) = uplift_linux_compiler_diag(status as% i32, offset, epoch) else {
+        return 0;
+    };
+    let _code = words.try_set(0, item.err_code :> u64);
+    let _offset = words.try_set(1, item.byte_offset);
+    let _epoch = words.try_set(2, item.undo_tx_epoch);
+    1
+}
+
+// Pin the same live domain, job and parent as the host's Oxbow Layer.
+pub fn publish(
+    domain: u64,
+    job: u64,
+    parent: u64,
+    staged: u64,
+    current: u64,
+    status: u64,
+    permit: u64,
+) -> u64 {
+    let lease = begin(domain, job, parent, staged);
+    settle(
+        sink lease,
+        Settlement {
+            parent: current,
+            job_id: job,
+            domain,
+            status,
+            commit: permit == 1,
+            epoch: staged,
+        },
+    )
+}

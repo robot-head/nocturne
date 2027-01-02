@@ -89,8 +89,12 @@ Replace `1` with a complete package root to pin a generation.
 follows guest links. The VM command checks the full signed root,
 platform, canonical metadata, file modes and resource requests again.
 By default, it runs the OCI entrypoint and command. Arguments after
-`--` replace Cmd. `--entrypoint` replaces the executable. No command
+`--` replace Cmd. `--entrypoint` replaces the executable and clears
+the default Cmd. No command
 passes through a host shell.
+
+[Crucible-Linux](../atelier/linux/) can additionally bind the build
+to a project and kernel lock, and publish edits to an Oxbow directory.
 
 PID 1 is a small static guest adapter built with Zig 0.14.1. The
 launcher constructs a new initramfs in a private temporary directory.

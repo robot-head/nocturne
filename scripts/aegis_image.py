@@ -125,7 +125,7 @@ class Image:
     def control(self, args, *, entry=None, cwd=None):
         cfg = self.process
         argv = vector((cfg["Entrypoint"] if entry is None else [text(entry)])
-                      + (list(args) if args else cfg["Cmd"]))
+                      + (list(args) if args or entry is not None else cfg["Cmd"]))
         check(argv and argv[0], "missing Linux command")
         env = dict(v.split("=", 1) for v in cfg["Env"])
         env.setdefault("PATH", DEFAULT_PATH)

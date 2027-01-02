@@ -81,7 +81,7 @@ distinctions matter when choosing hardware or downloading an image.
 | 9.5 · Aegis | [OCI import](aegis/), Wasm layer decoding, signed Castore sysroots, Vesper admission, paged reads and [Linux process execution under QEMU](aegis/#running-linux-under-qemu) on all three ISAs | Native Linux personality, hardware second-stage translation and device grants |
 | 10.4 · Native graphics | Vello on Linux and framebuffer output under QEMU | AGX, DCP, NVIDIA GSP-RM, native scanout and physical refresh measurements |
 | 10.5 · Desktop suite | [Constellation](vesperglass/#constellation), nine workspaces, tiling, overview, palette, [lenses](vesperglass/#reshaping-views), [feedforward tray](vesperglass/#feedforward-tray), [folder grants](vesperglass/#sharing-a-folder), [Cartograph](cartograph/), GlassTerm [live plots](vesperglass/#sharing-a-live-plot), Folio, Lumen, [Observatory](observatory/) session telemetry, [Keystone](keystone/) profile changes and [Loupe](loupe/) PDF, media and pins | Passkeys, live hardware counters, persistent cross-session views and measured frame time |
-| 12.5 · Crucible-Linux | [Hosted editor and workspaces](atelier/) | Linux devbox activation, Wayland forwarding and deterministic Linux replay |
+| 12.5 · Crucible-Linux | [Pinned Linux devboxes](atelier/linux/), isolated process execution under QEMU and transactional Oxbow directories | Native Linux personality, direct mounts, Wayland forwarding and deterministic Linux replay |
 
 ## Reproducing checks
 

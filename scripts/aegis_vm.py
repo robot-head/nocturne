@@ -19,6 +19,7 @@ TARGET = {
     "rv64": ("riscv64", "virt", "rv64", "ttyS0"),
 }
 START = b"\nNOC-AEGIS-1\0"
+PROJECT = b"\nNOC-PROJECT-1\n"
 END = b"\nNOC-END-1\n"
 MAX_IO = 1 << 20
 DIR = stat.S_IFDIR | 0o755
@@ -48,7 +49,7 @@ class Newc:
         return self.data
 
 
-def initrd(image, init, control, stdin):
+def initrd(image, init, control, stdin, *, project=None):
     check(image.tier == 2 and len(stdin) <= MAX_IO)
     image.pkg.manifest.verify_files(image.pkg.tree)
     fs = Newc()
@@ -69,6 +70,14 @@ def initrd(image, init, control, stdin):
     for key, item in image.entries.items():
         content = b"" if stat.S_ISDIR(item.mode) else image.file(key)
         fs.add(b"rootfs/"+key, item.mode, content, uid=item.uid, gid=item.gid)
+    if project is not None:
+        workspace = image.entries.get(b"workspace")
+        if workspace is None:
+            fs.add(b"rootfs/workspace")
+        else:
+            check(stat.S_ISDIR(workspace.mode), "invalid workspace mount point")
+        uid, gid = image.identity()
+        project.pack(fs, uid, gid)
     return fs.finish()
 
 
@@ -77,6 +86,7 @@ class Result:
     status: int
     stdout: bytes
     stderr: bytes
+    project: bytes | None = None
 
 
 def parse(serial):
@@ -84,10 +94,20 @@ def parse(serial):
     check(sep and len(data) >= 12, "no Aegis result from Linux PID 1")
     status, out, err = struct.unpack_from("<3I", data)
     check(status < 65536 and (os.WIFEXITED(status) or os.WIFSIGNALED(status)))
-    check(max(out, err) <= MAX_IO and data[12+out+err:].startswith(END),
-          "incomplete Aegis result")
+    check(max(out, err) <= MAX_IO)
+    tail = data[12+out+err:]
+    project = None
+    if tail.startswith(PROJECT):
+        tail = tail[len(PROJECT):]
+        check(len(tail) >= 4 and status == 0, "unexpected workspace result")
+        size, = struct.unpack_from("<I", tail)
+        check(size <= 2*MAX_IO)
+        project = bytes(tail[4:4+size])
+        tail = tail[4+size:]
+    check(tail.startswith(END), "incomplete Aegis result")
     code = os.waitstatus_to_exitcode(status)
-    return Result(code if code >= 0 else 128-code, bytes(data[12:12+out]), bytes(data[12+out:12+out+err]))
+    return Result(code if code >= 0 else 128-code, bytes(data[12:12+out]),
+                  bytes(data[12+out:12+out+err]), project)
 
 
 def build_init(arch, directory):
@@ -123,7 +143,7 @@ def capture(cmd, timeout):
                 if not block:
                     break
                 serial.extend(block)
-                check(len(serial) <= 3*MAX_IO, "Linux serial limit exceeded")
+                check(len(serial) <= 4*MAX_IO, "Linux serial limit exceeded")
             check(proc.wait(timeout=max(0, deadline-monotonic())) == 0, "QEMU failed")
         finally:
             if proc.poll() is None:
@@ -131,14 +151,18 @@ def capture(cmd, timeout):
     return parse(serial)
 
 
-def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45):
+def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45, project=None):
     check(image.tier == 2, "expected a Tier 2 image")
-    control = image.control(args, entry=entry)
+    control = image.control(args, entry=entry, cwd="/workspace" if project is not None else None)
     with TemporaryDirectory(prefix="aegis-") as tmp:
         work = Path(tmp)
         init = build_init(image.arch, work)
-        (work/"kernel").write_bytes(local(None, kernel, 128 << 20))
-        disk = initrd(image, init, control, stdin)
+        boot = kernel if isinstance(kernel, bytes) else local(None, kernel, 128 << 20)
+        (work/"kernel").write_bytes(boot)
+        disk = initrd(image, init, control, stdin, project=project)
         check(2*len(disk) <= image.memory << 20, "initramfs exceeds memory budget")
         (work/"initrd").write_bytes(disk)
-        return capture(command(image.arch, image.memory, work/"kernel", work/"initrd"), timeout)
+        result = capture(command(image.arch, image.memory, work/"kernel", work/"initrd"), timeout)
+        check((result.project is not None) == (project is not None and result.status == 0),
+              "missing or unsolicited workspace")
+        return result
