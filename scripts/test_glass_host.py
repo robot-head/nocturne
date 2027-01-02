@@ -85,6 +85,10 @@ class HostTest(unittest.TestCase):
             scene = SimpleNamespace(width=60, height=60)
             layout = SimpleNamespace(width=60, height=60, front=3, seat=SimpleNamespace(xray=False))
             desktop = SimpleNamespace(desk=layout, pending=True, scene=lambda: scene, damage=1)
+            shown = []
+            desktop.linux_frame = object()
+            desktop.linux_presented = shown.append
+            desktop.presented = lambda _: None
 
             def latch(width, height, buf):
                 self.assertEqual((width, height), (60, 60))
@@ -120,6 +124,7 @@ class HostTest(unittest.TestCase):
                     else:
                         dispatch()
             self.assertEqual(len(borrowed), int(action in ("copy", "failed")))
+            self.assertEqual(shown, [desktop.linux_frame] if action == "copy" else [])
             if borrowed:
                 with self.assertRaises(ValueError):
                     bytes(borrowed[0])

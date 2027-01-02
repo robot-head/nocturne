@@ -25,7 +25,12 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     add_grants(cli)
     cli.add_argument("--size", type=geometry, default=(1560, 910), help="desktop size in pixels")
-    cli.add_argument("--app", choices=sorted(APPS), help="focus and maximize an application at startup")
+    cli.add_argument("--app", choices=sorted([*APPS, "linux"]), help="focus and maximize an application at startup")
+    cli.add_argument("--linux-window", nargs=4, metavar=("PROJECT", "STORE", "KERNEL", "PROGRAM"),
+                     help="open a Wayland client from a locked Linux project in direct QEMU")
+    cli.add_argument("--linux-arg", action="append", default=[], metavar="ARG",
+                     help="pass one argument to the Linux client (repeatable)")
+    cli.add_argument("--linux-frame", type=int, metavar="N", help="select frame 1 to 240 with --capture")
     cli.add_argument("--lens-state", type=Path, metavar="FILE",
                      help="load and save schema-specific view settings in this file")
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
@@ -47,6 +52,10 @@ def main():
     lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
     lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
+    if (args.linux_arg or args.app == "linux" or args.linux_frame is not None) and not args.linux_window:
+        cli.error("--app linux, --linux-arg and --linux-frame require --linux-window")
+    if args.linux_frame is not None and (not args.capture or not 1 <= args.linux_frame <= 240):
+        cli.error("--linux-frame requires --capture and a frame number from 1 to 240")
     plane = None
     if args.dcp_model:
         from dcp_model import factory
@@ -55,7 +64,7 @@ def main():
     if args.ink and not args.loupe:
         cli.error("--ink requires --loupe")
     if args.review is not None or args.stage is not None:
-        if args.review and (args.file or args.chronicle or args.url or args.app or args.loupe):
+        if args.review and (args.file or args.chronicle or args.url or args.app or args.loupe or args.linux_window):
             cli.error("--review opens its own Folio session")
         from atelier_review import MAX_PLAN
         with (args.review or args.stage).open("rb") as f:

@@ -131,6 +131,45 @@ link. Lines printed by a stage cannot create one. A changed scrollback
 invalidates a pointer target until the next paint. Evicting the prompt
 also retires its link.
 
+### Presenting a Linux window
+
+Create a [display-enabled Crucible lock](../atelier/linux/#capturing-a-linux-window)
+for a Tier 2 image that contains the Wayland client. Use the same
+project, store and kernel at launch.
+
+~~~sh
+bin/vesperglass --linux-window demo/project demo/gui-store demo/bzImage \
+  /usr/bin/weston-simple-shm
+bin/vesperglass --linux-window demo/project demo/gui-store demo/bzImage \
+  /usr/bin/weston-simple-shm --linux-frame 3 --capture weston-desktop.png
+~~~
+
+Pass repeated `--linux-arg ARG` options for client arguments. Add
+`--app linux` to maximize the window. The capture command waits for
+the selected frame (1 through 240, default 1) and a clean exit.
+
+The live window presents one Linux toplevel on the current desktop
+through the [private VirtIO port](../aegis/wayland/#streaming-in-direct-qemu).
+The title, orange border and F12 identity come from the compositor.
+The identity includes the guest architecture and the prefix of the
+signed rootfs digest. Neither the guest window title nor its application
+ID controls those labels.
+
+| Control | Effect |
+| --- | --- |
+| Space | Pause or resume frame callbacks |
+| Right while paused | Advance one frame |
+| 1 or 0 | Use original size or fit to the window |
+| F12 | Inspect identity and pause callbacks until leaving X-Ray |
+| Enter after exit | Run the granted command again |
+
+VesperGlass acknowledges a visible frame only after scanout. A
+discarded resize frame, a hidden window or a failed scanout cannot
+release a buffer. Closing the window stops the guest. The process
+CPU limits, 300-second session deadline and Wayland request limit
+also apply while using the desktop. This direct QEMU display path
+has no input seat, host clipboard, network or GPU grant.
+
 ### Opening a Linux compiler error in Folio
 
 Start VesperGlass with the [pinned developer tools](../atelier/linux/)

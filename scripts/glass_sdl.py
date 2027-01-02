@@ -133,7 +133,7 @@ class Host:
                 pump.poll(desktop, self.latch)
                 if desktop.tick():
                     pump.submit(desktop)
-                timeout = 4 if pump.flight else 20 if desktop.console.busy else 160
+                timeout = 4 if pump.flight else 8 if desktop.animating else 20 if desktop.console.busy else 160
                 if self.WaitEventTimeout(event, timeout):
                     self.dispatch(desktop, event)
                     # A high-rate pointer must not starve scanout.

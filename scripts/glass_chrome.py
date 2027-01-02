@@ -175,7 +175,8 @@ def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False, child=None,
     edge = accent if xray else ("526778" if focus else "304255")
     if not tiled:
         shadow(scene, r, 15)
-    inset(scene, r, BODY, edge, 15, 2 if xray else 1)
+    trusted = getattr(app, "trusted_edge", None)
+    inset(scene, r, BODY, trusted or edge, 15, 2 if xray or trusted else 1)
     content = body(r)
     if child:
         _, slot = child

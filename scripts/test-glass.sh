@@ -87,6 +87,7 @@ check_hole_package examples/evening
 execute_package examples/evening
 python3 scripts/test_glass_clients.py
 python3 scripts/test_glass_desktop.py
+python3 scripts/test_glass_linux.py
 python3 scripts/test_glass_dcp.py
 python3 scripts/test_glass_host.py
 python3 scripts/test_glass_lumen.py

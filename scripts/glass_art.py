@@ -85,6 +85,11 @@ def icon(scene, name, x, y, size, paint=MOON, weight=None):
     elif name == "terminal":
         line((3, 5), (10, 12), (3, 19))
         line((12, 19), (21, 19))
+    elif name == "linux":
+        line((2, 4), (22, 4), (22, 20), (2, 20), (2, 4))
+        line((2, 8), (22, 8))
+        line((6, 11), (9, 14), (6, 17))
+        line((12, 17), (18, 17))
     elif name == "scope":
         ring(12, 12, 9.5)
         ring(12, 12, 5.5)

@@ -30,6 +30,7 @@ from wallet import RO, relative
 
 CONDUIT, FOLIO, LUMEN = 2, 3, 4
 CARTOGRAPH, OBSERVATORY, KEYSTONE, LOUPE = 5, 6, 7, 8
+LINUX = 9
 APPS = {"cartograph": CARTOGRAPH, "glassterm": CONDUIT, "folio": FOLIO, "lumen": LUMEN,
         "observatory": OBSERVATORY, "keystone": KEYSTONE, "loupe": LOUPE}
 
@@ -53,6 +54,7 @@ class Desktop:
         self.shell = Shell()
         self.preferences = Preferences(getattr(args, "lens_state", None))
         self.review_frame = self.visible_review = None
+        self.linux_frame = None
         self.apps = {}
         self._minute = None
         with ExitStack() as stack:
@@ -103,8 +105,15 @@ class Desktop:
                 self.show(LOUPE)
                 if not getattr(args, "app", None):
                     self.desk.maximize(LOUPE)
+            if getattr(args, "linux_window", None):
+                from glass_linux import LinuxWindow
+                capture = (getattr(args, "linux_frame", None) or 1) if getattr(args, "capture", None) else None
+                guest = LinuxWindow(args.linux_window, getattr(args, "linux_arg", ()), capture=capture)
+                stack.callback(guest.close)
+                self.apps[LINUX] = guest
+                self.show(LINUX)
             if getattr(args, "app", None) and not self.desk.seat.xray:
-                owner = APPS[args.app]
+                owner = LINUX if args.app == "linux" else APPS[args.app]
                 self.show(owner)
                 if owner == KEYSTONE and getattr(args, "capture", None):
                     self.apps[KEYSTONE].model.refresh(wait=True)
@@ -157,6 +166,8 @@ class Desktop:
             self.connections["browser"] = "Lumen (origin capsules, Vello)"
         elif owner in (CARTOGRAPH, OBSERVATORY, KEYSTONE):
             self.apps[owner].open()
+        elif owner == LINUX and owner not in self.desk.windows:
+            self.apps[owner].open()
         if owner in self.desk.windows:
             self.desk.focus(owner)
         else:
@@ -196,6 +207,12 @@ class Desktop:
         self._cache.clear()
         self.drag = None
         self.changed()
+
+    @property
+    def animating(self):
+        app = self.apps.get(LINUX)
+        return bool(app and app.active and not app.paused and not self.desk.seat.xray
+                    and LINUX in self.desk.visible())
 
     def tick(self):
         for k, app in self.apps.items():
@@ -262,6 +279,11 @@ class Desktop:
                 self.inspector.presented(ticket[1])
             else:
                 self.visible_review = None
+
+    def linux_presented(self, ticket):
+        if (ticket is not None and LINUX in self.desk.visible() and LINUX not in self._held
+                and not self.desk.seat.xray):
+            self.apps[LINUX].presented(ticket)
 
     def _apply_edit(self, focus, page):
         panel = self.inspector
@@ -529,6 +551,8 @@ class Desktop:
                 d.hide(k, close=name == "close")
                 if name == "close" and k == LUMEN:
                     self.apps[LUMEN].browser.stop()
+                elif name == "close" and k == LINUX:
+                    self.apps[LINUX].stop()
             return
         if y < r.y+HEADER:
             if twice:
@@ -644,6 +668,8 @@ class Desktop:
             else:
                 frame.extend(layer)
         self._cache = cache
+        self.linux_frame = (self.apps[LINUX].ticket()
+                            if LINUX in cache and LINUX not in held and not d.seat.xray else None)
         if not cache:
             size = min(288, d.height//2)
             emblem(frame, (d.width-size)//2, (d.height-size)//2-22, size, ui.INK)
@@ -691,9 +717,12 @@ class Presenter:
     def present(self, desktop, scanout, *, now=None, cursor=True):
         scene = desktop.scene(now=now, cursor=cursor)
         ticket = desktop.review_frame
+        guest = getattr(desktop, "linux_frame", None)
         receipt = self.render(scene, desktop.desk.front, desktop.damage, scanout)
         if receipt is not None:
             desktop.presented(ticket)
+            if guest is not None:
+                desktop.linux_presented(guest)
         if receipt is None:
             desktop.pending = True
         return receipt
