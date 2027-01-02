@@ -1,6 +1,6 @@
 """Install the published Linux toolchain corresponding to an exact Vesper revision."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 import os
@@ -33,11 +33,41 @@ class Release:
         return f"vesper-{self.tag}-x86_64-linux"
 
 
-def published(refs):
+def ancestors(revision):
+    """Fetch only recent commit headers and follow main's first-parent history."""
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("invalid Vesper main revision")
+    with TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "--bare", "--quiet", tmp], check=True)
+        subprocess.run(["git", "fetch", "--quiet", "--filter=tree:0", "--no-tags",
+                        "--depth=64", REPO+".git", revision], cwd=tmp, check=True, timeout=120)
+        return subprocess.check_output(["git", "rev-list", "--first-parent", revision],
+                                       cwd=tmp, text=True, timeout=30).splitlines()[1:]
+
+
+def published(refs, *, pending_pin=None):
     table = dict((ref, sha) for sha, ref in (line.split() for line in refs.splitlines()))
-    revision = table["refs/heads/main"]
-    tags = [k[10:] for k, v in table.items() if v == revision and k.startswith("refs/tags/")
-            and TAG.fullmatch(k[10:])]
+    revision = table.get("refs/heads/main", "")
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("missing Vesper main revision")
+    waves = {k[10:]: v for k, v in table.items() if k.startswith("refs/tags/") and TAG.fullmatch(k[10:])}
+    tags = [tag for tag, sha in waves.items() if sha == revision]
+    if not tags and pending_pin and waves.get(pending_pin.tag) == pending_pin.revision:
+        # Consecutive waves can be in flight together. Stay on main, stop
+        # at the first tagged ancestor and never go below the checked pin.
+        for parent in ancestors(revision):
+            matches = [tag for tag, sha in waves.items() if sha == parent]
+            if not matches:
+                continue
+            if len(matches) != 1 or int(matches[0].split("-")[1]) < int(pending_pin.tag.split("-")[1]):
+                raise ValueError("ambiguous or outdated release on Vesper main")
+            notice = (f"Vesper main {revision} is awaiting publication. Using the latest published "
+                      f"release {matches[0]} at {parent}.")
+            print(notice, file=sys.stderr)
+            if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+                with open(summary, "a", encoding="utf-8") as stream:
+                    print("> **Publication pending**", notice, file=stream)
+            return parent, matches[0]
     if len(tags) != 1:
         raise ValueError(f"no unique published wave at Vesper main {revision}. "
                          "Retry after publication or use --locked for the recorded release.")
@@ -58,18 +88,18 @@ def download(tag, filename, path):
                     "-o", path, f"{REPO}/releases/download/{tag}/{filename}"], check=True)
 
 
-def resolve(locked):
+def resolve(locked, *, published_parent=False):
     pin = Release(**json.loads((ROOT/"tools/vesper-linux.json").read_text()))
+    if pin.revision != (ROOT/"tools/vesper.rev").read_text().strip():
+        raise ValueError("Linux release pin disagrees with tools/vesper.rev")
     if locked:
-        if pin.revision != (ROOT/"tools/vesper.rev").read_text().strip():
-            raise ValueError("Linux release pin disagrees with tools/vesper.rev")
         return pin
     refs = subprocess.check_output(["git", "ls-remote", "--refs", REPO+".git",
                                     "refs/heads/main", "refs/tags/wave-*"], text=True, timeout=90)
-    revision, tag = published(refs)
-    if revision == pin.revision:
-        if tag != pin.tag:
-            raise ValueError("unexpected release tag for pinned revision")
+    revision, tag = published(refs, pending_pin=pin if published_parent else None)
+    if revision == pin.revision or tag == pin.tag:
+        if (revision, tag) != (pin.revision, pin.tag):
+            raise ValueError("release tag disagrees with pinned revision")
         return pin
     with TemporaryDirectory() as tmp:
         sums = Path(tmp)/"SHA256SUMS"
@@ -116,12 +146,30 @@ def install(release, cache):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--locked", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--locked", action="store_true")
+    mode.add_argument("--published", action="store_true",
+                      help="select the newest release on main while a wave is being published")
+    mode.add_argument("--selection", help="install the validated release JSON from the CI resolver")
+    parser.add_argument("--print-selection", action="store_true", help="resolve without installing")
     args = parser.parse_args()
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         parser.error("the published toolchain installer requires Linux x86-64")
-    release = resolve(args.locked)
+    if args.selection is not None:
+        spec = json.loads(args.selection)
+        if (not isinstance(spec, dict) or set(spec) != {"revision", "tag", "sha256"}
+                or not all(isinstance(v, str) for v in spec.values())):
+            raise ValueError("invalid release selection")
+        release = Release(**spec)
+        pin = resolve(True)
+        if (release.revision == pin.revision or release.tag == pin.tag) and release != pin:
+            raise ValueError("release selection conflicts with local pin")
+    else:
+        release = resolve(args.locked, published_parent=args.published)
     print(f"Vesper {release.tag} at {release.revision} (sha256 {release.sha256})", file=sys.stderr)
+    if args.print_selection:
+        print(json.dumps(asdict(release), separators=(",", ":")))
+        return
     base = Path(os.environ.get("XDG_CACHE_HOME", Path.home()/".cache"))/"nocturne"
     print(install(release, Path(os.environ.get("NOCTURNE_CACHE", base)).resolve()))
 

@@ -1,6 +1,8 @@
 """Check release selection, checksum identity and extraction without a network."""
 from hashlib import sha256
 from io import BytesIO
+import json
+import os
 from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
@@ -20,6 +22,9 @@ class Waves(unittest.TestCase):
     def test_published_main(self):
         with patch("subprocess.check_output", return_value=self.refs):
             self.assertEqual(vr.resolve(False), self.pin)
+        moved = self.refs.replace(self.pin.revision, "d"*40)
+        with patch("subprocess.check_output", return_value=moved), self.assertRaises(ValueError):
+            vr.resolve(False, published_parent=True)
         # Reject a stale release, ambiguous current tag and unrelated bootstrap.
         for refs in (self.refs.replace(self.pin.revision, "b"*40, 1),
                      self.refs+f"{self.pin.revision}\trefs/tags/wave-3\n",
@@ -43,6 +48,48 @@ class Waves(unittest.TestCase):
         for data in ("", "invalid  file", f"{digest}  file2", f"{digest}  file\n"*2):
             with self.assertRaises(ValueError):
                 vr.checksum(data, "file")
+
+    def test_pending_waves(self):
+        tip, parent = "b"*40, "c"*40
+        pending = self.refs.replace(self.pin.revision, tip, 1)
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": tmp+"/summary"}), \
+                patch("subprocess.check_output", return_value=pending), \
+                patch("vesper_release.ancestors", return_value=[parent, self.pin.revision]) as history:
+            with self.assertRaises(ValueError):
+                vr.resolve(False)
+            history.assert_not_called()
+            self.assertEqual(vr.resolve(False, published_parent=True), self.pin)
+            history.assert_called_once_with(tip)
+            summary = Path(tmp, "summary").read_text()
+            self.assertIn(tip, summary)
+            self.assertIn(self.pin.revision, summary)
+            refs = pending+f"{parent}\trefs/tags/wave-9997\n"
+            self.assertEqual(vr.published(refs, pending_pin=self.pin), (parent, "wave-9997"))
+            for refs in ("", pending.replace(self.pin.tag, "wave-2"),
+                         pending+f"{self.pin.revision}\trefs/tags/wave-9999\n",
+                         refs+f"{parent}\trefs/tags/wave-9998\n",
+                         pending+f"{tip}\trefs/tags/wave-9997\n{tip}\trefs/tags/wave-9998\n"):
+                with self.assertRaises(ValueError):
+                    vr.published(refs, pending_pin=self.pin)
+            history.return_value = [parent, "a"*40, self.pin.revision]
+            with self.assertRaises(ValueError):
+                vr.published(pending, pending_pin=self.pin)
+            history.return_value = [parent]
+            with self.assertRaises(ValueError):
+                vr.published(pending, pending_pin=self.pin)
+
+    def test_ci_selection(self):
+        data = vars(self.pin)
+        with patch("vesper_release.install", return_value="compiler") as install:
+            for override in ({"tag": "main"}, {"revision": "f"*40}, {"sha256": "f"*64},
+                             {"tag": "wave-300", "extra": ""}, {"tag": None}):
+                with patch("sys.argv", ["installer", "--selection", json.dumps(data | override)]), \
+                        self.assertRaises(ValueError):
+                    vr.main()
+            install.assert_not_called()
+            with patch("sys.argv", ["installer", "--selection", json.dumps(data)]):
+                vr.main()
+            self.assertEqual(install.call_args.args[0], self.pin)
 
     def test_install(self):
         folder = Path(self.enterContext(TemporaryDirectory()))

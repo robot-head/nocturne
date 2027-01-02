@@ -37,6 +37,14 @@ installer reads the matching release's `SHA256SUMS`. If publication is still
 pending, use `sh scripts/build-vesper.sh --locked` to explicitly select the
 recorded release. Set `NOCTURNE_CACHE` to change the cache directory.
 
+Actions resolves one compiler for the whole boot matrix. When a new
+wave is still being published, it checks the first-parent history of
+Vesper main for the nearest tagged release at or above the recorded
+wave. The job summary identifies both revisions. To reproduce this
+policy run `python3 scripts/vesper_release.py --published`. An ambiguous
+tag, missing checksum or failed download stops the build. The default
+`sh scripts/build-vesper.sh` always requires an exact match at main.
+
 For development, `--source` fetches the checkout and LFS seed. The optional
 `--from-source` mode also invokes Bazelisk as `bazel` on `//:vesper_shipped`
 (24 GiB reservation). Either mode accepts `--locked`. An existing `VESPER`

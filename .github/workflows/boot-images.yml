@@ -17,7 +17,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  toolchain:
+    name: Resolve the published Vesper wave
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      selection: ${{ steps.wave.outputs.selection }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: wave
+        run: |
+          set -euo pipefail
+          python3 scripts/test_vesper_release.py
+          selection=$(python3 scripts/vesper_release.py --published --print-selection)
+          echo "selection=$selection" >> "$GITHUB_OUTPUT"
+          echo "Vesper release \`$selection\`" >> "$GITHUB_STEP_SUMMARY"
+
   images:
+    needs: toolchain
     name: QEMU / ${{ matrix.edition }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -74,12 +93,13 @@ jobs:
           zig version
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
 
-      - name: Verify the published Vesper compiler at main
+      - name: Install and verify the selected Vesper release
+        env:
+          RELEASE: ${{ needs.toolchain.outputs.selection }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/test_vesper_release.py
-          compiler="$(sh scripts/build-vesper.sh)"
+          compiler=$(python3 scripts/vesper_release.py --selection "$RELEASE")
           echo "VESPER=$compiler" >> "$GITHUB_ENV"
           echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
 
