@@ -51,6 +51,7 @@ const ARM16: u64 = 0x102;
 const M4: u64 = 0x202;
 const M1N1_FIXTURE: u64 = 0x302;
 const UEFI: u64 = 0x103;
+const PML5: u64 = 0x203;
 
 struct State {
     isa: u64,
@@ -92,7 +93,7 @@ fn board_name(profile: u64) eff [Ffi[InitialTask]] {
         say(in "m1n1");
     } else if profile == UEFI {
         say(in "uefi");
-    } else if profile == ARM16 || (profile >= 1 && profile <= 3) {
+    } else if profile == ARM16 || profile == PML5 || (profile >= 1 && profile <= 3) {
         say(in "virt");
     } else {
         say(in "boot");
@@ -119,6 +120,8 @@ fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
                 say(in "RV64  Sv48  U-mode");
             } else if s.isa == 2 {
                 say(in "AArch64  EL0");
+            } else if s.board == PML5 {
+                say(in "x86_64  PML5  CPL3");
             } else {
                 say(in "x86_64  PML4  CPL3");
             }
@@ -127,7 +130,7 @@ fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
             say(in "Nucleus:  Vesper  ");
             if s.board == ARM16 || s.board == M4 || s.board == M1N1_FIXTURE {
                 say(in "16 KiB pages");
-            } else if s.board == UEFI || (s.board >= 1 && s.board <= 3) {
+            } else if s.board == UEFI || s.board == PML5 || (s.board >= 1 && s.board <= 3) {
                 say(in "4 KiB pages");
             } else {
                 say(in "page size unavailable");

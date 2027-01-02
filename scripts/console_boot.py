@@ -283,8 +283,9 @@ def session_test(arch, image, harts):
                     all(row.startswith(stroke.ljust(39)) for row, stroke in zip(fields, symbol)),
                     "incorrect sysinfo mark")
             page = b"16" if b"Translation  TG0=16KiB " in start else b"4"
+            isa = b"x86_64  PML5  CPL3" if b"x86-64  IDT  PML5\n" in start else LABEL[arch].encode()
             require(fields[0][39:] == b"init@nocturne-virt"
-                    and fields[3][39:] == b"ISA:      "+LABEL[arch].encode()
+                    and fields[3][39:] == b"ISA:      "+isa
                     and fields[4][39:] == b"Nucleus:  Vesper  "+page+b" KiB pages"
                     and fields[6][39:] == b"Shell:    vesh  serial profile"
                     and fields[10][39:] == b"Selector: 129" and fields[11][39:] == b"Note:     11 bytes"
@@ -339,7 +340,7 @@ def compile_worker(work, arch, service=None, *, quiet=False):
 
 
 def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-          service=None, keyboard=False, firmware=False, arm16=False):
+          service=None, keyboard=False, firmware=False, arm16=False, la57=False):
     require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
@@ -351,12 +352,13 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, 
     else:
         ports.compile_board(work, arch, quiet=quiet)
     return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network,
-                      keyboard=keyboard, firmware=firmware, arm16=arm16)
+                      keyboard=keyboard, firmware=firmware, arm16=arm16, la57=la57)
 
 
 def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-               keyboard=False, firmware=False, arm16=False):
+               keyboard=False, firmware=False, arm16=False, la57=False):
     require(not firmware or arch == "x86_64", "the UEFI port requires x86-64")
+    require(not la57 or arch == "x86_64", "LA57 requires x86-64")
     require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
     module = work/"bootsh.o"
     if display:
@@ -372,32 +374,55 @@ def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=Fa
     else:
         image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
                            disk=disk, display=display, network=network, keyboard=keyboard, firmware=firmware,
-                           arm16=arm16)
+                           arm16=arm16, la57=la57)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
 
 
-def arm16_files(work, folder, loader):
+def launcher_script(arch, command, *, keyboard=False, display=False):
+    args = list(command)
+    args[0] = "qemu-system-"+arch
+    if keyboard:
+        args[-2:-2] = keyboard_device(arch)
+    script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
+    launch = shlex.join(args)
+    if display:
+        script += 'set --\nif [ "${NOCTURNE_HEADLESS:-0}" = 1 ]; then set -- -display none; fi\n'
+        launch += ' "$@"'
+    if arch == "x86_64":
+        script += 'status=0\n'+launch+' || status=$?\ntest "$status" = 33\n'
+    else:
+        script += 'exec '+launch+'\n'
+    return script
+
+
+def translation_files(work, folder, loader, arch):
     # Reuse both admitted tasks unchanged, including a custom worker.
-    size, peer = (loader.call("capsule", TARGETS["aarch64"][0], (work/f"{name}.elf").read_bytes())
+    require(arch in ("aarch64", "x86_64"), "unsupported translation variant")
+    arm = arch == "aarch64"
+    variant = "16k" if arm else "la57"
+    size, peer = (loader.call("capsule", TARGETS[arch][0], (work/f"{name}.elf").read_bytes())
                   for name in ("user", "worker"))
-    require(size and peer, "invalid 16 KiB client or worker")
-    image = ports.link(work, "aarch64", work/"board-16k.elf", work/"board.o", False,
-                       pair(work), size, peer, arm16=True)
-    machine_image.inspect(work, "aarch64", image)
-    trace = session_test("aarch64", image, 1)
-    require(b"Translation  TG0=16KiB  TTBR0=48bit\n" in trace, "missing TG0 readback")
-    shutil.copyfile(image, folder/image.name)
-    log = folder/"session-16k.txt"
+    require(size and peer, "invalid translation variant client or worker")
+    elf = work/f"board-{variant}.elf"
+    image = ports.link(work, arch, elf, work/"board.o", False, pair(work), size, peer,
+                       arm16=arm, la57=not arm)
+    machine_image.inspect(work, arch, image)
+    trace = session_test(arch, image, 1)
+    marker = b"Translation  TG0=16KiB  TTBR0=48bit\n" if arm else b"Nocturne  x86-64  IDT  PML5\n"
+    require(marker in trace, "unexpected translation mode")
+    files = []
+    for source in sorted({elf, image}):
+        files.append(folder/source.name)
+        shutil.copyfile(source, files[-1])
+    log = folder/f"session-{variant}.txt"
     log.write_bytes(trace)
-    launcher = folder/"boot-16k.sh"
-    args = command("aarch64", image.name, 1)
-    args[0] = "qemu-system-aarch64"
-    launcher.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec '+shlex.join(args)+'\n')
+    launcher = folder/f"boot-{variant}.sh"
+    launcher.write_text(launcher_script(arch, command(arch, image.name, 1)))
     launcher.chmod(0o755)
-    return [folder/image.name, log, launcher]
+    return [*files, log, launcher]
 
 
 def export(work, folder, arch, image, harts, transcript, loader, *, display=False, keyboard=False):
@@ -409,9 +434,10 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
         shutil.copyfile(source, files[-1])
     (folder/"session.txt").write_bytes(transcript)
     files.append(folder/"session.txt")
+    if arch in ("aarch64", "x86_64") and not display:
+        files.extend(translation_files(work, folder, loader, arch))
     if arch == "aarch64" and not display:
         import apple_payload
-        files.extend(arm16_files(work, folder, loader))
         files.extend(apple_payload.portable(work, folder, loader))
     # Ship a launcher with a relative image and the exact linked hart count.
     # Keep the compiler host's QEMU overrides out of the published script.
@@ -427,18 +453,7 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
         if path.name == "volume.py":
             files[-1].chmod(0o755)
     launcher = folder/"boot.sh"
-    if keyboard:
-        args[-2:-2] = keyboard_device(arch)
-    script = '#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
-    launch = shlex.join(args)
-    if display:
-        script += 'set --\nif [ "${NOCTURNE_HEADLESS:-0}" = 1 ]; then set -- -display none; fi\n'
-        launch += ' "$@"'
-    if arch == "x86_64":
-        script += 'status=0\n'+launch+' || status=$?\ntest "$status" = 33\n'
-    else:
-        script += 'exec '+launch+'\n'
-    launcher.write_text(script)
+    launcher.write_text(launcher_script(arch, args, keyboard=keyboard, display=display))
     launcher.chmod(0o755)
     files.append(launcher)
     (folder/"SHA256SUMS").write_text("".join(
@@ -484,6 +499,7 @@ def main():
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--uefi", action="store_true", help="boot x86-64 from a serial UEFI disk with OVMF")
     parser.add_argument("--arm16", action="store_true", help="run the diskless AArch64 16 KiB serial image")
+    parser.add_argument("--la57", action="store_true", help="run the x86-64 Multiboot image with PML5")
     parser.add_argument("--m4", action="store_true", help="build raw T8132 m1n1 payloads with and without SPRR")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
     parser.add_argument("--service", type=Path, metavar="FILE",
@@ -501,6 +517,10 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.la57:
+        if args.mode != "run" or args.arch not in (None, "x86_64") or args.uefi or args.store:
+            parser.error("--la57 requires run x86_64 without firmware or store")
+        args.arch = "x86_64"
     if args.m4:
         if (args.mode != "build" or args.arch not in (None, "aarch64") or args.arm16
                 or args.uefi or args.store or args.display or args.capture or args.keyboard
@@ -584,7 +604,7 @@ def main():
             image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
                           display=display and args.mode != "test",
                           keyboard=args.keyboard and args.mode != "test",
-                          network=broker is not None, service=service, arm16=args.arm16)
+                          network=broker is not None, service=service, arm16=args.arm16, la57=args.la57)
             if args.mode == "run":
                 try:
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,

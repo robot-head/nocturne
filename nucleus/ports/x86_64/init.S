@@ -104,6 +104,27 @@ denied:
     cmpq %rax, %rdx
     jne bad
 
+#ifdef NOCTURNE_PML5
+    // Canonical only with LA57. The second PML5 slot must be empty.
+    // Verify the precise high fault address survives delivery to CPL3.
+    movl $4, %eax
+    leaq high_fault(%rip), %rbx
+    int $0x80
+    testq %rax, %rax
+    jne bad
+    movabsq $0x1000000400000, %r11
+high_read:
+    movq (%r11), %rax
+    jmp bad
+high_fault:
+    cmpq $13, %rax
+    jne bad
+    cmpq %r11, %rbx
+    jne bad
+    leaq high_read(%rip), %rax
+    cmpq %rax, %rdx
+    jne bad
+#endif
     xorl %eax, %eax
     int $0x80
     movq %rax, %r14

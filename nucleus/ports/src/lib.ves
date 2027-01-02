@@ -79,9 +79,19 @@ const ARM_BASE: u64 = 0x40080000;
 const X86_BASE: u64 = 0x100000;
 const ARM_IMAGE: u64 = 0x40200000;
 const X86_IMAGE: u64 = 0x300000;
+// The board reports this profile only after reading CR4.LA57 back.
+const X86_PML5: u64 = 0x203;
 
-fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
-    let p = Port { levels: 4, tag: ASID, overlay: key != 0 };
+fn depth(arm: bool) -> u8 eff [Ffi[Board]] {
+    if !arm && console_profile() == X86_PML5 {
+        5
+    } else {
+        4
+    }
+}
+
+fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] eff [Ffi[Board]] {
+    let p = Port { levels: depth(arm), tag: ASID, overlay: key != 0 };
     if arm {
         use model AArch64Armv9Hal;
         p.leaf(pfn, perms, key)
@@ -91,10 +101,10 @@ fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] {
     }
 }
 
-fn shootdown(arm: bool, va: u64, tag: u16) -> Option[Flush] {
+fn shootdown(arm: bool, va: u64, tag: u16) -> Option[Flush] eff [Ffi[Board]] {
     // CR4.PCIDE stays off on the legacy interrupt path. Flush the current
     // address space by linear address. EL1 uses TTBR0's boot ASID.
-    let p = Port { levels: 4, tag: if arm { tag } else { 0 }, overlay: false };
+    let p = Port { levels: depth(arm), tag: if arm { tag } else { 0 }, overlay: false };
     if arm {
         use model AArch64Armv9Hal;
         p.invalidation(va)
@@ -161,6 +171,12 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         || end > (if arm { image } else { 0x200000 })
     {
         return 1;
+    }
+    // Slots 3 and 7 are Arm device/kernel branches. On x86 they can
+    // hold private fifth-level roots without growing the boot arena.
+    let la57 = depth(arm) == 5;
+    if la57 {
+        child(false, tables, 3, 0, 0);
     }
     child(arm, tables, 0, 0, 1);
     child(arm, tables, 1, 0, 2);
@@ -280,6 +296,9 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
     if peer != 0 {
         if text == 0 || !valid_peer(peer, reflection_entry() != 0, false, PAGE_BYTES) {
             return 3;
+        }
+        if la57 {
+            child(false, tables, 7, 0, 8);
         }
         child(arm, tables, 8, 0, 9);
         child(arm, tables, 9, 0, 10);

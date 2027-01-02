@@ -146,6 +146,10 @@ Try `prism sysinfo`, `help` and `exit`. The serial ZIP also includes
 Look for `TG0=16KiB` before the prompt. This variant uses the same shell
 and isolated worker with no device grants.
 
+For [five-level x86-64 paging](nucleus/ports/#five-level-paging), run
+`sh x86_64/boot-la57.sh` in the serial ZIP. Both the boot message and
+`prism sysinfo` should report `PML5`. The default launcher uses `PML4`.
+
 Run `sh aarch64/boot-m1n1.sh` from the serial ZIP to exercise the
 firmware handoff. QEMU loads a stage-1 fixture and a separate raw
 payload. Look for `m1n1 fixture` above the Vesh prompt. Add `--sprr`
@@ -220,6 +224,7 @@ printf 'evening star' | bin/oxbow build/evening.raw put greeting
 printf 'oxbow load greeting\nprism vscan e\n' | bin/nocturne run riscv64 --volume build/evening.raw
 printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
 printf 'prism sysinfo\n' | bin/nocturne run aarch64 --arm16
+printf 'prism sysinfo\n' | bin/nocturne run x86_64 --la57
 printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run aarch64 --volume build/evening.raw --write-volume
 printf 'oxbow get copy\n' | bin/nocturne run x86_64 --volume build/evening.raw
 bin/oxbow build/evening.raw get copy

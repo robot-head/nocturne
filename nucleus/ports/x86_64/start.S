@@ -1,5 +1,15 @@
 // Legacy IDT path (§4.2). Multiboot address fields describe a flat image,
 // including the zero gap between the kernel and the disjoint user page.
+#ifdef NOCTURNE_PML5
+#ifdef NOCTURNE_UEFI
+#error Firmware must leave long mode before changing LA57
+#endif
+#define ROOT_OFFSET 12288
+#define ROOT_SHIFT 14
+#else
+#define ROOT_OFFSET 0
+#define ROOT_SHIFT 15
+#endif
 #if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
 #include "vector.h"
 #endif
@@ -38,7 +48,7 @@ enter32:
     // Temporary supervisor-only 2 MiB identity mapping. The Vesper
     // adapter replaces this root before any unprivileged instruction.
     movl $0x70000, %edi
-    movl $3072, %ecx
+    movl $4096, %ecx
     rep stosl
     movl $0x71003, 0x70000
     movl $0x72003, 0x71000
@@ -47,10 +57,33 @@ enter32:
     // Temporary supervisor-only identity mapping for clearing scanout.
     movl $0x1000083, 0x72040
 #endif
+#ifdef NOCTURNE_PML5
+    // CR4.LA57 may change only with paging disabled. Never enter the
+    // five-level image with the CPU still walking four levels.
+    xorl %eax, %eax
+    cpuid
+    cmpl $7, %eax
+    jb .Lno_la57
+    movl $7, %eax
+    xorl %ecx, %ecx
+    cpuid
+    testl $0x10000, %ecx
+    jnz .Lhave_la57
+.Lno_la57:
+    movl $33, %eax
+    outl %eax, $0xf4
+1:  hlt
+    jmp 1b
+.Lhave_la57:
+    movl $0x70003, 0x73000
+#endif
     movl %cr4, %eax
     orl $0x630, %eax
+#ifdef NOCTURNE_PML5
+    orl $0x1000, %eax
+#endif
     movl %eax, %cr4
-    movl $0x70000, %eax
+    movl $(0x70000 + ROOT_OFFSET), %eax
     movl %eax, %cr3
     movl $0xc0000080, %ecx
     rdmsr
@@ -220,7 +253,7 @@ long_mode:
     testl %eax, %eax
     jz stop_bad_mapping
 #endif
-    movl $tables, %eax
+    movl $(tables + ROOT_OFFSET), %eax
     movq %rax, %cr3
 #ifdef NOCTURNE_NVME
     call vtd_initialize
@@ -281,6 +314,12 @@ write_overlay:
 console_profile:
 #ifdef NOCTURNE_UEFI
     movl $0x103, %eax
+    ret
+#elif defined(NOCTURNE_PML5)
+    movq %cr4, %rax
+    testl $0x1000, %eax
+    jz stop_bad_mapping
+    movl $0x203, %eax
     ret
 #endif
 .globl architecture
@@ -560,7 +599,11 @@ save:
 .section .rodata,"a"
 greeting:
     .incbin NOCTURNE_SPLASH
+#ifdef NOCTURNE_PML5
+    .asciz "Nocturne  x86-64  IDT  PML5\n"
+#else
     .asciz "Nocturne  x86-64  IDT  PML4\n"
+#endif
 active: .asciz "Isolation  PKRU\n"
 passed: .asciz "Nucleus  donation retired\n"
 .balign 8
@@ -623,8 +666,8 @@ select_space:
 #ifdef WORKER_TEXT
     cmpq $2, %rdi
     jae stop_bad_mapping
-    shlq $15, %rdi
-    leaq tables(%rdi), %rax
+    shlq $ROOT_SHIFT, %rdi
+    leaq tables+ROOT_OFFSET(%rdi), %rax
     movq %rax, %cr3
     ret
 #else

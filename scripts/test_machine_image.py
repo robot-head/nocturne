@@ -114,6 +114,16 @@ class Machine(unittest.TestCase):
                         self.assertRaises(ValueError, validate, arch, board, client, worker, edited(flat, offset))
                 else:
                     self.assertRaises(ValueError, validate, arch, board, client, worker, b"unexpected")
+                for variant in ("board-16k", "board-la57"):
+                    path = folder/(variant+".elf")
+                    if not path.exists():
+                        continue
+                    extra = path.read_bytes()
+                    raw = path.with_suffix(".bin").read_bytes() if flat else b""
+                    self.assertGreater(validate(arch, extra, client, worker, raw), 0)
+                    self.assertRaises(ValueError, validate, arch, extra, client, edited(worker, 4097), raw)
+                    if raw:
+                        self.assertRaises(ValueError, validate, arch, extra, client, worker, flat)
                 for name in ("volume-ro", "volume-rw"):
                     disk = (folder/(name+".elf")).read_bytes()
                     multiboot = (folder/(name+".bin")).read_bytes() if flat else b""

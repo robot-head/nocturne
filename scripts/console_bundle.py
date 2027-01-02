@@ -49,6 +49,12 @@ standard Arm page permissions in both cases.
 It uses a simulated device tree, GIC and PL011. These files are only
 for QEMU. Never install them as Apple firmware or an iBoot payload.
 """
+    if any(p.name == "boot-la57.sh" for p in arches.get("x86_64", ())):
+        usage += """
+For five-level paging, run 'sh x86_64/boot-la57.sh' with the QEMU max
+CPU. Look for PML5 at boot and in 'prism sysinfo'. The default boot.sh
+and volume.py launchers continue to use PML4.
+"""
     if graphical:
         edition = "Display"
         keyboards = [name for name in graphical if any(
@@ -164,7 +170,8 @@ def pack(output, images, *, readme=None):
                     data = path.read_bytes()
                     expected.append(f"{sha256(data).hexdigest()}  {path.name}\n")
                     _entry(archive, arch+"/"+path.name, data,
-                           path.name in ("volume.py", "boot.sh", "boot-16k.sh", "boot-m1n1.sh", "boot.py"))
+                           path.name in ("volume.py", "boot.sh", "boot-16k.sh", "boot-m1n1.sh",
+                                         "boot-la57.sh", "boot.py"))
                 contents = "".join(expected).encode()
                 if manifest.read_bytes() != contents:
                     raise ValueError(f"{arch} images changed during packaging")

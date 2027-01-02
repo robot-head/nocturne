@@ -129,6 +129,29 @@ CPL3 events from user CS and SS. The negative image reads supervisor-only
 text. The FRED decoder has a separate wire test. QEMU 10.0.13 TCG lacks
 FRED event delivery.
 
+### Five-level paging
+
+Run `bin/nocturne run x86_64 --la57` or use `sh x86_64/boot-la57.sh`
+in the serial ZIP. The Multiboot entry checks CPUID leaf 7 and sets
+CR4.LA57 before enabling paging. Both the boot message and
+`prism sysinfo` report PML5. If the CPU lacks LA57, the test port
+terminates QEMU with status 67 before entering long mode. The regular
+Multiboot and UEFI images use PML4.
+
+The Vesper adapter reads the active paging mode and constructs two
+private PML5 roots in pages 3 and 7 of the same 13-page table arena.
+Each root has exactly one branch to its own PML4. The console and the
+worker keep their low addresses, 4 KiB pages and separate vector state.
+Every other PML5 slot starts empty. The port test accesses
+`0x0001_0000_0040_0000` at CPL3 and checks both the QEMU page fault
+trace and the full fault address delivered to the task. Under PML4
+that address would be noncanonical.
+
+Use `python3 scripts/ports.py test x86_64` for both paging depths,
+including the unsupported CPU and unhandled-fault cases. To export
+the standalone test kernel run
+`python3 scripts/ports.py build x86_64 --la57`.
+
 ## Display task registers
 
 The [display profile](../display/) permits the 128-bit vector loads used

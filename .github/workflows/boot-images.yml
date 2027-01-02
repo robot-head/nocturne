@@ -148,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           boards="RV64, AArch64, x86-64"
-          if [[ "$EDITION" == serial ]]; then boards="RV64, AArch64 (4 KiB, 16 KiB and m1n1 fixture), x86-64"; fi
+          if [[ "$EDITION" == serial ]]; then boards="RV64, AArch64 (4 KiB, 16 KiB and m1n1 fixture), x86-64 (PML4 and PML5)"; fi
           if [[ "$EDITION" == uefi ]]; then boards="x86-64 · OVMF"; fi
           {
             echo "### $EDITION · $boards"

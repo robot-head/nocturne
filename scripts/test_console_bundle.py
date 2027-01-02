@@ -82,6 +82,9 @@ class Packaging(unittest.TestCase):
             display = "nocturne/aarch64/FONT.txt" in archive.namelist()
             self.assertEqual(b"aarch64/boot-16k.sh" in guide, not display)
             self.assertEqual("nocturne/aarch64/board-16k.elf" in archive.namelist(), not display)
+            self.assertEqual(b"x86_64/boot-la57.sh" in guide, not display)
+            for file in ("boot-la57.sh", "board-la57.bin", "board-la57.elf", "session-la57.txt"):
+                self.assertEqual("nocturne/x86_64/"+file in archive.namelist(), not display)
             self.assertEqual(b"aarch64/boot-m1n1.sh" in guide, not display)
             self.assertEqual(b"Pass --sprr" in guide, not display)
             for file in ("boot-m1n1.sh", "m1n1-virt.bin", "m1n1-fixture.elf", "session-m1n1.txt",
@@ -126,6 +129,18 @@ class Packaging(unittest.TestCase):
         self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", result.stdout)
         self.assertEqual(b"display:rw]" in result.stdout, display)
         self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
+        if folder.name == "x86_64" and not display:
+            other = subprocess.run(["sh", folder/"boot-la57.sh"], cwd=root, capture_output=True,
+                                   timeout=120, env=env, input=commands)
+            self.assertEqual(other.returncode, 0, other.stderr)
+            self.assertIn(b"ISA:      x86_64  PML4  CPL3\n", result.stdout)
+            self.assertIn(b"Nocturne  x86-64  IDT  PML5\n", other.stdout)
+            self.assertIn(b"ISA:      x86_64  PML5  CPL3\n", other.stdout)
+            self.assertIn(b"Nucleus:  Vesper  4 KiB pages\n", other.stdout)
+            self.assertIn(b"matches=1 6\n", other.stdout)
+            self.assertIn(word, other.stdout)
+            self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", other.stdout)
+            self.assertTrue(other.stdout.endswith(b"Nucleus  donation retired\n"))
         if folder.name == "aarch64" and not display:
             other = subprocess.run(["sh", folder/"boot-16k.sh"], cwd=root, capture_output=True,
                                    timeout=120, env=env, input=commands)

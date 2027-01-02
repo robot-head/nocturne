@@ -94,7 +94,9 @@ def audit(image, arch, capsule=False, peer=False):
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
          network=False, keyboard=False, firmware=False, arm16=False, entry_objects=(), reflect=0,
-         apple=None, sprr=False):
+         apple=None, sprr=False, la57=False):
+    require(not la57 or (arch == "x86_64" and not firmware),
+            "LA57 requires the x86-64 Multiboot entry")
     require(not sprr or apple is not None, "SPRR requires an Apple handoff")
     require(not arm16 or (arch == "aarch64" and not (disk or network or display or keyboard or firmware)),
             "16 KiB TTBR0 requires the serial AArch64 board without devices")
@@ -137,6 +139,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             args.append(f"-DNOCTURNE_REFLECT={reflect}")
         if arm16:
             args.append("-DNOCTURNE_ARM16")
+        if la57:
+            args.append("-DNOCTURNE_PML5")
         if apple is not None and name == "start":
             args.append("-DNOCTURNE_M4")
             if sprr:
@@ -300,7 +304,7 @@ def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
     return int(nested[1]) if nested else 0
 
 
-def boot_x86(image, cpu, negative):
+def boot_x86(image, cpu, negative, *, la57=False):
     trace = image.with_suffix(".trace")
     qemu = os.environ.get("QEMU_X86_64", "qemu-system-x86_64")
     result = subprocess.run([qemu, "-machine", "pc", "-cpu", cpu, "-m", "128M", "-nic",
@@ -309,7 +313,12 @@ def boot_x86(image, cpu, negative):
                              "isa-debug-exit,iobase=0xf4,iosize=0x04", "-d", "int,guest_errors",
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE)
-    prefix = SPLASH.read_bytes() + b"Nocturne  x86-64  IDT  PML4\n"
+    if la57 and cpu == "qemu64":
+        require(result.returncode == 67 and not result.stdout, "accepted LA57 without CPU support")
+        print("x86_64 declined five-level boot on qemu64 before enabling paging")
+        return
+    levels = 5 if la57 else 4
+    prefix = SPLASH.read_bytes() + f"Nocturne  x86-64  IDT  PML{levels}\n".encode()
     pku = cpu == "max"
     if pku:
         prefix += b"Isolation  PKRU\n"
@@ -326,6 +335,8 @@ def boot_x86(image, cpu, negative):
         r"v=0e e=(\w+) i=0 .*? CR2=(\w+)", events)]
     wanted = [(5, 0x100000)] if negative else [(4, WINDOW), (7, 0x400000),
                                                    (37 if pku else 4, WINDOW + PAGE)]
+    if la57 and not negative:
+        wanted.append((4, (1 << 48) + 0x400000))
     irq = events.count("v=20 e=0000 i=0")
     calls = events.count("v=80 e=0000 i=1")
     require(faults == wanted and len(traps) == irq + calls + len(wanted),
@@ -333,7 +344,7 @@ def boot_x86(image, cpu, negative):
     if not negative:
         require(irq > 0 and calls > 50, "missing IRQ or syscall")
     mode = "PKRU" if pku else "separate mapping"
-    print(f"x86_64 {cpu} ({mode}) passed, {irq} timer IRQs, {len(faults)} expected faults")
+    print(f"x86_64 {cpu} (PML{levels}, {mode}) passed, {irq} timer IRQs, {len(faults)} expected faults")
 
 
 def main():
@@ -341,18 +352,21 @@ def main():
     parser.add_argument("mode", choices=["build", "test"])
     parser.add_argument("arch", choices=LAYOUTS)
     parser.add_argument("--arm16", action="store_true", help="build for a 16 KiB translation granule")
+    parser.add_argument("--la57", action="store_true", help="build with five-level x86-64 paging")
     parser.add_argument("-o", type=Path)
     args = parser.parse_args()
     if args.arm16 and (args.arch != "aarch64" or args.mode != "build"):
         parser.error("--arm16 requires build aarch64")
+    if args.la57 and (args.arch != "x86_64" or args.mode != "build"):
+        parser.error("--la57 requires build x86_64")
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         board = compile_board(work, args.arch)
         if args.mode == "build":
-            suffix = "-16k" if args.arm16 else ""
+            suffix = "-16k" if args.arm16 else "-la57" if args.la57 else ""
             image = args.o or ROOT / f"build/nocturne-{args.arch}{suffix}.elf"
             image.parent.mkdir(exist_ok=True, parents=True)
-            bootable = link(work, args.arch, image, board, False, arm16=args.arm16)
+            bootable = link(work, args.arch, image, board, False, arm16=args.arm16, la57=args.la57)
             print(f"Built {bootable}")
             return
         for bad in (False, True):
@@ -373,6 +387,10 @@ def main():
             else:
                 for cpu in ("qemu64", "max"):
                     boot_x86(bootable, cpu, bad)
+                large = link(work, args.arch, image, board, bad, la57=True)
+                boot_x86(large, "max", bad, la57=True)
+                if not bad:
+                    boot_x86(large, "qemu64", False, la57=True)
 
 
 if __name__ == "__main__":

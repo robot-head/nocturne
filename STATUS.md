@@ -5,8 +5,9 @@ unprivileged Vesh console and a worker shared by Prism and the Lumen reader.
 Each board can edit a UTF-8 frame in Folio, read a small HTML document,
 display the terminal, attach an Oxbow volume and use a broker restricted
 to a single origin. RV64 also supports multiple harts. The serial ZIP
-includes an extra [16 KiB Arm guest](nucleus/ports/#aarch64) without
-device grants. A separate
+includes an extra [16 KiB Arm guest](nucleus/ports/#aarch64) and an
+[x86-64 guest with five-level paging](nucleus/ports/#five-level-paging).
+A separate
 [x86-64 UEFI disk](nucleus/uefi/) boots the serial console via OVMF.
 The [experimental T8132 build](nucleus/apple/#raw-console-payload)
 links raw m1n1 payloads with and without permission remapping.
