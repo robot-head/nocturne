@@ -107,18 +107,40 @@ fn present(fd: i32, output: i32, args: [9]u64) !void {
     const format: u32 = if (args[6] == 1) 0x34325258 else 0x34325241;
     const header = [_]u32{ @intCast(args[0]), @intCast(args[3]), @intCast(args[4]), format, 0, 0, 0, 0 };
     try write(output, std.mem.asBytes(&header));
-    var row: [2048 * 4]u8 = undefined;
-    const len = args[3] * 4;
-    for (0..args[4]) |i| {
+    var rows: [65536]u8 = undefined;
+    const width = args[3] * 4;
+    const batch = if (args[5] == width) rows.len / width else 1;
+    var i: usize = 0;
+    while (i < args[4]) {
         // A client may truncate a pool after import. Never dereference a
         // mapping that could fault. Never return pitch padding to Glass.
+        const count_rows = @min(args[4] - i, batch);
+        const len = count_rows * width;
         const offset = args[2] + i * args[5];
-        if (try count(os.pread(fd, &row, len, @intCast(offset))) != len) return error.Short;
-        try write(output, row[0..len]);
+        if (try count(os.pread(fd, &rows, len, @intCast(offset))) != len) return error.Short;
+        try write(output, rows[0..len]);
+        i += count_rows;
     }
 }
 
-pub fn serve(socket: i32, output: i32) !void {
+// A complete frame is one credit. The server cannot present a second
+// buffer or send a frame callback before the first frame is accepted.
+fn advance(output: i32) !?u32 {
+    var data: [8]u8 = undefined;
+    var at: usize = 0;
+    while (at < data.len) {
+        const n = try count(os.read(output, data[at..].ptr, data.len - at));
+        if (n == 0) return error.Closed;
+        at += n;
+    }
+    return switch (word(&data)) {
+        0 => null,
+        1 => word(data[4..]),
+        else => error.Command,
+    };
+}
+
+pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
     var stream = Channel{ .socket = socket };
     var handles = [_]i32{-1} ** 128;
     var words = [_]u64{0} ** 1024;
@@ -166,8 +188,21 @@ pub fn serve(socket: i32, output: i32) !void {
             },
             9 => {
                 if (stream.used != 0) return error.Ancillary;
+                if (streaming) {
+                    const len: u32 = @intCast(32 + 4 * args[3] * args[4]);
+                    try write(output, std.mem.asBytes(&len));
+                }
                 try present(handles[arg], output, args);
+                const tick = if (streaming) try advance(output) else null;
                 try event(socket, arg, 0, &.{});
+                if (tick) |time| {
+                    const callback: u32 = @intCast(args[8]);
+                    if (callback != 0) {
+                        try event(socket, callback, 0, &.{time});
+                        try event(socket, 1, 1, &.{callback});
+                    }
+                    continue;
+                }
                 try event(socket, @intCast(args[7]), 1, &.{});
                 return;
             },

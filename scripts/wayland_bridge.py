@@ -84,3 +84,66 @@ def write_png(path, surface):
     with Renderer() as device:
         device.draw(batch, pixels)
     save(path, png(batch.width, batch.height, pixels))
+
+
+class Stream:
+    """One presentation at a time over a private VirtIO serial port."""
+    def __init__(self, present):
+        from time import monotonic_ns
+        self.time = monotonic_ns
+        self.started = self.time()
+        self.present = present
+        self.buffer = bytearray()
+        self.last = None
+        self.count = 0
+        self.closed = False
+
+    def feed(self, data):
+        check(not self.closed and data and len(data) <= 65536, "unexpected Wayland data")
+        self.buffer.extend(data)
+        if len(self.buffer) < 4:
+            return
+        size, = struct.unpack_from("<I", self.buffer)
+        check(HEADER.size < size <= HEADER.size+MAX_FRAME and len(self.buffer) <= size+4,
+              "invalid Wayland transfer")
+        if len(self.buffer) != size+4:
+            return
+        surface = import_frame(bytes(memoryview(self.buffer)[4:]), 1)
+        self.buffer.clear()
+        check(self.last is None or surface.serial == self.last.serial, "Wayland surface changed")
+        self.last = surface
+        self.count += 1
+        keep = self.present(surface)
+        check(type(keep) is bool, "missing presentation decision")
+        self.closed = not keep
+        elapsed = (self.time()-self.started)//1_000_000
+        return struct.pack("<II", int(keep), elapsed & 0xffffffff)
+
+    def finish(self, status):
+        if status:
+            return None
+        check(self.closed and self.last is not None and not self.buffer,
+              "incomplete Wayland stream")
+        return self.last
+
+
+def frame_limit(number, *, wayland, stage2):
+    """An explicit frame number selects the direct QEMU display port."""
+    if number is None:
+        return None
+    check(wayland and not stage2, "--wayland-frame requires --wayland-png and direct QEMU")
+    check(type(number) is int and 1 <= number <= 240, "frame number must be in 1..240")
+    remaining = number
+
+    def more(_):
+        nonlocal remaining
+        remaining -= 1
+        return remaining > 0
+
+    return more
+
+
+def port_options(fd):
+    return ["-device", "virtio-serial-pci,id=bridge,disable-legacy=on",
+            "-chardev", f"socket,id=surface,fd={fd}",
+            "-device", "virtserialport,bus=bridge.0,nr=1,chardev=surface,name=org.nocturne.display"]

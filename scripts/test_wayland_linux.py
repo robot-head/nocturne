@@ -34,7 +34,10 @@ def weston(path, arch, root):
     for name in ("libc.so.6", "libffi.so.8", "libwayland-client.so.0"):
         add("lib/"+name, lib/name)
     config = {"Entrypoint": ["/bin/weston-simple-shm"], "Env": ["LD_LIBRARY_PATH=/lib"]}
-    pkg = project(files, arch, "sha256:"+"a"*64, config, {ANNO+"tier": "2"},
+    # Rendering sixty frames under TCG can take more than one guest CPU
+    # second. The signed request stays within the default admission limit.
+    limits = {ANNO+"tier": "2", ANNO+"fuel": str(4 << 20)}
+    pkg = project(files, arch, "sha256:"+"a"*64, config, limits,
                   "@test/weston", "1.0.0")
     key = path/"keys"
     key.mkdir(mode=0o700)
@@ -62,6 +65,27 @@ class Wayland(unittest.TestCase):
         self.assertEqual(len(view.rgba), 250000)
         self.assertEqual(view.rgba[3::4], bytes([255])*62500)
         self.assertGreater(len(set(view.rgba)), 50)
+
+    @unittest.skipUnless("AEGIS_WESTON" in os.environ and os.environ.get("AEGIS_STAGE2") != "1",
+                         "VirtIO display port needs direct QEMU and AEGIS_WESTON")
+    def test_stream(self):
+        base = Path(self.enterContext(TemporaryDirectory()))
+        weston(base, os.environ["AEGIS_ARCH"], Path(os.environ["AEGIS_WESTON"]))
+        from blake3 import blake3
+        frames = []
+
+        def present(view):
+            self.assertEqual((view.width, view.height, view.tint), (250, 250, 0xf4ac51))
+            frames.append(blake3(view.rgba).digest())
+            return len(frames) < 60
+
+        with Store(base/"db") as store:
+            result = run(Image(store, 1), Path(os.environ["AEGIS_KERNEL"]),
+                         wayland=True, on_frame=present)
+        self.assertEqual(result.status, 0, result.stderr)
+        self.assertEqual(len(frames), 60)
+        self.assertGreater(len(set(frames)), 1)
+        self.assertEqual(frames[-1], blake3(result.surface.rgba).digest())
 
 
 if __name__ == "__main__":

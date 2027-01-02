@@ -61,3 +61,27 @@ AEGIS_ARCH=aarch64 AEGIS_KERNEL=/path/to/Image \
 
 The same test supports `rv64` and `x86_64`. Set `AEGIS_STAGE2=1` to
 run under [Nocturne's guest monitor](../../nucleus/hv/).
+
+## Streaming in direct QEMU
+
+The direct QEMU test also presents 60 frames, checks for pixel changes,
+then closes the toplevel and verifies the last frame. Its signed fixture
+requests four seconds of guest CPU time. The application and bridge
+have separate CPU limits. A large frame count may exhaust either one.
+
+`--wayland-frame N` enables one VirtIO serial PCI device with a single
+named port. The guest needs built-in PCI, VirtIO PCI, VirtIO console
+and devtmpfs support. The Debian 13 kernels used by the tests have
+these options. The stage-2 monitors do not grant this device.
+
+PID 1 opens the port before launching the unprivileged bridge. The
+application has no device node or descriptor for it. Its Wayland socket
+remains local to the guest. A private socket pair connects QEMU to the
+host with no listener. A frame starts with a little-endian 32-bit
+length followed by the same surface packet used for still captures.
+The port admits one complete frame at a time. The compositor validates
+the packet and the surface ID, then replies with two little-endian
+32-bit words. The first requests close (0) or another frame (1).
+The second is a millisecond timestamp for the Wayland frame callback.
+The bridge releases the buffer after the reply. It recycles the
+callback ID before processing the next request.

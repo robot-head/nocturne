@@ -3,6 +3,7 @@
 const std = @import("std");
 const workspace = @import("workspace.zig");
 const gui = @hasDecl(@import("root"), "wayland_enabled");
+const streaming = @hasDecl(@import("root"), "wayland_stream");
 const max_pixels = 4 << 20;
 const os = std.os.linux;
 const Str = [*:0]const u8;
@@ -80,10 +81,25 @@ const Bridge = struct {
     output: i32,
     pid: i32,
 
+    fn port() i32 {
+        // This mount belongs to PID 1. The application has a separate
+        // /dev with only the four explicitly listed character devices.
+        _ = checked(os.mount("devtmpfs", "/dev", "devtmpfs", nosuid, 0), "devtmpfs");
+        for (0..300) |_| {
+            const fd = os.open("/dev/vport0p1", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+            switch (os.E.init(fd)) {
+                .SUCCESS => return @intCast(fd),
+                .NOENT, .NODEV => std.Thread.sleep(10 * std.time.ns_per_ms),
+                else => stop("display port"),
+            }
+        }
+        stop("missing display port");
+    }
+
     fn start(io: [3]i32) Bridge {
         var pair: [2]i32 = undefined;
         _ = checked(os.socketpair(os.AF.UNIX, os.SOCK.STREAM | os.SOCK.CLOEXEC, 0, &pair), "socketpair");
-        const output: i32 = @intCast(checked(os.memfd_create("frame", os.MFD.CLOEXEC), "frame"));
+        const output: i32 = if (streaming) port() else @intCast(checked(os.memfd_create("frame", os.MFD.CLOEXEC), "frame"));
         const pid = checked(os.fork(), "bridge");
         if (pid == 0) {
             _ = os.close(pair[0]);
@@ -95,10 +111,11 @@ const Bridge = struct {
             limit(.FSIZE, max_pixels + 32);
             limit(.CPU, 4);
             limit(.NPROC, 1);
-            @import("wayland.zig").serve(pair[1], output) catch os.exit(125);
+            @import("wayland.zig").serve(pair[1], output, streaming) catch os.exit(125);
             os.exit(0);
         }
         _ = os.close(pair[1]);
+        if (streaming) _ = os.close(output);
         return .{ .socket = pair[0], .output = output, .pid = @intCast(pid) };
     }
 
@@ -200,7 +217,7 @@ pub fn main() void {
         send(std.mem.asBytes(&size));
         send(files);
     }
-    if (gui and status == 0) bridge.emit();
+    if (gui and !streaming and status == 0) bridge.emit();
     send("\nNOC-END-1\n");
     finish();
 }

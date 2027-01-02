@@ -6,14 +6,15 @@ import platform
 import socket
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, TemporaryFile
 import unittest
 
-from aegis_vm import END, PROJECT, START, WAYLAND, parse
+from aegis_vm import END, PROJECT, START, WAYLAND, capture, parse
 from capsule import TARGETS
 from native import compile_object
 from rv64 import ROOT, zig
-from wayland_bridge import ARGB, EXPORTS, HEADER, XRGB, engine, import_frame
+from wayland_bridge import ARGB, EXPORTS, HEADER, XRGB, Stream, engine, frame_limit, import_frame
 
 
 def u32(*values):
@@ -133,6 +134,59 @@ class Wire(unittest.TestCase):
             self.assertEqual(link.read_bytes(), b"one")
 
 
+class Flow(unittest.TestCase):
+    @staticmethod
+    def message(serial=8):
+        return u32(36)+HEADER.pack(serial, 1, 1, XRGB, 0, 0, 0)+b"abcd"
+
+    def test_credit(self):
+        stream = Stream(frame_limit(2, wayland=True, stage2=False))
+        frame = self.message()
+        for byte in frame[:-1]:
+            self.assertIsNone(stream.feed(bytes([byte])))
+        self.assertEqual(stream.feed(frame[-1:])[:4], u32(1))
+        self.assertEqual(stream.feed(frame)[:4], u32(0))
+        self.assertEqual(stream.finish(0).rgba, b"cba\xff")
+        self.assertEqual(stream.count, 2)
+        with self.assertRaises(ValueError):
+            stream.feed(frame)
+        self.assertIsNone(stream.finish(1))
+
+    def test_bad_credit(self):
+        for n, gui, monitor in ((0, True, False), (241, True, False), (1, True, True),
+                                (1, False, False)):
+            with self.assertRaises(ValueError):
+                frame_limit(n, wayland=gui, stage2=monitor)
+        self.assertIsNone(frame_limit(None, wayland=True, stage2=True))
+        for data in (u32(32), u32((4 << 20)+33), self.message()*2, self.message(9)):
+            stream = Stream(lambda _: True)
+            stream.feed(self.message())
+            with self.assertRaises(ValueError):
+                stream.feed(data)
+        stream = Stream(lambda _: True)
+        stream.feed(self.message()[:-1])
+        with self.assertRaises(ValueError):
+            stream.finish(0)
+        with self.assertRaises(ValueError):
+            Stream(lambda _: None).feed(self.message())
+
+    def test_separate_streams(self):
+        # Interleave a display transfer with a binary console message.
+        host, peer = socket.socketpair()
+        frame = self.message()
+        serial = START+u32(0, len(frame), 0)+frame+END
+        with host, peer:
+            code = f"""import os
+os.write(1, {serial[:10]!r})
+os.write({peer.fileno()}, {frame!r})
+assert os.read({peer.fileno()}, 8)[:4] == bytes(4)
+os.write(1, {serial[10:]!r})"""
+            result = capture([sys.executable, "-c", code], 20,
+                             display=(host, peer, Stream(lambda _: False)))
+        self.assertEqual(result.stdout, frame)
+        self.assertEqual(result.surface.serial, 8)
+
+
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in TARGETS,
                      "Linux SCM_RIGHTS transport")
 class Transfer(unittest.TestCase):
@@ -141,7 +195,7 @@ class Transfer(unittest.TestCase):
         work = Path(cls.enterClassContext(TemporaryDirectory()))
         cls.server = work/"server"
         (work/"server.zig").write_text(
-            'pub fn main() !void { try @import("wayland.zig").serve(0, 1); }\n')
+            'pub fn main() !void { try @import("wayland.zig").serve(0, 1, false); }\n')
         (work/"wayland.zig").write_bytes((ROOT/"aegis/data/wayland.zig").read_bytes())
         obj = compile_object(ROOT/"aegis/wayland", work, "wayland", EXPORTS, quiet=True)
         subprocess.run([*zig(), "build-exe", "-O", "ReleaseSmall", "-target",

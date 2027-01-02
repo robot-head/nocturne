@@ -19,6 +19,7 @@ from astral_store import Store
 from crucible import document, metadata
 from linux_project import Project, engine
 from oxbow import Volume
+from wayland_bridge import frame_limit
 
 DESCRIPTORS = ("Loom.toml", "flake.lock", "devcontainer.json")
 PINS = ("sysroot", "toolchain", "kernel", "project")
@@ -85,13 +86,13 @@ class Devbox:
         return cls(image, boot, stage2, wayland)
 
     def execute(self, argv, *, stdin=b"", timeout=None, project=None, commit=False,
-                checkpoint=lambda: None, present=None):
+                checkpoint=lambda: None, present=None, on_frame=None):
         check(argv and argv[0], "supply a guest command after --")
         check(not commit or project is not None)
         check(present is None or self.wayland, "Wayland output requires a display grant")
         result = run(self.image, self.kernel, argv[1:], entry=argv[0], stdin=stdin,
                      timeout=timeout, project=project, checkpoint=checkpoint,
-                     stage2=self.stage2, wayland=self.wayland)
+                     stage2=self.stage2, wayland=self.wayland, on_frame=on_frame)
         checkpoint()
         if result.status == 0 and present is not None:
             present(result.surface)
@@ -112,7 +113,7 @@ def main(argv):
         parser.add_argument("--image", required=True, help="signed Tier 2 generation or package root")
         parser.add_argument("--manifest", choices=DESCRIPTORS)
         parser.add_argument("--wayland", action="store_true",
-                            help="require one Wayland presentation per invocation")
+                            help="require a Wayland surface for each invocation")
     else:
         parser.add_argument("--volume", type=Path, help="Oxbow image holding project files")
         parser.add_argument("--cwd", help="non-root directory in that volume")
@@ -122,6 +123,8 @@ def main(argv):
         parser.add_argument("--stage2", action="store_true", help="boot Linux under Nocturne")
         parser.add_argument("--wayland-png", type=Path, metavar="FILE",
                             help="grant the display requested by a --wayland lock and capture one frame")
+        parser.add_argument("--wayland-frame", type=int, metavar="N",
+                            help="use VirtIO to capture frame N in direct QEMU (1 to 240)")
         parser.add_argument("--timeout", type=float, help="emulator seconds (45, or 300 for Bochs or Wayland)")
     end = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_intermixed_args(argv[:end])
@@ -135,6 +138,7 @@ def main(argv):
                 return 0
             check(bool(args.volume) == bool(args.cwd) and (not args.commit or args.volume)
                   and (not args.delete or args.commit), "inconsistent project directory grant")
+            more = frame_limit(args.wayland_frame, wayland=args.wayland_png, stage2=args.stage2)
             devbox = Devbox.open(store, args.workspace, args.kernel, stage2=args.stage2,
                                  wayland=args.wayland_png is not None)
             project = None
@@ -149,7 +153,7 @@ def main(argv):
                 from wayland_bridge import write_png
                 show = partial(write_png, args.wayland_png)
             result = devbox.execute(argv[end+1:], stdin=data, timeout=args.timeout,
-                                    project=project, commit=args.commit, present=show)
+                                    project=project, commit=args.commit, present=show, on_frame=more)
             output(sys.stdout, result.stdout)
             output(sys.stderr, result.stderr)
             return result.status

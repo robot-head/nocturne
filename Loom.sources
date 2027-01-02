@@ -1,10 +1,11 @@
 {"blake3":"e2f6ecb12a0885729781b33db11368758c81d92244bd75c458be239799cf74d8","ceiling":[],"package":"@nocturne/aegis","path":"nocturne/aegis/Loom.toml"}
 {"blake3":"260b6bd308f13463b40b072fb118856680191fd040f829120fbe6a176753ee6e","path":"nocturne/aegis/data/gui.zig"}
-{"blake3":"c8fc116fad4d8e80740ad044762fc65db524a81314c8a4371d0e91cc4773de1c","path":"nocturne/aegis/data/init.zig"}
+{"blake3":"80221229800a8bda48d9c2084d8664464b03582693f650e584a5b00d62b78605","path":"nocturne/aegis/data/init.zig"}
 {"blake3":"4115ee4835e8bc80ad60e70ac97d943b4361387dcfe64d55b749a3d4682ea20a","path":"nocturne/aegis/data/launch.S"}
 {"blake3":"59ce3d9eba58e01eb6484a4c216cc69ff6b5ec56d91ba3646e36ddaf352fba77","path":"nocturne/aegis/data/linux.ld"}
 {"blake3":"fc78938916ea0c23f6f70d9052a5b64b3aba329bdef764eb4402517d06e44457","path":"nocturne/aegis/data/sentry.c"}
-{"blake3":"26c36443536a0fd161559528c0f5b0dfec394dce202ca047588b1a414659f62c","path":"nocturne/aegis/data/wayland.zig"}
+{"blake3":"dd1f11ad6f3e01008e29eb5771f1f0039dccbaa25b18ae8f3bb727d1f3f39423","path":"nocturne/aegis/data/stream.zig"}
+{"blake3":"5657b3af8a8bed7e3f0a9abda82492f28bf7096f29ec89344d4c171481d76794","path":"nocturne/aegis/data/wayland.zig"}
 {"blake3":"e3ee01c7112094d7e4237f7c42e96f89e6cc2729b0fcd7fec63b34a738c9e593","path":"nocturne/aegis/data/workspace.zig"}
 {"blake3":"5e791d6da12389fc35c360d53c7299588d2a50724e0be1ebdd89aaba10d957d2","ceiling":[],"package":"@nocturne/linux-elf","path":"nocturne/aegis/elf/Loom.toml"}
 {"blake3":"680215908e2870b35ad59905ed69220b6859cbfb8f6591eab62e44297728774c","path":"nocturne/aegis/elf/src/lib.ves"}
@@ -65,7 +66,7 @@
 {"blake3":"548eb2d25c44de0dd6efe422efd208e214650b40a8a8345e8e4cc8309791e443","ceiling":["Alloc","Fail"],"package":"@nocturne/editor-goals","path":"nocturne/atelier/goals/Loom.toml"}
 {"blake3":"618f80d34c14b24b0598e8d9a13a6da8174db5dabed1af07a1f070f2313a7e68","path":"nocturne/atelier/goals/src/lib.ves"}
 {"blake3":"de27649ed3e57157d71ba54e5dab490d6bfcca3fad6cd8a6b52cdee3eea409b9","ceiling":[],"package":"@nocturne/crucible-linux","path":"nocturne/atelier/linux/Loom.toml"}
-{"blake3":"fd2703c9987c8ba7700358d35db01055ebcdeb1378f162fe0cdd5c03a415e2da","path":"nocturne/atelier/linux/src/lib.ves"}
+{"blake3":"07db6e24b95090aa300ee71d9902a066bf410c9401b90c4c452c0680abeab50c","path":"nocturne/atelier/linux/src/lib.ves"}
 {"blake3":"53510a7eae6c0becb5c42d2972f51aba6fea1902e7827fcdc12ad7d19afc3897","ceiling":[],"package":"@nocturne/mark-tree","path":"nocturne/atelier/mark-tree/Loom.toml"}
 {"blake3":"ecbead460e6320ef229d05498aaa9c8a61309e4750bb91b7eb767c7ba8cabee6","path":"nocturne/atelier/mark-tree/src/lib.ves"}
 {"blake3":"beb4a826c561a53508852944733022e6f437e9692dc5300d9a9a9139632e159e","ceiling":[],"package":"@nocturne/marks","path":"nocturne/atelier/marks/Loom.toml"}

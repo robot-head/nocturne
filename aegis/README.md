@@ -388,8 +388,15 @@ window close. After successful exit, VesperGlass validates the frame and
 adds the Linux provenance border. A missing frame fails the run. The
 guest cannot choose the output path. Existing files are never replaced.
 
-This [WaylandBridge](wayland/) profile supports one window and one
-frame. It provides no input seat, clipboard, host display connection,
+To capture a later frame in direct QEMU, add `--wayland-frame 12`.
+This selects a private VirtIO port, acknowledges each frame to the
+client and saves only the requested frame. Choose 1 through 240 and
+use a client that requests frame callbacks. See the
+[kernel requirements](wayland/#streaming-in-direct-qemu). Stage 2
+supports the default first-frame capture over the guest console.
+
+This [WaylandBridge](wayland/) profile supports one window.
+It provides no input seat, clipboard, host display connection,
 GPU or DMA access. For this profile UID 65533 is reserved and the
 per-file limit is 4 MiB. Each console stream still has a 1 MiB limit.
 Capture raises the default host timeout to 300 seconds. Large frames

@@ -60,6 +60,8 @@ and asks the client to close. An unsuccessful client exits without an
 image. A failed capture prevents workspace publication. The PNG and
 Oxbow are separate outputs, so a later workspace conflict can leave a
 complete PNG. The default host timeout for this profile is 300 seconds.
+For an animated client in direct QEMU, add `--wayland-frame N` to
+capture a later frame through the [VirtIO display port](../../aegis/wayland/#streaming-in-direct-qemu).
 
 ## Editing an Oxbow project
 

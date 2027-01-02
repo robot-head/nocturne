@@ -10,6 +10,7 @@ from aegis_vm import MAX_IO, run
 from astral_store import Store
 from chronicle import Diverged
 from conduit import Legacy
+from wayland_bridge import frame_limit
 
 
 def output(stream, raw):
@@ -32,6 +33,8 @@ def main(argv):
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
             sub.add_argument("--wayland-png", type=Path, metavar="FILE",
                              help="grant one Tier 2 Wayland surface and save its first frame")
+            sub.add_argument("--wayland-frame", type=int, metavar="N",
+                             help="use VirtIO to capture frame N in direct QEMU (1 to 240)")
             sub.add_argument("--stage2", action="store_true",
                              help="start Linux under Nocturne in QEMU (Arm EL2, RV64-H) or Bochs (x86 VMX)")
             sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
@@ -62,13 +65,14 @@ def main(argv):
                     parser.error("--stage2 requires --kernel and a Tier 2 image")
                 if args.wayland_png and not args.kernel:
                     parser.error("--wayland-png requires --kernel and a Tier 2 image")
+                more = frame_limit(args.wayland_frame, wayland=args.wayland_png, stage2=args.stage2)
                 image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel,
                               tiers=2 if args.kernel else 1)
                 data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
                 if args.kernel:
                     result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
                                  stdin=data, timeout=args.timeout, stage2=args.stage2,
-                                 wayland=args.wayland_png is not None)
+                                 wayland=args.wayland_png is not None, on_frame=more)
                     if result.surface is not None:
                         from wayland_bridge import write_png
                         write_png(args.wayland_png, result.surface)
