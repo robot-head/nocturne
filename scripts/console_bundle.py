@@ -39,6 +39,13 @@ QEMU max CPU. Look for TG0=16KiB before the prompt. This variant runs
 the same shell and worker without device grants. The default boot.sh
 and volume.py launchers use 4 KiB pages.
 """
+    if any(p.name == "boot-m1n1.sh" for p in arches.get("aarch64", ())):
+        usage += """
+Use 'sh aarch64/boot-m1n1.sh' to try the firmware handoff in QEMU virt.
+The stage-1 fixture starts a relocated 16 KiB kernel and a 24 MHz timer.
+It uses a simulated device tree, GIC and PL011. These files are only
+for QEMU. Never install them as Apple firmware or an iBoot payload.
+"""
     if graphical:
         edition = "Display"
         keyboards = [name for name in graphical if any(
@@ -150,7 +157,7 @@ def pack(output, images, *, readme=None):
                     data = path.read_bytes()
                     expected.append(f"{sha256(data).hexdigest()}  {path.name}\n")
                     _entry(archive, arch+"/"+path.name, data,
-                           path.name in ("volume.py", "boot.sh", "boot-16k.sh", "boot.py"))
+                           path.name in ("volume.py", "boot.sh", "boot-16k.sh", "boot-m1n1.sh", "boot.py"))
                 contents = "".join(expected).encode()
                 if manifest.read_bytes() != contents:
                     raise ValueError(f"{arch} images changed during packaging")

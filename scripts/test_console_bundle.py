@@ -82,6 +82,10 @@ class Packaging(unittest.TestCase):
             display = "nocturne/aarch64/FONT.txt" in archive.namelist()
             self.assertEqual(b"aarch64/boot-16k.sh" in guide, not display)
             self.assertEqual("nocturne/aarch64/board-16k.elf" in archive.namelist(), not display)
+            self.assertEqual(b"aarch64/boot-m1n1.sh" in guide, not display)
+            for file in ("boot-m1n1.sh", "m1n1-virt.bin", "m1n1-fixture.elf", "session-m1n1.txt"):
+                self.assertEqual("nocturne/aarch64/"+file in archive.namelist(), not display)
+            self.assertNotIn("nocturne/aarch64/nocturne-m4.bin", archive.namelist())
             archive.extractall(root)
         for arch in ("riscv64", "aarch64", "x86_64"):
             with self.subTest(arch=arch):
@@ -117,6 +121,13 @@ class Packaging(unittest.TestCase):
             self.assertIn(b"Selector: 129\n", other.stdout)
             self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", other.stdout)
             self.assertTrue(other.stdout.endswith(b"Nucleus  donation retired\n"))
+            relocated = subprocess.run(["sh", folder/"boot-m1n1.sh"], cwd=root,
+                                       capture_output=True, timeout=120, env=env, input=commands)
+            self.assertEqual(relocated.returncode, 0, relocated.stderr)
+            self.assertIn(b"AArch64 EL1  m1n1 fixture\nTranslation  TG0=16KiB", relocated.stdout)
+            self.assertIn(b"Selector: 129\n", relocated.stdout)
+            self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", relocated.stdout)
+            self.assertTrue(relocated.stdout.endswith(b"Nucleus  donation retired\n"))
         sample = folder/"evening.oxbow"
         image = root/"copy,0.oxbow"
         shutil.copyfile(sample, image)

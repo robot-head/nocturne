@@ -146,6 +146,11 @@ Try `prism sysinfo`, `help` and `exit`. The serial ZIP also includes
 Look for `TG0=16KiB` before the prompt. This variant uses the same shell
 and isolated worker with no device grants.
 
+Run `sh aarch64/boot-m1n1.sh` from the serial ZIP to exercise the
+firmware handoff. QEMU loads a stage-1 fixture and a separate raw
+payload. Look for `m1n1 fixture` above the Vesh prompt. Both files
+are for QEMU virt only.
+
 For Apple bring-up, `bin/nocturne build aarch64 --m4` builds an
 [experimental raw T8132 payload](nucleus/apple/#raw-console-payload).
 It requires an authenticated m1n1 handoff. The build runs a separate

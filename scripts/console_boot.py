@@ -343,7 +343,9 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
     (folder/"session.txt").write_bytes(transcript)
     files.append(folder/"session.txt")
     if arch == "aarch64" and not display:
+        import apple_payload
         files.extend(arm16_files(work, folder, loader))
+        files.extend(apple_payload.portable(work, folder, loader))
     # Ship a launcher with a relative image and the exact linked hart count.
     # Keep the compiler host's QEMU overrides out of the published script.
     args = command(arch, image.name, harts)

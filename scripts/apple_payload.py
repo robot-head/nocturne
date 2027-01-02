@@ -2,6 +2,7 @@
 from hashlib import sha256
 import os
 import re
+import shlex
 import shutil
 import subprocess
 
@@ -113,6 +114,25 @@ def boot(work, stage, raw, base, *, damaged=False):
     tiles = "ZT0 restored" if b"ZT0 restored" in text else "SME2 unavailable"
     print(f"m1n1 console at {base:#x} passed FIQ, Vesh, worker and frame retirement ({tiles})")
     return text
+
+
+def portable(work, folder, loader):
+    """Only export QEMU objects, with the actual relative-path launch command."""
+    units = compile_stage1(work)
+    raw = link(work, units, "virt", loader)
+    stage = fixture(work, units, LOW)
+    log = boot(work, stage, raw, LOW)
+    boot(work, fixture(work, units, LOW, damaged=True), raw, LOW, damaged=True)
+    script = folder/"boot-m1n1.sh"
+    first, second = folder/"m1n1-fixture.elf", folder/"m1n1-virt.bin"
+    shutil.copyfile(stage, first)
+    shutil.copyfile(raw, second)
+    transcript = folder/"session-m1n1.txt"
+    transcript.write_bytes(log)
+    args = command(first.name, second.name, LOW)
+    script.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec '+shlex.join(args)+'\n')
+    script.chmod(0o755)
+    return [first, second, transcript, script]
 
 
 def export(work, folder, loader):
