@@ -123,6 +123,14 @@ path or a name relative to the image working directory. Descriptors
 support `read`, `readv`, `pread64`, `lseek`, `fstat` and `close`.
 The static profile reserves descriptors 0–2 for the three streams.
 
+Up to four `pipe2` queues share the same 16 descriptor slots as files.
+Each holds 8 KiB. `read`, `write`, `readv` and `writev` use private
+buffers in the sentry. Small writes (up to 4096 bytes) require room for
+the full request. Closing a writer lets its reader drain the queue
+before EOF. Writing to a closed reader returns EPIPE. This single-task
+profile returns EAGAIN when an operation would wait for another task,
+including on a pipe created without `O_NONBLOCK`. Signals are unavailable.
+
 `mmap`, `mprotect` and `munmap` use a 256 KiB private arena. A
 `MAP_PRIVATE` mapping can start zeroed (`MAP_ANONYMOUS`) or copy pages
 from a granted file. Both support `MAP_FIXED` and `MAP_FIXED_NOREPLACE`

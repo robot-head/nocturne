@@ -2,8 +2,9 @@
 // stay in the unprivileged personality. The peer is stopped for this
 // entire call. The scoped slices belong to its supervisor.
 use @nocturne/aegis::fd::admits;
-use self::files::{base, close, fstat, openat, opened, seek};
+use self::files::{PIPE_READ, PIPE_WRITE, base, close, fstat, kind, openat, opened, seek};
 use self::pages::{access, update};
+use self::pipes::{create, transfer};
 
 pub copy struct Request {
     pub op: u64,
@@ -71,6 +72,7 @@ fn generic(isa: u64, nr: u64) -> u64 {
         231 => 94,
         257 => 56,
         273 => 99,
+        293 => 59,
         302 => 261,
         _ => u64::MAX,
     }
@@ -78,6 +80,9 @@ fn generic(isa: u64, nr: u64) -> u64 {
 
 fn invoke(isa: u64, in frame: Slice[u64]) -> Request eff [LinuxSyscall] {
     if isa == X64 {
+        if word(in frame, 10) == 22 {
+            return LinuxSyscall::sys_dispatch(293, word(in frame, 17), 0, 0);
+        }
         if word(in frame, 10) == 2 {
             return LinuxSyscall::sys_dispatch(
                 257,
@@ -256,11 +261,14 @@ fn scatter(
         return EINVAL;
     }
     let read = call.op == 65;
-    if read != (call.a == 0 || call.a >= 3) {
+    let tag = kind(in state, call.a);
+    let pipe = tag == PIPE_READ || tag == PIPE_WRITE;
+    if read != (call.a == 0 || (call.a >= 3 && tag != PIPE_WRITE)) {
         return EBADF;
     }
     let mut desc = [Iovec { base: 0, count: 0 }; 64];
     let mut i = 0u64;
+    let mut total = 0u64;
     while i < call.c {
         let at = call.b +| i *% 16;
         if !access(in state, at, 16, false) {
@@ -272,17 +280,37 @@ fn scatter(
         let Option::Some(count) = load_word(in code, in ro, in data, in stack, at +| 8) else {
             return EFAULT;
         };
-        if count > 0x7fffffffffffffff {
+        total = total +| count;
+        if total > 0x7fffffffffffffff {
             return EINVAL;
         }
         desc[i & 63] = Iovec { base, count };
         i = i +% 1;
     }
+    if pipe && !read && total > 0 && total <= 4096 {
+        let check = self::pipes::reserve(in state, call.a, total);
+        if check != 0 {
+            return check;
+        }
+    }
     let mut size = 0u64;
     let mut j = 0u64;
     while j < call.c {
         let item = desc[j & 63];
-        let n = if read {
+        let n = if pipe {
+            transfer(
+                inout state,
+                in code,
+                in ro,
+                inout data,
+                inout stack,
+                inout output,
+                call.a,
+                item.base,
+                item.count,
+                !read,
+            )
+        } else if read {
             input_read(
                 inout state,
                 in input,
@@ -340,6 +368,9 @@ fn service(
     if op == 56 {
         return openat(inout state, in input, in code, in ro, in data, in stack, a, b, c);
     }
+    if op == 59 {
+        return create(inout state, inout data, inout stack, a, b, output.len());
+    }
     if op == 198 || op == 199 {
         return EACCES;
     }
@@ -381,6 +412,24 @@ fn service(
                 inout stack,
                 inout output,
                 call,
+            );
+        }
+        let tag = kind(in state, a);
+        if tag == PIPE_READ || tag == PIPE_WRITE {
+            if op == 67 {
+                return 0 -% 29;
+            }
+            return transfer(
+                inout state,
+                in code,
+                in ro,
+                inout data,
+                inout stack,
+                inout output,
+                a,
+                b,
+                c,
+                op == 64,
             );
         }
         if op == 64 {
@@ -468,7 +517,7 @@ pub fn dispatch(
         || ro.len() > 0x20000
         || data.len() > 0x60000
         || stack.len() > 0x60000
-        || output.len() > 2 *% MAX_OUT
+        || output.len() > 3 *% MAX_OUT
         || input.len() > 65536
         || word(in state, 15) > input.len()
         || word(in state, 5) != 0

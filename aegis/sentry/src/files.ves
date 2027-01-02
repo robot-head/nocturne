@@ -11,12 +11,24 @@ const BAD_FD: u64 = 0xfffffffffffffff7;
 const SLOT: u64 = 0x520000;
 const STACK: u64 = 0x5a0000;
 
+// File metadata offsets are strictly below the input view's 64 KiB bound.
+pub const PIPE_READ: u64 = 65536;
+pub const PIPE_WRITE: u64 = 65537;
+
 fn value(in state: Slice[u64], at: u64) -> u64 {
     state.try_get(at).unwrap_or(0)
 }
 
 pub fn base(fd: u64) -> u64 {
     32 +% (fd -% 3) *% 4
+}
+
+pub fn kind(in state: Slice[u64], fd: u64) -> u64 {
+    if fd < 3 || fd >= 19 {
+        0
+    } else {
+        value(in state, base(fd))
+    }
 }
 
 pub fn opened(in state: Slice[u64], fd: u64) -> bool {
@@ -34,6 +46,11 @@ pub fn close(inout state: Slice[u64], fd: u64) -> u64 {
     }
     if fd >= 19 {
         return BAD_FD;
+    }
+    let tag = kind(in state, fd);
+    if tag == PIPE_READ || tag == PIPE_WRITE {
+        let ring = value(in state, base(fd) +% 1);
+        let _ok = state.try_set(ring +% (tag -% PIPE_READ), 0);
     }
     for i in 0u64..4 {
         let _ok = state.try_set(base(fd) +% i, 0);
@@ -174,7 +191,7 @@ pub fn openat(
 }
 
 pub fn seek(inout state: Slice[u64], fd: u64, offset: u64, whence: u64) -> u64 {
-    if fd < 3 {
+    if fd < 3 || kind(in state, fd) >= PIPE_READ {
         return 0 -% 29;
     }
     if whence > 2 {
@@ -210,18 +227,40 @@ fn attributes(
     }
     let row = base(fd);
     let meta = value(in state, row);
-    let size = value(in state, row +% 2);
+    let fifo = meta == PIPE_READ || meta == PIPE_WRITE;
+    let size = if fifo {
+        0u64
+    } else {
+        value(in state, row +% 2)
+    };
     let mut i = 0u64;
     while i < bytes {
         let _clear = target.try_set(at +% i, 0);
         i = i +% 1;
     }
-    let mode = count(in packet, meta +% 8) as% u32;
-    let uid = count(in packet, meta +% 12) as% u32;
-    let gid = count(in packet, meta +% 16) as% u32;
+    let mode = if fifo {
+        0x1180u32
+    } else {
+        count(in packet, meta +% 8) as% u32
+    };
+    let uid = if fifo {
+        value(in state, 1) as% u32
+    } else {
+        count(in packet, meta +% 12) as% u32
+    };
+    let gid = if fifo {
+        value(in state, 2) as% u32
+    } else {
+        count(in packet, meta +% 16) as% u32
+    };
+    let inode = if fifo {
+        PIPE_READ +% value(in state, row +% 1)
+    } else {
+        meta
+    };
     let shift = if x64 { 4u64 } else { 0u64 };
     if !target.try_write_u64_le(at, 1)
-        || !target.try_write_u64_le(at +% 8, meta)
+        || !target.try_write_u64_le(at +% 8, inode)
         || !target.try_write_u32_le(at +% 16 +% (shift *% 2), mode)
         || !target.try_write_u32_le(at +% 20 -% shift, 1)
         || !target.try_write_u32_le(at +% 24 +% shift, uid)

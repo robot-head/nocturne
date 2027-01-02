@@ -2,10 +2,10 @@
 typedef unsigned long word;
 #ifdef __x86_64__
 enum { READ = 0, WRITE = 1, EXIT = 60, USER = 102, SOCKET = 41 };
-enum { OPENAT = 257, SEEK = 8, CLOSE = 3, FSTAT = 5 };
+enum { OPENAT = 257, SEEK = 8, CLOSE = 3, FSTAT = 5, PIPE2 = 293 };
 #else
 enum { READ = 63, WRITE = 64, EXIT = 93, USER = 174, SOCKET = 198 };
-enum { OPENAT = 56, SEEK = 62, CLOSE = 57, FSTAT = 80 };
+enum { OPENAT = 56, SEEK = 62, CLOSE = 57, FSTAT = 80, PIPE2 = 59 };
 #endif
 
 static word call(word op, word a, word b, word c) {
@@ -67,8 +67,15 @@ _Noreturn void probe(word *sp) {
         *(volatile char *)0x720000 = 1;
         stop(86);
     }
+    int pair[2];
+    if (call(PIPE2, (word)pair, 0x80800, 0)) stop(94);
+    if (call(READ, pair[0], (word)buffer, 5) != (word)-11) stop(95);
+    write_bytes(pair[1], arg, 5);
+    if (call(CLOSE, pair[1], 0, 0)) stop(96);
+    if (call(READ, pair[0], (word)buffer, sizeof(buffer)) != 5) stop(97);
+    if (call(READ, pair[0], (word)buffer, 1) || call(CLOSE, pair[0], 0, 0)) stop(98);
     write_bytes(1, "hello ", 6);
-    write_bytes(1, arg, 5);
+    write_bytes(1, buffer, 5);
     for (;;) {
         word n = call(READ, 0, (word)buffer, sizeof(buffer));
         if (!n) break;

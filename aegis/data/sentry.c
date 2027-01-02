@@ -17,7 +17,8 @@ extern void *memcpy(void *, const void *, size_t);
 extern u64 vesper_sentry_dispatch(View *, View *, View *, View *, View *, View *, View *, View *);
 extern const u64 launch[];
 static u64 context[128], frame[32];
-static u8 streams[65536];
+// Two 32 KiB serial streams and four private 8 KiB pipe queues.
+static u8 streams[65536 + 4 * 8192];
 #define HELD (UINT64_C(1) << 63)
 
 long write(int fd, const void *text, size_t size) { return -1; }

@@ -25,7 +25,7 @@ class Handler(unittest.TestCase):
         pack_into("<3Q", self.state, 80, DATA, DATA, DATA+256)
         self.data = bytearray(256)
         self.stack = bytearray(256)
-        self.out = bytearray(65536)
+        self.out = bytearray(65536+4*8192)
         self.stdin = b"abcdef"
 
     def get(self, index):
@@ -127,6 +127,71 @@ class Handler(unittest.TestCase):
         self.assertEqual(self.syscall(2, ALL, 0), -14)
         self.assertEqual(self.syscall(3, 18), 0)
         self.assertEqual(self.syscall(2, DATA, 0), 18)
+
+    def pipe(self, flags=0x80800):
+        self.assertEqual(self.syscall(293, STACK, flags), 0)
+        return unpack_from("<2I", self.stack)
+
+    def test_pipe(self):
+        self.assertEqual(self.syscall(293, STACK, 1), -22)
+        self.assertEqual(self.syscall(293, DATA+249, 0), -14)
+        r, w = self.pipe()
+        self.assertEqual((r, w), (3, 4))
+        self.assertEqual(self.syscall(0, r, STACK, 2), -11)
+        self.assertEqual(self.syscall(0, w, STACK, 2), -9)
+        self.assertEqual(self.syscall(1, r, STACK, 2), -9)
+        self.assertEqual(self.syscall(5, r, STACK), 0)
+        self.assertEqual(unpack_from("<I", self.stack, 24)[0], 0o10600)
+        self.assertEqual(self.syscall(8, r, 0, 0), -29)
+        self.assertEqual(self.syscall(17, r, STACK, 1), -29)
+        self.assertEqual(self.syscall(1, w, DATA+255, 2), -14)
+        pack_into("<4Q", self.data, 0, 0x400000, 4, 0x500000, 4)
+        self.assertEqual(self.syscall(20, w, DATA, 2), 8)
+        self.assertEqual(self.syscall(3, w), 0)
+        self.assertEqual(self.pipe(), (4, 5))
+        self.assertEqual(self.syscall(0, 4, DATA, 1), -11)
+        self.assertEqual(self.syscall(0, r, STACK+255, 2), -14)
+        pack_into("<4Q", self.data, 0, DATA+48, 3, STACK, 6)
+        self.assertEqual(self.syscall(19, r, DATA, 2), 8)
+        self.assertEqual(self.data[48:51]+self.stack[:5], b"codetext")
+        self.assertEqual(self.syscall(0, r, DATA, 1), 0)
+        self.assertEqual(self.syscall(3, 4), 0)
+        self.assertEqual(self.syscall(1, 5, DATA, 1), -32)
+        self.assertEqual(self.out[:65536], bytes(65536))
+
+    def test_pipe_wrap(self):
+        r, w = self.pipe()
+        self.data = bytearray(range(256))*40
+        self.stack = bytearray(8192)
+        self.assertEqual(self.syscall(1, w, DATA, 8190), 8190)
+        self.assertEqual(self.syscall(1, w, DATA, 3), -11)
+        pack_into("<4Q", self.stack, 0, DATA, 2, DATA, 1)
+        self.assertEqual(self.syscall(20, w, STACK, 2), -11)
+        self.assertEqual(self.syscall(0, r, STACK, 8160), 8160)
+        self.assertEqual(self.stack[:8160], self.data[:8160])
+        self.assertEqual(self.syscall(1, w, DATA+7, 9000), 8162)
+        self.assertEqual(self.syscall(1, w, DATA, 1), -11)
+        self.assertEqual(self.syscall(0, r, STACK, 9000), 8192)
+        self.assertEqual(self.stack, self.data[8160:8190]+self.data[7:8169])
+
+    def test_pipe_capacity(self):
+        self.arena(4096)
+        self.assertEqual(self.syscall(22, DATA, -1), 0)
+        self.assertEqual(self.syscall(9, 0, 4096, 1, 2, 3, 0), -9)
+        self.assertEqual(self.syscall(1, 4, 0x400000, 4), 4)
+        for n in (5, 7, 9):
+            self.assertEqual(self.pipe(), (n, n+1))
+        self.assertEqual(self.syscall(293, STACK), -24)
+        self.assertEqual(self.syscall(3, 3), 0)
+        self.assertEqual(self.syscall(293, STACK), -24)
+        self.assertEqual(self.syscall(3, 4), 0)
+        self.assertEqual(self.pipe(), (3, 4))
+        self.assertEqual(self.syscall(0, 3, DATA, 4), -11)
+        self.grant()
+        for n in range(11, 18):
+            self.assertEqual(self.syscall(2, DATA), n)
+        self.assertEqual(self.syscall(293, STACK), -24)
+        self.assertEqual(self.syscall(2, DATA), 18)
 
     def arena(self, page):
         self.data = bytearray(0x60000)

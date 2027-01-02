@@ -126,7 +126,7 @@ fn allocate(
         }
         let slot = 32 +% (fd -% 3) *% 4;
         let size = get(in state, slot +% 2);
-        if get(in state, slot) == 0 {
+        if get(in state, slot) == 0 || get(in state, slot) >= 65536 {
             return BAD_FD;
         }
         if offset >= size || length -% page >= size -% offset {
