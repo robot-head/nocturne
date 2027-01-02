@@ -1,0 +1,169 @@
+// §9.5. Inert Linux ELF64 data. Only a checked, non-relocating image
+// can populate the peer slot. Reuse Astral's architectural code audit.
+use @nocturne/astral::image::acceptable;
+
+wire struct Header {
+    const magic: u32le = 0x464c457f,
+    const class: u8 = 2,
+    const endian: u8 = 1,
+    const version: u8 = 1,
+    os: u8,
+    const abi: u64le = 0,
+    const kind: u16le = 2,
+    machine: u16le,
+    const revision: u32le = 1,
+    entry: u64le,
+    const phoff: u64le = 64,
+    shoff: u64le,
+    flags: u32le,
+    const size: u16le = 64,
+    const stride: u16le = 56,
+    count: u16le,
+    shsize: u16le,
+    shcount: u16le,
+    names: u16le,
+}
+
+wire struct Program {
+    kind: u32le,
+    flags: u32le,
+    offset: u64le,
+    va: u64le,
+    physical: u64le,
+    files: u64le,
+    memory: u64le,
+    align: u64le,
+}
+
+fn matches(isa: u8, machine: u16) -> bool {
+    (isa == 1 && machine == 243) || (isa == 2 && machine == 183) || (isa == 3 && machine == 62)
+}
+
+fn metadata(kind: u32, flags: u32, isa: u8) -> bool {
+    // NULL, NOTE, PHDR, TLS, property, non-executable stack, attributes.
+    // In particular an interpreter, dynamic linker or RELRO transition
+    // would require an additional grant and cannot be ignored.
+    kind == 0
+        || kind == 4
+        || kind == 6
+        || (kind == 7 && flags == 4)
+        || kind == 0x6474e553
+        || (kind == 0x6474e551 && (flags & 1) == 0)
+        || (isa == 1 && kind == 0x70000003)
+}
+
+fn arena(flags: u32, va: u64, end: u64) -> bool {
+    if flags == 5 {
+        va == 0x400000 && end <= 0x500000
+    } else if flags == 4 {
+        va >= 0x500000 && end <= 0x520000
+    } else {
+        flags == 6 && va >= 0x520000 && end <= 0x540000
+    }
+}
+
+// Plan = entry, code size, initial break, PHDR pointer, PHDR count and
+// up to 16 (offset, destination, size) triples. Zero rejects the whole
+// plan. The caller copies only these extents from the same immutable bytes.
+pub fn layout(isa: u8, in raw: Slice[u8], inout plan: Slice[u64]) -> u64 {
+    if raw.len() > 0x400000 || plan.len() != 53 {
+        return 0;
+    }
+    let h = match raw.view_wire_checked[Header]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let count = h.count :> u64;
+    let total = 64 +% count *% 56;
+    if (h.os != 0 && h.os != 3)
+        || !matches(isa, h.machine)
+        || count == 0
+        || count > 16
+        || total > raw.len()
+    {
+        return 0;
+    }
+    let mut end = 0x400000u64;
+    let mut loads = 0u64;
+    let mut brk = 0x520000u64;
+    let mut phdr = 0u64;
+    let mut code = 0u64;
+    let mut index = 0u64;
+    while index < count {
+        let start = 64 +% index *% 56;
+        let p = match raw[start..total].view_wire_checked[Program]() {
+            Result::Ok(v) => v,
+            Result::Err(_) => {
+                return 0;
+            },
+        };
+        if p.offset > raw.len() || p.files > raw.len() -% p.offset {
+            return 0;
+        }
+        if p.kind == 1 {
+            if p.memory == 0
+                || p.va < end
+                || p.va >= 0x540000
+                || p.memory > 0x540000 -% p.va
+                || p.files > p.memory
+                || p.align < 4096
+                || p.align > 0x200000
+                || (p.align & (p.align -% 1)) != 0
+                || ((p.va ^ p.offset) & (p.align -% 1)) != 0
+            {
+                return 0;
+            }
+            end = p.va +% p.memory;
+            if !arena(p.flags, p.va, end) {
+                return 0;
+            }
+            if loads == 0 {
+                if p.flags != 5
+                    || p.files != p.memory
+                    || h.entry < p.va
+                    || h.entry >= end
+                    || !acceptable(
+                        isa,
+                        in raw[p.offset..p.offset +% p.files],
+                        h.entry -% p.va,
+                        false,
+                    )
+                {
+                    return 0;
+                }
+                code = p.files;
+                if p.offset == 0 {
+                    if p.files < total || h.entry < p.va +% total {
+                        return 0;
+                    }
+                    phdr = p.va +% 64;
+                }
+            }
+            if p.flags == 6 {
+                brk = (end +% 4095) & ~4095u64;
+            }
+            let at = 5 +% loads *% 3;
+            if !plan.try_set(at, p.offset)
+                || !plan.try_set(at +% 1, p.va -% 0x400000)
+                || !plan.try_set(at +% 2, p.files)
+            {
+                return 0;
+            }
+            loads = loads +% 1;
+        } else if !metadata(p.kind, p.flags, isa) {
+            return 0;
+        }
+        index = index +% 1;
+    }
+    if !plan.try_set(0, h.entry)
+        || !plan.try_set(1, code)
+        || !plan.try_set(2, brk)
+        || !plan.try_set(3, phdr)
+        || !plan.try_set(4, count)
+    {
+        return 0;
+    }
+    loads
+}

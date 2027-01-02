@@ -1,0 +1,64 @@
+// Unprivileged register and slice adapter. Only fixed grants become
+// pointers. All syscall interpretation and bounds checks are in Vesper.
+#include <stdint.h>
+#include <stddef.h>
+
+typedef uint64_t u64;
+typedef uint8_t u8;
+typedef struct { u64 length, capacity; void *bytes; } Region;
+typedef struct { Region *source; u64 start, length; } View;
+#define VIEW(key, ptr, count) \
+    Region key##_region = {count, count, (void *)(ptr)}; \
+    View key = {&key##_region, 0, count}
+
+extern u64 invoke(u64, u64, u64, u64);
+extern _Noreturn void exit(int);
+extern void *memcpy(void *, const void *, size_t);
+extern u64 vesper_sentry_dispatch(View *, View *, View *, View *, View *, View *, View *, View *);
+extern const u64 launch[];
+static u64 context[128], frame[32];
+static u8 streams[65536];
+#define HELD (UINT64_C(1) << 63)
+
+long write(int fd, const void *text, size_t size) { return -1; }
+
+static void send(const void *bytes, unsigned size) {
+    const u8 *ptr = bytes;
+    while (size--) if (invoke(4, 1, *ptr++, 0)) exit(41);
+}
+
+_Noreturn void task(void) {
+    const u64 code_length = launch[4], stack_length = launch[5], input_length = launch[6];
+    const u8 *initial = (const u8 *)(launch + 8);
+    if (code_length > 0x100000 || stack_length > 98304 || !stack_length
+        || stack_length % 16 || input_length > 65536) exit(42);
+    memcpy(context, launch, 4 * sizeof(u64));
+    context[10] = context[11] = launch[7];
+    context[12] = 0x540000;
+    memcpy((void *)(0x800000 - stack_length), initial, stack_length);
+    VIEW(state, context, 128);
+    VIEW(regs, frame, 32);
+    VIEW(code, 0x600000, code_length);
+    VIEW(constants, 0x700000, 0x20000);
+    VIEW(input, initial + stack_length, input_length);
+    VIEW(data, 0x720000, 0x20000);
+    VIEW(stack, 0x7a0000, 0x60000);
+    VIEW(output, streams, sizeof(streams));
+    u64 reply = 0x600000 - stack_length;
+    while (context[5] == 0) {
+        if (context[4] >= context[3]) exit(43);
+        u64 trap = invoke(5, 5 + (reply >> 63), reply & ~HELD, 0);
+        if (trap != (HELD | (context[4] + 1))) exit(44);
+        for (unsigned i = 0; i < 32; i++) frame[i] = invoke(5, 7, i, 0);
+        reply = vesper_sentry_dispatch(&state, &regs, &code, &constants, &input, &data, &stack, &output);
+        if (context[4] != (trap & ~HELD)) exit(45);
+    }
+    if (context[5] > 256 || context[6] > 32768 || context[7] > 32768) exit(46);
+    static const char header[] = "\nNOC-SENTRY-1";
+    uint32_t result[] = {context[5]-1, context[6], context[7], context[4]};
+    send(header, sizeof(header));
+    send(result, sizeof(result));
+    send(streams, context[6]);
+    send(streams + 32768, context[7]);
+    exit(0);
+}

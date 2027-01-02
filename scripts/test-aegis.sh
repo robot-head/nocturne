@@ -6,6 +6,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package aegis
+check_package aegis/elf
+check_package aegis/sentry
+replay_package tests/sentry
 replay_package tests/aegis
 check_package atelier/linux
 replay_package tests/crucible-linux
@@ -18,4 +21,5 @@ fi
 sh scripts/build-aegis.sh
 python3 scripts/test_aegis_oci.py
 python3 scripts/test_aegis_vm.py
+python3 scripts/test_aegis_elf.py
 python3 scripts/test_crucible_linux.py

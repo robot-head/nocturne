@@ -1,0 +1,66 @@
+// Linux-only ABI. This program links to no Nocturne code or headers.
+typedef unsigned long word;
+#ifdef __x86_64__
+enum { READ = 0, WRITE = 1, EXIT = 60, USER = 102, SOCKET = 41 };
+#else
+enum { READ = 63, WRITE = 64, EXIT = 93, USER = 174, SOCKET = 198 };
+#endif
+
+static word call(word op, word a, word b, word c) {
+#ifdef __x86_64__
+    word r;
+    __asm__ volatile ("syscall" : "=a"(r) : "a"(op), "D"(a), "S"(b), "d"(c)
+                      : "cc", "rcx", "r11", "memory");
+    return r;
+#elif defined(__aarch64__)
+    register word nr __asm__("x8") = op;
+    register word r __asm__("x0") = a;
+    register word x __asm__("x1") = b;
+    register word y __asm__("x2") = c;
+    __asm__ volatile ("svc #0" : "+r"(r) : "r"(nr), "r"(x), "r"(y) : "memory");
+    return r;
+#else
+    register word nr __asm__("a7") = op;
+    register word r __asm__("a0") = a;
+    register word x __asm__("a1") = b;
+    register word y __asm__("a2") = c;
+    __asm__ volatile ("ecall" : "+r"(r) : "r"(nr), "r"(x), "r"(y) : "memory");
+    return r;
+#endif
+}
+
+static _Noreturn void stop(word value) {
+    for (;;) call(EXIT, value, 0, 0);
+}
+
+static void write_bytes(word fd, const char *buf, word size) {
+    if (call(WRITE, fd, (word)buf, size) != size) stop(81);
+}
+
+static char buffer[32];
+
+_Noreturn void probe(word *sp) {
+    if ((word)sp % 16 || sp[0] != 2 || sp[3] != 0 || !sp[4]) stop(82);
+    char *arg = (char *)sp[2];
+    if (*arg == 'p') {
+        // Run only inside the sentry. Check OCI identity and policy.
+        if (call(USER, 0, 0, 0) != 1234 || call(SOCKET, 2, 1, 0) != (word)-13) stop(83);
+        if (call(WRITE, 1, (word)-1, 8) != (word)-14) stop(84);
+        if (call(0xf000, 0, 0, 0) != (word)-38) stop(85);
+        stop(0);
+    }
+    if (*arg == 'f') {
+        *(volatile char *)0x720000 = 1;
+        stop(86);
+    }
+    write_bytes(1, "hello ", 6);
+    write_bytes(1, arg, 5);
+    for (;;) {
+        word n = call(READ, 0, (word)buffer, sizeof(buffer));
+        if (!n) break;
+        if (n > sizeof(buffer)) stop(87);
+        write_bytes(1, buffer, n);
+    }
+    write_bytes(2, "done\n", 5);
+    stop(37);
+}

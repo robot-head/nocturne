@@ -62,6 +62,56 @@ and a bounded total across calls. A highly compressed layer can hit
 the fuel or decoder window limit before the size limit. No registry,
 daemon, kernel mount, GPU or network connection is required to import.
 
+## Static Linux on Nocturne
+
+The default tier runs a single static Linux ELF64 program on a serial
+Nocturne QEMU board. Use a signed generation with an executable regular
+file and a Linux entrypoint. Omit `--kernel`. For example, if the
+entrypoint is the included [Linux test program](../tests/aegis-linux/),
+these commands produce `hello World` followed by the input on stdout,
+`done` on stderr and exit status 37.
+
+~~~sh
+printf ' from stdin\n' | bin/aegis run --store demo/linux-store 1 --stdin -- World
+echo $?
+~~~
+
+Use `--arm16` on AArch64 for the 16 KiB QEMU board. The other profiles
+use 4 KiB pages. The Vesper release, Zig and the selected QEMU system
+emulator must be available. The launcher links a fresh board with
+its [Vesper sentry](sentry/) and a fixed, stopped peer. It installs
+the Linux initial stack with `argv`, environment, UID, GID and auxiliary
+vector. The peer can issue `syscall`, `svc #0` or `ecall`. A
+[reflected trap](../nucleus/dispatcher/#reflecting-a-peer) suspends it.
+The sentry's lexical `LinuxSyscall` handler interprets the register
+frame and supplies one result. The [unprivileged adapter](data/sentry.c)
+passes scoped memory views and transports the result to the host.
+Neither task has disk or network access.
+
+The [ELF checker](elf/) accepts little-endian static executables fitting
+the [board layout](data/linux.ld). Code starts at 0x400000, constants
+at 0x500000 and writable data at 0x520000. Interpreter, relocation,
+executable stack and unsupported program headers cause rejection.
+The loadable bytes are copied without patching. This is an initial
+subset for small programs. Ordinary distribution binaries generally
+need Tier 2. There is no process creation, file tree mount or dynamic
+linker in this profile.
+
+Implemented operations cover standard descriptor reads, writes, close,
+process and user IDs, break adjustment, clear-TID registration and exit.
+Socket and open requests return EACCES. Unsupported calls return ENOSYS.
+Input is at most 64 KiB and shares a 120 KiB budget with the initial
+stack and launch header. Each output stream holds up to 32 KiB. Each
+reflected call spends one fuel unit. A fault, 128 uninterrupted guest
+timer ticks, exhausted call budget or failed boot stops the run.
+`--timeout` bounds the emulator. The launcher returns 125 on failure.
+Tier 1 cannot fall back to a guest kernel.
+
+`sh scripts/test-aegis.sh` builds a signed image for each architecture.
+With the corresponding QEMU user emulator installed it checks the same
+ELF under the Linux ABI as well. Tests cover binary I/O, credentials,
+permission denials, malformed headers, guest faults and the Arm page sizes.
+
 ## Running Linux under QEMU
 
 Use a layout with `org.nocturne.aegis.tier` set to `"2"` in the

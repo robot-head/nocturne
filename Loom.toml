@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.4455c6746e9f243b99f8c06b1ca035553852f2043c0081931e7cf01b5c68fc17"
+version = "0.1.0+blake3.bd8016872868464bbd36e6ce1969a61cdec1d82e55d496df075bf309080697fb"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -77,6 +77,7 @@ forbid_unsafe_ffi = false
 "@nocturne/layout-box-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/layout-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/lineage-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/linux-elf" = { version = "=0.1.0", effects = [] }
 "@nocturne/literal-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/lumen-envelope" = { version = "=0.1.0", effects = ["Alloc", "Ffi[DisplayPipe]"] }
 "@nocturne/lumen-gate" = { version = "=0.1.0", effects = [] }
@@ -152,6 +153,7 @@ forbid_unsafe_ffi = false
 "@nocturne/test-keystone" = { version = "=0.1.0", effects = [] }
 "@nocturne/test-loupe" = { version = "=0.1.0", effects = ["Isa"] }
 "@nocturne/test-observatory" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-sentry" = { version = "=0.1.0", effects = [] }
 "@nocturne/tiler" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Ffi[TilePipe]", "Isa", "Pulse"] }
 "@nocturne/tiles-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Isa", "Pulse"] }
 "@nocturne/trace-check" = { version = "=0.1.0", effects = [] }

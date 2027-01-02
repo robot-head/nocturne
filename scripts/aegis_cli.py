@@ -28,7 +28,8 @@ def main(argv):
             sub.add_argument("--offset", type=int, default=0)
             sub.add_argument("--size", type=int, default=4096)
         if name == "run":
-            sub.add_argument("--kernel", type=Path, required=True, help="trusted Linux boot image")
+            sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
+            sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
             sub.add_argument("--entrypoint", help="override OCI executable")
             sub.add_argument("--stdin", action="store_true", help="pass up to 1 MiB from stdin")
             sub.add_argument("--timeout", type=float, default=45, help="wall time in seconds")
@@ -41,10 +42,18 @@ def main(argv):
     try:
         with Store(args.store) as store:
             if args.action == "run":
-                image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel, tiers=2)
+                if args.kernel and args.arm16:
+                    parser.error("--arm16 requires Tier 1")
+                image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel,
+                              tiers=2 if args.kernel else 1)
                 data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
-                result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
-                             stdin=data, timeout=args.timeout)
+                if args.kernel:
+                    result = run(image, args.kernel, argv[split+1:], entry=args.entrypoint,
+                                 stdin=data, timeout=args.timeout)
+                else:
+                    from aegis_elf import run as native
+                    result = native(image, argv[split+1:], entry=args.entrypoint, arm16=args.arm16,
+                                    stdin=data, timeout=args.timeout)
                 output(sys.stdout, result.stdout)
                 output(sys.stderr, result.stderr)
                 return result.status
