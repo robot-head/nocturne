@@ -415,6 +415,7 @@ def main():
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--uefi", action="store_true", help="boot x86-64 from a serial UEFI disk with OVMF")
     parser.add_argument("--arm16", action="store_true", help="run the diskless AArch64 16 KiB serial image")
+    parser.add_argument("--m4", action="store_true", help="build an experimental raw m1n1 payload for T8132")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
     parser.add_argument("--service", type=Path, metavar="FILE",
                         help="bind a frame-local Vesh count/sum pipeline to the isolated worker")
@@ -431,6 +432,12 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.m4:
+        if (args.mode != "build" or args.arch not in (None, "aarch64") or args.arm16
+                or args.uefi or args.store or args.display or args.capture or args.keyboard
+                or args.net_origin or args.local_origin or args.volume or args.archive):
+            parser.error("--m4 requires build aarch64 without device grants, store or archive")
+        args.arch = "aarch64"
     if args.arm16:
         if (args.mode != "run" or args.arch not in (None, "aarch64") or args.uefi or args.store
                 or args.display or args.capture or args.keyboard or args.net_origin or args.local_origin
@@ -520,6 +527,11 @@ def main():
                     sys.stdout.buffer.write(result)
                 continue
             verify_abi(work, arch)
+            if args.m4:
+                import apple_payload
+                folder = (args.output or ROOT/"build/m4")/arch
+                apple_payload.export(work, folder, loader)
+                return
             if args.mode == "test":
                 from test_network_boot import test as test_broker
                 from test_service_boot import test as test_service

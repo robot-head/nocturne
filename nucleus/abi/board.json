@@ -99,6 +99,112 @@
       ]
     },
     {
+      "name": "prepare_m4",
+      "symbol": "vesper_hal_prepare_m4",
+      "params": [
+        {
+          "name": "tables",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "start",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "text_end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "ro_end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "guard",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "end",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "arena",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "aic",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "span",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "uart",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": [],
+      "foreign": [
+        "Board"
+      ]
+    },
+    {
       "name": "tile_entry",
       "symbol": "vesper_hal_tile_entry",
       "params": [

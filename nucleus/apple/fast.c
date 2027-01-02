@@ -76,7 +76,7 @@ bool nocturne_done(const struct nocturne_fast *target, uint64_t ticket)
     return ticket && target && LOAD(&target->done) >= ticket;
 }
 
-void nocturne_handle_fiq(void)
+bool nocturne_handle_fiq(void)
 {
     struct nocturne_fast *box = current();
     uint64_t claim = nocturne_claim();
@@ -98,4 +98,5 @@ void nocturne_handle_fiq(void)
     }
     nocturne_finish(claim);
     __asm__ volatile("sev" ::: "memory");
+    return (ctl & 7) == 5;
 }

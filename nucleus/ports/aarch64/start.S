@@ -13,7 +13,12 @@ thread_pointers: .space 16
 .macro thread_bank
     mrs x9, ttbr0_el1
     and x9, x9, #0xffffffffffff
+#ifdef NOCTURNE_M4
+    ldr x10, =m4_tables_pa
+    ldr x10, [x10]
+#else
     ldr x10, =tables
+#endif
     sub x9, x9, x10
 #ifdef NOCTURNE_ARM16
     lsr x9, x9, #17
@@ -24,6 +29,18 @@ thread_pointers: .space 16
     b.hs stop_bad_mapping
     ldr x10, =thread_pointers
 .endm
+#ifdef NOCTURNE_M4
+.text
+.global m4_ready
+m4_ready:
+    ldr x0, =stack_top
+    mov sp, x0
+    ldr x0, =vectors
+    msr vbar_el1, x0
+    isb
+    bl m4_online
+    cbz w0, stop_bad_mapping
+#else
 .section .boot,"ax"
 .globl _start
 _start:
@@ -126,6 +143,8 @@ _start:
     orr x0, x0, #(1 << 19)    // WXN
     msr sctlr_el1, x0
     isb
+#endif
+#if !defined(NOCTURNE_M4) || defined(NOCTURNE_M4_VIRT)
     // PL011 reference clock 24 MHz, 115200 8N1, no UART interrupts.
     mov x0, #0x09000000
     str wzr, [x0, #0x30]
@@ -138,6 +157,7 @@ _start:
     mov w1, #0x301
     str w1, [x0, #0x30]
     dsb sy
+#endif
     ldr x0, =greeting
     bl puts
 #ifdef NOCTURNE_ARM16
@@ -167,8 +187,14 @@ _start:
     bl puts
 3:
     bl clock_start
+#ifdef NOCTURNE_M4
+    cbz w0, stop_bad_mapping
+    ldr x0, =m4_donation
+    ldr x0, [x0]
+#else
     ldr x0, =window_frame
     lsr x0, x0, #12
+#endif
     bl vesper_hal_boot_entry
     cbnz x0, stop_bad_mapping
     ldr x0, =passed
@@ -220,7 +246,10 @@ install:
 #ifdef NOCTURNE_ARM16
     cmp x1, #2048
     b.hs stop_bad_mapping
-    ldr x3, =tables
+    // Also used while the Apple raw image is running at its physical
+    // load address, before TTBR0 maps the linked kernel addresses.
+    adrp x3, tables
+    add x3, x3, :lo12:tables
     add x3, x3, x0, lsl #14
 #else
     cmp x1, #512
@@ -243,10 +272,17 @@ invalidate:
 .globl poll_byte
 poll_byte:
     mov x1, #0x09000000
+#if defined(NOCTURNE_M4) && !defined(NOCTURNE_M4_VIRT)
+    ldr w2, [x1, #0x10]       // UTRSTAT.RXD
+    tbz w2, #0, .Lno_input
+    ldr w0, [x1, #0x24]       // URXH
+    and w0, w0, #255
+#else
     ldr w2, [x1, #24]
     tbnz w2, #4, .Lno_input
     ldr w0, [x1]
     and w0, w0, #255
+#endif
     ret
 .Lno_input:
     mov x0, #-1
@@ -256,9 +292,15 @@ poll_byte:
 put_byte:
     mov x1, #0x09000000
 1:
+#if defined(NOCTURNE_M4) && !defined(NOCTURNE_M4_VIRT)
+    ldr w2, [x1, #0x10]       // UTRSTAT.TXBE
+    tbz w2, #1, 1b
+    str w0, [x1, #0x20]       // UTXH
+#else
     ldr w2, [x1, #24]
     tbnz w2, #5, 1b
     str w0, [x1]
+#endif
     ret
 
 puts:
@@ -273,19 +315,34 @@ puts:
     br x3
 
 .globl stop_bad_mapping
+#ifdef NOCTURNE_M4
+.globl nocturne_bad_fiq, exit, write
+exit:
+write:
+nocturne_bad_fiq:
+    mrs x0, sctlr_el1
+    tbz x0, #0, m4_decline
+#endif
 stop_bad_mapping:
     msr daifset, #15
     mov x0, #'!'
     bl put_byte
 off:
     dsb sy
+#if !defined(NOCTURNE_M4) || defined(NOCTURNE_M4_VIRT)
     ldr x0, =0x84000008
+#ifdef NOCTURNE_TEST_EL2
+    smc #0
+#else
     hvc #0                     // PSCI SYSTEM_OFF
+#endif
+#endif
 1:
     wfi
     b 1b
 
 clock_start:
+#if !defined(NOCTURNE_M4) || defined(NOCTURNE_M4_VIRT)
     mov x0, #1
     msr ICC_SRE_EL1, x0
     isb
@@ -301,7 +358,11 @@ clock_start:
     tbnz w1, #2, 1b
     add x0, x0, #65536
     mov w1, #(1 << 30)         // nonsecure physical timer, PPI 30
+#ifdef NOCTURNE_M4_VIRT
+    str wzr, [x0, #0x80]       // Group 0 delivers physical timer as FIQ
+#else
     str w1, [x0, #0x80]
+#endif
     mov w2, #128
     strb w2, [x0, #0x41e]
     str w1, [x0, #0x100]
@@ -309,11 +370,20 @@ clock_start:
     mov x0, #255
     msr ICC_PMR_EL1, x0
     mov x0, #1
+#ifdef NOCTURNE_M4_VIRT
+    msr ICC_IGRPEN0_EL1, x0
+#else
     msr ICC_IGRPEN1_EL1, x0
+#endif
     isb
+#endif
     b arm_timer
 
 arm_timer:
+#ifdef NOCTURNE_M4
+    ldr x0, =93750             // 24 MHz / 256
+    b nocturne_arm_timer
+#else
     mrs x0, cntfrq_el0
     lsr x0, x0, #8
     msr cntp_tval_el0, x0
@@ -321,6 +391,7 @@ arm_timer:
     msr cntp_ctl_el0, x0
     isb
     ret
+#endif
 
 // Preserve the EL1 callee saves and the context pointer on the privileged
 // stack. User x2 occupies slot 31 because slot 2 is the cross-port SP.
@@ -350,7 +421,11 @@ run_user:
     ldp x0, x1, [x30, #256]
     msr elr_el1, x0
     and x1, x1, #0xf0000000   // only NZCV survives, always EL0t
+#ifdef NOCTURNE_M4
+    mov x0, #0x380             // FIQ enabled, external IRQ masked
+#else
     mov x0, #0x340
+#endif
     orr x1, x1, x0
     msr spsr_el1, x1
     ldp x0, x1, [x30]
@@ -374,6 +449,26 @@ run_user:
 .ltorg
 .balign 2048
 vectors:
+#ifdef NOCTURNE_M4
+    .rept 6
+        b stop_bad_mapping
+        .space 124
+    .endr
+    b nocturne_fiq
+    .space 124
+    b stop_bad_mapping
+    .space 124
+    b el0_sync
+    .space 124
+    b stop_bad_mapping
+    .space 124
+    b el0_irq
+    .space 124
+    .rept 5
+        b stop_bad_mapping
+        .space 124
+    .endr
+#else
     .rept 8
         b stop_bad_mapping
         .space 124
@@ -386,6 +481,7 @@ vectors:
         b stop_bad_mapping
         .space 124
     .endr
+#endif
 
 el0_sync:
     stp x0, x1, [sp, #-16]!
@@ -432,12 +528,21 @@ saved:
     restore_vectors
 #endif
     cbz x1, 1f
+#ifdef NOCTURNE_M4
+    bl nocturne_handle_fiq
+    cbz w0, .Lipi
+    bl arm_timer
+    cbz w0, stop_bad_mapping
+.Lipi:
+    mov x1, #1
+#else
     mrs x2, ICC_IAR1_EL1
     cmp x2, #30
     b.ne stop_bad_mapping
     bl arm_timer
     msr ICC_EOIR1_EL1, x2
     isb
+#endif
 1:
     mov x0, x1
     ldp x29, x30, [sp, #80]
@@ -452,7 +557,13 @@ saved:
 greeting:
     .incbin NOCTURNE_SPLASH
 #ifdef NOCTURNE_ARM16
+#if defined(NOCTURNE_M4_VIRT)
+    .ascii "Nocturne  AArch64 EL1  m1n1 fixture\n"
+#elif defined(NOCTURNE_M4)
+    .ascii "Nocturne  AArch64 EL1  Apple AIC\n"
+#else
     .ascii "Nocturne  AArch64 EL1  GICv3\n"
+#endif
     .asciz "Translation  TG0=16KiB  TTBR0=48bit\n"
 tile_ready:  .asciz "SME2  nested ZA and ZT0 restored  SVL="
 svl128: .asciz "128\n"
@@ -500,7 +611,12 @@ select_space:
 #ifdef WORKER_TEXT
     cmp x0, #2
     b.hs stop_bad_mapping
+#ifdef NOCTURNE_M4
+    ldr x1, =m4_tables_pa
+    ldr x1, [x1]
+#else
     ldr x1, =tables
+#endif
 #ifdef NOCTURNE_ARM16
     add x1, x1, x0, lsl #17
 #else

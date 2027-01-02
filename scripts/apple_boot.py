@@ -32,7 +32,7 @@ EXPORTS = {
 }
 
 
-def build(work, m1n1, output):
+def compile_stage1(work, m1n1=None):
     obj = compile_object(APPLE, work, "apple", EXPORTS, "aarch64-unknown-linux-gnu")
     boot_abi.check_manifests(work, "aarch64", ("apple",))
     cc = [*zig(), "cc", "-target", "aarch64-linux-gnu", "-mgeneral-regs-only",
@@ -52,6 +52,11 @@ def build(work, m1n1, output):
     symbols = subprocess.check_output(["nm", "-u", adapter], text=True)
     require({row.split()[-1] for row in symbols.splitlines()} == IMPORTS,
             "unexpected m1n1 imports: "+symbols)
+    return obj, adapter, cc, ld
+
+
+def build(work, m1n1, output):
+    obj, adapter, cc, ld = compile_stage1(work, m1n1)
     apple_fast.exercise(work, obj, cc, ld)
     board = ports.compile_board(work, "aarch64")
     boot_abi.check_manifests(work, "aarch64", ("board",))

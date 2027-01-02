@@ -15,6 +15,7 @@ bool nocturne_arm_timer(uint64_t ticks);
 uint64_t nocturne_post(struct nocturne_fast *target, uint64_t asid, uint64_t va);
 bool nocturne_done(const struct nocturne_fast *target, uint64_t ticket);
 void nocturne_fiq(void);
+bool nocturne_handle_fiq(void);
 
 // Architecture hooks. The low bit of claim indicates a fast IPI.
 // The timer's level is sampled independently so both may be serviced.

@@ -101,6 +101,14 @@ class Release(unittest.TestCase):
         self.header["foreign"][0]["symbols"].remove("tile_save")
         self.rejected("abi::foreign")
 
+    def test_physical_boot(self):
+        self.before = BASE/"board.json"
+        self.header = json.loads(self.before.read_bytes())
+        prepare = next(fn for fn in self.header["functions"] if fn["name"] == "prepare_m4")
+        self.assertEqual([x["name"] for x in prepare["params"]][-4:], ["arena", "aic", "span", "uart"])
+        prepare["params"].pop()
+        self.rejected("abi::vesper_hal_prepare_m4")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

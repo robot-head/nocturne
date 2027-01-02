@@ -28,7 +28,8 @@ def compile_board(work, arch, *, quiet=False):
                     "--simple", "-o", obj], check=True,
                    stdout=subprocess.DEVNULL if quiet else None)
     abi = json.loads(interface.read_bytes())
-    expected = {"vesper_hal_boot_entry": 1, "vesper_hal_prepare": 6, "vesper_hal_tile_entry": 1}
+    expected = {"vesper_hal_boot_entry": 1, "vesper_hal_prepare": 6,
+                "vesper_hal_prepare_m4": 10, "vesper_hal_tile_entry": 1}
     scalar = {"kind": "scalar", "name": "u64"}
     require(abi["abi"] == "vesper.native.export-abi/2", "unsupported export interface")
     for f in abi["functions"]:
@@ -40,7 +41,7 @@ def compile_board(work, arch, *, quiet=False):
     return obj
 
 
-def audit(image, arch, capsule=False, peer=False):
+def segments_for(image, arch, capsule=False, peer=False):
     machine, base, user = LAYOUTS[arch]
     data = image.read_bytes()
     magic, kind, isa, version, pc, phoff, _, _, _, size, count = struct.unpack_from(
@@ -66,6 +67,12 @@ def audit(image, arch, capsule=False, peer=False):
                     "invalid user load range")
         segments.append((pa, data[offset:offset + file_size]))
         previous = pa + mem_size
+    return segments, previous
+
+
+def audit(image, arch, capsule=False, peer=False):
+    segments, previous = segments_for(image, arch, capsule, peer)
+    _, base, _ = LAYOUTS[arch]
     if arch == "x86_64":
         # Multiboot v1 loads a flat image by physical address. Use only
         # the audited load ranges and explicitly zero the gaps.
@@ -86,14 +93,19 @@ def audit(image, arch, capsule=False, peer=False):
 
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
-         network=False, keyboard=False, firmware=False, arm16=False, entry_objects=(), reflect=0):
+         network=False, keyboard=False, firmware=False, arm16=False, entry_objects=(), reflect=0,
+         apple=None):
     require(not arm16 or (arch == "aarch64" and not (disk or network or display or keyboard or firmware)),
             "16 KiB TTBR0 requires the serial AArch64 board without devices")
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
-    require(not entry_objects or (arm16 and not init and not negative),
-            "the m1n1 handoff check requires the 16 KiB init board")
+    if apple is not None:
+        require(apple in ("t8132", "virt", "virt-el2") and entry_objects and arm16 and
+                init and peer and text and not (negative or reflect), "invalid m1n1 console")
+    else:
+        require(not entry_objects or (arm16 and not init and not negative),
+                "the m1n1 handoff check requires the 16 KiB init board")
     objects = list(entry_objects)
     if reflect:
         require(valid_peer(peer, reflect, arm16=arm16)
@@ -124,7 +136,13 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             args.append(f"-DNOCTURNE_REFLECT={reflect}")
         if arm16:
             args.append("-DNOCTURNE_ARM16")
-        if entry_objects and name == "start":
+        if apple is not None and name == "start":
+            args.append("-DNOCTURNE_M4")
+            if apple != "t8132":
+                args.append("-DNOCTURNE_M4_VIRT")
+            if apple == "virt-el2":
+                args.append("-DNOCTURNE_TEST_EL2")
+        elif entry_objects and name == "start":
             args.append("-D_start=resume_board")
         if firmware and name == "start":
             args.append("-DNOCTURNE_UEFI")

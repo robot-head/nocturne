@@ -146,6 +146,12 @@ Try `prism sysinfo`, `help` and `exit`. The serial ZIP also includes
 Look for `TG0=16KiB` before the prompt. This variant uses the same shell
 and isolated worker with no device grants.
 
+For Apple bring-up, `bin/nocturne build aarch64 --m4` builds an
+[experimental raw T8132 payload](nucleus/apple/#raw-console-payload).
+It requires an authenticated m1n1 handoff. The build runs a separate
+QEMU test configuration with the same two user tasks. Physical M4
+boot remains unverified.
+
 For the graphical edition, extract
 the display ZIP into a separate directory. Type in the QEMU window with
 a US keyboard layout or in the terminal where you started QEMU. Try

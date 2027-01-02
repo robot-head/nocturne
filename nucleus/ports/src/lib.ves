@@ -31,7 +31,14 @@ use @nocturne/nucleus::mmu::PtePerms;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, NETWORK, USER_PC, UserContext, VOLUME, WINDOW};
 use self::block::{bind_pci, transfer, volume_info};
-use self::granule::{ARM16, invalidate_arm16, peer_arm16, prepare_arm16, window_arm16};
+use self::granule::{
+    ARM16,
+    invalidate_arm16,
+    peer_arm16,
+    prepare_arm16,
+    prepare_physical,
+    window_arm16,
+};
 use self::nvme::pages;
 use sys::board::{
     architecture,
@@ -99,6 +106,24 @@ fn map_page(arm: bool, table: u64, va: u64, pa: u64, rights: u8, user: bool) -> 
             true
         },
     }
+}
+
+pub fn prepare_m4(
+    tables: u64,
+    start: u64,
+    text_end: u64,
+    ro_end: u64,
+    guard: u64,
+    end: u64,
+    arena: u64,
+    aic: u64,
+    span: u64,
+    uart: u64,
+) -> u64 eff [Ffi[Board]] {
+    if architecture() != ARM16 {
+        return 1;
+    }
+    prepare_physical(tables, start, text_end, ro_end, guard, end, arena, aic, span, uart)
 }
 
 // Each board starts with zeroed tables. Kernel pages have no user alias,
@@ -426,9 +451,9 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
 
 // Only the boot donation can reach a hardware PTE. The logical
 // nucleus leaf encodes a PFN and RWU rights in its common radix format.
-fn window(logical: u64) eff [Ffi[Board]] {
+fn window(logical: u64, donation: u64) eff [Ffi[Board]] {
     if architecture() == ARM16 {
-        window_arm16(logical);
+        window_arm16(logical, donation);
         return;
     }
     let arm = architecture() == (ARM64 :> u64);
@@ -480,7 +505,7 @@ pub fn boot_entry(pfn: u64) -> u64 eff [Ffi[Board]] {
             k(transfer(d, index), sink regs)
         },
         set_leaf(pte, regs, k) => {
-            window(pte);
+            window(pte, pfn);
             k((), sink regs)
         },
         flush(hart, va, tag, regs, k) => {

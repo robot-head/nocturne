@@ -5,7 +5,8 @@ It takes resolved physical addresses from stage 1. Run
 `sh scripts/test-firmware.sh` for evaluator, JIT and native replays plus
 the independent page ownership tests. The [16 KiB EL1 board](../ports/#aarch64)
 runs under QEMU. It uses the virt board's interrupt controller and UART.
-Physical M4 startup still requires the Apple board drivers.
+An experimental T8132 raw payload links the same shell and worker with
+Apple's AIC, fast timer and debug UART. Physical startup is unverified.
 
 ## Input
 
@@ -88,6 +89,50 @@ defaults to 0x2000. For v3, the ADT must supply `cap0-offset`,
 and `intmaskclear-stride` properties request the packed layout.
 An explicit zero or truncated property fails preparation. The loader
 leaves external interrupt routing to the firmware.
+
+## Raw console payload
+
+~~~sh
+bin/nocturne build aarch64 --m4
+cd build/m4/aarch64
+sha256sum -c SHA256SUMS
+~~~
+
+`nocturne-m4.bin` is the **stage-2 input** to the adapter above.
+It is 0x4c0000 bytes. Supply its first byte as the entry address.
+The trusted loader must authenticate the entire file, including zero
+padding, place it at a 16 KiB boundary at or above 0x42000000 and
+preserve it through the jump. Enter at EL1 or EL2 with translation and
+the data cache off. The payload expects exclusive use of the debug UART,
+the AIC and the physical timer. It has no APFS installer, Mach-O
+signature or standalone iBoot entry. The checksum detects changes to a
+local copy. It cannot establish the publisher's identity.
+
+The [entry stub](payload.S) switches from EL2 when necessary. The
+[loader](payload.c) validates the record and reserves four contiguous
+MiB of ordinary RAM for two tasks. The Vesper board checks each region,
+maps the linked kernel at 0x40080000, leaves the stack guard and frame
+window absent, and builds separate 16 KiB tables for the two ASIDs.
+The executable, read-only and writable pages retain distinct permissions.
+Only the transition page has a temporary identity mapping. After the
+virtual jump the loader removes it and flushes translations. The
+original firmware record and raw copies of the user images remain
+outside the tasks' address spaces.
+
+The physical profile expects at most 4,096 active interrupt lines in
+total and a register aperture no larger than 16 MiB. External lines
+start masked. An EL0 timer FIQ enters the normal dispatcher. The console
+polls the Samsung-compatible UART. The other cores remain parked and the
+boot core waits for events after `exit`. The shell currently uses its
+generic `virt` host label on all serial boards.
+
+The build separately links QEMU test adapters that use PL011 and GIC
+Group 0. It runs the same checked Vesh and worker binaries with a
+relocated image at 0x46004000 from EL1 and 0x1000004000 from EL2.
+The second run reserves a sparse 64 GiB virtual address range on the
+host. The negative run leaves only 2 MiB free for the 4 MiB pair.
+`session-virt.txt` records the high-address QEMU run. It provides
+no evidence of real Apple MMIO or silicon behavior.
 
 ## Interrupt delivery
 

@@ -17,6 +17,12 @@ the linked assembly and the capability boundary. There is no automatic
 baseline refresh. A deliberate change should be accompanied by the
 updated manifest, matching stubs and new compatibility tests.
 
+The shared board manifest includes `prepare_m4`. Its ten scalar
+arguments identify physical tables, five kernel boundaries, the task
+arena, the AIC base and span and the UART base. The ordinary 4 KiB
+and x86-64 boards reject this call. The m1n1 loader invokes it only
+after validating the physical record and before clearing task memory.
+
 The m1n1 adapter and its receiving kernel share [apple.json](apple.json).
 The import-free `register_map` export borrows the fixed handoff header
 to check firmware offsets without touching MMIO. `controller` derives

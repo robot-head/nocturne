@@ -12,10 +12,26 @@
 #endif
 #include "handoff.h"
 
+#ifdef RAW_BASE
+#define IMAGE RAW_BASE
+#define LENGTH 0x4c0000UL
+#define BOOT_ID 0
+#else
 #define IMAGE 0x40080000UL
 #define LENGTH 0x180000UL
+#define BOOT_ID 1
+#endif
 #define HEAP (IMAGE + LENGTH)
 #define DRAM 0x40000000UL
+#ifndef RAM_BYTES
+#define RAM_BYTES 0x8000000UL
+#endif
+#define USABLE (RAM_BYTES - 0x1000000)
+#ifdef DAMAGE_ARENA
+#define FREE_START (DRAM + USABLE - 0x200000)
+#else
+#define FREE_START HEAP
+#endif
 #define SPIN 0x41000008UL
 #define VRAM 0x42000000UL
 #define AIC 0x08000000UL
@@ -24,7 +40,7 @@
 int boot_cpu_idx = 1;
 uint64_t boot_args_addr = DRAM + 32768;
 struct boot_args cur_boot_args = {
-    .phys_base = DRAM, .mem_size = 0x7000000,
+    .phys_base = DRAM, .mem_size = USABLE,
     .top_of_kernel_data = IMAGE, .devtree_size = 4096,
     .video = {.base = VRAM, .height = 128, .stride = 2048}
 };
@@ -52,7 +68,7 @@ static bool equal(const char *a, const char *b)
 
 void *heapblock_alloc(size_t n)
 {
-    return n ? NULL : (void *)(HEAP - (bad == SHORT_HEAP));
+    return n ? NULL : (void *)(bad == SHORT_HEAP ? HEAP - 1 : FREE_START);
 }
 
 bool smp_is_alive(int cpu)
@@ -62,13 +78,15 @@ bool smp_is_alive(int cpu)
 
 uint64_t smp_get_mpidr(int cpu)
 {
-    return bad == DUPLICATE_MPIDR ? 1 : (unsigned)cpu;
+    if (bad == DUPLICATE_MPIDR)
+        return BOOT_ID;
+    return cpu == 1 ? BOOT_ID : (cpu == 0 ? 1 - BOOT_ID : (unsigned)cpu);
 }
 
 uint64_t smp_get_release_addr(int cpu)
 {
     if (bad == BAD_SPIN)
-        return 0x48000000;
+        return DRAM + RAM_BYTES;
     if (bad == UNALIGNED_SLOT)
         return SPIN + 1;
     return SPIN + (bad == DUPLICATE_SLOT ? 0 : 32 * cpu);
@@ -128,6 +146,10 @@ int adt_get_reg(const void *tree, int *trace, const char *property, int index,
     if (tree != adt || trace[1] || !equal(property, "reg") || index)
         return -1;
     *span = 0x40000;
+#ifdef RAW_BASE
+    if (trace[0] == 4)
+        *span = 0x100000;
+#endif
     switch (trace[0]) {
         case 4: *base = bad == DEVICE_RAM ? IMAGE : AIC; break;
         case 5: *base = bad == SHARED_IO ? AIC : UART; break;
@@ -144,7 +166,7 @@ const void *adt_getprop(const void *tree, int node, const char *name, uint32_t *
         return NULL;
     *size = 8;
     if (node == 4 && equal(name, "aic-iack-offset")) {
-        value = bad == IACK ? 0x40000 : 0x38000;
+        value = bad == IACK ? 0x100000 : 0x38000;
         *size = 4;
 #ifndef AIC2
     } else if (node == 4 && equal(name, "cap0-offset") && bad != NO_CAP0) {
@@ -169,7 +191,7 @@ const void *adt_getprop(const void *tree, int node, const char *name, uint32_t *
     } else if (node == 1 && equal(name, "dram-base")) {
         value = DRAM;
     } else if (node == 1 && equal(name, "dram-size")) {
-        value = 0x8000000;
+        value = RAM_BYTES;
     } else if (node == 1 && equal(name, "chip-id")) {
         value = bad == CHIP ? 0x8131 : 0x8132;
         *size = bad == WIDTH ? 8 : 4;
@@ -248,7 +270,7 @@ void exercise(void)
     const struct nocturne_handoff *p = (const void *)next_stage.args[0];
     if ((uintptr_t)next_stage.entry != IMAGE || !p || next_stage.args[2] ||
         next_stage.args[3] || next_stage.args[4] || next_stage.restore_logo ||
-        p->magic != NOCTURNE_M4_MAGIC || p->boot_mpidr != 1 || p->parked != 2 ||
+        p->magic != NOCTURNE_M4_MAGIC || p->boot_mpidr != BOOT_ID || p->parked != 2 ||
         p->cpu[0].release != SPIN || p->cpu[1].mpidr != 3 || p->iack_offset != 0x38000 ||
 #ifdef AIC2
         p->irq.version != 2 || p->irq.cap0 != 4 || p->irq.maxnumirq != 12 ||
@@ -262,9 +284,9 @@ void exercise(void)
         clean != 2 || sync_count != 1 || wake != 1 || !p->extent_bytes ||
         p->extent_bytes > NOCTURNE_M4_BYTES || p->extent_bytes % 24 ||
         next_stage.args[1] != 656 + p->extent_bytes ||
-        find(p, SPIN) != 2 || find(p, VRAM) != 2 || find(p, DRAM + 0x7000000) != 2 ||
+        find(p, SPIN) != 2 || find(p, VRAM) != 2 || find(p, DRAM + USABLE) != 2 ||
         find(p, AIC) != 3 || find(p, UART) != 3 || find(p, IMAGE) != 2 ||
-        find(p, (uintptr_t)p) != 2 || find(p, HEAP) != 1 || find(p, 0x43000000) != 2 ||
+        find(p, (uintptr_t)p) != 2 || find(p, FREE_START) != 1 || find(p, 0x43000000) != 2 ||
         find(p, 0x44000000) != 2 || find(p, 0x45000000) != 2 || find(p, 0x45004000) != 2 ||
         !nocturne_m1n1_prepare(IMAGE, LENGTH, IMAGE))
         return;

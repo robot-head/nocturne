@@ -44,6 +44,13 @@ revokes it, then tests the unmapped boundary at 0x584000. EL1 sends
 VAE1IS with VA[55:12] and the low two address bits clear.
 This path has no device grants or Apple-specific registers.
 
+The [m1n1 raw console](../apple/#raw-console-payload) uses the same
+16 KiB task mapper with a physical layout selected from the firmware
+record. The supervisor tracks the physical TTBR0 bases across task
+switches and checks each frame-window PTE against the boot donation.
+The Apple build reserves the UART for the kernel and takes timer
+interrupts as FIQ.
+
 ### SME2 startup check
 
 On CPUs that advertise SME2 the 16 KiB image runs a nested
