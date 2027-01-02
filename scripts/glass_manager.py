@@ -242,6 +242,15 @@ class Manager:
         grant = self.seat.physical(gesture, current=current)
         if grant is None or self.windows[grant.source.owner].identity != grant.source:
             return False
+        if grant.drag and hasattr(source, "directory"):
+            # Only a redeemed physical drag may carry a child directory.
+            # Copy/paste stays text-only, even from a selected folder.
+            child = source.directory(grant.revision)
+            if child is not None:
+                receive = getattr(apps[self.front], "accept_directory", None)
+                if receive is None:
+                    raise PermissionError("This app cannot accept directory grants")
+                return receive(child)
         text = source.selection(grant.revision)
         if not text or source.version() != grant.revision:
             return False

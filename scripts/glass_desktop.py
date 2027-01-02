@@ -245,7 +245,9 @@ class Desktop:
 
     def _gesture(self, gesture):
         accepted = self._app(self.desk.transfer, gesture, self.apps)
-        if accepted:
+        if isinstance(accepted, str):
+            self.hint(accepted)
+        elif accepted:
             self.hint("Selection offered" if gesture in (Gesture.DRAG, Gesture.COPY) else "Selection delivered")
         elif accepted is not None:
             self.hint("Choose selected text in one window and a different destination")

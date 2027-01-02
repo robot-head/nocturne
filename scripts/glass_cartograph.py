@@ -88,6 +88,18 @@ class Cartograph:
     def selection(self, at):
         return title(self.model.path(self.current())) if at == self.rev and self.has_selection() else ""
 
+    def directory(self, at):
+        if at != self.rev or not self.has_selection():
+            raise PermissionError("Folder selection expired")
+        return self.model.directory(self.current())
+
+    def offer_label(self):
+        if self.has_selection() and self.model.source.batch.value(self.current(), "mode") & DIR:
+            if not self.model.live:
+                return "Historical folder   /   No grant"
+            return "Drag read-only folder   /   "+self.selection(self.rev)
+        return "Drag selected name" if self.has_selection() else "No selection"
+
     def paste(self, document):
         return False
 

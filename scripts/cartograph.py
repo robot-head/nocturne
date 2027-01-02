@@ -151,6 +151,18 @@ class Explorer:
     def parent(self):
         self.refresh(self.source.address.rpartition(b"/")[0])
 
+    def directory(self, index):
+        if index not in self.order or not self.source.batch.value(index, "mode") & DIR:
+            return None
+        if not self.live:
+            raise PermissionError("Cannot share a historical directory")
+        path = self.path(index)
+        with self.wallet._at(path, RO) as (volume, target):
+            if volume.generation != self.source.generation:
+                raise OSError("Directory view changed. Select the folder again.")
+            with volume.pinned(target, self.source.batch.value(index, "inode")):
+                return self.wallet.subdir(path, RO)
+
     def pipeline(self):
         if not self.live:
             raise ValueError("return to the current observation before preparing a command")

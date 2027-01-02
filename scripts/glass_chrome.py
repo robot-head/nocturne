@@ -204,7 +204,11 @@ def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False):
             icon(scene, "xray", x, y-19, 23, accent)
             label(scene, x+34, y, app.domain, accent, 17, 1)
             mono(scene, x, y+32, app.badge(), MOON, 13)
-            label(scene, x, y+64, "Selection ready" if app.has_selection() else "No selection", MUTED, 14)
+            detail = ("Selection ready" if app.has_selection() else "No selection")
+            if hasattr(app, "offer_label"):
+                detail = app.offer_label()
+            with scene.clip(x, y+42, r.w-38, 30):
+                label(scene, x, y+64, detail, MUTED, 14)
 
 
 def dock_items(desk, apps):

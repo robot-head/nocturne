@@ -4,6 +4,8 @@ from glass_chrome import FAINT, MUTED, RED, TEXT, VIOLET, cell, label, mono
 from glass_grid import Grid
 from glass_terminal import Console
 from rv64 import ROOT
+from vesh_plan import Bindings, Compiler
+from wallet import RO
 
 CARD = tuple(row[:39] for row in (ROOT/"brand/sysinfo.txt").read_text().splitlines())
 GLYPH = tuple(row[:17].rstrip() for row in (ROOT/"brand/login.txt").read_text().splitlines())
@@ -25,6 +27,7 @@ class ConsoleApp:
         self.grid = None
         self.sources = {}
         self.waiting = False
+        self.folders = []
 
     def _sync_table(self):
         current = self.console.table
@@ -75,7 +78,34 @@ class ConsoleApp:
         return changed or result is not None or self.console.tape.revision != self.displayed
 
     def badge(self):
-        return self.console.runtime.wallet.badge()
+        rt = self.console.runtime
+        if rt.bindings and not self.console.busy:
+            chips = [n+":r" for n in self.folders if n in rt.bindings.caps
+                     and rt.bindings.caps[n].rights == RO]
+            if chips:
+                return "["+" | ".join(chips)+"] "+rt.wallet.badge()
+        return rt.wallet.badge()
+
+    def accept_directory(self, child):
+        t = self.console
+        rt = t.runtime
+        if t.busy or rt.exit or t.line:
+            raise ValueError("GlassTerm needs an empty prompt for a directory")
+        if rt.wallet.rights & RO != RO or rt.mount is not child._cwd.image:
+            raise PermissionError("Directory outside the current Vesh session")
+        env = rt.bindings.copy() if rt.bindings else Bindings(caps={"cwd": rt.wallet})
+        label = next((f"drop{i}" for i in range(1, 9)
+                      if f"drop{i}" not in env.caps and f"drop{i}" not in env.values), None)
+        if not label:
+            raise ValueError("All eight directory slots are in use")
+        env.caps[label] = child.project(RO, RO, RO)
+        command = "lsd [@cwd="+label+"]"
+        Compiler(rt.wallet, env).compile(command)
+        if not self.insert(command):
+            return False
+        rt.bindings = env
+        self.folders.append(label)
+        return f"Granted {label} read only. Esc to leave X-Ray, Enter to list."
 
     def has_selection(self):
         if self.grid and self.grid.visible:

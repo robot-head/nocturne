@@ -44,6 +44,8 @@ class LumenApp:
         return printable(root.page.title)[:72] if root else ""
 
     def badge(self):
+        if self.editing and (folder := self.browser.loader.folder_label(self.url)):
+            return "Read only   "+folder
         if not self.browser.root:
             return "Lumen   No page open"
         site = self.browser.root
@@ -51,7 +53,7 @@ class LumenApp:
             detail = "TLS verified"
         elif site.origin.startswith("http://"):
             detail = "Loopback HTTP"
-        elif site.origin.startswith("oxbow:"):
+        elif site.origin.startswith(("oxbow:", "oxbow+")):
             detail = "Read only"
         else:
             detail = "Local"
@@ -95,6 +97,16 @@ class LumenApp:
 
     def paste(self, document):
         return self.insert(document.text)
+
+    def accept_directory(self, child):
+        if self.editing or self.browser.busy or self.browser.pending:
+            raise ValueError("Finish the current Lumen navigation first")
+        self.url = self.browser.loader.attach(child)
+        self.start = self.point = len(self.url)
+        self.editing = True
+        self.all_text = False
+        self.touch()
+        return "Read-only folder. Esc to leave X-Ray, Enter to list or type a path."
 
     def insert(self, text):
         if not self.editing or self.browser.busy or type(text) is not str:

@@ -66,6 +66,7 @@ python3 scripts/test_glass_manager.py
 python3 scripts/test_glass_shell.py
 python3 scripts/test_glass_lens.py
 python3 scripts/test_cartograph.py
+python3 scripts/test_glass_powerbox.py
 python3 scripts/test_glass_terminal.py
 python3 scripts/test_glass_grid.py
 python3 scripts/test_glass_jobs.py

@@ -145,6 +145,29 @@ the same sealed result pages, including through cancellation. The UI
 draws the checked line, rectangle and ellipse records inside a fixed
 clip. Plotting never reruns the command or changes the table.
 
+## Sharing a folder
+
+Tile [Cartograph](../cartograph/) next to GlassTerm or Lumen.
+Select a folder, press **F12**, then drag from the Cartograph surface
+to the other window. The compositor checks the selection revision and
+the current inode before handing over a read-only child directory.
+Press **Esc** to exit X-Ray.
+
+* In GlassTerm the first drop prepares `lsd [@cwd=drop1]`. Press Enter
+  to list the folder or use `drop1` in another Vesh command. Pending
+  input, busy prompts and sessions without lookup and read rights
+  refuse a drop.
+* In Lumen the first drop prepares `oxbow+drop1:` in the location
+  field. Press Enter to list relative addresses. Enter an address such
+  as `oxbow+drop1:notes%20and%20ideas.html` to read a file. Pages cannot
+  follow links into a folder grant. An existing navigation or unfinished
+  address blocks delivery.
+
+Each application has eight named slots for the session. The new
+bindings cannot write or escape the child directory. Other grants,
+including an explicitly supplied `--cwd`, remain as they were.
+**Ctrl+Shift+C** and **Ctrl+Shift+V** transfer only the selected name.
+
 ## Working with files
 
 Folio starts with an editable copy of [evening.ves](../examples/evening/src/lib.ves).
