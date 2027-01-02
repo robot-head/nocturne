@@ -333,8 +333,14 @@ def boot_x86(image, cpu, negative, *, la57=False):
             f"{cpu} exit {result.returncode}, console tail {result.stdout[-150:]!r}")
     events = trace.read_text()
     traps = [line for line in events.splitlines() if ": v=" in line]
+    # The timer can interrupt either of two nested calls. Page faults
+    # happen before them, and INT 0x80 runs at the top or inside both.
+    top, outer, inner = (f" SP=001b:{STACK_TOP-depth:016x}" for depth in (0, 8, 16))
     require(all(" cpl=3 " in line and " IP=0023:0000000000400" in line and
-                f" SP=001b:{STACK_TOP:016x}" in line for line in traps), "non-CPL3 trap")
+                (top in line or (not negative and (
+                    ("v=20 " in line and (outer in line or inner in line))
+                    or ("v=80 " in line and inner in line))))
+                for line in traps), "unexpected user trap frame")
     faults = [(int(code, 16), int(cr2, 16)) for code, cr2 in re.findall(
         r"v=0e e=(\w+) i=0 .*? CR2=(\w+)", events)]
     wanted = [(5, 0x100000)] if negative else [(4, WINDOW), (7, 0x400000),
@@ -347,6 +353,8 @@ def boot_x86(image, cpu, negative, *, la57=False):
             f"unexpected IDT traps, page faults {faults!r}")
     if not negative:
         require(irq > 0 and calls > 50, "missing IRQ or syscall")
+        require(all(any(inner in line and vector in line for line in traps)
+                    for vector in ("v=20 ", "v=80 ")), "missing nested IRQ or syscall")
     mode = "PKRU" if pku else "separate mapping"
     print(f"x86_64 {cpu} (PML{levels}, {mode}) passed, {irq} timer IRQs, {len(faults)} expected faults")
 

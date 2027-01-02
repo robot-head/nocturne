@@ -16,7 +16,8 @@ In a paired image the initial client can use `invoke(4, 6, 0, 0)` to read
 the boot profile. Its low byte identifies the ISA (1 for RV64, 2 for
 AArch64 and 3 for x86-64). Standard QEMU images return that byte alone.
 The Arm 16 KiB board returns `0x102`, the physical T8132 build `0x202`,
-the m1n1 fixture `0x302`, x86-64 UEFI `0x103` and PML5 `0x203`. The
+the m1n1 fixture `0x302`, x86-64 UEFI `0x103` and PML5 `0x203`.
+Bit 16 additionally indicates active x86 user shadow stacks. The
 supervisor checks both reserved operands, rejects unpaired queries and
 denies the worker. The profile describes the linked board code. It
 confers no authority and provides no hardware attestation.
@@ -155,6 +156,25 @@ launcher connects COM1 to a private pseudo-terminal and accepts
 interactive input or a pipe. Type `exit` to retire both tasks.
 This profile has no device grants or UEFI handoff. Setting `BOCHS`
 also includes these checks in `sh scripts/test-ports.sh`.
+
+### User shadow stacks
+
+When CPUID reports CET shadow stacks, [the board](x86_64/cet.h)
+enables CR4.CET and IA32_U_CET.SH_STK_EN. Each user root maps a private
+64 KiB range from 0x584000 through 0x593fff. These user pages are NX,
+dirty and read-only, the x86 shadow-stack encoding. No alias grants
+ordinary writes. Both adjacent pages stay unmapped. User WRSS and
+supervisor CET stay disabled. The reflected Linux profile leaves CET
+off because several userspace threads share the peer root.
+
+On every IDT entry the board checks the saved PL3_SSP for alignment and
+bounds. It restores the pointer belonging to the active translation root
+before IRETQ. The built-in task also enables indirect branch tracking on
+supporting CPUs. It checks both return addresses inside a nested call
+through ENDBR64, waits for a timer across system calls, rechecks SSP
+and returns. The Bochs test runs this on Tiger Lake with four levels
+and Sapphire Rapids with five, and switches between two independent
+shadow stacks in a real Vesh session on Sapphire Rapids.
 
 ### Five-level paging
 

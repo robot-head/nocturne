@@ -17,7 +17,7 @@ init:
     cmpq $0x600000, %rsp
     jne bad
     movl $0x4237, %r13d
-    movq %r13, -8(%rsp)
+    movq %r13, -32(%rsp)
     movl $0xbabe, %r15d
     movl $1, %edi
     movl $9, %eax
@@ -125,6 +125,44 @@ high_fault:
     cmpq %rax, %rdx
     jne bad
 #endif
+    call nested
+    cmpq %r13, -32(%rsp)
+    jne bad
+    cmpq $0xbabe, %r15
+    jne bad
+    jmp report
+
+nested:
+    leaq tick(%rip), %r11
+    call *%r11
+    ret
+tick:
+    endbr64
+    // RDSSPQ leaves its destination unchanged when SHSTK is off.
+    xorl %r8d, %r8d
+    rdsspq %r8
+    xorl %eax, %eax
+    cpuid
+    cmpl $7, %eax
+    jb 4f
+    movl $7, %eax
+    xorl %ecx, %ecx
+    cpuid
+    testl $0x80, %ecx
+    jz 4f
+    cmpq $0x593ff0, %r8
+    jne bad
+    movq (%rsp), %rax
+    cmpq (%r8), %rax
+    jne bad
+    movq 8(%rsp), %rax
+    cmpq 8(%r8), %rax
+    jne bad
+    jmp 3f
+4:
+    testq %r8, %r8
+    jne bad
+3:
     xorl %eax, %eax
     int $0x80
     movq %rax, %r14
@@ -137,10 +175,12 @@ high_fault:
     int $0x80
     cmpq %r14, %rax
     jbe 1b
-    cmpq %r13, -8(%rsp)
+    xorl %eax, %eax
+    rdsspq %rax
+    cmpq %r8, %rax
     jne bad
-    cmpq $0xbabe, %r15
-    jne bad
+    ret
+report:
     leaq ok(%rip), %rsi
 1:
     movzbl (%rsi), %ebx

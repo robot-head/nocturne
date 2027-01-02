@@ -81,13 +81,39 @@ const ARM_IMAGE: u64 = 0x40200000;
 const X86_IMAGE: u64 = 0x300000;
 // The board reports this profile only after reading CR4.LA57 back.
 const X86_PML5: u64 = 0x203;
+const X86_SHSTK: u64 = 0x10000;
 
 fn depth(arm: bool) -> u8 eff [Ffi[Board]] {
-    if !arm && console_profile() == X86_PML5 {
+    if !arm && (console_profile() & 65535) == X86_PML5 {
         5
     } else {
         4
     }
+}
+
+// A CET shadow page is user-readable and NX, with D set and RW
+// clear. Each address space has a disjoint 64 KiB backing area.
+// Leave at least one guard page on both sides and no writable alias.
+fn shadow_stack(slot: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
+    let perms = PtePerms { rights: READ, user: true };
+    for i in 387u64..405 {
+        let flags = if slot == LEAF_TABLE {
+            rights(text, i)
+        } else {
+            peer_rights(text, i)
+        };
+        if flags != 0 {
+            return false;
+        }
+        if i != 387 && i != 404 {
+            let bits = native_leaf(false, (image >>% 12) +% i, perms, 0).unwrap_or(0);
+            if (bits & 0x8000000000000007) != 0x8000000000000005 {
+                return false;
+            }
+            install(slot, i, bits | 0x40);
+        }
+    }
+    true
 }
 
 fn native_leaf(arm: bool, pfn: u64, perms: PtePerms, key: u8) -> Option[u64] eff [Ffi[Board]] {
@@ -311,6 +337,10 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         }
     }
     let peer = worker_text();
+    let shadow = !arm && (console_profile() & X86_SHSTK) != 0;
+    if shadow && (reflection_entry() != 0 || !shadow_stack(LEAF_TABLE, image, text)) {
+        return 3;
+    }
     if peer != 0 {
         if text == 0 || !valid_peer(peer, reflection_entry() != 0, false, PAGE_BYTES) {
             return 3;
@@ -322,6 +352,9 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
         child(arm, tables, 9, 0, 10);
         child(arm, tables, 10, USER_PC >>% 21, 11);
         let reflect = reflection_entry() != 0;
+        if shadow && !shadow_stack(11, image +% PEER_OFFSET, peer) {
+            return 3;
+        }
         if reflect {
             child(arm, tables, 2, (USER_PC +% PEER_OFFSET) >>% 21, 12);
         }

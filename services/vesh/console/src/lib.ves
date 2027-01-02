@@ -52,10 +52,12 @@ const M4: u64 = 0x202;
 const M1N1_FIXTURE: u64 = 0x302;
 const UEFI: u64 = 0x103;
 const PML5: u64 = 0x203;
+const SHSTK: u64 = 0x10000;
 
 struct State {
     isa: u64,
     board: u64,
+    shadow: bool,
     display: bool,
     broker: bool,
     selector: u64,
@@ -145,7 +147,12 @@ fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
             }
         },
         7 => say(in "CoreCLI:  Prism vscan vrel vsort vtop vwire vpatch"),
-        8 => say(in "Image:    Astral client + search worker"),
+        8 => {
+            say(in "Image:    Astral client + search worker");
+            if s.shadow {
+                say(in "  CET SHSTK");
+            }
+        },
         9 => {
             say(in "Ticks:    ");
             number(invoke(4, 0, 0, 0));
@@ -643,10 +650,12 @@ pub fn session(isa: u64) -> u64 eff [Ffi[InitialTask]] {
     }
     let info = invoke(3, grant, 4, 0);
     let volume = if info >>% 16 == 0x4f58 { info } else { 0u64 };
+    let profile = invoke(4, 6, 0, 0);
     // Bit eight is set only by the display-linked user entry.
     let mut s = State {
         isa: isa & 255,
-        board: invoke(4, 6, 0, 0),
+        board: profile & 65535,
+        shadow: (profile & SHSTK) != 0,
         display: (isa & 256) != 0,
         broker: invoke(3, grant, 5, 0) == 0x4e42,
         selector: grant,

@@ -10,6 +10,15 @@
 #define ROOT_OFFSET 0
 #define ROOT_SHIFT 15
 #endif
+.macro task_offset
+    movq %cr3, %rax
+    andq $-4096, %rax
+    subq $(tables + ROOT_OFFSET), %rax
+    jz 1f
+    cmpq $(1 << ROOT_SHIFT), %rax
+    jne stop_bad_mapping
+1:
+.endm
 #if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
 #include "vector.h"
 #endif
@@ -227,6 +236,7 @@ long_mode:
     wrmsr
 #endif
     call serial_init
+    call enable_cet
     // OS-managed PKU is optional on the IDT path. Query hardware before
     // setting CR4.PKE. Reset to deny all nonzero keys before enabling users.
     xorl %eax, %eax
@@ -279,6 +289,17 @@ long_mode:
     leaq active(%rip), %rsi
     call puts
 2:
+    movq %cr4, %rax
+    testl $0x800000, %eax
+    jz 3f
+    movl $0x6a0, %ecx
+    rdmsr
+    leaq shadow_only(%rip), %rsi
+    leaq both_edges(%rip), %rcx
+    testl $4, %eax
+    cmovnz %rcx, %rsi
+    call puts
+3:
     call start_clock
     movl $window_frame, %edi
     shrq $12, %rdi
@@ -327,14 +348,19 @@ write_overlay:
 console_profile:
 #ifdef NOCTURNE_UEFI
     movl $0x103, %eax
-    ret
 #elif defined(NOCTURNE_PML5)
     movq %cr4, %rax
     testl $0x1000, %eax
     jz stop_bad_mapping
     movl $0x203, %eax
-    ret
+#else
+    movl $3, %eax
 #endif
+    movq %cr4, %rcx
+    andl $0x800000, %ecx
+    shrl $7, %ecx
+    orl %ecx, %eax
+    ret
 .globl architecture
 architecture:
     movl $3, %eax
@@ -520,6 +546,7 @@ start_clock:
 
 // Save the kernel stack in TSS.RSP0 before IRETQ. A privilege change
 // enters on that stack regardless of the user value of RSP.
+#include "cet.h"
 .globl run_user
 run_user:
     cmpq $36, %rsi
@@ -543,6 +570,9 @@ run_user:
     pushq %r15
     pushq %rdi
     movq %rsp, tss+4(%rip)
+#ifndef NOCTURNE_REFLECT
+    call restore_ssp
+#endif
     movq 248(%rdi), %rax
     andq $0x8d5, %rax          // preserve arithmetic flags only
     orq $0x202, %rax
@@ -650,6 +680,10 @@ save:
     movq %rcx, 272(%rax)
     movq %cr2, %rdx
     movq %rdx, 280(%rax)
+#ifndef NOCTURNE_REFLECT
+    call save_ssp
+    movq 8(%rsp), %rcx
+#endif
 #ifdef NOCTURNE_REFLECT
     // Never run the board handler with a peer's TLS base.
     movq %rcx, %rsi
@@ -684,6 +718,8 @@ greeting:
 #endif
 active: .asciz "Isolation  PKRU\n"
 tagged: .asciz "Translation  PCID  INVPCID\n"
+shadow_only: .asciz "Isolation  CET SHSTK\n"
+both_edges: .asciz "Isolation  CET SHSTK IBT\n"
 #ifdef NOCTURNE_BOCHS
 poweroff: .ascii "Shutdown"
 #endif

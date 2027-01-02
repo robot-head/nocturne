@@ -2,13 +2,7 @@
 // have disjoint aligned x87, MMX, MXCSR and XMM0-15 images. Never infer
 // their identity from a user register.
 .macro vector_context
-    movq %cr3, %rax
-    andq $-4096, %rax
-    subq $(tables + ROOT_OFFSET), %rax
-    jz 1f
-    cmpq $(1 << ROOT_SHIFT), %rax
-    jne stop_bad_mapping
-1:
+    task_offset
     shrq $(ROOT_SHIFT - 9), %rax
 .endm
 
