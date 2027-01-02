@@ -79,6 +79,12 @@ the pointer, or move the highlight with the arrow keys and press Enter.
 The overview uses compositor labels and geometry. It never copies a
 client's document into a miniature.
 
+The [compositor](constellation/chrome/src/lib.ves) assigns domain
+colors from the registered surface owner. Press F12 to see a cyan
+border for native apps, amber for Linux, violet for Lumen and emerald
+for Keystone. The overview and top bar use the same mapping. The
+Linux frame retains an amber margin when X-Ray is off.
+
 **Super+K** opens the Omni-Palette. Type part of a name to find an app,
 enter a Lumen address, or type `> vscan timeout` to prepare a Vesh
 pipeline. Preparation only fills an empty prompt. Review it in GlassTerm

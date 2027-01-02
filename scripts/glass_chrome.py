@@ -1,9 +1,11 @@
 """Compositor-owned artwork, labels and controls. Client paint stays inside the body."""
 from datetime import datetime
+from functools import lru_cache
 import random
 
+import local_library
 from glass_art import MOON, TEAL, circle, emblem, icon, star
-from glass_manager import HEADER, SPACES, TOP, Rect
+from glass_manager import HEADER, LINUX, SPACES, TOP, Rect
 from glass_render import Path2D
 
 INK = "0c131e"
@@ -98,8 +100,20 @@ def palette(width):
     return Rect(max(width//2-w//2, spaces(width)[-1].x+64), 3, w, TOP-6)
 
 
-def origin(app):
-    return getattr(app, "provenance", TEAL)
+@lru_cache(maxsize=1)
+def _domains():
+    return local_library.load("vesperglass/constellation/chrome", "chrome", {"halo": ("u64",)},
+                              ("vesperglass/constellation", "vesperglass", "vesperglass/seat"))
+
+
+@lru_cache(maxsize=8, typed=True)
+def origin(owner):
+    if type(owner) is not int or not 0 < owner < 1 << 64:
+        raise ValueError("invalid surface owner")
+    rgba = _domains().call("halo", owner)
+    if rgba & 255 != 255:
+        raise ValueError("unregistered surface owner")
+    return f"{rgba >> 8:06x}"
 
 
 def bar(scene, desk, apps, now=None, *, staged=None):
@@ -131,7 +145,7 @@ def bar(scene, desk, apps, now=None, *, staged=None):
     if current:
         app = apps[current]
         left = command.x-x-10
-        icon(scene, app.icon, x, 6, 16, origin(app), 1.5)
+        icon(scene, app.icon, x, 6, 16, origin(current), 1.5)
         if left >= 32+len(app.label)*8:
             label(scene, x+22, 18.5, app.label, MOON, 12.5, 1)
         x = command.x+command.w+16
@@ -142,7 +156,7 @@ def bar(scene, desk, apps, now=None, *, staged=None):
             if len(badge) > size:
                 badge = badge[:size-1]+"…"
             scene.rect(x, 4, min(len(badge)*7+18, end-x), 20, "172a35", 9)
-            mono(scene, x+8, 18, badge, origin(app), 11)
+            mono(scene, x+8, 18, badge, origin(current), 11)
     b = shield(w)
     color = TEAL if desk.seat.xray else MUTED
     if desk.seat.xray:
@@ -170,12 +184,13 @@ def body(r):
     return Rect(r.x+2, r.y+HEADER, r.w-4, r.h-HEADER-2)
 
 
-def window(scene, r, app, *, focus, xray, mouse, clock, tiled=False, child=None, media_held=False):
-    accent = origin(app) if xray else app.accent
+def window(scene, r, app, *, owner, focus, xray, mouse, clock, tiled=False, child=None, media_held=False):
+    accent = origin(owner) if xray else app.accent
     edge = accent if xray else ("526778" if focus else "304255")
     if not tiled:
         shadow(scene, r, 15)
-    trusted = getattr(app, "trusted_edge", None)
+    # A Linux surface retains its amber margin outside X-Ray too.
+    trusted = "f4ac51" if owner == LINUX and not xray else None
     inset(scene, r, BODY, trusted or edge, 15, 2 if xray or trusted else 1)
     content = body(r)
     if child:

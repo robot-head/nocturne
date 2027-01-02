@@ -2,7 +2,7 @@
 // Pure, capability-bounded state machines for Meridian overview-detail lenses,
 // Sculpin zero-copy filter pipelines, linear StagedFeedforwardPills, and
 // compositor-owned domain-colored X-Ray halos.
-use @nocturne/vesperglass::Rect;
+use @nocturne/vesperglass::{EXTENT, Rect};
 use @nocturne/seat::confirmed;
 
 // DetailPlacement (§10.5)
@@ -96,11 +96,7 @@ pub fn open_lens(schema_hash: u64, hot_mask: u64, overview: u64, detail: u64) ->
             overview_mode: overview,
             detail_mode: detail,
         },
-        filter: SculptedFilterOp {
-            column_slot: 0,
-            min_threshold: 0,
-            sort_descending: false,
-        },
+        filter: SculptedFilterOp { column_slot: 0, min_threshold: 0, sort_descending: false },
         revision: 1,
     })
 }
@@ -113,7 +109,11 @@ pub fn reshape_lens_without_copy(
     detail: u64,
     op: SculptedFilterOp,
 ) -> bool {
-    if !valid_overview(overview) || !valid_detail(detail) || op.column_slot >= 64 {
+    if !valid_overview(overview)
+        || !valid_detail(detail)
+        || op.column_slot >= 64
+        || view.revision == u64::MAX
+    {
         return false;
     }
     let col_bit = 1u64 <<% op.column_slot;
@@ -176,11 +176,28 @@ pub fn resolve_feedforward_pill(
 // Compute a deterministic MasonTile slot rectangle inside an arena for
 // elastic spatial tiling (1..4 primary tiles, with gap spacing).
 pub fn mason_tile(arena: Rect, count: u64, index: u64, gap: u64) -> Option[Rect] {
-    if count == 0 || count > 4 || index >= count || arena.w < 320 || arena.h < 200 {
+    if count == 0
+        || count > 4
+        || index >= count
+        || arena.w < 320
+        || arena.h < 200
+        || arena.x > EXTENT
+        || arena.y > EXTENT
+        || arena.w > EXTENT -% arena.x
+        || arena.h > EXTENT -% arena.y
+    {
         return Option::None;
     }
     if count == 1 {
         return Option::Some(arena);
+    }
+    // Bound the gap before subtraction or multiplication. Every tile
+    // needs at least one pixel along each axis, including the last row.
+    if gap > arena.w -% 2
+        || (count == 3 && gap > arena.h -% 2)
+        || (count == 4 && gap > (arena.h -% 3) / 2)
+    {
+        return Option::None;
     }
     if count == 2 {
         let half_w = (arena.w -% gap) / 2;
@@ -213,10 +230,5 @@ pub fn mason_tile(arena: Rect, count: u64, index: u64, gap: u64) -> Option[Rect]
     } else {
         slot_h
     };
-    Option::Some(Rect {
-        x: arena.x +% left_w +% gap,
-        y,
-        w: right_w,
-        h,
-    })
+    Option::Some(Rect { x: arena.x +% left_w +% gap, y, w: right_w, h })
 }

@@ -9,6 +9,10 @@ check_package vesperglass
 replay_package tests/glass
 check_package vesperglass/shell
 replay_package tests/shell
+check_package vesperglass/constellation
+replay_package tests/constellation
+check_package vesperglass/constellation/chrome
+python3 scripts/test_glass_constellation.py
 check_package cartograph
 replay_package tests/cartograph
 check_package observatory
@@ -93,8 +97,3 @@ python3 scripts/test_glass_linux.py
 python3 scripts/test_glass_dcp.py
 python3 scripts/test_glass_host.py
 python3 scripts/test_glass_lumen.py
-check_package vesperglass/constellation
-replay_package tests/constellation
-check_package vesperglass/constellation
-replay_package tests/constellation
-python3 scripts/test_glass_constellation.py

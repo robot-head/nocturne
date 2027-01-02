@@ -1,11 +1,26 @@
 use @nocturne/vesperglass::Rect;
 use @nocturne/vesperglass-constellation::{
-    DETAIL_CANVAS_FOCUS, DETAIL_INLINE_PEEK, DETAIL_SPLIT_RIGHT,
-    DOMAIN_AEGIS_LINUX, DOMAIN_KEYSTONE_SECRET, DOMAIN_LUMEN_WEB, DOMAIN_NATIVE_VESPER,
-    HALO_AMBER, HALO_CYAN, HALO_EMERALD, HALO_VIOLET,
-    OVERVIEW_AOSOA_GRID, OVERVIEW_MILLER_COLUMNS, OVERVIEW_VECTOR_PLOT,
-    SculptedFilterOp, halo_color, mason_tile, open_lens, reshape_lens_without_copy,
-    resolve_feedforward_pill, stage_feedforward_pill,
+    DETAIL_CANVAS_FOCUS,
+    DETAIL_INLINE_PEEK,
+    DETAIL_SPLIT_RIGHT,
+    DOMAIN_AEGIS_LINUX,
+    DOMAIN_KEYSTONE_SECRET,
+    DOMAIN_LUMEN_WEB,
+    DOMAIN_NATIVE_VESPER,
+    HALO_AMBER,
+    HALO_CYAN,
+    HALO_EMERALD,
+    HALO_VIOLET,
+    OVERVIEW_AOSOA_GRID,
+    OVERVIEW_MILLER_COLUMNS,
+    OVERVIEW_VECTOR_PLOT,
+    SculptedFilterOp,
+    halo_color,
+    mason_tile,
+    open_lens,
+    reshape_lens_without_copy,
+    resolve_feedforward_pill,
+    stage_feedforward_pill,
 };
 
 pub fn main() -> u64 {
@@ -73,9 +88,27 @@ pub fn main() -> u64 {
             return 11;
         },
     };
-    if t0.x != 12 || t0.h != 766 || t2.x != t0.x +% t0.w +% 12 || t2.y +% t2.h != arena.y +% arena.h {
+    if t0.x != 12
+        || t0.h != 766
+        || t2.x != t0.x +% t0.w +% 12
+        || t2.y +% t2.h != arena.y +% arena.h
+    {
         return 12;
     }
 
+    if mason_tile(arena, 2, 1, u64::MAX).is_some()
+        || mason_tile(arena, 3, 1, 765).is_some()
+        || mason_tile(arena, 4, 2, 382).is_some()
+        || mason_tile(arena, 4, 3, 381).is_none()
+        || mason_tile(Rect { x: u64::MAX, y: 0, w: 320, h: 200 }, 1, 0, 0).is_some()
+    {
+        return 13;
+    }
+    lens.revision = u64::MAX;
+    if reshape_lens_without_copy(inout lens, OVERVIEW_VECTOR_PLOT, DETAIL_CANVAS_FOCUS, op)
+        || lens.spec.overview_mode != OVERVIEW_AOSOA_GRID
+    {
+        return 14;
+    }
     42
 }

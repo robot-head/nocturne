@@ -65,7 +65,7 @@ class Port:
 
 class LinuxWindow:
     label, domain, icon = "Linux devbox", "@nocturne/aegis", "linux"
-    provenance = trusted_edge = accent = "f4ac51"
+    accent = "f4ac51"
     accept_drop = False
 
     def __init__(self, spec, args=(), *, capture=None, interactive=False):

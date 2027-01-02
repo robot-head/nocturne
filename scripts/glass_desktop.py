@@ -15,7 +15,7 @@ from glass_keystone import Keystone
 from glass_lumen import LumenApp
 from glass_loupe import Loupe
 from glass_lens import Preferences
-from glass_manager import HEADER, SPACES, Manager, Rect
+from glass_manager import HEADER, LINUX, SPACES, Manager, Rect
 from glass_observatory import Observatory
 from glass_planes import Picker
 from glass_render import Renderer, Scene
@@ -30,7 +30,6 @@ from wallet import RO, relative
 
 CONDUIT, FOLIO, LUMEN = 2, 3, 4
 CARTOGRAPH, OBSERVATORY, KEYSTONE, LOUPE = 5, 6, 7, 8
-LINUX = 9
 APPS = {"cartograph": CARTOGRAPH, "glassterm": CONDUIT, "folio": FOLIO, "lumen": LUMEN,
         "observatory": OBSERVATORY, "keystone": KEYSTONE, "loupe": LOUPE}
 
@@ -662,7 +661,7 @@ class Desktop:
             layer = self._cache.get(k)
             if layer is None or widget.change != Change.REUSE:
                 layer = Scene(d.width, d.height)
-                ui.window(layer, d.bounds(k), self.apps[k], focus=d.front == k, xray=d.seat.xray,
+                ui.window(layer, d.bounds(k), self.apps[k], owner=k, focus=d.front == k, xray=d.seat.xray,
                           tiled=d.tiling[d.space],
                           child=children.get(k),
                           mouse=self.mouse if hover and hover[0] == k else None, clock=cursor)
@@ -681,7 +680,7 @@ class Desktop:
         self._held = held
         for k, layer in cache.items():
             if k in held:
-                ui.window(frame, d.bounds(k), self.apps[k], focus=False, xray=d.seat.xray,
+                ui.window(frame, d.bounds(k), self.apps[k], owner=k, focus=False, xray=d.seat.xray,
                           mouse=None, clock=False, tiled=d.tiling[d.space], media_held=True)
             else:
                 frame.extend(layer)

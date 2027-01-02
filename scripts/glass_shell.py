@@ -145,7 +145,7 @@ class Shell:
                 if r.w < 28 or r.h < 22 or a == desk.arena:
                     dx = min(42, inner//len(keys))
                     r = Rect(left+j*dx, y, dx-2, min(42, height))
-                ui.inset(s, r, "122131", ui.origin(app), 6)
+                ui.inset(s, r, "122131", ui.origin(k), 6)
                 with s.clip(r.x, r.y, r.w, r.h):
                     icon(s, app.icon, r.x+7, r.y+6, 16, app.accent, 1.5)
                     if r.w > 82:

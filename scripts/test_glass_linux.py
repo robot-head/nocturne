@@ -43,8 +43,9 @@ class Window(unittest.TestCase):
         d, app = self.desk, self.app
         self.assertTrue(d.animating)
         scene = d.scene()
-        self.assertIn(b"NDF1", scene.finish().packet)
-        self.assertEqual(app.trusted_edge, "f4ac51")
+        packet = scene.finish().packet
+        self.assertIn(b"NDF1", packet)
+        self.assertIn(bytes.fromhex("ff51acf4"), packet)  # compositor's amber margin, little endian
         self.assertFalse(app.has_selection())
         first = d.linux_frame
         d.linux_presented(Presentation(1, first.surface))

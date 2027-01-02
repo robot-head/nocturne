@@ -15,7 +15,6 @@ FOOT = 28
 
 
 class LumenApp:
-    provenance = "b9abfa"
     label, domain, icon, accent = "Lumen", "@nocturne/lumen", "lumen", ACCENT
 
     def __init__(self, wallet, args):

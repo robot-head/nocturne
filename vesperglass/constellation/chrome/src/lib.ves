@@ -1,0 +1,25 @@
+// The hosted compositor assigns each owner before starting the client.
+// No title, web origin, client paint or accent selects the domain.
+use @nocturne/vesperglass-constellation::{
+    DOMAIN_AEGIS_LINUX,
+    DOMAIN_KEYSTONE_SECRET,
+    DOMAIN_LUMEN_WEB,
+    DOMAIN_NATIVE_VESPER,
+    halo_color,
+};
+
+pub fn halo(owner: u64) -> u64 {
+    if owner < 2 || owner > 9 {
+        return 0;
+    }
+    let domain = if owner == 4 {
+        DOMAIN_LUMEN_WEB
+    } else if owner == 7 {
+        DOMAIN_KEYSTONE_SECRET
+    } else if owner == 9 {
+        DOMAIN_AEGIS_LINUX
+    } else {
+        DOMAIN_NATIVE_VESPER
+    };
+    halo_color(domain)
+}

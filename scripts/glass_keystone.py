@@ -1,6 +1,6 @@
 """Astral profile timeline with a separate, compositor-only public inventory."""
 import glass_chrome as ui
-from glass_art import MOON, TEAL, circle, icon
+from glass_art import MOON, circle, icon
 from glass_grid import fit
 from glass_manager import Rect
 from keystone import Deck, HEADS, KEY, STORE
@@ -18,10 +18,6 @@ class Keystone:
         self.top = self.page = 0
         self.rows = 1
         self.targets = []
-
-    @property
-    def provenance(self):
-        return MINT if self.model.serial else TEAL
 
     @property
     def note(self):

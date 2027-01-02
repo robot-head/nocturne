@@ -2025,7 +2025,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.3fe9a21761af622ac1c629645c001365878c04b4d03cc7addf8a980f989b02b9",
+          "version": "0.1.0+blake3.18b3b863a79da52a514ed20cbcb160b37f27ec827d5ccd6da64dab38dfd28c6e",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2480,6 +2480,12 @@
             "features": []
           },
           "@nocturne/fugue-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/glass-chrome": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -4311,6 +4317,32 @@
             "optional": false,
             "features": [],
             "path": "../../workspace/fugue"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/glass-chrome",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesperglass-constellation": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
           }
         },
         "build-sandbox": null,

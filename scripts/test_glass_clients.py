@@ -73,7 +73,7 @@ class Apps(unittest.TestCase):
             scene = Scene(width, height, ui.INK)
             ui.wallpaper(scene)
             for owner in desk.visible():
-                ui.window(scene, desk.bounds(owner), apps[owner], focus=owner == desk.front,
+                ui.window(scene, desk.bounds(owner), apps[owner], owner=owner, focus=owner == desk.front,
                           xray=width < 900, mouse=(30, 70), clock=True)
             ui.dock(scene, desk, apps, (10, 10))
             ui.bar(scene, desk, apps)

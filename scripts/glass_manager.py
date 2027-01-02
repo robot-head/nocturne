@@ -13,6 +13,7 @@ BOTTOM = 88
 GAP = 12
 HEADER = 44
 SPACES = 9
+LINUX = 9
 BOX = Struct("<4H")
 
 
