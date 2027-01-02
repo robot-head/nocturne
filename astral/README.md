@@ -131,7 +131,7 @@ bin/astral firmware --target ad102 --source demo/ada --vault demo/keys \
   --key builder > demo/ada.vpkg
 bin/prism --store demo/x86 astral import < demo/ada.vpkg
 bin/astral firmware-check --target ad102 --store demo/x86 --root "$root" \
-  --window 5 9 1 0x100000 0xC000000
+  --window 5 9 1 0x100000 0xC000000 --radix3
 ~~~
 
 The example supplies domain 5, PASID 9, epoch 1 and a 192 MiB test
@@ -139,7 +139,12 @@ aperture at 1 MiB. The Astral pager faults in the three files. The digest
 service measures the exact immutable bytes presented to the driver.
 The driver checks the pin and aperture before copying each file and
 clears the tail of its last 4 KiB page. The caller receives the complete
-set only after all three checks pass.
+set only after all three checks pass. With `--radix3`, the
+[AD102 driver](../drivers/#ad102-compute-channel) also constructs
+three-level tables for the GSP firmware and reports their root IOVA,
+page count and BLAKE3 digest. Reserve space at the end of the aperture
+for two index pages plus one leaf per 512 GSP pages. Omit this option
+to check just the staged files.
 
 For t8132 use `--arch aarch64` in a separate store. Collect an authorized
 snapshot in `demo/apple` with `ans.bin`, `agx.bin`, `dcp.bin` and a

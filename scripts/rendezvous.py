@@ -11,6 +11,7 @@ class Protocol(IntEnum):
     POD = 4
     HISTORY = 5
     RTKIT = 6
+    GSP = 7
 
 
 @lru_cache(maxsize=1)

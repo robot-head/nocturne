@@ -55,6 +55,13 @@ class Firmware(unittest.TestCase):
         report = json.loads(invoke(*self.check, "--window", "5", "9", "1", "0x1000", "24576"))
         self.assertEqual((report["target"], report["root"]), ("ad102", root))
         self.assertEqual([item["iova"] for item in report["parts"]], [4096, 12288, 20480])
+        self.assertNotIn("radix3", report)
+        prefix = (*self.check, "--radix3", "--window", "5", "9", "1", "0x1000")
+        full = json.loads(invoke(*prefix, "36864"))
+        table = pack("<Q4088xQ4088xQQ4080x", 0x8000, 0x9000, 0x1000, 0x2000)
+        self.assertEqual(full.pop("radix3"), dict(address=0x7000, pages=3, blake3=digest(table).hex()))
+        self.assertEqual(full, report)
+        invoke(*prefix, "32768", status=2)
         with Store(self.store) as store:
             fw = Bundle(store, root, "ad102")
             item = fw.package.manifest
@@ -73,6 +80,7 @@ class Firmware(unittest.TestCase):
         root = self.install("t8132", "aarch64")
         report = json.loads(invoke(*self.check, "--source", self.src))
         self.assertEqual([p["role"] for p in report["parts"]], list(APPLE))
+        invoke(*self.check, "--source", self.src, "--radix3", status=2)
         with Store(self.store) as store:
             fw = Bundle(store, root, "t8132")
             self.assertEqual(fw.package.tree.index.entries[b"firmware/ans.nfw"].size, 64)

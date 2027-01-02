@@ -123,16 +123,24 @@ def firmware_check(args):
     from astral_firmware import Bundle, Window
     with Store(args.store) as store:
         bundle = Bundle(store, args.root, args.target)
+        report = dict(root=args.root, firmware=bundle.root, target=args.target)
         if args.target == "ad102":
             check(args.window and not args.source)
-            parts = bundle.stage(Window(*(int(n, 0) for n in args.window)))
+            window = Window(*(int(n, 0) for n in args.window))
+            if args.radix3:
+                from nv_ad102 import prepare
+                boot = prepare(bundle, window)
+                report["radix3"] = boot.summary()
+                parts = boot.parts
+            else:
+                parts = bundle.stage(window)
             records = [dict(role=p.role, iova=p.iova, size=p.size, pages=len(p.pages)//4096)
                        for p in parts]
         else:
-            check(args.source and not args.window)
+            check(args.source and not args.window and not args.radix3)
             with subdirectory(args.source) as source:
                 records = bundle.attest(source)
-        print(json.dumps(dict(root=args.root, firmware=bundle.root, target=args.target, parts=records)))
+        print(json.dumps(dict(report, parts=records)))
 
 
 def main(argv):
@@ -196,6 +204,8 @@ def main(argv):
     inspect.add_argument("--target", required=True, choices=("ad102", "t8132"))
     inspect.add_argument("--store", type=Path, required=True)
     inspect.add_argument("--root", required=True, help="full package root from an independent pin")
+    inspect.add_argument("--radix3", action="store_true",
+                         help="include GSP firmware page tables in the AD102 test aperture")
     grant = inspect.add_mutually_exclusive_group(required=True)
     grant.add_argument("--source", type=Path, help="independent Apple boot snapshot directory")
     grant.add_argument("--window", nargs=5, metavar=("DOMAIN", "PASID", "EPOCH", "BASE", "SIZE"),

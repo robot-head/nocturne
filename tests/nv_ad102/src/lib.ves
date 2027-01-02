@@ -1,0 +1,58 @@
+use @nocturne/nv-ad102::{CHANNEL, COMPUTE, COPY, program, reply, request};
+
+fn main() -> u64 {
+    let grant = [1u64, 2, 3, 4, 5, 6, 1, 0x4000, 0x10000, 0x20000, 0x80000, 4096];
+    let mut page = [0u8; 4096];
+    if request(in grant[0..12], CHANNEL, 17, inout page[0..4096]) != 472
+        || page[92] != 0x6f
+        || page[93] != 0xc5
+        || page[133] != 0
+        || page[132] != 0x80
+        || page[134] != 0x40
+        || reply(in grant[0..12], CHANNEL, 17, in page[0..4096]) != 0
+    {
+        return 1;
+    }
+    // The two all-ones result words cancel in the transport XOR.
+    for i in 64u64..72 {
+        page[i] = 0;
+    }
+    if reply(in grant[0..12], CHANNEL, 17, in page[0..4096]) != 3
+        || reply(in grant[0..12], CHANNEL, 18, in page[0..4096]) != 0
+        || reply(in grant[0..12], COMPUTE, 17, in page[0..4096]) != 0
+    {
+        return 2;
+    }
+    if request(in grant[0..12], COPY, 18, inout page[0..4096]) != 112
+        || page[92] != 0xb5
+        || page[93] != 0xc7
+        || page[132] != 0
+        || request(in grant[0..12], 0xc8b5, 19, inout page[0..4096]) != 0
+    {
+        return 3;
+    }
+    let mut push = [0u8; 256];
+    let mut fifo = [0u8; 16];
+    if program(in grant[0..12], 0x100002000, 2048, 11, inout push[0..256], inout fifo[0..16]) != 2
+        || fifo[1] != 0x20
+        || fifo[4] != 1
+        || fifo[5] != 0x44
+        || fifo[8] != 128
+        || fifo[13] != 0x40
+        || push[4] != 0xb5
+        || push[5] != 0xc7
+        || push[56] != 11
+        || push[152] != 0xc0
+        || push[153] != 0xc9
+        || push[184] != 11
+    {
+        return 4;
+    }
+    if program(in grant[0..12], 0x3000, 2048, 12, inout push[0..256], inout fifo[0..16]) != 0
+        || program(in grant[0..12], 0x10000, 4097, 12, inout push[0..256], inout fifo[0..16]) != 0
+        || push[184] != 11
+    {
+        return 5;
+    }
+    42
+}

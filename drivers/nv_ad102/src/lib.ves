@@ -1,0 +1,299 @@
+// §10.4, AD102. Single-page R535 RM allocations in a non-confidential
+// channel. The platform retains the PCI, memory and doorbell capabilities.
+use self::bounds::{at, span, valid};
+
+pub const CHANNEL: u64 = 0xc56f;
+pub const COMPUTE: u64 = 0xc9c0;
+pub const COPY: u64 = 0xc7b5;
+pub const INIT: u64 = 0x1001;
+pub const RM_ALLOC: u64 = 103;
+pub const PAGE: u64 = 4096;
+pub const DEPTH: u64 = 512;
+pub const GPU_LIMIT: u64 = 0x10000000000;
+pub const DMA_LIMIT: u64 = 0x8000000000;
+// AD102 24 GiB profile. Exclude the upper 256 MiB from channel objects.
+pub const VRAM_LIMIT: u64 = 0x5f0000000;
+pub const INSTANCE: u64 = 0x10000;
+const USERD: u64 = 512;
+const HEADER: u64 = 48;
+const RPC: u64 = 32;
+const OBJECT: u64 = 32;
+const PARAMS: u64 = 360;
+const CHECKSUM: u64 = 32;
+pub const MAX_ID: u64 = 0xffffffff;
+const VERSION: u32 = 0x03000000;
+const SIGNATURE: u32 = 0x43505256;
+const DENY_PHYSICAL_AND_PRIVILEGED: u64 = 0x400080;
+const USER_WITHOUT_NOTIFIERS: u64 = 0x14;
+
+pub wire struct NvGspRpcHdrWire {
+    pub const tag_a: u64le = 0,
+    pub const tag_b: u64le = 0,
+    pub const aad_a: u64le = 0,
+    pub const aad_b: u64le = 0,
+    pub checksum: u32le,
+    pub sequence: u32le,
+    pub const elements: u32le = 1,
+    pub const padding: u32le = 0,
+    pub const version: u32le = 0x03000000,
+    pub const signature: u32le = 0x43505256,
+    pub length: u32le,
+    pub function: u32le,
+    pub status: u32le,
+    pub private_status: u32le,
+    pub const serial: u32le = 0,
+    pub const gfid: u32le = 0,
+}
+
+wire struct AllocWire {
+    client: u32le,
+    parent: u32le,
+    object: u32le,
+    class_id: u32le,
+    const status: u32le = 0,
+    size: u32le,
+    const flags: u32le = 0,
+    const reserved: u32le = 0,
+}
+
+fn checksum(in page: Slice[u8]) -> u32 {
+    let mut value = 0u64;
+    for i in 0u64..512 {
+        value = value ^ page.try_read_u64_le(i *% 8).unwrap_or(0);
+    }
+    (value ^ (value >>% 32)) as% u32
+}
+
+fn message(in page: Slice[u8], serial: u64, op: u64, length: u64) -> bool {
+    if page.len() != PAGE || serial >= MAX_ID {
+        return false;
+    }
+    let Result::Ok(header) = page.view_wire_checked[NvGspRpcHdrWire]() else {
+        return false;
+    };
+    if widen_u64(header.function) != op
+        || widen_u64(header.sequence) != serial
+        || widen_u64(header.length) != length
+        || header.status != 0
+        || header.private_status != 0
+        || checksum(in page) != 0
+    {
+        return false;
+    }
+    for i in (HEADER +% length)..PAGE {
+        if page.try_get(i).unwrap_or(1) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn initialized(in page: Slice[u8], serial: u64) -> u64 {
+    if message(in page, serial, INIT, RPC) {
+        INIT
+    } else {
+        0
+    }
+}
+
+fn position(class_id: u64) -> u64 {
+    if class_id == CHANNEL {
+        2
+    } else if class_id == COMPUTE {
+        3
+    } else if class_id == COPY {
+        4
+    } else {
+        0
+    }
+}
+
+fn parameter_bytes(class_id: u64) -> u64 {
+    if class_id == CHANNEL { PARAMS } else { 0 }
+}
+
+fn put(inout page: Slice[u8], offset: u64, n: u64) {
+    let _ok = page.try_write_u32_le(offset, n as% u32);
+}
+
+fn descriptor(inout page: Slice[u8], offset: u64, base: u64, size: u64, system: bool) {
+    let _base = page.try_write_u64_le(offset, base);
+    let _size = page.try_write_u64_le(offset +% 8, size);
+    put(inout page, offset +% 16, if system { 1 } else { 2 });
+    put(inout page, offset +% 20, if system { 0 } else { 1 });
+}
+
+fn channel(inout page: Slice[u8], in grant: Slice[u64]) {
+    let start = HEADER +% RPC +% OBJECT;
+    let _address = page.try_write_u64_le(start +% 8, at(in grant, 7));
+    put(inout page, start +% 16, DEPTH);
+    put(inout page, start +% 20, DENY_PHYSICAL_AND_PRIVILEGED);
+    put(inout page, start +% 28, at(in grant, 5));
+    put(inout page, start +% 128, at(in grant, 6));
+    descriptor(inout page, start +% 144, at(in grant, 8), INSTANCE, false);
+    descriptor(inout page, start +% 168, at(in grant, 9), USERD, false);
+    descriptor(inout page, start +% 192, at(in grant, 8), 512, false);
+    descriptor(inout page, start +% 216, at(in grant, 10), at(in grant, 11), true);
+    put(inout page, start +% 244, USER_WITHOUT_NOTIFIERS);
+}
+
+fn parent(in grant: Slice[u64], class_id: u64) -> u64 {
+    if class_id == CHANNEL {
+        at(in grant, 1)
+    } else {
+        at(in grant, 2)
+    }
+}
+
+pub fn request(in grant: Slice[u64], class_id: u64, serial: u64, inout page: Slice[u8]) -> u64 {
+    let index = position(class_id);
+    if index == 0 || serial >= MAX_ID || !valid(in grant) || page.len() != PAGE {
+        return 0;
+    }
+    for i in 0u64..512 {
+        let _clear = page.try_write_u64_le(i *% 8, 0);
+    }
+    let bytes = parameter_bytes(class_id);
+    put(inout page, 36, serial);
+    put(inout page, 40, 1);
+    put(inout page, HEADER, widen_u64(VERSION));
+    put(inout page, HEADER +% 4, widen_u64(SIGNATURE));
+    put(inout page, HEADER +% 8, RPC +% OBJECT +% bytes);
+    put(inout page, HEADER +% 12, RM_ALLOC);
+    put(inout page, HEADER +% 16, MAX_ID);
+    put(inout page, HEADER +% 20, MAX_ID);
+    let offset = HEADER +% RPC;
+    put(inout page, offset, at(in grant, 0));
+    put(inout page, offset +% 4, parent(in grant, class_id));
+    put(inout page, offset +% 8, at(in grant, index));
+    put(inout page, offset +% 12, class_id);
+    put(inout page, offset +% 20, bytes);
+    if class_id == CHANNEL {
+        channel(inout page, in grant);
+    }
+    let computed = checksum(in page);
+    put(inout page, CHECKSUM, widen_u64(computed));
+    HEADER +% RPC +% OBJECT +% bytes
+}
+
+// Match the private expected tuple. Ignore returned parameters entirely.
+pub fn reply(in grant: Slice[u64], class_id: u64, serial: u64, in page: Slice[u8]) -> u64 {
+    let index = position(class_id);
+    let bytes = parameter_bytes(class_id);
+    if index == 0
+        || !valid(in grant)
+        || !message(in page, serial, RM_ALLOC, RPC +% OBJECT +% bytes)
+    {
+        return 0;
+    }
+    let Result::Ok(item) = page[80..112].view_wire_checked[AllocWire]() else {
+        return 0;
+    };
+    let handle = at(in grant, index);
+    if widen_u64(item.client) == at(in grant, 0)
+        && widen_u64(item.parent) == parent(in grant, class_id)
+        && widen_u64(item.object) == handle
+        && widen_u64(item.class_id) == class_id
+        && widen_u64(item.size) == bytes
+    {
+        handle
+    } else {
+        0
+    }
+}
+
+pub fn program(
+    in grant: Slice[u64],
+    base: u64,
+    bytes: u64,
+    stamp: u64,
+    inout push: Slice[u8],
+    inout fifo: Slice[u8],
+) -> u64 {
+    let address = at(in grant, 7);
+    if !valid(in grant) || (address >= base && address -% base < 5 *% PAGE) {
+        return 0;
+    }
+    self::fifo::encode(base, bytes, stamp, inout push, inout fifo)
+}
+
+// The staging adapter lends a device-read-only window and ordered IOVAs.
+// Keep page tables at its high end. Check every leaf before touching any
+// destination, including the zero tail of the last level-two page.
+pub fn radix3(in aperture: Slice[u64], in pages: Slice[u64], inout table: Slice[u64]) -> u64 {
+    let start = at(in aperture, 3);
+    let length = at(in aperture, 4);
+    if aperture.len() != 5
+        || at(in aperture, 0) == 0
+        || at(in aperture, 0) > 65535
+        || at(in aperture, 1) == 0
+        || at(in aperture, 1) >= 1048576
+        || at(in aperture, 2) == 0
+        || !span(start, length, DMA_LIMIT)
+        || pages.is_empty()
+        || pages.len() > 16384
+    {
+        return 0;
+    }
+    let leaves = (pages.len() +% 511) >>% 9;
+    let bytes = (leaves +% 2) *% PAGE;
+    if table.len() != (leaves +% 2) *% 512 || bytes >= length {
+        return 0;
+    }
+    let root = start +% length -% bytes;
+    let mut previous = 0u64;
+    for i in 0u64..pages.len() {
+        let page = at(in pages, i);
+        if page < start || page <= previous || !span(page, PAGE, root) {
+            return 0;
+        }
+        previous = page;
+    }
+    for i in 0u64..table.len() {
+        let _zero = table.try_set(i, 0);
+    }
+    let _directory = table.try_set(0, root +% PAGE);
+    for i in 0u64..leaves {
+        let _leaf = table.try_set(512 +% i, root +% (i +% 2) *% PAGE);
+    }
+    for i in 0u64..pages.len() {
+        let _page = table.try_set(1024 +% i, at(in pages, i));
+    }
+    root
+}
+
+pub fn reserve(inout state: Slice[u64], in grant: Slice[u64]) -> u64 {
+    self::channel::reserve(inout state, in grant)
+}
+
+pub fn start(
+    inout state: Slice[u64],
+    in proof: Slice[u64],
+    in event: Slice[u8],
+    inout page: Slice[u8],
+) -> u64 {
+    self::channel::start(inout state, in proof, in event, inout page)
+}
+
+pub fn bind_reply(
+    inout state: Slice[u64],
+    epoch: u64,
+    in msg: Slice[u8],
+    inout page: Slice[u8],
+) -> u64 {
+    self::channel::bind_reply(inout state, epoch, in msg, inout page)
+}
+
+pub fn submit(
+    inout state: Slice[u64],
+    in loan: Slice[u64],
+    in userd: Slice[u8],
+    inout push: Slice[u8],
+    inout fifo: Slice[u8],
+) -> u64 {
+    self::channel::submit(inout state, in loan, in userd, inout push, inout fifo)
+}
+
+pub fn event(inout state: Slice[u64], in ack: Slice[u64], in packet: Slice[u8]) -> u64 {
+    self::channel::event(inout state, in ack, in packet)
+}

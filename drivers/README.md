@@ -73,6 +73,54 @@ exercise the same command path with Nucleus descriptors. The model uses
 one outstanding command, namespace 1 and 4 KiB logical sectors. Physical
 M4 operation still needs MMIO, cache barriers and DART hardware support.
 
+## AD102 compute channel
+
+The [Vesper driver](nv_ad102/) accepts a fixed set of channel grants
+and byte slices. Its Loom ceiling is empty. The
+[host adapter](../scripts/nv_ad102.py) owns one channel, one event loop
+and a single outstanding 4 KiB tile loan. Run the following checks
+with the Vesper CLI and [Astral dependencies](../astral/).
+
+~~~sh
+sh scripts/vesper-source.sh
+python3 scripts/test_nv_ad102.py
+python3 scripts/test_astral_firmware.py
+~~~
+
+1. The adapter authenticates the three [signed firmware files](../astral/#coprocessor-firmware)
+   and constructs the GSP three-level DMA page tables. It rejects
+   overlapping grants. A board must confirm the domain, PASID, epoch
+   and a locked 256 MiB WPR2 at the top of 24 GiB VRAM.
+2. A checked wire view admits a one-page non-confidential R535
+   `GSP_INIT_DONE`. The [two-party protocol](../services/rendezvous/)
+   orders three RM allocations. The driver checks incoming transport
+   sequence numbers independently of outgoing numbers, verifies the
+   page XOR and matches the reply to the exact requested object.
+3. One submission publishes two eight-byte GPFIFO entries. The first
+   copies a tile and releases a semaphore. The second waits on that
+   value, schedules the board's preinstalled QMD and signals a second
+   semaphore. The adapter supplies five contiguous GPU virtual pages
+   for the push buffer, source, destination, QMD and semaphores. Only
+   the tile bytes and a monotone loan ID come from the client.
+4. USERD progress and both matching stamps request invalidation. A
+   matching domain drain releases the loan. Failed or malformed
+   completions require both reset and drain. Missing evidence keeps
+   the tile pinned. Close is terminal, including after recovery.
+
+The tests use independently encoded packets and a scripted board with
+synthetic firmware. They cover ring wrap, stale replies, aliasing,
+stamp and consumer errors, and lost acknowledgements. Actual PCIe
+setup, FWSEC execution, address translation, QMD and shader deployment,
+MMIO, interrupt delivery and display output require a hardware adapter.
+
+The [R535 transport](https://github.com/torvalds/linux/blob/v6.14/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/r535.c)
+and [channel parameters](https://github.com/torvalds/linux/blob/v6.14/drivers/gpu/drm/nouveau/include/nvrm/535.113.01/common/sdk/nvidia/inc/alloc/alloc_channel.h)
+define the wire layout. NVIDIA's [AD102 class list](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/nvidia/generated/g_gpu_class_list.c)
+selects `0xc56f` for the channel, `0xc9c0` for compute and
+[`0xc7b5`](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/common/sdk/nvidia/inc/class/clc7b5.h)
+for DMA. The copy class [`0xc8b5` in §10.4](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/common/sdk/nvidia/inc/class/clc8b5.h)
+is a Hopper class. The AD102 profile refuses it.
+
 ## Block transport
 
 The [block transport](transport/) depends on no kernel package. The

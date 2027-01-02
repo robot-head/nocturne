@@ -1,0 +1,280 @@
+use self::bounds::{span, valid};
+// Host-owned state only. No portion of it is mapped into a device queue.
+// One owner, three RM allocations, then at most one in-flight tile pair.
+// 0 phase, 1..12 RM handles and regions, 13..15 domain, PASID and
+// epoch, 16 GPU VA of the tile arena, 17 tile IOVA, 18 last stamp,
+// 19 GPPut, 20 Nucleus loan id, 21 initial Msgq sequence.
+use self::{
+    CHANNEL,
+    COMPUTE,
+    COPY,
+    DEPTH,
+    DMA_LIMIT,
+    GPU_LIMIT,
+    PAGE,
+    VRAM_LIMIT,
+    initialized,
+    program,
+    reply,
+    request,
+};
+
+const WORDS: u64 = 22;
+const WAIT_INIT: u64 = 10;
+const FRESH: u64 = 0;
+const BIND_FIFO: u64 = 1;
+const BIND_COPY: u64 = 2;
+const BIND_COMPUTE: u64 = 3;
+const ONLINE: u64 = 4;
+const PENDING: u64 = 5;
+const WAIT_FENCE: u64 = 6;
+const WAIT_RESET: u64 = 7;
+const WAIT_DRAIN: u64 = 8;
+const CLOSED: u64 = 9;
+
+pub const READY: u64 = 1;
+pub const POLL: u64 = 2;
+pub const UNMAP: u64 = 3;
+pub const RESUME: u64 = 4;
+pub const RESET: u64 = 5;
+pub const REAP: u64 = 6;
+pub const COMPLETED: u64 = 1;
+pub const TIMEOUT: u64 = 2;
+pub const RESET_DONE: u64 = 3;
+pub const DRAINED: u64 = 4;
+const WPR_END: u64 = 0x600000000;
+const LAST_STAMP: u64 = 0xfffffffe;
+
+fn word(in data: Slice[u64], i: u64) -> u64 {
+    data.try_get(i).unwrap_or(0)
+}
+
+fn put(inout state: Slice[u64], i: u64, value: u64) {
+    let _ok = state.try_set(i, value);
+}
+
+fn apart(a: u64, size: u64, b: u64, count: u64) -> bool {
+    a +% size <= b || b +% count <= a
+}
+
+// Grant 12..18: VT-d window, tile VA and one tile IOVA. Refuse
+// overlapping ranges before asking the board to power either processor.
+pub fn reserve(inout state: Slice[u64], in grant: Slice[u64]) -> u64 {
+    if state.len() != WORDS
+        || word(in state, 0) != FRESH
+        || grant.len() != 19
+        || !valid(in grant[0..12])
+    {
+        return 0;
+    }
+    let base = word(in grant, 15);
+    let size = word(in grant, 16);
+    let tile = word(in grant, 17);
+    let frame = word(in grant, 18);
+    let buffer = word(in grant, 10);
+    let length = word(in grant, 11);
+    if word(in grant, 12) == 0
+        || word(in grant, 12) > 65535
+        || word(in grant, 13) == 0
+        || word(in grant, 13) >= 1048576
+        || word(in grant, 14) == 0
+        || !span(base, size, DMA_LIMIT)
+        || !span(frame, PAGE, DMA_LIMIT)
+        || !apart(buffer, length, base, size)
+        || !apart(frame, PAGE, base, size)
+        || !apart(frame, PAGE, buffer, length)
+        || !span(tile, 5 *% PAGE, GPU_LIMIT)
+        || !apart(tile, 5 *% PAGE, word(in grant, 7), PAGE)
+    {
+        return 0;
+    }
+    for i in 0u64..15 {
+        put(inout state, i +% 1, word(in grant, i));
+    }
+    put(inout state, 16, tile);
+    put(inout state, 17, frame);
+    put(inout state, 18, 0);
+    put(inout state, 19, 0);
+    put(inout state, 20, 0);
+    put(inout state, 0, WAIT_INIT);
+    READY
+}
+
+// Only the platform can report the WPR reservation and successful lock.
+pub fn start(
+    inout state: Slice[u64],
+    in evidence: Slice[u64],
+    in response: Slice[u8],
+    inout command: Slice[u8],
+) -> u64 {
+    if state.len() != WORDS || word(in state, 0) != WAIT_INIT || command.len() != PAGE {
+        return 0;
+    }
+    let serial = word(in evidence, 6);
+    if evidence.len() != 7
+        || word(in evidence, 3) != VRAM_LIMIT
+        || word(in evidence, 4) != WPR_END
+        || word(in evidence, 5) != 1
+        || serial > 0xfffffffb
+    {
+        return reset(inout state);
+    }
+    for i in 0u64..3 {
+        if word(in evidence, i) != word(in state, 13 +% i) {
+            return reset(inout state);
+        }
+    }
+    if initialized(in response, serial) == 0
+        || request(in state [1..13], CHANNEL, 0, inout command) == 0
+    {
+        return reset(inout state);
+    }
+    put(inout state, 21, serial);
+    put(inout state, 0, BIND_FIFO);
+    CHANNEL
+}
+
+fn reset(inout state: Slice[u64]) -> u64 {
+    put(inout state, 0, WAIT_RESET);
+    RESET
+}
+
+pub fn bind_reply(
+    inout state: Slice[u64],
+    epoch: u64,
+    in response: Slice[u8],
+    inout command: Slice[u8],
+) -> u64 {
+    let phase = word(in state, 0);
+    if state.len() != WORDS
+        || phase < BIND_FIFO
+        || phase > BIND_COMPUTE
+        || word(in state, 15) != epoch
+        || command.len() != PAGE
+    {
+        return 0;
+    }
+    let class_id = if phase == BIND_FIFO {
+        CHANNEL
+    } else if phase == BIND_COPY {
+        COPY
+    } else {
+        COMPUTE
+    };
+    let serial = word(in state, 21) +% phase;
+    if reply(in state [1..13], class_id, serial, in response) == 0 {
+        return reset(inout state);
+    }
+    if phase == BIND_COMPUTE {
+        put(inout state, 0, ONLINE);
+        return READY;
+    }
+    let next = if phase == BIND_FIFO { COPY } else { COMPUTE };
+    if request(in state [1..13], next, phase, inout command) == 0 {
+        return reset(inout state);
+    }
+    put(inout state, 0, phase +% 1);
+    next
+}
+
+fn owner(in state: Slice[u64], in loan: Slice[u64]) -> bool {
+    word(in loan, 0) == word(in state, 13)
+        && word(in loan, 1) == word(in state, 14)
+        && word(in loan, 2) == word(in state, 15)
+        && word(in loan, 3) == word(in state, 17)
+}
+
+// The owner supplies a fresh 4 KiB frame id, a tile prefix and an
+// independent USERD observation. Never overwrite unconsumed entries.
+pub fn submit(
+    inout state: Slice[u64],
+    in loan: Slice[u64],
+    in userd: Slice[u8],
+    inout push: Slice[u8],
+    inout fifo: Slice[u8],
+) -> u64 {
+    let tail = word(in state, 19);
+    let stamp = word(in state, 18) +% 1;
+    if state.len() != WORDS
+        || word(in state, 0) != ONLINE
+        || loan.len() != 6
+        || !owner(in state, in loan)
+        || word(in loan, 4) <= word(in state, 20)
+        || stamp > LAST_STAMP
+        || tail >= DEPTH
+        || (tail & 1) != 0
+        || userd.len() != 512
+        || widen_u64(userd.try_read_u32_le(0x88).unwrap_or(512)) != tail
+        || widen_u64(userd.try_read_u32_le(0x8c).unwrap_or(512)) != tail
+    {
+        return 0;
+    }
+    let base = word(in state, 16);
+    if program(in state [1..13], base, word(in loan, 5), stamp, inout push, inout fifo) != 2 {
+        return 0;
+    }
+    let next = (tail +% 2) & 511;
+    put(inout state, 0, PENDING);
+    put(inout state, 18, stamp);
+    put(inout state, 19, next);
+    put(inout state, 20, word(in loan, 4));
+    (stamp <<% 32) | next
+}
+
+// The GPFIFO consumer and both semaphore words can only request unmap.
+// The trusted VT-d drain decides custody independently, including reset.
+pub fn event(inout state: Slice[u64], in ack: Slice[u64], in packet: Slice[u8]) -> u64 {
+    if state.len() != WORDS
+        || ack.len() != 7
+        || !owner(in state, in ack)
+        || word(in ack, 4) != word(in state, 20)
+        || word(in ack, 5) != word(in state, 18)
+    {
+        return 0;
+    }
+    let phase = word(in state, 0);
+    let op = word(in ack, 6);
+    if op == COMPLETED && phase == PENDING {
+        if packet.len() != 16 {
+            return reset(inout state);
+        }
+        let get = widen_u64(packet.try_read_u32_le(0).unwrap_or(512));
+        let tail = word(in state, 19);
+        let copy = widen_u64(packet.try_read_u32_le(8).unwrap_or(0));
+        let compute = widen_u64(packet.try_read_u32_le(12).unwrap_or(0));
+        let stamp = word(in state, 18);
+        if get >= DEPTH
+            || ((tail -% get) & 511) > 2
+            || widen_u64(packet.try_read_u32_le(4).unwrap_or(512)) != tail
+            || copy > stamp
+            || compute > stamp
+            || compute > copy
+        {
+            return reset(inout state);
+        }
+        if get != tail || copy != stamp || compute != stamp {
+            return POLL;
+        }
+        put(inout state, 0, WAIT_FENCE);
+        return UNMAP;
+    }
+    if !packet.is_empty() {
+        return 0;
+    }
+    if op == TIMEOUT && ((phase >= BIND_FIFO && phase <= WAIT_FENCE) || phase == WAIT_INIT) {
+        return reset(inout state);
+    }
+    if op == RESET_DONE && phase == WAIT_RESET {
+        put(inout state, 0, WAIT_DRAIN);
+        return UNMAP;
+    }
+    if op == DRAINED && phase == WAIT_DRAIN {
+        put(inout state, 0, CLOSED);
+        return REAP;
+    }
+    if op == DRAINED && phase == WAIT_FENCE {
+        put(inout state, 0, ONLINE);
+        return RESUME;
+    }
+    0
+}

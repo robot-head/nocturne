@@ -1,5 +1,5 @@
 // Shared shape of a request and its return acknowledgement. The profile
-// selects a closed global protocol. All three endpoint projections must
+// selects a closed global protocol. All endpoint projections must
 // match, and all sessions must close before a receipt can leave this module.
 use @vesper/chorus::choreography::{
     parsed,
@@ -45,7 +45,13 @@ const HISTORY_SESSION: Str = "roles LocalLog, HistoryRelay, PeerLog;\nLocalLog -
 pub const RTKIT: u64 = 6;
 const RTKIT_SESSION: Str = "roles NucleusHost, AscMailbox, AnsRtKit;\nNucleusHost -> AscMailbox: BootPower(u64);\nAscMailbox -> AnsRtKit: BootPower(u64);\nAnsRtKit -> AscMailbox: ReadyMask(u64);\nAscMailbox -> NucleusHost: ReadyMask(u64);\n";
 
+pub const GSP: u64 = 7;
+const GSP_SESSION: Str = "roles HostGpuDriver, Ad102GspRm;\nHostGpuDriver -> Ad102GspRm: RmAlloc(u64);\nAd102GspRm -> HostGpuDriver: BoundObject(u64);\n";
+
 fn protocol(profile: u64) -> Str {
+    if profile == GSP {
+        return GSP_SESSION;
+    }
     if profile == SHELL {
         SHELL_SESSION
     } else {
@@ -73,6 +79,9 @@ copy struct Receipt { profile: u64 }
 
 impl RoleName for Term {
     fn role(self) -> Str {
+        if self.profile == GSP {
+            return "HostGpuDriver";
+        }
         if self.profile == SHELL {
             "GlassTerm"
         } else {
@@ -117,6 +126,9 @@ impl RoleName for Host {
 
 impl RoleName for Worker {
     fn role(self) -> Str {
+        if self.profile == GSP {
+            return "Ad102GspRm";
+        }
         if self.profile == SHELL {
             "StageWorker"
         } else {
@@ -139,6 +151,9 @@ impl RoleName for Worker {
 
 impl Label for Control {
     fn label(self) -> Str {
+        if self.profile == GSP {
+            return "RmAlloc";
+        }
         if self.profile == SHELL {
             "Control"
         } else {
@@ -165,6 +180,9 @@ impl Label for Control {
 
 impl Label for Receipt {
     fn label(self) -> Str {
+        if self.profile == GSP {
+            return "BoundObject";
+        }
         if self.profile == SHELL {
             "Receipt"
         } else {
@@ -210,7 +228,7 @@ impl Codec[u64] for Receipt {
 }
 
 pub fn explore(profile: u64) -> u64 {
-    if profile < SHELL || profile > RTKIT {
+    if profile < SHELL || profile > GSP {
         return 0;
     }
     let spec = protocol(profile);
@@ -226,8 +244,11 @@ pub fn explore(profile: u64) -> u64 {
 }
 
 pub fn complete(profile: u64, channel: u64, request: u64, expected: u64, reply_word: u64) -> u64 {
-    if profile < SHELL || profile > RTKIT || channel == 0 || request == 0 || reply_word == 0 {
+    if profile < SHELL || profile > GSP || channel == 0 || request == 0 || reply_word == 0 {
         return 0;
+    }
+    if profile == GSP {
+        return direct(profile, channel, request, expected, reply_word);
     }
     let producer = Term { profile };
     let relay = Host { profile };
@@ -360,4 +381,79 @@ pub fn complete(profile: u64, channel: u64, request: u64, expected: u64, reply_w
         return 0;
     }
     result
+}
+
+// A two-party device protocol. Carry the expected object operation and
+// reply through both linear endpoints before accepting a binding.
+fn direct(profile: u64, channel: u64, request: u64, expected: u64, reply_word: u64) -> u64 {
+    let driver = Term { profile };
+    let device = Worker { profile };
+    let first = driver.role();
+    let last = device.role();
+    let msg: Msg[Control, u64] = Msg { kind: Control { profile } };
+    let ack: Msg[Receipt, u64] = Msg { kind: Receipt { profile } };
+    let host = Send { to: device, msg, next: Recv { from: device, msg: ack, next: End {} } };
+    let peer = Recv { from: driver, msg, next: Send { to: driver, msg: ack, next: End {} } };
+    let spec = protocol(profile);
+    let mut c = parsed(in spec);
+    let mut net = memory_net();
+    let mut audit = auditor_new();
+    let host = match bind(host, in first, channel, inout c, inout audit) {
+        Bound::Attached(s) => s,
+        Bound::Refused(_) => {
+            return 0;
+        },
+    };
+    let peer = match bind(peer, in last, channel, inout c, inout audit) {
+        Bound::Attached(s) => s,
+        Bound::Refused(_) => {
+            abandon(sink host, inout net, inout audit);
+            return 0;
+        },
+    };
+    let host = match host.send(inout net, in request) {
+        Step::Advanced(s) => s,
+        Step::Broke(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink peer, inout net, inout audit);
+            return 0;
+        },
+    };
+    let (received, peer) = match peer.recv(inout net, inout audit) {
+        Received::Got(v, s) => (v, s),
+        Received::RecvFailed(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink host, inout net, inout audit);
+            return 0;
+        },
+    };
+    let response = if received == expected { reply_word } else { 0 };
+    let peer = match peer.send(inout net, in response) {
+        Step::Advanced(s) => s,
+        Step::Broke(f) => {
+            let _failure = into_error(sink f, inout audit);
+            abandon(sink host, inout net, inout audit);
+            return 0;
+        },
+    };
+    peer.close(inout net, inout audit);
+    let (reply, host) = match host.recv(inout net, inout audit) {
+        Received::Got(v, s) => (v, s),
+        Received::RecvFailed(f) => {
+            let _failure = into_error(sink f, inout audit);
+            return 0;
+        },
+    };
+    host.close(inout net, inout audit);
+    let counts = auditor_counts(in audit);
+    if reply != reply_word
+        || counts.opened != 2
+        || counts.closed != 2
+        || counts.faulted != 0
+        || counts.leaked != 0
+        || undelivered(in net) != 0
+    {
+        return 0;
+    }
+    reply
 }
