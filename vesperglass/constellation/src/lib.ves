@@ -1,0 +1,222 @@
+// §10.5. VesperGlass Constellation Desktop Shell primitives.
+// Pure, capability-bounded state machines for Meridian overview-detail lenses,
+// Sculpin zero-copy filter pipelines, linear StagedFeedforwardPills, and
+// compositor-owned domain-colored X-Ray halos.
+use @nocturne/vesperglass::Rect;
+use @nocturne/seat::confirmed;
+
+// DetailPlacement (§10.5)
+pub const DETAIL_INLINE_PEEK: u64 = 1;
+pub const DETAIL_SPLIT_RIGHT: u64 = 2;
+pub const DETAIL_SPLIT_BOTTOM: u64 = 3;
+pub const DETAIL_CANVAS_FOCUS: u64 = 4;
+
+// OverviewLayout (§10.5)
+pub const OVERVIEW_MILLER_COLUMNS: u64 = 1;
+pub const OVERVIEW_AOSOA_GRID: u64 = 2;
+pub const OVERVIEW_SPATIAL_GRAPH: u64 = 3;
+pub const OVERVIEW_VECTOR_PLOT: u64 = 4;
+
+// Trusted domain categories for compositor-owned F12 X-Ray halos.
+pub const DOMAIN_NATIVE_VESPER: u64 = 1;
+pub const DOMAIN_AEGIS_LINUX: u64 = 2;
+pub const DOMAIN_LUMEN_WEB: u64 = 3;
+pub const DOMAIN_KEYSTONE_SECRET: u64 = 4;
+
+// Compositor-owned RGBA halo colors (straight RGBA8).
+pub const HALO_CYAN: u64 = 0x40d7dcff;
+pub const HALO_AMBER: u64 = 0xf4bb83ff;
+pub const HALO_VIOLET: u64 = 0xb9abfaff;
+pub const HALO_EMERALD: u64 = 0x91d9aeff;
+
+pub copy struct MeridianLensSpec {
+    pub maru_ia_schema_hash: u64,
+    pub projected_hot_mask: u64,
+    pub overview_mode: u64,
+    pub detail_mode: u64,
+}
+
+pub copy struct SculptedFilterOp {
+    pub column_slot: u64,
+    pub min_threshold: u64,
+    pub sort_descending: bool,
+}
+
+pub copy struct LensView {
+    pub spec: MeridianLensSpec,
+    pub filter: SculptedFilterOp,
+    pub revision: u64,
+}
+
+// A staged speculative batch or agent action must be explicitly committed
+// under X-Ray confirmation or deterministically rewound; it cannot be
+// silently dropped or duplicated.
+pub linear struct StagedFeedforwardPill {
+    pub task_label_hash: u64,
+    pub changed_files_count: u64,
+    pub required_cap_mask: u64,
+    pub semisolate_epoch: u64,
+    pub expected_digest: u64,
+}
+
+pub copy struct PillOutcome {
+    pub committed: bool,
+    pub epoch: u64,
+    pub changed_files: u64,
+}
+
+pub fn valid_overview(mode: u64) -> bool {
+    mode >= OVERVIEW_MILLER_COLUMNS && mode <= OVERVIEW_VECTOR_PLOT
+}
+
+pub fn valid_detail(mode: u64) -> bool {
+    mode >= DETAIL_INLINE_PEEK && mode <= DETAIL_CANVAS_FOCUS
+}
+
+pub fn halo_color(domain_kind: u64) -> u64 {
+    if domain_kind == DOMAIN_AEGIS_LINUX {
+        HALO_AMBER
+    } else if domain_kind == DOMAIN_LUMEN_WEB {
+        HALO_VIOLET
+    } else if domain_kind == DOMAIN_KEYSTONE_SECRET {
+        HALO_EMERALD
+    } else {
+        HALO_CYAN
+    }
+}
+
+pub fn open_lens(schema_hash: u64, hot_mask: u64, overview: u64, detail: u64) -> Option[LensView] {
+    if schema_hash == 0 || hot_mask == 0 || !valid_overview(overview) || !valid_detail(detail) {
+        return Option::None;
+    }
+    Option::Some(LensView {
+        spec: MeridianLensSpec {
+            maru_ia_schema_hash: schema_hash,
+            projected_hot_mask: hot_mask,
+            overview_mode: overview,
+            detail_mode: detail,
+        },
+        filter: SculptedFilterOp {
+            column_slot: 0,
+            min_threshold: 0,
+            sort_descending: false,
+        },
+        revision: 1,
+    })
+}
+
+// Zero-copy lens reshape: updates projection mask, layout axes, and active
+// Sculpin filter predicate without duplicating the underlying substrate.
+pub fn reshape_lens_without_copy(
+    inout view: LensView,
+    overview: u64,
+    detail: u64,
+    op: SculptedFilterOp,
+) -> bool {
+    if !valid_overview(overview) || !valid_detail(detail) || op.column_slot >= 64 {
+        return false;
+    }
+    let col_bit = 1u64 <<% op.column_slot;
+    view.spec = MeridianLensSpec {
+        maru_ia_schema_hash: view.spec.maru_ia_schema_hash,
+        projected_hot_mask: view.spec.projected_hot_mask | col_bit,
+        overview_mode: overview,
+        detail_mode: detail,
+    };
+    view.filter = op;
+    view.revision = view.revision +% 1;
+    true
+}
+
+pub fn stage_feedforward_pill(
+    task_label_hash: u64,
+    changed_files_count: u64,
+    required_cap_mask: u64,
+    semisolate_epoch: u64,
+    expected_digest: u64,
+) -> Option[StagedFeedforwardPill] {
+    if task_label_hash == 0 || expected_digest == 0 || semisolate_epoch == 0 {
+        return Option::None;
+    }
+    Option::Some(StagedFeedforwardPill {
+        task_label_hash,
+        changed_files_count,
+        required_cap_mask,
+        semisolate_epoch,
+        expected_digest,
+    })
+}
+
+// Consume the linear pill under physical X-Ray confirmation (commit=true and
+// constant-time digest match) or rewind cleanly without mutating Oxbow.
+pub fn resolve_feedforward_pill(
+    sink pill: StagedFeedforwardPill,
+    commit: bool,
+    xray_active: bool,
+    granted_cap_mask: u64,
+    observed_digest: u64,
+) -> PillOutcome {
+    let StagedFeedforwardPill {
+        task_label_hash: _,
+        changed_files_count,
+        required_cap_mask,
+        semisolate_epoch,
+        expected_digest,
+    } = pill;
+    let caps_ok = (granted_cap_mask & required_cap_mask) == required_cap_mask;
+    let digest_ok = confirmed(expected_digest, observed_digest);
+    let ok = commit && xray_active && caps_ok && digest_ok;
+    PillOutcome {
+        committed: ok,
+        epoch: semisolate_epoch,
+        changed_files: if ok { changed_files_count } else { 0 },
+    }
+}
+
+// Compute a deterministic MasonTile slot rectangle inside an arena for
+// elastic spatial tiling (1..4 primary tiles, with gap spacing).
+pub fn mason_tile(arena: Rect, count: u64, index: u64, gap: u64) -> Option[Rect] {
+    if count == 0 || count > 4 || index >= count || arena.w < 320 || arena.h < 200 {
+        return Option::None;
+    }
+    if count == 1 {
+        return Option::Some(arena);
+    }
+    if count == 2 {
+        let half_w = (arena.w -% gap) / 2;
+        if index == 0 {
+            return Option::Some(Rect { x: arena.x, y: arena.y, w: half_w, h: arena.h });
+        }
+        return Option::Some(Rect {
+            x: arena.x +% half_w +% gap,
+            y: arena.y,
+            w: arena.w -% half_w -% gap,
+            h: arena.h,
+        });
+    }
+    let left_w = ((arena.w -% gap) *% 56) / 100;
+    let right_w = arena.w -% left_w -% gap;
+    if index == 0 {
+        return Option::Some(Rect { x: arena.x, y: arena.y, w: left_w, h: arena.h });
+    }
+    let right_count = count -% 1;
+    let total_gaps = gap *% (right_count -% 1);
+    let slot_h = if right_count == 2 {
+        (arena.h -% total_gaps) / 2
+    } else {
+        (arena.h -% total_gaps) / 3
+    };
+    let slot_i = index -% 1;
+    let y = arena.y +% slot_i *% (slot_h +% gap);
+    let h = if slot_i +% 1 == right_count {
+        arena.y +% arena.h -% y
+    } else {
+        slot_h
+    };
+    Option::Some(Rect {
+        x: arena.x +% left_w +% gap,
+        y,
+        w: right_w,
+        h,
+    })
+}

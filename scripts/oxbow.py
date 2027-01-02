@@ -312,7 +312,7 @@ class Volume:
         _write(self.fd, raw, lba)
 
     def _barrier(self, phase):
-        os.fdatasync(self.fd)
+        getattr(os, "fdatasync", os.fsync)(self.fd)
         if self._observe:
             self._observe(phase, None, None)
 

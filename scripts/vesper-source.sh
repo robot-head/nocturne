@@ -17,7 +17,7 @@ test -f "$source_tree/packages/vesper-std/core/Loom.toml"
 mkdir -p build
 if test -L build/vesper; then
     if test "$(readlink build/vesper)" = "$source_tree"; then exit 0; fi
-    ln -sfnT "$source_tree" build/vesper
+    ln -sfn "$source_tree" build/vesper
 else
-    ln -sT "$source_tree" build/vesper
+    ln -s "$source_tree" build/vesper
 fi

@@ -10,7 +10,7 @@ path = "driver.rs"
 
 [dependencies]
 vello = { version = "=0.12.1", default-features = false, features = ["wgpu"] }
-wgpu = { version = "30", default-features = false, features = ["std", "vulkan", "wgsl"] }
+wgpu = { version = "30", default-features = false, features = ["std", "metal", "vulkan", "wgsl"] }
 pollster = "0.4"
 skrifa = "0.50"
 

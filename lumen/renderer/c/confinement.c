@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
+
 #if defined(__linux__)
 #include <errno.h>
 #include <linux/audit.h>
@@ -14,7 +18,6 @@
 #include <sched.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
-#include <sys/resource.h>
 #include <sys/syscall.h>
 
 #if defined(__x86_64__) && !defined(__ILP32__)
@@ -74,6 +77,9 @@ static struct sock_filter rules[] = {
     DENY,
 };
 
+#endif
+
+#if defined(MACHINE) || defined(__APPLE__)
 static int limit(int resource, rlim_t max) {
     struct rlimit r;
     if (getrlimit(resource, &r)) return -1;
@@ -102,6 +108,14 @@ int32_t confine_renderer(void) {
     // A nonzero thread ID indicates that synchronization failed.
     return syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER,
                    SECCOMP_FILTER_FLAG_TSYNC, &program) == 0 ? 0 : -1;
+#elif defined(__APPLE__)
+    void *initial = malloc(1);
+    if (!initial) return -1;
+    *(volatile uint8_t *)initial = 0;
+    free(initial);
+    if (limit(RLIMIT_CORE, 0) || limit(RLIMIT_CPU, 8) || limit(RLIMIT_NOFILE, 3))
+        return -1;
+    return 0;
 #else
     return -1;
 #endif

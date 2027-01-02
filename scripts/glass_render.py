@@ -19,9 +19,44 @@ COMMAND = struct.Struct("<II8i")
 POSITION = struct.Struct("<Iii")
 MAX_GLYPHS = 65536
 FONT_ROOT = Path("/usr/share/fonts/truetype")
-DEFAULT_FONTS = (FONT_ROOT/"open-sans/OpenSans-Regular.ttf",
-                 FONT_ROOT/"open-sans/OpenSans-Semibold.ttf",
-                 FONT_ROOT/"dejavu/DejaVuSansMono.ttf")
+
+
+def _find_font(*candidates):
+    for p in candidates:
+        if p.is_file():
+            return p
+    return candidates[0]
+
+
+def _default_fonts():
+    home_fonts = Path.home() / "Library/Fonts"
+    sys_fonts = Path("/Library/Fonts")
+    return (
+        _find_font(
+            FONT_ROOT / "open-sans/OpenSans-Regular.ttf",
+            home_fonts / "OpenSans-Regular.ttf",
+            sys_fonts / "OpenSans-Regular.ttf",
+            home_fonts / "OpenSans[wdth,wght].ttf",
+            sys_fonts / "OpenSans[wdth,wght].ttf",
+        ),
+        _find_font(
+            FONT_ROOT / "open-sans/OpenSans-Semibold.ttf",
+            home_fonts / "OpenSans-SemiBold.ttf",
+            home_fonts / "OpenSans-Semibold.ttf",
+            sys_fonts / "OpenSans-SemiBold.ttf",
+            sys_fonts / "OpenSans-Semibold.ttf",
+            home_fonts / "OpenSans[wdth,wght].ttf",
+            sys_fonts / "OpenSans[wdth,wght].ttf",
+        ),
+        _find_font(
+            FONT_ROOT / "dejavu/DejaVuSansMono.ttf",
+            home_fonts / "DejaVuSansMono.ttf",
+            sys_fonts / "DejaVuSansMono.ttf",
+        ),
+    )
+
+
+DEFAULT_FONTS = _default_fonts()
 
 
 def check(ok):

@@ -78,7 +78,8 @@ class Library:
     def __init__(self, package, work, name, exports, *, quiet=False):
         obj = compile_object(package, Path(work), name, exports, quiet=quiet)
         lib = obj.with_suffix(".so")
-        subprocess.run([os.environ.get("CC", "cc"), "-shared", obj, "-Wl,-z,defs",
+        strict_link = "-Wl,-undefined,error" if sys.platform == "darwin" else "-Wl,-z,defs"
+        subprocess.run([os.environ.get("CC", "cc"), "-shared", obj, strict_link,
                         "-o", lib], check=True)
         self._bind(lib, name, exports)
 
