@@ -18,7 +18,12 @@ The [ACPI reader](src/acpi.ves) validates both RSDP checksums, table
 lengths and checksums. It counts enabled Local APIC and x2APIC entries,
 ECAM windows and DMA remapping hardware units. These are discovery
 records. Enabling an IOMMU or granting DMA access requires a separate
-driver transaction.
+driver transaction. The `ecam` lookup rejects overlapping physical
+windows and duplicate segment and bus ranges. It uses the MCFG base
+relative to bus zero, adds the BDF offset and returns one function's
+4 KiB configuration page or zero. The q35 [firmware adapter](../uefi/)
+checks the host bridge and the designated 00:05.0 slot at that location.
+The 256-window limit bounds the pairwise checks.
 
 Run `sh scripts/test-firmware.sh` to check the Vesper package and compare
 native behavior with independently encoded maps and ACPI tables.

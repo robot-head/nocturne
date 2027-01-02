@@ -99,6 +99,49 @@
       "errors": []
     },
     {
+      "name": "ecam",
+      "symbol": "vesper_boot_ecam",
+      "params": [
+        {
+          "name": "data",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "segment",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        },
+        {
+          "name": "bdf",
+          "ty": {
+            "kind": "scalar",
+            "name": "u64"
+          },
+          "pointer": false,
+          "pass": "in"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    },
+    {
       "name": "uefi",
       "symbol": "vesper_boot_uefi",
       "params": [

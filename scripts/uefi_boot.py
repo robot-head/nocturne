@@ -52,7 +52,7 @@ def command(image, tmp, *, iommu=True):
             "-drive", "if=pflash,unit=0,readonly=on,"+drive(code),
             "-drive", "if=pflash,unit=1,"+drive(variables),
             "-drive", "if=none,id=esp,readonly=on,"+drive(image),
-            "-device", "virtio-blk-pci,drive=esp,bootindex=1"]
+            "-device", "virtio-blk-pci,drive=esp,bootindex=1,addr=06.0"]
 
 
 def until(process, marker):
@@ -71,13 +71,13 @@ def until(process, marker):
     return bytes(output)
 
 
-def run(image, commands=None, *, iommu=True):
+def run(image, commands=None, *, iommu=True, devices=(), fds=()):
     if commands is None and not sys.stdin.isatty():
         commands = sys.stdin.buffer.read(65537)
     with TemporaryDirectory() as tmp:
-        args = command(image, Path(tmp), iommu=iommu)
+        args = [*command(image, Path(tmp), iommu=iommu), *devices]
         if commands is None:
-            status = subprocess.run(args).returncode
+            status = subprocess.run(args, pass_fds=fds).returncode
             if status != 33:
                 raise ValueError(f"unexpected supervisor exit {status}")
             return None
@@ -85,7 +85,7 @@ def run(image, commands=None, *, iommu=True):
             raise ValueError("serial input exceeds 64 KiB")
         if commands and not commands.endswith((b"\r", b"\n")):
             commands += b"\n"
-        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=fds) as process:
             try:
                 start = until(process, PROMPT)
                 output, _ = process.communicate(input=commands+b"exit\n", timeout=180)

@@ -6,6 +6,7 @@
 extern uint64_t vesper_boot_uefi(const struct slice *, uint64_t, const struct slice *);
 extern uint64_t vesper_boot_covers(const struct slice *, uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_boot_acpi(const struct slice *, uint64_t);
+extern uint64_t vesper_boot_ecam(const struct slice *, uint64_t, uint64_t);
 extern void put_byte(uint64_t);
 
 struct memory {
@@ -14,6 +15,10 @@ struct memory {
 };
 
 static uint8_t extents[1024 * 24];
+
+// The only storage endpoint of this board profile is segment 0, 00:05.0.
+// A discovered page confers no permission to modify device state.
+uintptr_t nvme_config;
 
 static uint32_t get32(const uint8_t *at) {
     uint32_t n;
@@ -65,6 +70,26 @@ static uint64_t records(struct memory memory, uintptr_t addr, uint32_t sig) {
     return vesper_boot_acpi(&view, sig);
 }
 
+// The MCFG table has been bounded and checked before lookup. Rely on
+// the q35 memory map only for its fixed, supervisor-only PCIe aperture.
+// Never search arbitrary bus ranges using a firmware-provided pointer.
+static int discover(uintptr_t table) {
+    size_t size = get32((const uint8_t *)table+4);
+    const struct allocation allocation = {size, size, table};
+    const struct slice data = {&allocation, 0, size};
+    uintptr_t host = vesper_boot_ecam(&data, 0, 0);
+    uintptr_t storage = vesper_boot_ecam(&data, 0, 5 << 3);
+    if (host != 0xe0000000 || storage != host+0x28000) return 0;
+    if (*(volatile const uint32_t *)host != 0x29c08086) return 0;
+    volatile const uint32_t *slot = (volatile const uint32_t *)storage;
+    if (slot[0] == 0x00101b36 && slot[2] >> 8 == 0x010802 && !(slot[3] & 0x007f0000))
+        nvme_config = storage;
+    say("PCIe  q35=1  NVMe=");
+    number(nvme_config != 0);
+    say("\n");
+    return 1;
+}
+
 uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uintptr_t root) {
     const struct allocation storage = {length, length, (uintptr_t)map};
     const struct slice input = {&storage, 0, length};
@@ -82,13 +107,14 @@ uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uint
     uint64_t tables = records(memory, xsdt, 0x54445358);
     if (!tables || tables > 512) return 0;
     uint64_t cpu = 0, ecam = 0, dmar = 0;
+    uintptr_t mcfg = 0;
     for (size_t i = 0; i < tables; ++i) {
         uintptr_t addr = get64((const uint8_t *)xsdt + 36 + i*8);
         if (!mapped(memory, addr, 36)) return 0;
         uint32_t sig = get32((const uint8_t *)addr);
         uint64_t *value;
         if (sig == 0x43495041) value = &cpu;        // APIC
-        else if (sig == 0x4746434d) value = &ecam;  // MCFG
+        else if (sig == 0x4746434d) { value = &ecam; mcfg = addr; }
         else if (sig == 0x52414d44) value = &dmar;  // DMAR
         else continue;
         if (*value) return 0;
@@ -103,5 +129,5 @@ uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uint
     say("  DRHD=");
     number(dmar);
     say("\n");
-    return 1;
+    return discover(mcfg);
 }

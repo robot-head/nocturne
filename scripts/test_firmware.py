@@ -30,6 +30,7 @@ class Handoff(unittest.TestCase):
     def setUpClass(cls):
         cls.kernel = local_library.load("nucleus/firmware", "boot", {
             "uefi": ("bytes", "u64", "buffer"),
+            "ecam": ("bytes", "u64", "u64"),
             "covers": ("bytes", "u64", "u64", "u64", "u64"),
             "acpi": ("bytes", "u64")})
 
@@ -82,6 +83,29 @@ class Handoff(unittest.TestCase):
             self.assertFalse(check(invalid))
         for base in (1, 0x4001, 2**64-4096):
             self.assertFalse(check(a+b, base=base))
+
+    def test_ecam(self):
+        def slot(pa, segment, start, end):
+            return struct.pack("<QHBBI", pa, segment, start, end, 0)
+
+        def lookup(*items, segment=1, bdf=0x220b):
+            mcfg = table(b"MCFG", bytes(8)+b"".join(items))
+            return self.kernel.call("ecam", mcfg, segment, bdf)
+
+        lo = slot(0xc0000000, 1, 0x10, 0x22)
+        hi = slot(0xc0000000, 1, 0x23, 0xff)
+        self.assertEqual(lookup(hi, lo), 0xc220b000)
+        self.assertEqual(lookup(lo, hi, bdf=0xffff), 0xcffff000)
+        self.assertEqual(lookup(lo, hi, bdf=0x1000), 0xc1000000)
+        for duplicate in (lo, slot(0xc0000000, 4, 0x10, 0x10),
+                          slot(0xd0000000, 1, 0x22, 0x30),
+                          slot(2**52-2**20, 5, 0, 1)):
+            self.assertEqual(lookup(lo, duplicate), 0)
+        for segment, bdf in ((2, 0x220b), (1, 0xfff), (1, 65536), (65537, 0x220b)):
+            self.assertEqual(lookup(lo, hi, segment=segment, bdf=bdf), 0)
+        damaged = bytearray(table(b"MCFG", bytes(8)+lo))
+        damaged[45] ^= 1
+        self.assertEqual(self.kernel.call("ecam", bytes(damaged), 1, 0x220b), 0)
 
     def acpi(self, data):
         sig = 0 if data[:4] == b"RSD " else int.from_bytes(data[:4], "little")

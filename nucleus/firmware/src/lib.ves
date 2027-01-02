@@ -136,7 +136,11 @@ pub fn uefi(in map: Slice[u8], stride: u64, inout dst: Slice[u8]) -> u64 {
     count *% WIRE
 }
 
-use self::acpi::{entries, xsdt};
+use self::acpi::{entries, function_page, xsdt};
+
+pub fn ecam(in data: Slice[u8], segment: u64, bdf: u64) -> u64 {
+    function_page(in data, segment, bdf)
+}
 
 // Signature zero selects the fixed RSDP. For other signatures return
 // the number of records usable by this single-processor startup path.

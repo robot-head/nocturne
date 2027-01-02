@@ -12,6 +12,7 @@ from rv64 import ROOT, require, zig
 
 SOURCE = ROOT/"nucleus/uefi"
 EXPORTS = {"uefi": ["bytes", "u64", "buffer"], "acpi": ["bytes", "u64"],
+           "ecam": ["bytes", "u64", "u64"],
            "covers": ["bytes", "u64", "u64", "u64", "u64"]}
 CFLAGS = ["-ffreestanding", "-nostdlib", "-fno-builtin", "-fno-stack-protector",
           "-mno-red-zone", "-g0", "-Os", "-Wall", "-Wextra", "-Werror"]
@@ -111,7 +112,8 @@ def check_session(disk):
     require(re.match(rb"UEFI  extents=[1-9]\d*  reserved=6MiB\n"
                      rb"ACPI  enabled=1  ECAM=[1-9]\d*  DRHD=[1-9]\d*\n", trace),
             f"incomplete ACPI discovery {trace[:140]!r}")
-    for expected in (SPLASH.read_bytes(), b"Nocturne  x86-64  IDT  PML4", b"Selector: 129\n",
+    for expected in (b"PCIe  q35=1  NVMe=0\n", SPLASH.read_bytes(),
+                     b"Nocturne  x86-64  IDT  PML4", b"Selector: 129\n",
                      b"matches=2 4 5\n", b"Lumen  frame  page=1/1\n| boot\n",
                      b"frame show\nframe unavailable\n", b"preemptions="):
         require(expected in trace, f"UEFI console missing {expected[:48]!r}")

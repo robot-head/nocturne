@@ -59,6 +59,9 @@ fn windows(in data: Slice[u8]) -> u64 {
         return 0;
     }
     let count = (data.len() -% 44) / 16;
+    if count > 256 {
+        return 0;
+    }
     for i in 0..count {
         let at = 44 +% i *% 16;
         let base = data.try_read_u64_le(at).unwrap_or(0);
@@ -67,14 +70,52 @@ fn windows(in data: Slice[u8]) -> u64 {
         let end = ((last :> u64) +% 1) <<% 20;
         if base == 0
             || (base & 0xfffff) != 0
-            || base > u64::MAX -% end
+            || base > 0x10000000000000 -% end
             || last < first
             || data.try_read_u32_le(at +% 12).unwrap_or(1) != 0
         {
             return 0;
         }
+        // The ECAM base is relative to bus zero, even if this entry
+        // describes a subrange. Do not grant ambiguous bus or PA aliases.
+        let segment = data.try_read_u16_le(at +% 8).unwrap_or(0);
+        let begin = base +% ((first :> u64) <<% 20);
+        for j in 0..i {
+            let prior = 44 +% j *% 16;
+            let old = data.try_read_u64_le(prior).unwrap_or(0);
+            let lo = data.try_get(prior +% 10).unwrap_or(0);
+            let hi = data.try_get(prior +% 11).unwrap_or(0);
+            if (data.try_read_u16_le(prior +% 8).unwrap_or(0) == segment
+                && first <= hi
+                && lo <= last)
+                || (begin < old +% (((hi :> u64) +% 1) <<% 20)
+                    && old +% ((lo :> u64) <<% 20) < base +% end)
+            {
+                return 0;
+            }
+        }
     }
     count
+}
+
+// A successful lookup returns exactly one function's configuration page.
+// Configuration contents and BAR resources still require board validation.
+pub fn function_page(in data: Slice[u8], segment: u64, bdf: u64) -> u64 {
+    if bdf > 0xffff || segment > 0xffff {
+        return 0;
+    }
+    let count = entries(in data, MCFG);
+    let bus = bdf >>% 8;
+    for i in 0..count {
+        let at = 44 +% i *% 16;
+        if (data.try_read_u16_le(at +% 8).unwrap_or(0) :> u64) == segment
+            && (data.try_get(at +% 10).unwrap_or(0) :> u64) <= bus
+            && bus <= (data.try_get(at +% 11).unwrap_or(0) :> u64)
+        {
+            return data.try_read_u64_le(at).unwrap_or(0) +% (bdf <<% 12);
+        }
+    }
+    0
 }
 
 // Count hardware definition records, without enabling bus mastering.

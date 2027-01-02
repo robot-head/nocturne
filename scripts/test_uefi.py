@@ -74,12 +74,20 @@ class Efi(unittest.TestCase):
         self.assertEqual(live.returncode, 0, live.stderr)
         self.assertTrue(live.stdout.startswith(b"UEFI  extents="))
         self.assertIn(b"ACPI  enabled=1  ECAM=1  DRHD=1\n", live.stdout)
+        self.assertIn(b"PCIe  q35=1  NVMe=0\n", live.stdout)
         self.assertIn(b"Lumen  frame  page=1/1\n| firmware\n", live.stdout)
         self.assertIn(b"preemptions=", live.stdout)
         self.assertTrue(live.stdout.endswith(boot.RETIRED))
         self.assertEqual(sha256(disk.read_bytes()).digest(), crc)
-        fallback = boot.run(disk, b"prism sysinfo\n", iommu=False)
+        # Discovery of a second disk is independent of its access grant.
+        data = tmp/"data.raw"
+        data.write_bytes(bytes(64*4096))
+        devices = ["-drive", f"if=none,id=box,format=raw,readonly=on,file={str(data).replace(',', ',,')}",
+                   "-device", "nvme,serial=TEST,addr=05.0,drive=box"]
+        fallback = boot.run(disk, b"prism sysinfo\noxbow info\n", iommu=False, devices=devices)
         self.assertIn(b"DRHD=0\n", fallback)
+        self.assertIn(b"PCIe  q35=1  NVMe=1\n", fallback)
+        self.assertIn(b"volume unavailable", fallback)
         self.assertIn(b"Selector: 129\n", fallback)
 
         # Check both independent boundaries. First the offline manifest,

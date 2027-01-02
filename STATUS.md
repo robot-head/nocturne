@@ -74,7 +74,7 @@ distinctions matter when choosing hardware or downloading an image.
 | Section | Available now | Remaining work |
 | --- | --- | --- |
 | 4.5 · Firmware bootstrap | [x86-64 UEFI entry in QEMU](nucleus/uefi/), [memory extents](nucleus/firmware/), ACPI discovery, [M4 16 KiB translation and ZA guards](nucleus/#apple-m4-page-and-register-model), [overlay admission](astral/#elf-admission) | The Apple boot stub, physical register saves, interrupt controllers and IOMMU programming |
-| 6.4 · Native storage | [NVMe and VirtIO](drivers/) on QEMU, shared Oxbow disk format | Intel ECAM discovery, Apple ANS and RTKit device operation |
+| 6.4 · Native storage | [NVMe and VirtIO](drivers/) on QEMU, [q35 ECAM discovery](nucleus/uefi/), shared Oxbow disk format | PCIe volume transfers on x86-64, Apple ANS and RTKit device operation |
 | 9.4 · Provisioning | [Astral machine profiles](astral/), hosted workspaces and volume tools | Board firmware bundles and direct workspace mounts on physical devices |
 | 9.5 · Aegis | Per-task mappings and a capability broker | OCI layers, Linux personality, second-stage translation and device grants |
 | 10.4 · Native graphics | Vello on Linux and framebuffer output under QEMU | AGX, DCP, NVIDIA GSP-RM, native scanout and physical refresh measurements |

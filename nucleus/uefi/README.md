@@ -35,7 +35,10 @@ piped input, then sends `exit`. When typing, wait for `vesh>` and enter
    [Vesper](../firmware/) validates up to 1,024 disjoint extents and
    confirms that the entire board region is reserved. ACPI tables must
    fit inside firmware ACPI memory. The port checks the root, XSDT,
-   MADT, MCFG and optional DMAR before printing the counts.
+   MADT, MCFG and optional DMAR before printing the counts. On q35 the
+   host bridge must identify as 8086:29c0 at the start of the ECAM
+   aperture at 0xe0000000. The port reports a QEMU NVMe controller on
+   00:05.0 only if its class, device ID and header match.
 4. The common board entry installs the kernel and user mappings and
    starts the two guest tasks. The [console](../../services/vesh/console/)
    includes Prism, Folio and the Lumen frame reader.
