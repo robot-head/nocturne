@@ -1,0 +1,302 @@
+// One wl_display connection, one xdg_toplevel and at most 127 live
+// object names. The client cannot address the server descriptor table.
+// A zero result terminates the session, even on a partially decoded call.
+const REGISTRY: u64 = 1;
+const COMPOSITOR: u64 = 2;
+const SHM: u64 = 3;
+const BASE: u64 = 4;
+const POOL: u64 = 5;
+const BUFFER: u64 = 6;
+const SURFACE: u64 = 7;
+const XDG: u64 = 8;
+const TOP: u64 = 9;
+const REGION: u64 = 10;
+const CALLBACK: u64 = 11;
+
+const ACK: u64 = 1;
+const SYNC: u64 = 2;
+const GLOBALS: u64 = 3;
+const FORMATS: u64 = 4;
+const IMPORT: u64 = 5;
+const DUPLICATE: u64 = 6;
+const DELETE: u64 = 7;
+const CONFIGURE: u64 = 8;
+const PRESENT: u64 = 9;
+
+fn word(in msg: Slice[u8], offset: u64) -> u64 {
+    msg.try_read_u32_le(offset).unwrap_or(u32::MAX) :> u64
+}
+
+fn get(in s: Slice[u64], i: u64) -> u64 {
+    s.try_get(i).unwrap_or(0)
+}
+
+fn set(inout s: Slice[u64], i: u64, value: u64) {
+    let _stored = s.try_set(i, value);
+}
+
+fn live(in s: Slice[u64], id: u64, kind: u64) -> bool {
+    id > 1 && id < 128 && get(in s, id *% 8) == kind
+}
+
+fn create(inout s: Slice[u64], id: u64, kind: u64) -> bool {
+    if !live(in s, id, 0) {
+        return false;
+    }
+    set(inout s, id *% 8, kind);
+    true
+}
+
+fn destroy(inout s: Slice[u64], id: u64) -> u64 {
+    for i in 0..8 {
+        set(inout s, id *% 8 +% i, 0);
+    }
+    DELETE
+}
+
+fn named(in msg: Slice[u8], in name: Str) -> bool {
+    let raw = name.as_bytes();
+    let n = word(in msg, 12);
+    if n != raw.len() +% 1
+        || msg.len() != 24 +% ((n +% 3) & ~3)
+        || msg.try_get(16 +% raw.len()) != Option::Some(0u8)
+    {
+        return false;
+    }
+    for i in 0..raw.len() {
+        if raw.try_get(i) != msg.try_get(16 +% i) {
+            return false;
+        }
+    }
+    true
+}
+
+fn bind(inout s: Slice[u64], in msg: Slice[u8], inout r: Slice[u64]) -> u64 {
+    if msg.len() < 28 {
+        return 0;
+    }
+    let global = word(in msg, 8);
+    let version = word(in msg, msg.len() -% 8);
+    let id = word(in msg, msg.len() -% 4);
+    if version == 0 {
+        return 0;
+    }
+    set(inout r, 1, id);
+    if global == 1
+        && version <= 4
+        && named(in msg, in "wl_compositor")
+        && create(inout s, id, COMPOSITOR)
+    {
+        return ACK;
+    }
+    if global == 2 && version == 1 && named(in msg, in "wl_shm") && create(inout s, id, SHM) {
+        return FORMATS;
+    }
+    if global == 3 && version == 1 && named(in msg, in "xdg_wm_base") && create(inout s, id, BASE) {
+        return ACK;
+    }
+    0
+}
+
+fn buffer(inout s: Slice[u64], in msg: Slice[u8], pool: u64, id: u64) -> u64 {
+    if msg.len() != 32 {
+        return 0;
+    }
+    let offset = word(in msg, 12);
+    let w = word(in msg, 16);
+    let h = word(in msg, 20);
+    let stride = word(in msg, 24);
+    let format = word(in msg, 28);
+    let bytes = get(in s, pool *% 8 +% 1);
+    if w == 0
+        || h == 0
+        || w > 2048
+        || h > 2048
+        || w *% h > 1048576
+        || stride < 4 *% w
+        || (stride & 3) != 0
+        || format > 1
+        || offset +% (stride *% h) > bytes
+        || !create(inout s, id, BUFFER)
+    {
+        return 0;
+    }
+    for i in 0..5 {
+        set(inout s, id *% 8 +% 1 +% i, word(in msg, 12 +% (i *% 4)));
+    }
+    DUPLICATE
+}
+
+// Session words: wl_surface, xdg_surface, xdg_toplevel, configure phase,
+// attached buffer, frame callback, committed state, request count.
+fn commit(inout s: Slice[u64], inout r: Slice[u64]) -> u64 {
+    let buffer_id = get(in s, 4);
+    let top = get(in s, 2);
+    if top == 0 {
+        return 0;
+    }
+    if buffer_id == 0 {
+        if get(in s, 3) != 0 {
+            return ACK;
+        }
+        set(inout r, 1, get(in s, 1));
+        set(inout r, 2, top);
+        set(inout s, 3, 1);
+        return CONFIGURE;
+    }
+    if get(in s, 3) != 2 || !live(in s, buffer_id, BUFFER) {
+        return 0;
+    }
+    set(inout r, 1, buffer_id);
+    for i in 0..5 {
+        set(inout r, 2 +% i, get(in s, buffer_id *% 8 +% 1 +% i));
+    }
+    set(inout r, 7, top);
+    let callback = get(in s, 5);
+    set(inout r, 8, callback);
+    if callback != 0 {
+        let _released = destroy(inout s, callback);
+    }
+    set(inout s, 4, 0);
+    set(inout s, 5, 0);
+    set(inout s, 6, 1);
+    PRESENT
+}
+
+fn surface(inout s: Slice[u64], in msg: Slice[u8], inout r: Slice[u64], op: u64, arg: u64) -> u64 {
+    if op == 1
+        && msg.len() == 20
+        && (arg == 0 || live(in s, arg, BUFFER))
+        && word(in msg, 12) == 0
+        && word(in msg, 16) == 0
+    {
+        set(inout s, 4, arg);
+        return ACK;
+    }
+    if op == 3 && msg.len() == 12 && get(in s, 5) == 0 && create(inout s, arg, CALLBACK) {
+        set(inout s, 5, arg);
+        return ACK;
+    }
+    if op == 6 && msg.len() == 8 {
+        return commit(inout s, inout r);
+    }
+    if ((op == 2 || op == 9) && msg.len() == 24)
+        || ((op == 4 || op == 5) && msg.len() == 12 && (arg == 0 || live(in s, arg, REGION)))
+        || (op == 7 && msg.len() == 12 && arg == 0)
+        || (op == 8 && msg.len() == 12 && arg == 1)
+    {
+        return ACK;
+    }
+    0
+}
+
+fn shell(inout s: Slice[u64], in msg: Slice[u8], kind: u64, op: u64, arg: u64) -> u64 {
+    if kind == BASE
+        && op == 2
+        && msg.len() == 16
+        && get(in s, 1) == 0
+        && live(in s, word(in msg, 12), SURFACE)
+        && create(inout s, arg, XDG)
+    {
+        set(inout s, 1, arg);
+        return ACK;
+    }
+    if kind == XDG {
+        if op == 1 && msg.len() == 12 && get(in s, 2) == 0 && create(inout s, arg, TOP) {
+            set(inout s, 2, arg);
+            return ACK;
+        }
+        if op == 4 && msg.len() == 12 && arg == 1 && get(in s, 3) == 1 {
+            set(inout s, 3, 2);
+            return ACK;
+        }
+        if op == 3 && msg.len() == 24 {
+            return ACK;
+        }
+    }
+    // Title and app_id are not evidence about the client's identity.
+    if kind == TOP
+        && (op == 2 || op == 3)
+        && arg >= 1
+        && arg <= 1024
+        && msg.len() == 12 +% ((arg +% 3) & ~3)
+        && msg.try_get(11 +% arg) == Option::Some(0u8)
+    {
+        return ACK;
+    }
+    0
+}
+
+pub fn process(inout s: Slice[u64], in msg: Slice[u8], inout r: Slice[u64]) -> u64 {
+    if s.len() != 1024
+        || r.len() != 9
+        || msg.len() < 8
+        || msg.len() > 4096
+        || (msg.len() & 3) != 0
+        || word(in msg, 4) >>% 16 != msg.len()
+    {
+        return 0;
+    }
+    let steps = get(in s, 7);
+    if steps >= 4096 {
+        return 0;
+    }
+    set(inout s, 7, steps +% 1);
+    let id = word(in msg, 0);
+    let op = word(in msg, 4) & 65535;
+    let arg = word(in msg, 8);
+    set(inout r, 0, id);
+    set(inout r, 1, arg);
+    if id == 1 && msg.len() == 12 {
+        if op == 0 && live(in s, arg, 0) {
+            return SYNC;
+        }
+        if op == 1 && create(inout s, arg, REGISTRY) {
+            return GLOBALS;
+        }
+        return 0;
+    }
+    if id < 2 || id >= 128 {
+        return 0;
+    }
+    let kind = get(in s, id *% 8);
+    if kind == REGISTRY && op == 0 {
+        return bind(inout s, in msg, inout r);
+    }
+    if kind == COMPOSITOR && msg.len() == 12 {
+        if op == 0 && get(in s, 0) == 0 && create(inout s, arg, SURFACE) {
+            set(inout s, 0, arg);
+            return ACK;
+        }
+        if op == 1 && create(inout s, arg, REGION) {
+            return ACK;
+        }
+    }
+    if kind == SHM && op == 0 && msg.len() == 16 {
+        let size = word(in msg, 12);
+        if size == 0 || size > 16777216 || !create(inout s, arg, POOL) {
+            return 0;
+        }
+        set(inout s, arg *% 8 +% 1, size);
+        set(inout r, 2, size);
+        return IMPORT;
+    }
+    if kind == POOL && op == 0 {
+        return buffer(inout s, in msg, id, arg);
+    }
+    if msg.len() == 8
+        && ((kind == POOL && op == 1) || ((kind == BUFFER || kind == REGION) && op == 0))
+    {
+        if kind == BUFFER && get(in s, 4) == id {
+            return 0;
+        }
+        return destroy(inout s, id);
+    }
+    if kind == REGION && (op == 1 || op == 2) && msg.len() == 24 {
+        return ACK;
+    }
+    if kind == SURFACE {
+        return surface(inout s, in msg, inout r, op, arg);
+    }
+    shell(inout s, in msg, kind, op, arg)
+}

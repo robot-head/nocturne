@@ -8,6 +8,8 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package aegis
 check_package aegis/elf
 check_package aegis/sentry
+check_package aegis/wayland
+replay_package tests/wayland
 check_package nucleus/hv
 check_package nucleus/hv/virt
 replay_package tests/stage2
@@ -24,6 +26,7 @@ fi
 sh scripts/build-aegis.sh
 python3 scripts/test_aegis_oci.py
 python3 scripts/test_aegis_vm.py
+python3 scripts/test_wayland_bridge.py
 python3 scripts/test_stage2.py
 python3 scripts/test_aegis_elf.py
 python3 scripts/test_sentry.py

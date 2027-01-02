@@ -1,0 +1,92 @@
+// §12.5. Clients supply a surface, never its parent or provenance.
+use @nocturne/vesperglass::{Rect, abandon, detach, donate, hit, link, open, pair, root, withdraw};
+use self::protocol::process;
+
+pub wire struct WaylandFlatlandSurfaceWire {
+    wl_surface_id: u32le,
+    width_px: u32le,
+    height_px: u32le,
+    drm_fourcc: u32le,
+    dmabuf_iova: u64le,
+    xray_domain_rgb: u32le,
+    flags_pad: u32le,
+}
+
+const LINUX: u64 = 0x4c696e7578;
+const HOST: u64 = 1;
+pub const TINT: u64 = 0xf4ac51;
+pub const XRGB: u64 = 0x34325258;
+pub const ARGB: u64 = 0x34325241;
+
+// A single bounded wl_shm frame. Never interpret an address written by
+// a Linux process as a DMA grant. Padding and tint are reserved to Glass.
+pub fn mount(in header: Slice[u8], pixels: u64, session: u64) -> u64 {
+    if header.len() != 32 {
+        return 0;
+    }
+    let msg = match header.view_wire_checked[WaylandFlatlandSurfaceWire]() {
+        Result::Ok(v) => v,
+        Result::Err(_) => {
+            return 0;
+        },
+    };
+    let w = widen_u64(msg.width_px);
+    let h = widen_u64(msg.height_px);
+    let format = widen_u64(msg.drm_fourcc);
+    if msg.wl_surface_id <= 1
+        || msg.wl_surface_id >= 128
+        || (format != XRGB && format != ARGB)
+        || msg.dmabuf_iova != 0
+        || msg.xray_domain_rgb != 0
+        || msg.flags_pad != 0
+        || w == 0
+        || w > 2048
+        || h == 0
+        || h > 2048
+        || pixels > 4194304
+        || w *% h *% 4 != pixels
+    {
+        return 0;
+    }
+    let mut scene = match open(session, HOST, w +% 16, h +% 48) {
+        Option::Some(s) => s,
+        Option::None => {
+            return 0;
+        },
+    };
+    if !donate(inout scene, LINUX, 0) {
+        return 0;
+    }
+    let parent = root(in scene);
+    let ticket = match pair(inout scene, LINUX, 0, HOST, parent) {
+        Option::Some(p) => p,
+        Option::None => {
+            return 0;
+        },
+    };
+    let rect = Rect { x: 8, y: 40, w, h };
+    let key = match link(inout scene, sink ticket, rect, 1) {
+        Result::Ok(k) => k,
+        Result::Err(p) => {
+            let _released = abandon(inout scene, sink p);
+            return 0;
+        },
+    };
+    let inside = match hit(in scene, 8, 40) {
+        Option::Some(node) => node.owner == LINUX && node.key.serial == key.serial,
+        Option::None => false,
+    };
+    let protected = hit(in scene, 7, 40).is_none()
+        && hit(in scene, 8, 39).is_none()
+        && hit(in scene, w +% 8, 40).is_none()
+        && hit(in scene, 8, h +% 40).is_none();
+    if detach(inout scene, LINUX, key) && withdraw(inout scene, LINUX, 0) && inside && protected {
+        TINT
+    } else {
+        0
+    }
+}
+
+pub fn step(inout words: Slice[u64], in msg: Slice[u8], inout reply: Slice[u64]) -> u64 {
+    process(inout words, in msg, inout reply)
+}

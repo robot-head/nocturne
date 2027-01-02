@@ -1882,7 +1882,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.bc02450eb8d9e47e34eaf6710797853455f5976f458f3580001cbbaa8cd7fdc0",
+          "version": "0.1.0+blake3.63399d50120738b564d2f76345da925669170b06cb0da9d275bebbaba107bf8a",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3021,6 +3021,12 @@
             "features": []
           },
           "@nocturne/test-stage2": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-wayland": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -9160,6 +9166,32 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/test-wayland",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/wayland": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis/wayland"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/tiler",
           "version": "0.1.0",
           "edition": "2026",
@@ -10126,6 +10158,32 @@
             "optional": false,
             "features": [],
             "path": "../../services/wallet"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/wayland",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/vesperglass": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../vesperglass"
           }
         },
         "build-sandbox": null,
