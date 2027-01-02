@@ -73,7 +73,11 @@ static uint64_t read64(unsigned slot, unsigned reg) {
     case 0x20: return u->rt;
     case 0x80: return u->head;
     case 0x88: return u->tail;
-    case 0x90: return u->address;
+    case 0x90:
+        assert(u->batches);
+        if (slot == last && inject("qemu8")) return u->address & ~0x800ULL;
+        if (slot == last && inject("size")) return u->address | 1;
+        return u->address;
     case 0xb8: return u->irta;
     default: abort();
     }
@@ -188,6 +192,7 @@ int main(int argc, char **argv) {
     if (inject("root")) model[last].rt ^= 0x1000;
     if (inject("irta")) model[last].irta ^= 0x1000;
     if (inject("queue")) model[last].address ^= 0x1000;
+    if (inject("width")) model[last].address ^= 0x800;
     if (inject("pending")) pending = 1;
     if (inject("head")) model[storage].head += 32;
     if (inject("master")) pci |= 4;

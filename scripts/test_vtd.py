@@ -62,14 +62,18 @@ class Remapping(unittest.TestCase):
         self.exercise(3, 0, "routing", "routing", count=1)
         self.exercise(3, 0, "routing", "routing", count=3)
 
+    def test_qemu8_width_readback(self):
+        for owner in (0, 3):
+            self.exercise(13, owner, "qemu8")
+
     def test_stop(self):
         for injection in ("features", "handoff", "command", "completion", "late-fault",
                           "inactive", "pending", "head", "master", "lost", "fault", "grant",
-                          "root", "irta", "queue"):
+                          "root", "irta", "queue", "size", "width"):
             reason = {"inactive": "master", "lost": "routing", "late-fault": "fault"}.get(
                 injection, injection)
-            if injection in ("root", "irta", "queue"):
-                reason = "registers"
+            if injection in ("size", "width"):
+                reason = "queue"
             for owner in (0, 3):
                 with self.subTest(owner=owner, fault=injection):
                     self.exercise(13, owner, injection, reason)

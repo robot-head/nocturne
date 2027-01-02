@@ -33,6 +33,7 @@ static _Alignas(4096) uint64_t ring[VTD_UNITS][128][4];
 static struct producer {
     volatile uint32_t completion;
     uint32_t tail, sequence;
+    uint64_t readback;
 } queues[VTD_UNITS];
 static unsigned enabled;
 static unsigned owner;
@@ -44,8 +45,9 @@ static uint64_t vector_register(unsigned slot) {
     return physical(slot == owner ? interrupts : masked) | 7; // 256 entries
 }
 
+#define IQA_DW 0x800ULL
 static uint64_t queue_register(unsigned slot) {
-    return physical(ring[slot]) | 0x800; // 4 KiB, 256-bit descriptors
+    return physical(ring[slot]) | IQA_DW; // 4 KiB, 256-bit descriptors
 }
 
 static uintptr_t root;
@@ -135,6 +137,12 @@ static void arm(unsigned slot) {
     write64(slot, 0x90, queue_register(slot));
     command(slot, QIE);
     invalidate(slot);
+    // QEMU 8.2 uses IQA.DW but omits it from readback. The 32-byte
+    // stride has just been exercised through the final wait descriptor.
+    // Pin the observed representation, including DW, for later checks.
+    uint64_t observed = read64(slot, 0x90);
+    if ((observed | IQA_DW) != queue_register(slot)) fail("queue");
+    queues[slot].readback = observed;
     command(slot, ACTIVE);
     enabled |= 1u << slot;
 }
@@ -145,9 +153,9 @@ static void check_units(void) {
         if (!(enabled & (1u << i))) continue;
         if ((read32(i, 0x1c) & (ACTIVE | CFI)) != ACTIVE) fail("master");
         if (read32(i, 0x34)) fail("fault");
-        if (read64(i, 0x20) != root_register(i) ||
-            read64(i, 0xb8) != vector_register(i) ||
-            read64(i, 0x90) != queue_register(i)) fail("registers");
+        if (read64(i, 0x20) != root_register(i)) fail("root");
+        if (read64(i, 0xb8) != vector_register(i)) fail("irta");
+        if (read64(i, 0x90) != queues[i].readback) fail("queue");
     }
 }
 

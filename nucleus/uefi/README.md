@@ -118,7 +118,11 @@ Each unit has its own invalidation queue and completion word. The
 adapter arms unrelated units first with empty translation and interrupt
 tables. Only the unit responsible for 00:05.0 receives the NVMe tables.
 The driver checks each unit's translation, interrupt and queue registers
-before and after changes to the NVMe tables. It enables queued
+before and after changes to the NVMe tables. QEMU 8.2 omits the
+descriptor width bit on reads of IQA. The adapter accepts this only
+after a 256-bit descriptor batch completes with the expected head and
+status write. It checks the queue base and size and requires the full
+readback to stay constant for each unit. It enables queued
 invalidation, scalable translation and interrupt remapping on every unit
 before the controller can enable bus mastering. The guest prints
 `VT-d  scalable=1  QI=1  IR=1  NVMe=00:05.0` before the shell starts.
