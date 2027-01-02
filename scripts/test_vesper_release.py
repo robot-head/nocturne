@@ -32,7 +32,32 @@ class Waves(unittest.TestCase):
             with self.assertRaises(ValueError):
                 vr.published(refs)
 
+    def test_archive_hosts(self):
+        records = {}
+        for system, machine, target in (("Linux", "x86_64", "x86_64-linux"),
+                                        ("Darwin", "arm64", "aarch64-macos")):
+            with self.subTest(target=target), patch("platform.system", return_value=system), \
+                    patch("platform.machine", return_value=machine):
+                release = vr.resolve(True)
+                self.assertEqual((release.tag, release.revision), (self.pin.tag, self.pin.revision))
+                self.assertEqual(release.folder, f"vesper-{release.tag}-{target}")
+                records[target] = release
+                for other in records.values():
+                    if other != release:
+                        with self.assertRaisesRegex(ValueError, "conflicts"):
+                            vr.read_selection(json.dumps(vars(other)))
+        self.assertNotEqual(records["x86_64-linux"].sha256, records["aarch64-macos"].sha256)
+        with patch("platform.system", return_value="Darwin"), \
+                patch("platform.machine", return_value="x86_64"), self.assertRaises(ValueError):
+            vr.resolve(True)
+
     def test_new_wave(self):
+        for system, machine in (("Linux", "x86_64"), ("Darwin", "arm64")):
+            with self.subTest(system=system), patch("platform.system", return_value=system), \
+                    patch("platform.machine", return_value=machine):
+                self.check_new_wave()
+
+    def check_new_wave(self):
         commit = "f"*40
         tag = "wave-98765"
         refs = self.refs.replace(self.pin.revision, commit, 1)+f"{commit}\trefs/tags/{tag}\n"
@@ -41,7 +66,10 @@ class Waves(unittest.TestCase):
 
         def download(selected, name, path):
             self.assertEqual((selected, name), (tag, "SHA256SUMS"))
-            path.write_text(f"{digest}  {spec.folder}.tar.xz\n")
+            # The same manifest carries multiple different host archives.
+            other = "aarch64-macos" if vr.host().target == "x86_64-linux" else "x86_64-linux"
+            path.write_text(f"{'b'*64}  vesper-{tag}-{other}.tar.xz\n"
+                            f"{digest}  {spec.folder}.tar.xz\n")
 
         with patch("subprocess.check_output", return_value=refs), patch.object(vr, "download", download):
             self.assertEqual(vr.resolve(False), spec)
@@ -98,7 +126,7 @@ class Waves(unittest.TestCase):
                 patch.object(vr, "download") as download:
             digest = "3"*64
             download.side_effect = lambda tag, _, path: path.write_text(
-                f"{digest}  vesper-{tag}-x86_64-linux.tar.xz\n")
+                f"{digest}  vesper-{tag}-{vr.host().target}.tar.xz\n")
             self.assertEqual(vr.resolve(False, rebuild="wave-1"),
                              vr.Release(historical, "wave-1", digest))
             history.assert_called_once_with(self.pin.revision)

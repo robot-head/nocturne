@@ -19,6 +19,19 @@ if __name__ == "__main__" and len(sys.argv) > 1 and not sys.argv[1].startswith("
 
 
 class Packaging(unittest.TestCase):
+    def test_compiler_host(self):
+        from console_bundle import compiler_info
+        from vesper_release import resolve
+        for system, machine, name in (("Linux", "x86_64", "Linux x86-64"),
+                                      ("Darwin", "arm64", "macOS arm64")):
+            with self.subTest(system=system), patch("platform.system", return_value=system), \
+                    patch("platform.machine", return_value=machine):
+                spec = resolve(True)
+                path = Path(f"{spec.folder}-{spec.sha256}")/"vesper"
+                with patch.dict(os.environ, NOCTURNE_VESPER_RELEASE=json.dumps(vars(spec)),
+                                VESPER=str(path)):
+                    self.assertIn(f"{name} compiler archive SHA-256  {spec.sha256}", compiler_info())
+
     def test_release_record(self):
         from vesper_release import resolve
         spec = resolve(True)

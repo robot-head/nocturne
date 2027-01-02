@@ -140,14 +140,14 @@ def compiler_info():
     selection = os.environ.get("NOCTURNE_VESPER_RELEASE")
     if selection is None:
         return ""
-    from vesper_release import read_selection
+    from vesper_release import host, read_selection
     release = read_selection(selection)
     compiler = Path(os.environ.get("VESPER", "")).resolve()
     if compiler.name != "vesper" or compiler.parent.name != f"{release.folder}-{release.sha256}":
         raise ValueError("Vesper compiler does not match the selected release")
     return (f"\nBuilt with Vesper {release.tag}\n"
             f"Vesper revision  {release.revision}\n"
-            f"Linux x86-64 compiler archive SHA-256  {release.sha256}\n")
+            f"{host().label} compiler archive SHA-256  {release.sha256}\n")
 
 
 def pack(output, images, *, readme=None):

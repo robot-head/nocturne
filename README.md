@@ -32,10 +32,17 @@ The installer resolves [Vesper main](https://github.com/robot-head/vesper/tree/m
 and uses the [published wave](https://github.com/robot-head/vesper/releases)
 tagged at that exact commit. It verifies SHA-256 before unpacking the CLI,
 standard library and sibling tools. The [recorded revision](tools/vesper.rev)
-has a [local archive pin](tools/vesper-linux.json). For newer waves the
+has separate [Linux x86-64](tools/vesper-linux.json) and
+[macOS arm64](tools/vesper-macos.json) archive checksums. For newer waves the
 installer reads the matching release's `SHA256SUMS`. If publication is still
 pending, use `sh scripts/build-vesper.sh --locked` to explicitly select the
 recorded release. Set `NOCTURNE_CACHE` to change the cache directory.
+
+For development on Apple Silicon use a native arm64 Python 3.12
+environment, Git, curl and the Xcode command line tools. The same
+`sh scripts/build-vesper.sh` command selects the macOS binary. Check the
+compiler with `"$VESPER" check nucleus` after exporting its path.
+The full hardware and proof test sequence above targets Linux.
 
 Actions resolves one compiler for the whole boot matrix. When a new
 wave is still being published, it checks the first-parent history of

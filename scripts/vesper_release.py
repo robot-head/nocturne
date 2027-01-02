@@ -1,4 +1,4 @@
-"""Install the published Linux toolchain corresponding to an exact Vesper revision."""
+"""Install the published toolchain for this host and an exact Vesper revision."""
 import argparse
 from dataclasses import asdict, dataclass
 import hashlib
@@ -18,6 +18,22 @@ TAG = re.compile(r"wave-[1-9][0-9]*(?:-[0-9a-f]{7,40})?")
 
 
 @dataclass(frozen=True)
+class Host:
+    target: str
+    label: str
+    pin: str
+
+
+def host():
+    system, machine = platform.system(), platform.machine()
+    if system == "Linux" and machine == "x86_64":
+        return Host("x86_64-linux", "Linux x86-64", "vesper-linux.json")
+    if system == "Darwin" and machine in ("arm64", "aarch64"):
+        return Host("aarch64-macos", "macOS arm64", "vesper-macos.json")
+    raise ValueError("the published toolchain installer requires Linux x86-64 or Apple Silicon macOS")
+
+
+@dataclass(frozen=True)
 class Release:
     revision: str
     tag: str
@@ -30,7 +46,7 @@ class Release:
 
     @property
     def folder(self):
-        return f"vesper-{self.tag}-x86_64-linux"
+        return f"vesper-{self.tag}-{host().target}"
 
 
 def ancestors(revision):
@@ -98,9 +114,10 @@ def download(tag, filename, path):
 
 
 def resolve(locked, *, published_parent=False, rebuild=None):
-    pin = Release(**json.loads((ROOT/"tools/vesper-linux.json").read_text()))
+    platform_host = host()
+    pin = Release(**json.loads((ROOT/"tools"/platform_host.pin).read_text()))
     if pin.revision != (ROOT/"tools/vesper.rev").read_text().strip():
-        raise ValueError("Linux release pin disagrees with tools/vesper.rev")
+        raise ValueError(f"{platform_host.label} release pin disagrees with tools/vesper.rev")
     if locked:
         return pin
     refs = subprocess.check_output(["git", "ls-remote", "--refs", REPO+".git",
@@ -113,7 +130,7 @@ def resolve(locked, *, published_parent=False, rebuild=None):
     with TemporaryDirectory() as tmp:
         sums = Path(tmp)/"SHA256SUMS"
         download(tag, sums.name, sums)
-        digest = checksum(sums.read_text("ascii"), f"vesper-{tag}-x86_64-linux.tar.xz")
+        digest = checksum(sums.read_text("ascii"), f"vesper-{tag}-{platform_host.target}.tar.xz")
     return Release(revision, tag, digest)
 
 
@@ -176,13 +193,12 @@ def main():
     mode.add_argument("--selection", help="install the validated release JSON from the CI resolver")
     parser.add_argument("--print-selection", action="store_true", help="resolve without installing")
     args = parser.parse_args()
-    if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
-        parser.error("the published toolchain installer requires Linux x86-64")
     if args.selection is not None:
         release = read_selection(args.selection)
     else:
         release = resolve(args.locked, published_parent=args.published, rebuild=args.rebuild)
-    print(f"Vesper {release.tag} at {release.revision} (sha256 {release.sha256})", file=sys.stderr)
+    print(f"Vesper {release.tag} at {release.revision} for {host().label} "
+          f"(sha256 {release.sha256})", file=sys.stderr)
     if args.print_selection:
         print(json.dumps(asdict(release), separators=(",", ":")))
         return
