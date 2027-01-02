@@ -135,8 +135,9 @@ def prepare(image, args, entry, stdin, *, arm16=False, files=()):
     plan = layout(arch, raw)
     initial = stack(plan, raw, strings[:argc], strings[argc:], name, uid, gid, 16384 if arm16 else 4096)
     grants = grant_files(image, files, cwd, uid, gid, 65536-len(stdin))
-    head = struct.pack("<9Q", TARGETS[arch][0], uid, gid, image.fuel, plan.text,
-                       len(initial), len(stdin)+len(grants), plan.brk, len(grants))
+    head = struct.pack("<10Q", TARGETS[arch][0], uid, gid, image.fuel, plan.text,
+                       len(initial), len(stdin)+len(grants), plan.brk, len(grants),
+                       16384 if arm16 else 4096)
     check(len(head)+len(initial)+len(stdin)+len(grants) <= RESERVED, "launch data exceeds 120 KiB")
     return arch, plan, head+initial+stdin+grants
 

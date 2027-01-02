@@ -37,6 +37,7 @@ static _Noreturn void stop(unsigned result) {
 _Noreturn void task(void) {
     CHECK(invoke(1, 0, 3, 0) == 13);
     CHECK(invoke(5, 7, 0, 0) == 13);
+    CHECK(invoke(5, 9, 0x540003, 0) == 13);
     CELL(0x7ffff0) = TOKEN;
     CHECK(CELL(0x600000) != 0);
 #ifdef __aarch64__
@@ -54,8 +55,15 @@ _Noreturn void task(void) {
     CHECK(invoke(5, 7, 33, 0) == 13);
     CHECK(CELL(0x720010) == TOKEN && CELL(0x520010) != TOKEN);
     CELL(0x720010) = 42;
+    CHECK(invoke(5, 9, 0x530003, 0) == 13 && invoke(5, 9, 0x580003, 0) == 13);
+    CHECK(invoke(5, 9, 0x540002, 0) == 13 && invoke(5, 9, 0x540007, 0) == 13);
+    CELL(0x740000) = TOKEN;
+    CHECK(invoke(5, 9, 0x540001, 0) == 0);
     CHECK(invoke(5, 6, HELD - 13, 0) == (HELD | 2));
     CHECK(invoke(5, 7, ARG, 0) == 42);
+    CHECK(invoke(5, 9, 0x540003, 0) == 0);
+    CHECK(invoke(5, 5, 21, 0) == (HELD | 3) && CELL(0x740000) == 73);
+    CHECK(invoke(5, 9, 0x540000, 0) == 0);
     // The final call returns to a peer that touches the supervisor alias.
     CHECK(invoke(5, 5, 19, 0) == 32);
     CHECK(invoke(5, 7, ARG, 0) == 32);
@@ -98,8 +106,14 @@ _Noreturn void task(void) {
 #else
     value = CELL(0x520010);
 #endif
-    if (request(value) == 19) {
+    if (CELL(0x540000) == expected && request(value) == 21) {
+        CELL(0x540000) = 73;
+        if (request(1) != 19) (void)request(0);
+#ifdef UNMAP
+        (void)request(CELL(0x540000));
+#else
         (void)request(CELL(0x720010));
+#endif
     }
     for (;;) (void)request(0);
 }

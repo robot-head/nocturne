@@ -232,6 +232,33 @@ fn reflected_timeout() -> bool {
         && !serving(in bad)
 }
 
+fn loans() -> bool {
+    let mut t = start_with_reflection(4096, 4096, USER_PC);
+    if call(inout t, 5, 9, 0x540001) != AGAIN
+        || t.client.words[10] != 13
+        || call(inout t, 5, 5, 0x5ff000) != AGAIN
+        || !serving(in t)
+        || deliver(inout t, CALL) != AGAIN
+        || serving(in t)
+    {
+        return false;
+    }
+    for i in 0u64..64 {
+        let va = 0x540000 +% i *% 4096;
+        if call(inout t, 5, 9, va | 2) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 9, va | 5) != AGAIN
+            || t.client.words[10] != 13
+            || call(inout t, 5, 9, va | 1) != 15
+            || call(inout t, 5, 9, va | 3) != 15
+            || call(inout t, 5, 9, va) != 15
+        {
+            return false;
+        }
+    }
+    call(inout t, 5, 9, 0x580003) == AGAIN && t.client.words[10] == 13 && !serving(in t)
+}
+
 fn main() -> u64 {
     if broker()
         && live()
@@ -241,6 +268,7 @@ fn main() -> u64 {
         && reflection(ARM64)
         && reflection(X64)
         && reflected_timeout()
+        && loans()
     {
         42
     } else {

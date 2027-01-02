@@ -128,6 +128,57 @@ class Handler(unittest.TestCase):
         self.assertEqual(self.syscall(3, 18), 0)
         self.assertEqual(self.syscall(2, DATA, 0), 18)
 
+    def arena(self, page):
+        self.data = bytearray(0x60000)
+        pack_into("<Q", self.state, 16*8, page)
+        return 0x540000
+
+    def test_pages(self):
+        a = self.arena(4096)
+        self.assertEqual(self.syscall(0, 0, a, 2), -14)
+        self.assertEqual(self.syscall(9, 0, 4097, 3, 0x22, -1), a)
+        self.assertEqual((self.get(17), self.get(18), self.get(19)), (3, 3, 3))
+        self.assertEqual((self.get(20), self.get(21)), (a | 3, 2))
+        self.assertEqual(self.syscall(0, 0, a+4094, 4), 4)
+        self.assertEqual(self.syscall(10, a+4096, 4096, 1), 0)
+        self.assertEqual(self.syscall(0, 0, a+4095, 2), -14)
+        self.assertEqual(self.syscall(1, 1, a+4094, 4), 4)
+        self.assertEqual(self.out[:4], b"abcd")
+        self.assertEqual(self.syscall(10, a, 4096, 7), -13)
+        self.assertEqual(self.syscall(10, a, 4096, 0), 0)
+        self.assertEqual(self.syscall(1, 1, a, 1), -14)
+        self.assertEqual(self.syscall(20, 1, a, 1), -14)
+        self.assertEqual(self.syscall(11, a, 8192), 0)
+        self.assertEqual(self.syscall(10, a+4096, 4096, 3), -12)
+        self.assertEqual(self.syscall(1, 1, a+4096, 2), -14)
+        self.assertEqual(self.syscall(9, 0, 8192, 1, 0x22, -1), a)
+        self.assertEqual(self.data[0x20000:0x22000], bytes(8192))
+
+    def test_map_file(self):
+        a = self.arena(16384)
+        self.grant()
+        self.assertEqual(self.syscall(2, DATA, 0), 3)
+        self.assertEqual(self.syscall(9, a+4096, 12, 1, 0x12, 3), -22)
+        self.assertEqual(self.syscall(9, 0, 12, 1, 2, 3, 8), -22)
+        self.assertEqual(self.syscall(9, a, 12, 1, 0x100002, 3), a)
+        self.assertEqual(self.syscall(9, a, 12, 1, 0x100002, 3), -17)
+        self.assertEqual(self.syscall(9, 0, 4096, 3, 0x22, -1), a+16384)
+        self.assertEqual(self.syscall(3, 3), 0)
+        self.assertEqual(self.data[0x20000:0x20008], b"12345\0\0\0")
+        self.assertEqual(self.syscall(11, a, 4096), 0)
+        self.assertEqual(self.syscall(1, 1, a+4095, 1), -14)
+
+    def test_map_limit(self):
+        a = self.arena(4096)
+        self.assertEqual(self.syscall(9, DATA, 4096, 3, 0x32, -1), -22)
+        self.assertEqual(self.syscall(9, a, 0, 3, 0x22, -1), -22)
+        self.assertEqual(self.syscall(9, a, -1, 3, 0x22, -1), -12)
+        self.assertEqual(self.syscall(9, a, 0x40000, 3, 0x22, -1), a)
+        self.assertEqual(self.get(17), ALL)
+        self.assertEqual(self.syscall(9, 0, 4096, 3, 0x22, -1), -12)
+        self.assertEqual(self.syscall(11, 0x57f000, 4096), 0)
+        self.assertEqual(self.syscall(9, 0, 4096, 3, 0x22, -1), 0x57f000)
+
     def test_lifetime(self):
         self.assertEqual(self.syscall(12, 0), DATA)
         self.assertEqual(self.syscall(12, DATA+96), DATA+96)

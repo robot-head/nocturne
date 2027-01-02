@@ -44,8 +44,8 @@ preservation, preemption, worker failure, timeout and single-task behavior.
 
 A serial pair linked with a nonzero `reflection_entry` replaces the word
 channel with a supervisor in user space. Only this client gets an NX alias
-of the other task's mapped frames, starting at 0x600000. The alias excludes
-the loan, preserves holes and cannot write code or constants. The reverse
+of the other task's frames, starting at 0x600000. The alias excludes
+the loan, preserves guard holes and cannot write code or constants. The reverse
 alias is absent. Device grants, SMP and display are excluded by the linker.
 
 The client uses operation 5 with a zero third argument. Method 5 starts
@@ -57,6 +57,15 @@ registers stay under kernel control. On x86-64 method 8 sets the stopped
 peer's FS base (slot 15) to an address below 0x600000. Arm saves and
 restores TPIDR_EL0 per task, and RV64 already preserves tp. Only the next
 trap enables a new resume. The client can still use the console and exit.
+
+While the peer is stopped at a trap, method 9 can change one leaf in
+its initially unmapped private arena `[0x540000, 0x580000)`. The argument
+is the granule-aligned guest address ORed with 0 (absent), 1 (read)
+or 3 (read/write). Each address selects one fixed frame. The client
+retains a writable NX alias at guest address + 0x200000 so it can clear
+or populate the frame before making it visible. The adapter removes
+the old mapping and invalidates translations for address space 2 before
+installing a new NX leaf. The client cannot choose a physical address.
 
 No native syscall decoder sees the peer's call. An invalid return PC or
 fault closes the endpoint with 32. A slice lasting 128 timer ticks closes

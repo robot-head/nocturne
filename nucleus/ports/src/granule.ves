@@ -4,12 +4,20 @@ use @nocturne/engines::hal::{AppleM4Hal, Port};
 use @nocturne/nucleus::{EXECUTE, READ, WRITE};
 use @nocturne/nucleus::arch::{ArchHal, Flush};
 use @nocturne/nucleus::mmu::PtePerms;
-use @nocturne/nucleus::task::{MAX_TEXT, PEER_OFFSET, SLOT_PAGES, rights};
+use @nocturne/nucleus::task::{
+    MAX_TEXT,
+    PEER_OFFSET,
+    SLOT_PAGES,
+    alias_rights,
+    loan_address,
+    rights,
+};
 use @nocturne/nucleus::trap::{ASID, USER_PC, WINDOW};
 use self::sys::board::{
     capsule_text,
     disk_capability,
     install,
+    invalidate,
     keyboard,
     network,
     overlay_supported,
@@ -68,20 +76,21 @@ fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
                 access = part;
             }
         }
+        let off = i *% PAGE;
         if access != 0 {
-            let off = i *% PAGE;
             let bits = leaf(image +% off, access, true);
             if bits == 0 || USER_PC +% off == WINDOW {
                 return false;
             }
             install(table, ((USER_PC +% off) >>% 14) & 2047, bits);
-            if reflect {
-                let alias = leaf(image +% off, access & (READ | WRITE), true);
-                if alias == 0 {
-                    return false;
-                }
-                install(6, ((USER_PC +% PEER_OFFSET +% off) >>% 14) & 2047, alias);
+        }
+        let flags = alias_rights(access, USER_PC +% off);
+        if reflect && flags != 0 {
+            let alias = leaf(image +% off, flags, true);
+            if alias == 0 {
+                return false;
             }
+            install(6, ((USER_PC +% PEER_OFFSET +% off) >>% 14) & 2047, alias);
         }
     }
     true
@@ -138,6 +147,29 @@ pub fn prepare_arm16(base: u64, start: u64, text: u64, ro: u64, guard: u64, end:
         if client == 0 || !task(11, IMAGE +% PEER_OFFSET, peer) {
             return 3;
         }
+    }
+    0
+}
+
+pub fn peer_arm16(word: u64) -> u64 eff [Ffi[Board]] {
+    if !loan_address(word, PAGE) || reflection_entry() == 0 {
+        return 13;
+    }
+    let va = word & ~3u64;
+    let access = (word & 3) as% u8;
+    let index = (va >>% 14) & 2047;
+    let Option::Some(flush) = invalidate_arm16(va, 2) else {
+        return 13;
+    };
+    install(11, index, 0);
+    invalidate(flush.operand);
+    if access != 0 {
+        let bits = leaf(IMAGE +% PEER_OFFSET +% (va -% USER_PC), access, true);
+        if bits == 0 {
+            return 13;
+        }
+        install(11, index, bits);
+        invalidate(flush.operand);
     }
     0
 }

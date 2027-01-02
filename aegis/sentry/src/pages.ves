@@ -1,0 +1,205 @@
+// The kernel can bind only private, non-executable frames in this arena.
+// The user supervisor owns the placement policy, zeroes fresh pages and
+// checks every syscall memory reference independently of its own RW alias.
+const START: u64 = 0x540000;
+const END: u64 = 0x580000;
+const BYTES: u64 = 0x40000;
+const INVALID: u64 = 0xffffffffffffffea;
+const DENIED: u64 = 0xfffffffffffffff3;
+const NO_MEMORY: u64 = 0xfffffffffffffff4;
+const BAD_FD: u64 = 0xfffffffffffffff7;
+const EXISTS: u64 = 0xffffffffffffffef;
+
+fn get(in state: Slice[u64], index: u64) -> u64 {
+    state.try_get(index).unwrap_or(0)
+}
+
+fn page_shift(page: u64) -> u32 {
+    if page == 4096 { 12 } else { 14 }
+}
+
+fn mask(first: u64, count: u64) -> u64 {
+    if count == 64 {
+        return u64::MAX;
+    }
+    ((1u64 <<% (count as% u32)) -% 1) <<% (first as% u32)
+}
+
+pub fn access(in state: Slice[u64], ptr: u64, length: u64, write: bool) -> bool {
+    if length == 0 || ptr >= END || ptr +| length <= START {
+        return true;
+    }
+    let page = get(in state, 16);
+    if (page != 4096 && page != 16384) || ptr +| length > END {
+        return false;
+    }
+    let start = if ptr > START { ptr -% START } else { 0u64 };
+    let first = start >>% page_shift(page);
+    let last = (ptr +% length -% START -% 1) >>% page_shift(page);
+    let request = mask(first, last -% first +% 1);
+    let granted = if write {
+        get(in state, 19)
+    } else {
+        get(in state, 18)
+    };
+    (granted & request) == request
+}
+
+fn free(in_use: u64, count: u64, capacity: u64) -> Option[u64] {
+    let mut i = 0u64;
+    while i +% count <= capacity {
+        if (mask(i, count) & in_use) == 0 {
+            return Option::Some(i);
+        }
+        i = i +% 1;
+    }
+    Option::None
+}
+
+fn change(inout state: Slice[u64], addr: u64, count: u64, pages: u64, rights: u64, remove: bool) {
+    let present = get(in state, 17) & ~pages;
+    let read = get(in state, 18) & ~pages;
+    let write = get(in state, 19) & ~pages;
+    let _have = state.try_set(17, if remove { present } else { present | pages });
+    let _read = state.try_set(18, if rights == 0 { read } else { read | pages });
+    let _write = state.try_set(19, if rights == 3 { write | pages } else { write });
+    let _base = state.try_set(20, addr | rights);
+    let _count = state.try_set(21, count);
+}
+
+fn fill(inout data: Slice[u8], in input: Slice[u8], at: u64, n: u64, src: u64, size: u64) {
+    let mut i = 0u64;
+    while i < n {
+        let value = if i < size {
+            input.try_get(src +% i).unwrap_or(0)
+        } else {
+            0u8
+        };
+        let _ok = data.try_set(at +% i, value);
+        i = i +% 1;
+    }
+}
+
+fn position(addr: u64, page: u64, length: u64) -> bool {
+    addr >= START && addr < END && (addr & (page -% 1)) == 0 && length <= END -% addr
+}
+
+fn allocate(
+    inout state: Slice[u64],
+    inout data: Slice[u8],
+    in input: Slice[u8],
+    addr: u64,
+    length: u64,
+    rights: u64,
+    flags: u64,
+    fd: u64,
+    offset: u64,
+    page: u64,
+) -> u64 {
+    // MAP_PRIVATE, optional ANONYMOUS, FIXED or FIXED_NOREPLACE.
+    if (flags & 3) != 2 || (flags & ~0x100032u64) != 0 || (offset & (page -% 1)) != 0 {
+        return INVALID;
+    }
+    let total = length >>% page_shift(page);
+    let used = get(in state, 17);
+    let fixed = (flags & 0x100010) != 0;
+    let mut first = 0u64;
+    if fixed {
+        if !position(addr, page, length) {
+            return INVALID;
+        }
+        first = (addr -% START) >>% page_shift(page);
+        if (flags & 0x100000) != 0 && (used & mask(first, total)) != 0 {
+            return EXISTS;
+        }
+    } else {
+        let Option::Some(row) = free(used, total, BYTES >>% page_shift(page)) else {
+            return NO_MEMORY;
+        };
+        first = row;
+    }
+    let mut src = 0u64;
+    let mut bytes = 0u64;
+    if (flags & 32) == 0 {
+        if fd < 3 || fd >= 19 {
+            return BAD_FD;
+        }
+        let slot = 32 +% (fd -% 3) *% 4;
+        let size = get(in state, slot +% 2);
+        if get(in state, slot) == 0 {
+            return BAD_FD;
+        }
+        if offset >= size || length -% page >= size -% offset {
+            return INVALID;
+        }
+        src = get(in state, slot +% 1) +| offset;
+        bytes = size -% offset;
+        if src > input.len() || bytes > input.len() -% src {
+            return INVALID;
+        }
+    } else if offset != 0 {
+        return INVALID;
+    }
+    let va = START +% first *% page;
+    fill(inout data, in input, va -% 0x520000, length, src, bytes);
+    change(inout state, va, total, mask(first, total), rights, false);
+    va
+}
+
+pub fn update(
+    inout state: Slice[u64],
+    in frame: Slice[u64],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    op: u64,
+    addr: u64,
+    size: u64,
+    prot: u64,
+) -> u64 {
+    let page = get(in state, 16);
+    if (page != 4096 && page != 16384) || size == 0 || data.len() != 0x60000 {
+        return INVALID;
+    }
+    if size > BYTES {
+        return NO_MEMORY;
+    }
+    let length = (size +% page -% 1) & ~(page -% 1);
+    let remove = op == 215;
+    let rights = if remove { 0u64 } else { prot };
+    if rights != 0 && rights != 1 && rights != 3 {
+        return DENIED;
+    }
+    if op == 222 {
+        let isa = get(in state, 0);
+        let flags = if isa == 3 {
+            6u64
+        } else if isa == 2 {
+            3u64
+        } else {
+            13u64
+        };
+        let arg = if isa == 1 { 14u64 } else { 4u64 };
+        return allocate(
+            inout state,
+            inout data,
+            in input,
+            addr,
+            length,
+            rights,
+            get(in frame, flags),
+            get(in frame, arg),
+            get(in frame, arg +% 1),
+            page,
+        );
+    }
+    if !position(addr, page, length) {
+        return INVALID;
+    }
+    let count = length >>% page_shift(page);
+    let pages = mask((addr -% START) >>% page_shift(page), count);
+    if !remove && (get(in state, 17) & pages) != pages {
+        return NO_MEMORY;
+    }
+    change(inout state, addr, count, pages, rights, remove);
+    0
+}

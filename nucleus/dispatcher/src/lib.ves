@@ -3,7 +3,7 @@
 // The private scheduling state stays on the privileged kernel stack.
 use @nocturne/grafts::policy::{BASELINE, Graft, Offer, decide};
 use @nocturne/nucleus::arch::{ARM64, CALL, Event, RV64, TICK, X64};
-use @nocturne/nucleus::task::MAX_TEXT;
+use @nocturne/nucleus::task::{MAX_TEXT, loan_address};
 use @nocturne/nucleus::trap::{
     AGAIN,
     CHANNEL,
@@ -19,6 +19,7 @@ use @nocturne/nucleus::trap::{
 
 pub const MESSAGE: u64 = 0x8000000000000000;
 pub const BUDGET: u64 = 128;
+pub const PEER_LEAF: u64 = 15;
 const DENIED: u64 = 13;
 const PIPE: u64 = 32;
 const EXPIRED: u64 = 110;
@@ -315,6 +316,13 @@ fn reflect(
             return action;
         }
         if action == CHANNEL {
+            if state.live
+                && state.calls != 0
+                && state.client.words[10] == 9
+                && loan_address(state.client.words[11], 4096)
+            {
+                return PEER_LEAF;
+            }
             resume_peer(inout state, event.isa);
         } else {
             state.client.words[10] = DENIED;

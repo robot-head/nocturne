@@ -1,5 +1,14 @@
-use @nocturne/dispatcher::{Tasks, serving, start_with_reflection, step};
-use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, SLOT_PAGES, rights};
+use @nocturne/dispatcher::{PEER_LEAF, Tasks, serving, start_with_reflection, step};
+use @nocturne/nucleus::task::{
+    DATA_WINDOW,
+    MAX_TEXT,
+    NEIGHBOR,
+    PEER_OFFSET,
+    SLOT_PAGES,
+    alias_rights,
+    loan_address,
+    rights,
+};
 // The Arm and x86 boards share this entire paging and first-task path.
 // The only architecture-dependent operations below are typed encoders,
 // exception delivery and the narrow board interface.
@@ -20,7 +29,7 @@ use @nocturne/nucleus::mmu::PtePerms;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
 use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, NETWORK, USER_PC, UserContext, VOLUME, WINDOW};
 use self::block::{bind_pci, transfer, volume_info};
-use self::granule::{ARM16, invalidate_arm16, prepare_arm16, window_arm16};
+use self::granule::{ARM16, invalidate_arm16, peer_arm16, prepare_arm16, window_arm16};
 use self::nvme::pages;
 use sys::board::{
     architecture,
@@ -254,14 +263,15 @@ pub fn prepare(tables: u64, start: u64, text_end: u64, ro_end: u64, guard: u64, 
             {
                 return 3;
             }
+            let alias = alias_rights(flags, USER_PC +% off);
             if reflect
-                && flags != 0
+                && alias != 0
                 && !map_page(
                     arm,
                     12,
                     USER_PC +% PEER_OFFSET +% off,
                     image +% PEER_OFFSET +% off,
-                    flags & (READ | WRITE),
+                    alias,
                     true,
                 )
             {
@@ -331,6 +341,31 @@ fn enter(inout ctx.{words}: UserContext, arm: bool) -> Event eff [Ffi[Board]] {
     incoming(in ctx, detail, arm)
 }
 
+fn peer_page(arm: bool, word: u64) -> u64 eff [Ffi[Board]] {
+    if reflection_entry() == 0 || !loan_address(word, PAGE_BYTES) {
+        return 13;
+    }
+    if architecture() == ARM16 {
+        return peer_arm16(word);
+    }
+    let va = word & ~3u64;
+    let access = (word & 3) as% u8;
+    let image = if arm { ARM_IMAGE } else { X86_IMAGE };
+    let pa = image +% PEER_OFFSET +% (va -% USER_PC);
+    let Option::Some(flush) = shootdown(arm, va, 2) else {
+        return 13;
+    };
+    install(11, (va >>% 12) & 511, 0);
+    invalidate(flush.operand);
+    if access != 0 {
+        if !map_page(arm, 11, va, pa, access, true) {
+            return 13;
+        }
+        invalidate(flush.operand);
+    }
+    0
+}
+
 fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[Board]] {
     let arm = architecture() != (X64 :> u64);
     let mut action = AGAIN;
@@ -350,7 +385,10 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });
         }
-        if action == CONSOLE {
+        if action == PEER_LEAF {
+            tasks.client.words[10] = peer_page(arm, tasks.client.words[11]);
+            action = AGAIN;
+        } else if action == CONSOLE {
             if tasks.client.words[10] == 1 {
                 put_byte(tasks.client.words[11] & 255);
                 tasks.client.words[10] = 0;

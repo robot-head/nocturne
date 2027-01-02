@@ -1,8 +1,17 @@
-use @nocturne/dispatcher::{Tasks, serving, start_with_reflection, step};
+use @nocturne/dispatcher::{PEER_LEAF, Tasks, serving, start_with_reflection, step};
 use @nocturne/nucleus::{Machine, run_initial_task};
 use @nocturne/nucleus::arch::{Event, RV64, rv64_event};
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
-use @nocturne/nucleus::task::{DATA_WINDOW, MAX_TEXT, NEIGHBOR, PEER_OFFSET, SLOT_PAGES, rights};
+use @nocturne/nucleus::task::{
+    DATA_WINDOW,
+    MAX_TEXT,
+    NEIGHBOR,
+    PEER_OFFSET,
+    SLOT_PAGES,
+    alias_rights,
+    loan_address,
+    rights,
+};
 use @nocturne/nucleus::trap::{AGAIN, CONSOLE, NETWORK, UserContext, VOLUME};
 use self::block::{transfer, volume_info};
 use sys::virt::{
@@ -58,7 +67,10 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         if worker != serving(in tasks) {
             select_space(if worker { 0 } else { 1 });
         }
-        if action == NETWORK {
+        if action == PEER_LEAF {
+            tasks.client.words[10] = peer_page(tasks.client.words[11]);
+            action = AGAIN;
+        } else if action == NETWORK {
             let op = tasks.client.words[11];
             let word = tasks.client.words[12];
             tasks.client.words[10] = network(op, word);
@@ -132,6 +144,23 @@ use sys::virt::{capsule_text, install_pte, reflection_entry, select_space, worke
 const RAM: u64 = 0x80000000;
 const USER_FRAME: u64 = 0x80200000;
 const SIZE: u64 = 4096;
+
+fn peer_page(word: u64) -> u64 eff [Ffi[Virt]] {
+    if !loan_address(word, SIZE) || reflection_entry() == 0 {
+        return 13;
+    }
+    let va = word & ~3u64;
+    let access = (word & 3) as% u8;
+    let frame = USER_FRAME +% PEER_OFFSET +% (va -% USER_PC);
+    let slot = (va >>% 12) & 511;
+    install_pte(11, slot, 0);
+    board_flush(0, va, 2);
+    if access != 0 {
+        leaf(11, va, frame, access, true);
+        board_flush(0, va, 2);
+    }
+    0
+}
 
 fn link(page: u64, slot: u64, tables: u64, child: u64) eff [Ffi[Virt]] {
     install_pte(page, slot, (((tables >>% 12) +% child) <<% 10) | 1);
@@ -240,18 +269,19 @@ pub fn prepare(tables: u64, text_end: u64, ro_end: u64, guard: u64, end: u64) ->
         }
         for i in 0..SLOT_PAGES {
             let flags = rights(peer, i);
+            let off = i *% SIZE;
             if flags != 0 {
-                let off = i *% SIZE;
                 leaf(11, USER_PC +% off, USER_FRAME +% PEER_OFFSET +% off, flags, true);
-                if reflect {
-                    leaf(
-                        12,
-                        USER_PC +% PEER_OFFSET +% off,
-                        USER_FRAME +% PEER_OFFSET +% off,
-                        flags & (READ | WRITE),
-                        true,
-                    );
-                }
+            }
+            let alias = alias_rights(flags, USER_PC +% off);
+            if reflect && alias != 0 {
+                leaf(
+                    12,
+                    USER_PC +% PEER_OFFSET +% off,
+                    USER_FRAME +% PEER_OFFSET +% off,
+                    alias,
+                    true,
+                );
             }
         }
     }

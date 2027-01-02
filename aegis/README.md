@@ -103,8 +103,7 @@ adjustment, x86-64 FS base setup, clear-TID registration and exit.
 Sockets and ungranted file access are denied. Unsupported calls return ENOSYS.
 Input and file grants together are at most 64 KiB and share a 120 KiB
 budget with the initial stack and launch header. Each output stream holds
-up to 32 KiB. Each
-reflected call spends one fuel unit. A fault, 128 uninterrupted guest
+up to 32 KiB. Each reflected call spends one fuel unit. A fault, 128 uninterrupted guest
 timer ticks, exhausted call budget or failed boot stops the run.
 `--timeout` bounds the emulator. The launcher returns 125 on failure.
 Tier 1 cannot fall back to a guest kernel.
@@ -123,6 +122,16 @@ The Astral pager supplies the granted bytes. `openat` accepts the exact
 path or a name relative to the image working directory. Descriptors
 support `read`, `readv`, `pread64`, `lseek`, `fstat` and `close`.
 The static profile reserves descriptors 0–2 for the three streams.
+
+`mmap`, `mprotect` and `munmap` use a 256 KiB private arena. A
+`MAP_PRIVATE` mapping can start zeroed (`MAP_ANONYMOUS`) or copy pages
+from a granted file. Both support `MAP_FIXED` and `MAP_FIXED_NOREPLACE`
+inside the arena. The sentry rounds lengths up to the board page size,
+clears reused memory and zero-fills the last partial file page. Mapping
+whole pages past EOF is rejected. Fixed addresses and file offsets must
+be page-aligned, including on the 16 KiB Arm profile. Both guest loads
+and stores and syscall buffers obey the current permissions (none, read
+or read/write). Executable mappings are denied.
 
 `sh scripts/test-aegis.sh` builds a signed image for each architecture.
 With the corresponding QEMU user emulator installed it checks the same

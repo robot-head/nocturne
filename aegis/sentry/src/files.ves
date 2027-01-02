@@ -1,6 +1,8 @@
 // File grants live after stdin in the private input view. The host
 // supplies absolute canonical names and the signed image's mode bits.
 // Neither the Linux address nor the name can reach a host syscall.
+use self::pages::access;
+
 const NO_ENTRY: u64 = 0xfffffffffffffffe;
 const INVALID: u64 = 0xffffffffffffffea;
 const DENIED: u64 = 0xfffffffffffffff3;
@@ -150,6 +152,9 @@ pub fn openat(
     let mut name = [0u8; 4096];
     let mut i = 0u64;
     while i < 4096 {
+        if !access(in state, ptr +| i, 1, false) {
+            return ADDRESS;
+        }
         let Option::Some(c) = byte(in code, in ro, in data, in stack, ptr +| i) else {
             return ADDRESS;
         };
@@ -240,6 +245,18 @@ pub fn fstat(
 ) -> u64 {
     if fd < 3 {
         return 0 -% 38;
+    }
+    if !access(
+        in state,
+        ptr,
+        if value(in state, 0) == 3 {
+            144u64
+        } else {
+            128u64
+        },
+        true,
+    ) {
+        return ADDRESS;
     }
     if ptr >= STACK {
         attributes(inout stack, ptr -% STACK, in state, in packet, fd)

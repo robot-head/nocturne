@@ -10,12 +10,13 @@ import rv64
 from rv64 import ROOT, SPLASH, require
 
 
-def reflection(work, arch, loader, boot):
-    path = work/"reflect"
+def reflection(work, arch, loader, boot, unmap=False):
+    path = work/("revoke" if unmap else "reflect")
     path.mkdir(exist_ok=True)
     fixture = [ROOT/"tests/paired/reflect.c"]
     _, text = capsule(path, arch, None, loader, fixture, name="user", defines=["-DCLIENT"])
-    _, peer = capsule(path, arch, None, loader, fixture, name="worker")
+    _, peer = capsule(path, arch, None, loader, fixture, name="worker",
+                      defines=["-DUNMAP"] if unmap else [])
     init = pair(path)
     if arch == "riscv64":
         shutil.copyfile(work/"rv64.o", path/"rv64.o")
@@ -28,12 +29,14 @@ def reflection(work, arch, loader, boot):
                                reflect=ENTRY, arm16=arm16)
         trace = boot(arch, image, 1, b"")
         require(b"paired  reflection passed\n" in trace, "missing reflection reply")
-        print(arch, "16K" if arm16 else "4K", "reflected calls and private reverse map passed")
+        print(arch, "16K" if arm16 else "4K", "peer unmap" if unmap else "private reverse map",
+              "and reflected calls passed")
 
 
 def test(work, arch, harts, loader, boot, command):
     if harts == 1:
         reflection(work, arch, loader, boot)
+        reflection(work, arch, loader, boot, unmap=True)
     fixture = ROOT/"tests/paired"
     for case in ("fault", "timeout", "display", "source", "inspection"):
         timeout = case == "timeout"

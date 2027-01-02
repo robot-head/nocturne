@@ -3,6 +3,7 @@
 // entire call. The scoped slices belong to its supervisor.
 use @nocturne/aegis::fd::admits;
 use self::files::{base, close, fstat, openat, opened, seek};
+use self::pages::{access, update};
 
 pub copy struct Request {
     pub op: u64,
@@ -155,6 +156,9 @@ fn input_read(
     }
     let remaining = length -% pos;
     let n = if count < remaining { count } else { remaining };
+    if !access(in state, addr, n, true) {
+        return EFAULT;
+    }
     let result = if addr >= STACK {
         copyout(in input, start +| pos, inout stack, addr -% STACK, n)
     } else {
@@ -193,6 +197,9 @@ fn emit(
         MAX_OUT -% pos
     };
     let to = pos +% (fd -% 1) *% MAX_OUT;
+    if !access(in state, addr, n, false) {
+        return EFAULT;
+    }
     let result = if addr >= STACK {
         copyout(in stack, addr -% STACK, inout output, to, n)
     } else if addr >= SLOT {
@@ -256,6 +263,9 @@ fn scatter(
     let mut i = 0u64;
     while i < call.c {
         let at = call.b +| i *% 16;
+        if !access(in state, at, 16, false) {
+            return EFAULT;
+        }
         let Option::Some(base) = load_word(in code, in ro, in data, in stack, at) else {
             return EFAULT;
         };
@@ -410,7 +420,13 @@ fn service(
         }
         return word(in state, 11);
     }
+    if op == 222 || op == 226 || op == 215 {
+        return update(inout state, in frame, in input, inout data, op, a, b, c);
+    }
     if op == 96 {
+        if !access(in state, a, 4, true) {
+            return EFAULT;
+        }
         if a != 0 && !includes(a, 4, SLOT, data.len()) && !includes(a, 4, STACK, stack.len()) {
             return EFAULT;
         }
@@ -450,7 +466,7 @@ pub fn dispatch(
         || isa > 3
         || code.len() > 0x100000
         || ro.len() > 0x20000
-        || data.len() > 0x20000
+        || data.len() > 0x60000
         || stack.len() > 0x60000
         || output.len() > 2 *% MAX_OUT
         || input.len() > 65536

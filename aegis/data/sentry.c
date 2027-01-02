@@ -29,20 +29,21 @@ static void send(const void *bytes, unsigned size) {
 
 _Noreturn void task(void) {
     const u64 code_length = launch[4], stack_length = launch[5], input_length = launch[6];
-    const u8 *initial = (const u8 *)(launch + 9);
+    const u8 *initial = (const u8 *)(launch + 10);
     if (code_length > 0x100000 || stack_length > 98304 || !stack_length
         || stack_length % 16 || input_length > 65536) exit(42);
     memcpy(context, launch, 4 * sizeof(u64));
     context[10] = context[11] = launch[7];
     context[12] = 0x540000;
     context[15] = launch[8];
+    context[16] = launch[9];
     memcpy((void *)(0x800000 - stack_length), initial, stack_length);
     VIEW(state, context, 128);
     VIEW(regs, frame, 32);
     VIEW(code, 0x600000, code_length);
     VIEW(constants, 0x700000, 0x20000);
     VIEW(input, initial + stack_length, input_length);
-    VIEW(data, 0x720000, 0x20000);
+    VIEW(data, 0x720000, 0x60000);
     VIEW(stack, 0x7a0000, 0x60000);
     VIEW(output, streams, sizeof(streams));
     u64 reply = 0x600000 - stack_length;
@@ -57,6 +58,11 @@ _Noreturn void task(void) {
             if (invoke(5, 8, context[14] - 1, 0) != 0) exit(47);
             context[14] = 0;
         }
+        if (context[21] > 64) exit(48);
+        for (u64 i = 0; i < context[21]; ++i) {
+            if (invoke(5, 9, context[20] + i * context[16], 0) != 0) exit(49);
+        }
+        context[21] = 0;
     }
     if (context[5] > 256 || context[6] > 32768 || context[7] > 32768) exit(46);
     static const char header[] = "\nNOC-SENTRY-1";

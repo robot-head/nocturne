@@ -7,6 +7,25 @@ pub const DATA_WINDOW: u64 = 384;
 pub const NEIGHBOR: u64 = 385;
 pub const MAX_TEXT: u64 = 0x100000;
 pub const PEER_OFFSET: u64 = 0x200000;
+pub const ARENA: u64 = 0x540000;
+pub const ARENA_END: u64 = 0x580000;
+
+// The reflected peer initially has a hole here. Its user supervisor
+// can scrub and populate the reserved private frames before each loan.
+pub fn alias_rights(access: u8, va: u64) -> u8 {
+    if va >= ARENA && va < ARENA_END {
+        READ | WRITE
+    } else {
+        access & (READ | WRITE)
+    }
+}
+
+pub fn loan_address(word: u64, granule: u64) -> bool {
+    let mode = word & 3;
+    (granule == 4096 || granule == 16384)
+        && word >= ARENA && word < ARENA_END && mode != 2
+        && (word & (granule -% 1)) == mode
+}
 
 pub fn rights(text: u64, index: u64) -> u8 {
     if index >= SLOT_PAGES || text > MAX_TEXT {

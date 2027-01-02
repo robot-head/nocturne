@@ -33,7 +33,8 @@ The current development snapshot includes the board imports
 `worker_text`, `reflection_entry` and `select_space`. The first returns zero
 for a single-task image. The second is zero except in a serial pair built
 with an explicit peer entry point. In that profile the client sees an NX
-alias of the peer at 0x600000, preserving write permissions and holes.
+alias of the peer at 0x600000. Only the [private arena](../dispatcher/#reflecting-a-peer)
+allows the client to write frames withheld from the peer.
 The peer never sees the client. Its calls stop at the dispatcher, including
 SYSCALL on x86-64. The third accepts exactly the client and service slots in
 a paired image. All three assembly adapters must be linked with the new

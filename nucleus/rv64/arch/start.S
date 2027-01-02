@@ -282,7 +282,11 @@ board_flush:
 .globl install_pte
 install_pte:
     csrr t0, satp
+#ifdef NOCTURNE_REFLECT
+    bnez t0, .Lpeer_leaf
+#else
     bnez t0, fatal
+#endif
     li t0, 13
     bgeu a0, t0, fatal
     li t0, 512
@@ -296,6 +300,34 @@ install_pte:
     bnez t1, fatal
     sd a2, 0(t0)
     ret
+
+#ifdef NOCTURNE_REFLECT
+// A reflected one-hart image may replace only the private arena in
+// the second root. Check the physical frame, U, NX and R or RW bits.
+.Lpeer_leaf:
+    li t0, 11
+    bne a0, t0, fatal
+    addi t0, a1, -320
+    li t1, 64
+    bgeu t0, t1, fatal
+    beqz a2, .Lpeer_write
+    li t0, (0x80400000 >> 2)
+    slli t1, a1, 10
+    add t0, t0, t1
+    ori t0, t0, 211
+    ori t1, a2, 4
+    ori t0, t0, 4
+    bne t0, t1, fatal
+.Lpeer_write:
+    lla t0, tables
+    li t1, 11 * 4096
+    add t0, t0, t1
+    slli a1, a1, 3
+    add t0, t0, a1
+    sd a2, 0(t0)
+    fence rw, rw
+    ret
+#endif
 
 .globl board_pte
 board_pte:

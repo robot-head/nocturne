@@ -51,10 +51,13 @@ class Musl(unittest.TestCase):
                         native = subprocess.run([emulator, program, "hello"], input=data,
                                                 capture_output=True, timeout=10)
                         self.assertEqual(Result(native.returncode, native.stdout, native.stderr), expected)
-                    root = fixture(directory, guest, name, program.read_bytes(), tier=1)
+                    root = fixture(directory, guest, name, program.read_bytes(), tier=1,
+                                   extra=(("example.txt", data, 0o444),))
                     with Store(directory/"store") as store:
                         img = Image(store, root.hex(), tiers=1)
                         self.assertEqual(run(img, ["hello"], stdin=data), expected)
+                        self.assertEqual(run(img, ["hello", "/example.txt"],
+                                             files=["/example.txt"]), expected)
                         if name == "aarch64":
                             self.assertEqual(run(img, ["hello"], stdin=data, arm16=True), expected)
 
