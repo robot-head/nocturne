@@ -8,3 +8,6 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 check_package nucleus/firmware
 replay_package tests/firmware
 python3 scripts/test_firmware.py
+check_package nucleus/apple
+replay_package tests/apple
+python3 scripts/test_apple.py

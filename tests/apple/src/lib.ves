@@ -1,0 +1,33 @@
+use @nocturne/apple-handoff::layout;
+use @nocturne/boot-extents::covers;
+
+pub fn main() -> u64 {
+    let boot = [
+        0x8132u64, 0x800000000, 0x100000, 0x800000000, 0xfc000,
+        0x800004008, 0x800008000, 0x4000, 0x800030000, 0x8000,
+    ];
+    // Parked core, AIC and overlapping firmware fragments.
+    let rows = [
+        0x800010038u64, 8, 2, 0x23b100000, 0x4000, 3,
+        0x800010000, 24, 2, 0x80003fff0, 32, 2,
+    ];
+    let mut dst = [0u8; 384];
+    let n = layout(in boot[0..10], in rows[0..12], inout dst[0..384]);
+    if n == 0
+        || covers(in dst[0..n], 14, 0x800000000, 0xc000, 2) != 1
+        || covers(in dst[0..n], 14, 0x23b100000, 0x4000, 3) != 1
+        || covers(in dst[0..n], 14, 0x800010000, 0x4000, 2) != 1
+        || covers(in dst[0..n], 14, 0x800014000, 0x1c000, 1) != 1
+        || covers(in dst[0..n], 14, 0x800030000, 0x8000, 4) != 1
+        || covers(in dst[0..n], 14, 0x80003c000, 0x8000, 2) != 1
+        || covers(in dst[0..n], 14, 0x8000fc000, 0x4000, 2) != 1
+    {
+        return 1;
+    }
+    if layout(in boot[0..10], in rows[0..11], inout dst[0..384]) != 0
+        || layout(in boot[0..10], in rows[0..12], inout dst[0..24]) != 0
+    {
+        return 2;
+    }
+    42
+}

@@ -1,0 +1,61 @@
+{
+  "abi": "vesper.native.export-abi/2",
+  "library": "apple",
+  "types": {},
+  "functions": [
+    {
+      "name": "layout",
+      "symbol": "vesper_apple_layout",
+      "params": [
+        {
+          "name": "boot",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "claims",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u64"
+            }
+          },
+          "pointer": true,
+          "pass": "in"
+        },
+        {
+          "name": "dst",
+          "ty": {
+            "kind": "slice",
+            "elem": {
+              "kind": "scalar",
+              "name": "u8"
+            }
+          },
+          "pointer": true,
+          "pass": "inout"
+        }
+      ],
+      "result": {
+        "kind": "scalar",
+        "name": "u64"
+      },
+      "result_words": 1,
+      "result_pointer": false,
+      "errors": []
+    }
+  ],
+  "runtime": {
+    "seq_new": "vesper_apple_seq_new",
+    "seq_free": "vesper_apple_seq_free",
+    "live_allocations": "vesper_apple_live_allocations"
+  }
+}

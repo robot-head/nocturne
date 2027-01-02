@@ -70,6 +70,32 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/apple-handoff",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/boot-extents": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../firmware"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/arch-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -1513,7 +1539,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.4ef9c9c78858060081e880154a3f0b189ec5c64fb5982a66d553a9c82daf84ca",
+          "version": "0.1.0+blake3.2858f2a3b37ba1c2f9d0640de76183e183f674294c75ac5d26740b6519353d64",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2507,6 +2533,12 @@
             "features": []
           },
           "@nocturne/swap-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-apple": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -7875,6 +7907,39 @@
             "optional": false,
             "features": [],
             "path": "../../vesperglass/swap"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-apple",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/apple-handoff": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/apple"
+          },
+          "@nocturne/boot-extents": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus/firmware"
           }
         },
         "build-sandbox": null,

@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.4ef9c9c78858060081e880154a3f0b189ec5c64fb5982a66d553a9c82daf84ca"
+version = "0.1.0+blake3.2858f2a3b37ba1c2f9d0640de76183e183f674294c75ac5d26740b6519353d64"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -141,6 +141,7 @@ forbid_unsafe_ffi = false
 "@nocturne/strata-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/style-check" = { version = "=0.1.0", effects = ["DetFloat", "Isa", "Pulse"] }
 "@nocturne/swap-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-apple" = { version = "=0.1.0", effects = [] }
 "@nocturne/test-entries" = { version = "=0.1.0", effects = ["ConstTime", "FsRead"] }
 "@nocturne/test-fault" = { version = "=0.1.0", effects = ["Alloc", "Fail", "Isa", "Pulse"] }
 "@nocturne/tiler" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Ffi[TilePipe]", "Isa", "Pulse"] }

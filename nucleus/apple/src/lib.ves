@@ -1,0 +1,181 @@
+// m1n1 resolves ADT addresses. This layer consumes only integers, in
+// physical space, and borrows no pointers from the firmware.
+use @nocturne/boot-extents::{covers};
+
+const PAGE: u64 = 16384;
+const END: u64 = 0x1000000000000;
+const WIDTH: u64 = 24;
+const RAM: u64 = 1;
+const KEEP: u64 = 2;
+const DEVICE: u64 = 3;
+const VIDEO: u64 = 4;
+const LIMIT: u64 = 448;
+
+fn word(in values: Slice[u64], index: u64) -> u64 {
+    values.try_get(index).unwrap_or(END)
+}
+
+fn low(addr: u64) -> u64 {
+    addr & 0xffffffffffffc000
+}
+
+fn high(addr: u64) -> u64 {
+    low(addr +% (PAGE -% 1))
+}
+
+fn inside(base: u64, size: u64, start: u64, stop: u64) -> bool {
+    size != 0 && base >= start && base < stop && size <= stop -% base
+}
+
+// chip, DRAM base/size, usable base/size, first unoccupied byte,
+// nucleus image base/size, scanout base/size. The four aperture bounds
+// must already be 16 KiB aligned. Sub-page allocations round outwards.
+fn header(in boot: Slice[u64]) -> bool {
+    if boot.len() != 10 || word(in boot, 0) != 0x8132 {
+        return false;
+    }
+    let dram = word(in boot, 1);
+    let size = word(in boot, 2);
+    let usable = word(in boot, 3);
+    let span = word(in boot, 4);
+    let heap = word(in boot, 5);
+    let image = word(in boot, 6);
+    let video = word(in boot, 8);
+    let pitch = word(in boot, 9);
+    let top = usable +% span;
+    inside(dram, size, PAGE, END)
+        && inside(usable, span, dram, dram +% size)
+        && (dram | size | usable | span | image) % PAGE == 0
+        && heap >= usable
+        && heap < top
+        && high(heap) < top
+        && inside(image, word(in boot, 7), usable, top)
+        && ((video == 0 && pitch == 0) || inside(video, pitch, dram, dram +% size))
+}
+
+// Reserving a byte with unspecified neighbours costs the whole page.
+// A register window may only grant complete pages outside DRAM.
+fn valid(in claims: Slice[u64], start: u64, stop: u64) -> bool {
+    if claims.len() > LIMIT *% 3 || claims.len() % 3 != 0 {
+        return false;
+    }
+    for i in 0..claims.len() / 3 {
+        let at = i *% 3;
+        let base = word(in claims, at);
+        let size = word(in claims, at +% 1);
+        let kind = word(in claims, at +% 2);
+        if kind == DEVICE {
+            if !inside(base, size, PAGE, END)
+                || (base | size) % PAGE != 0
+                || (base < stop && base +% size > start)
+            {
+                return false;
+            }
+        } else if kind != KEEP || !inside(base, size, start, stop) {
+            return false;
+        }
+    }
+    true
+}
+
+fn clear_video(in claims: Slice[u64], start: u64, end: u64) -> bool {
+    for i in 0..claims.len() / 3 {
+        let k = i *% 3;
+        let base = word(in claims, k);
+        if base < end && base +% word(in claims, k +% 1) > start {
+            return false;
+        }
+    }
+    true
+}
+
+fn nearer(now: u64, stop: u64, edge: u64) -> u64 {
+    if now < edge && edge < stop {
+        edge
+    } else {
+        stop
+    }
+}
+
+fn edge_after(now: u64, stop: u64, base: u64, end: u64) -> u64 {
+    nearer(now, nearer(now, stop, base), end)
+}
+
+fn emit(inout dst: Slice[u8], pos: u64, addr: u64, bytes: u64, kind: u64) -> bool {
+    dst.try_write_u64_le(pos, addr)
+        && dst.try_write_u64_le(pos +% 8, bytes)
+        && dst.try_write_u64_le(pos +% 16, (14u64 <<% 32) | kind)
+}
+
+// Sweep all boundaries, including nested or repeated firmware claims.
+// Holes don't confer authority. A video allocation that shares a page
+// with another reservation cannot become a writable scanout extent.
+// Zero means discard the entire buffer, even if a prefix was written.
+pub fn layout(in boot: Slice[u64], in claims: Slice[u64], inout dst: Slice[u8]) -> u64 {
+    if !header(in boot) {
+        return 0;
+    }
+    let dram = word(in boot, 1);
+    let end = dram +% word(in boot, 2);
+    if !valid(in claims, dram, end) {
+        return 0;
+    }
+    let first = high(word(in boot, 5));
+    let last = word(in boot, 3) +% word(in boot, 4);
+    let kernel = word(in boot, 6);
+    let kernel_end = high(kernel +% word(in boot, 7));
+    let fb = low(word(in boot, 8));
+    let fb_end = high(word(in boot, 8) +% word(in boot, 9));
+    let scanout = fb >= first
+        && fb_end <= last
+        && (fb_end <= kernel || fb >= kernel_end)
+        && (word(in boot, 8) | word(in boot, 9)) % PAGE == 0
+        && clear_video(in claims, fb, fb_end);
+    let mut addr = 0u64;
+    let mut count = 0u64;
+    let mut previous = 0u64;
+    let mut start = 0u64;
+    let mut available = false;
+    while addr < END {
+        let mut stop = edge_after(addr, END, dram, end);
+        stop = edge_after(addr, stop, first, last);
+        stop = edge_after(addr, stop, kernel, kernel_end);
+        stop = edge_after(addr, stop, fb, fb_end);
+        let mut kind = 0u64;
+        if addr >= dram && addr < end {
+            kind = KEEP;
+            if addr >= first && addr < last && (addr < kernel || addr >= kernel_end) {
+                kind = RAM;
+                if addr >= fb && addr < fb_end {
+                    kind = if scanout { VIDEO } else { KEEP };
+                }
+            }
+        }
+        for i in 0..claims.len() / 3 {
+            let k = i *% 3;
+            let base = low(word(in claims, k));
+            let next = high(word(in claims, k) +% word(in claims, k +% 1));
+            stop = edge_after(addr, stop, base, next);
+            if base <= addr && addr < next {
+                kind = word(in claims, k +% 2);
+            }
+        }
+        if kind != 0 {
+            if kind != previous {
+                start = addr;
+                count = count +% WIDTH;
+            }
+            if !emit(inout dst, count -% WIDTH, start, stop -% start, kind) {
+                return 0;
+            }
+            available = available || kind == RAM;
+        }
+        previous = kind;
+        addr = stop;
+    }
+    if available && covers(in dst[0..count], 14, kernel, kernel_end -% kernel, KEEP) == 1 {
+        count
+    } else {
+        0
+    }
+}
