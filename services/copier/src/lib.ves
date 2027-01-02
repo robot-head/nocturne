@@ -112,6 +112,7 @@ pub fn submit(
         ring.entries,
         ring.key,
         ring.live,
+        ring.quad,
         ring.serial,
         ring.stopping,
         slots,
