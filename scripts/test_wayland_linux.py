@@ -105,6 +105,7 @@ class Wayland(unittest.TestCase):
             self.assertEqual((view.width, view.height), (640, 480))
             seat.key("x")
             seat.focus(True)
+            seat.paste(b"approved text")
             seat.key("a", shift=True)
             seat.key("z")
             seat.motion(22, 33)
@@ -119,7 +120,8 @@ class Wayland(unittest.TestCase):
             result = run(Image(store, 1), Path(os.environ["AEGIS_KERNEL"]),
                          wayland=True, on_frame=present, seat=seat)
         self.assertEqual(result.status, 0, result.stderr)
-        for event in (b"utf8: 'A'", b"utf8: 'z'", b"22.000000, 33.000000", b"272 (left)",
+        for event in (b"mime_type: text/plain;charset=utf-8", b"selection: id: 4278190080",
+                      b"utf8: 'A'", b"utf8: 'z'", b"22.000000, 33.000000", b"272 (left)",
                       b"(pressed)", b"(released)", b"value: -5.000000", b"leave:", b"close"):
             self.assertIn(event, result.stdout)
         self.assertNotIn(b"utf8: 'x'", result.stdout)

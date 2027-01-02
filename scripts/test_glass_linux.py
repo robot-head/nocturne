@@ -1,11 +1,12 @@
 """Wayland presentation credit, pause, trusted path and close."""
 from time import monotonic
-from struct import iter_unpack
+from struct import iter_unpack, unpack_from
 import unittest
 from unittest.mock import patch
 
 from aegis_vm import Result
-from glass_desktop import Desktop, LINUX
+from glass_desktop import Desktop, FOLIO, LINUX
+from glass_input import Gesture
 from glass_linux import LinuxWindow, Port, Presentation
 from test_glass_desktop import options
 from wayland_bridge import Surface
@@ -144,6 +145,62 @@ class Window(unittest.TestCase):
         self.assertFalse(closed)
         self.assertEqual(len(events), 16)
         self.assertEqual(events[0], 2)
+
+    def test_paste_intent(self):
+        self.start(interactive=True)
+        d, app = self.desk, self.app
+        d.scene()
+        d.linux_presented(d.linux_frame)
+        d.desk.focus(FOLIO)
+        editor = d.apps[FOLIO].editor
+        editor.select(0)
+        d.text("send only this")
+        editor.select(0, 4)
+        d.key("f12")
+        app.seat.take()
+
+        def approve():
+            d.desk.focus(FOLIO)
+            d.key("c", shift=True, ctrl=True)
+            self.assertIsNotNone(d.desk.seat.offer)
+            d.key("tab", ctrl=True)
+            self.assertEqual(d.desk.front, LINUX)
+            d.key("v", shift=True, ctrl=True)
+            self.assertIsNone(d.desk.seat.offer)
+            self.assertEqual(app.pending_paste, b"send")
+            self.assertEqual(app.seat.take(), (b"", False))
+
+        approve()
+        d.key("tab", ctrl=True)
+        self.assertIsNone(app.pending_paste)
+        d._gesture(Gesture.DRAG)
+        d.key("tab", ctrl=True)
+        d._gesture(Gesture.DROP)
+        self.assertIsNone(app.pending_paste)
+        self.assertIn("Ctrl+Shift+V", d.status)
+        approve()
+        d.key("escape")
+        events, closed = app.seat.take()
+        self.assertFalse(closed)
+        self.assertEqual(unpack_from("<4I", events)[::2], (2, 1))
+        self.assertEqual(unpack_from("<4I", events, 16)[::2], (8, 4))
+        self.assertEqual(events[32:], b"send")
+        self.assertIsNone(app.pending_paste)
+        d.key("v", shift=True, ctrl=True)
+        self.assertEqual(app.seat.take(), (b"", False))
+
+    def test_revoke_and_bounds(self):
+        from wayland_seat import Seat
+        seat = Seat()
+        seat.paste(b"deny")
+        self.assertEqual(seat.take(), (b"", False))
+        seat.focus(True)
+        for data in (b"", b"\0", b"\xff", b"x"*4097):
+            with self.assertRaises(ValueError):
+                seat.paste(data)
+        seat.paste(b"x"*4096)
+        seat.focus(False)
+        self.assertEqual(len(seat.take()[0]), 16)
 
     def test_timeout(self):
         port = Port()

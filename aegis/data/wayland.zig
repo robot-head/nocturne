@@ -93,15 +93,61 @@ const Channel = struct {
         }
     }
 
-    fn take(self: *Channel, size: u64) !i32 {
+    fn pop(self: *Channel) !i32 {
         if (self.used == 0) return error.Missing;
         const fd = self.pending[0];
         self.used -= 1;
         std.mem.copyForwards(i32, self.pending[0..self.used], self.pending[1..][0..self.used]);
+        return fd;
+    }
+
+    fn take(self: *Channel, size: u64) !i32 {
+        const fd = try self.pop();
         var meta: os.Stat = undefined;
         _ = try count(os.fstat(fd, &meta));
         if (!os.S.ISREG(meta.mode) or meta.size < size) return error.Pool;
         return fd;
+    }
+};
+
+// A selection is a single approved text snapshot, never a source object
+// or a host descriptor. All pipe endpoints stay inside the guest.
+const Paste = struct {
+    bytes: [4096]u8 = undefined,
+    len: usize = 0,
+    device: u32 = 0,
+
+    fn clear(self: *Paste) void {
+        @memset(self.bytes[0..self.len], 0);
+        self.len = 0;
+        self.device = 0;
+    }
+
+    fn publish(self: *Paste, socket: i32, device: u32, offer: u32) !void {
+        const mime = "text/plain;charset=utf-8";
+        var args = [_]u32{0} ** (1 + (mime.len + 4) / 4);
+        args[0] = mime.len + 1;
+        @memcpy(std.mem.sliceAsBytes(&args)[4..][0..mime.len], mime);
+        self.device = device;
+        try event(socket, device, 0, &.{offer});
+        try event(socket, offer, 0, &args);
+        try event(socket, device, 5, &.{offer});
+    }
+
+    fn deliver(self: *Paste, fd: i32, size: u32) !void {
+        defer _ = os.close(fd);
+        defer self.clear();
+        if (self.device == 0 or size == 0 or size != self.len) return error.Offer;
+        // PIPE_BUF on all three Linux targets is 4096. Issue one atomic
+        // nonblocking write. A stalled client cannot hold the bridge.
+        var meta: os.Stat = undefined;
+        _ = try count(os.fstat(fd, &meta));
+        if (!os.S.ISFIFO(meta.mode)) return error.Pipe;
+        const flags = try count(os.fcntl(fd, os.F.GETFL, 0));
+        if (flags & 3 != 1) return error.Pipe;
+        const nonblock: u32 = @bitCast(os.O{ .NONBLOCK = true });
+        _ = try count(os.fcntl(fd, os.F.SETFL, flags | nonblock));
+        if (try count(os.write(fd, &self.bytes, self.len)) != self.len) return error.Short;
     }
 };
 
@@ -160,7 +206,7 @@ fn readFull(output: i32, data: []u8) !void {
     }
 }
 
-fn sendInput(socket: i32, state: *View, data: *[16]u8) !void {
+fn sendInput(socket: i32, state: *View, data: *[16]u8, output: i32, paste: *Paste) !void {
     var req: Region = undefined;
     var dst: Region = undefined;
     var args = [_]u64{0} ** 9;
@@ -168,6 +214,16 @@ fn sendInput(socket: i32, state: *View, data: *[16]u8) !void {
     var reply = view(&dst, &args, args.len);
     const action = vesper_wayland_input(state, &packet, &reply);
     if (action == 0) return error.Command;
+    if (word(data) == 8) {
+        const len = word(data[8..]);
+        if (len == 0 or len > paste.bytes.len) return error.Offer;
+        paste.clear();
+        paste.len = len;
+        try readFull(output, paste.bytes[0..len]);
+        if (action == 1) return paste.clear();
+        if (action != 8) return error.Offer;
+        return paste.publish(socket, @intCast(args[0]), @intCast(args[1]));
+    }
     if (action == 1) return;
     const surface: u32 = @intCast(args[0]);
     const keyboard: u32 = @intCast(args[1]);
@@ -180,6 +236,10 @@ fn sendInput(socket: i32, state: *View, data: *[16]u8) !void {
     var flush = false;
     switch (action) {
         2, 7 => {
+            if (action == 2 and a == 0 and paste.device != 0) {
+                try event(socket, paste.device, 5, &.{0});
+                paste.clear();
+            }
             if (a == 0 and flags & 2 != 0) {
                 if (flags & 8 != 0) try event(socket, pointer, 3, &.{ serial, time, 272, 0 });
                 try event(socket, pointer, 1, &.{ serial, surface });
@@ -222,7 +282,7 @@ fn sendInput(socket: i32, state: *View, data: *[16]u8) !void {
 }
 
 // A complete frame is one credit. Input never releases a pending buffer.
-fn advance(socket: i32, output: i32, state: *View, waiting: bool) !?u32 {
+fn advance(socket: i32, output: i32, state: *View, paste: *Paste, waiting: bool) !?u32 {
     while (true) {
         var data: [16]u8 = undefined;
         try readFull(output, data[0..8]);
@@ -232,7 +292,7 @@ fn advance(socket: i32, output: i32, state: *View, waiting: bool) !?u32 {
             else => {
                 if (!interactive) return error.Command;
                 try readFull(output, data[8..]);
-                try sendInput(socket, state, &data);
+                try sendInput(socket, state, &data, output, paste);
                 if (!waiting) return 0;
             },
         }
@@ -264,6 +324,7 @@ fn closeWindow(socket: i32, top: u32) !void {
 
 pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
     var stream = Channel{ .socket = socket };
+    var paste = Paste{};
     var handles = [_]i32{-1} ** 128;
     var words = [_]u64{0} ** 1024;
     var packet: [4096]u8 = undefined;
@@ -277,7 +338,7 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
     var top: u32 = 0;
     while (true) {
         if (interactive and top != 0 and try inputReady(socket, output)) {
-            if (try advance(socket, output, &state, false) == null) {
+            if (try advance(socket, output, &state, &paste, false) == null) {
                 try closeWindow(socket, top);
                 return;
             }
@@ -313,6 +374,7 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
             5 => handles[arg] = try stream.take(args[2]),
             6 => handles[arg] = @intCast(try count(os.dup(handles[id]))),
             7 => {
+                if (id == paste.device) paste.clear();
                 if (handles[id] != -1) _ = os.close(handles[id]);
                 handles[id] = -1;
                 try event(socket, 1, 1, &.{id});
@@ -329,7 +391,7 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
                 }
                 try present(handles[arg], output, args);
                 top = @intCast(args[7]);
-                const tick = if (streaming) try advance(socket, output, &state, true) else null;
+                const tick = if (streaming) try advance(socket, output, &state, &paste, true) else null;
                 try event(socket, arg, 0, &.{});
                 if (tick) |time| {
                     const callback: u32 = @intCast(args[8]);
@@ -350,6 +412,9 @@ pub fn serve(socket: i32, output: i32, comptime streaming: bool) !void {
                 try keymap(socket, arg);
                 if (args[2] >= 4) try event(socket, arg, 5, &.{ 0, 0 });
             },
+            12 => try paste.deliver(try stream.pop(), arg),
+            13 => _ = os.close(try stream.pop()),
+            14 => paste.clear(),
             else => return error.Request,
         }
     }

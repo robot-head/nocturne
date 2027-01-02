@@ -4,7 +4,7 @@ The [Vesper request handler](src/protocol.ves) accepts complete
 little-endian Wayland requests for one client. It supports a single
 xdg-shell toplevel, scale one, and shared memory with ARGB8888 or
 XRGB8888 pixels. A connection starts with 1024 zero words. Objects
-have connection-local IDs 1–127. The handler processes at most 4096
+use client IDs 1–127 and up to 64 server selection IDs. The handler processes at most 4096
 messages of at most 4096 bytes. Unsupported methods end the session.
 Captures and ordinary windows advertise no seat. No profile grants
 a connection to the host display, GPU or network.
@@ -27,6 +27,9 @@ error. The first reply word is the request object.
 | 9 | Present and release the attached buffer | Buffer, offset, width, height, stride, format, toplevel and optional callback |
 | 10 | Advertise keyboard and pointer capabilities, and a name since v2 | Seat ID and version |
 | 11 | Send the XKB keymap and disable client repeats since v4 | Keyboard ID and version |
+| 12 | Spend a text offer on a guest pipe | Byte count |
+| 13 | Close a stale receive pipe without writing | None |
+| 14 | Forget an unspent text offer | None |
 
 The [surface validator](src/lib.ves) checks a 32-byte
 `WaylandFlatlandSurfaceWire` followed by exactly one tightly packed
@@ -95,8 +98,8 @@ callback ID before processing the next request.
 The [live desktop](../../vesperglass/#presenting-a-linux-window) can
 explicitly enable a separate bridge build with `--linux-input`.
 It sets connection word 8 before the registry request, adding
-`wl_seat` v6 and `wl_data_device_manager` v3. Clients can bind a data
-device but receive no selection. Guest cursor requests leave the
+`wl_seat` v6 and `wl_data_device_manager` v3. Clients can bind one data
+device. Guest cursor requests leave the
 compositor pointer intact.
 
 The private port accepts a 16-byte little-endian `SeatWire` containing
@@ -111,6 +114,7 @@ Input commands never acknowledge a frame.
 | 5 | Vertical axis, 0 | Signed distance, −100 to 100 excluding 0 |
 | 6 | Linux key code | Shift (bit 0) and Control (bit 2) |
 | 7 | Pointer leave, 0 | 0 |
+| 8 | Approved UTF-8 byte count, 1–4096 | 0 |
 
 The [host seat](../../scripts/wayland_seat.py) coalesces adjacent
 motions and drops queued events on focus loss or overflow. The guest
@@ -123,3 +127,21 @@ sysroot containing wev 1.0.0, libxkbcommon0 and the Wayland libraries.
 Run the command above with that variable and without `AEGIS_STAGE2`.
 The test checks the keymap, focus, text, pointer, wheel and shutdown
 through the client's own event log.
+
+## One-use selection
+
+Command 8 is followed by the exact approved bytes. It is produced only
+by the compositor after [a physical X-Ray transfer](../../vesperglass/#transferring-a-selection).
+The client needs a bound data device when focus returns. The bridge
+advertises `text/plain;charset=utf-8` on a fresh server object. It never
+opens a host clipboard or gives the guest a host pipe. No selection is
+sent back to the host.
+
+Only the latest offer can be read. Its first `wl_data_offer.receive`
+spends the grant in Vesper before the transport writes at most one
+Linux `PIPE_BUF` to a guest-supplied, write-only pipe. An old or spent
+offer returns EOF. A change of focus, release of the data device, or
+destruction of the offer discards unspent bytes. IDs start at
+`0xff000000` and are never reused. A 65th selection ends the session.
+The native transport tests exercise a full 4096-byte transfer, stale
+receives, revocation and rejection of a regular file as a destination.

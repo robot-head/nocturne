@@ -179,9 +179,9 @@ class Desktop:
 
     def sync_linux(self):
         if LINUX in self.apps:
-            self.apps[LINUX].focus(self.host_active and self.desk.front == LINUX
-                                   and not self.desk.seat.xray and not self.shell.panel
-                                   and LINUX not in self._held)
+            focused = (self.host_active and self.desk.front == LINUX
+                       and not self.shell.panel and LINUX not in self._held)
+            self.apps[LINUX].focus(focused, xray=self.desk.seat.xray)
 
     def changed(self, owner=None):
         self.sync_linux()

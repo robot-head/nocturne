@@ -257,6 +257,10 @@ class Manager:
         grant = self.seat.physical(gesture, current=current)
         if grant is None or self.windows[grant.source.owner].identity != grant.source:
             return False
+        if self.seat.focus != self.windows[self.front].identity:
+            return False
+        if grant.drag and not getattr(apps[self.front], "accept_drop", True):
+            raise PermissionError("Use Ctrl+Shift+V to grant text to this window")
         if grant.drag and getattr(source, "offers_plot", lambda: False)():
             from glass_share import PlotHolder
             self.shares[self.front] = PlotHolder(grant.source, self.seat.focus, source, apps[self.front])

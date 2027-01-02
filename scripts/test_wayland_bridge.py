@@ -3,6 +3,7 @@ from array import array
 import os
 from pathlib import Path
 import platform
+import select
 import socket
 import struct
 import subprocess
@@ -15,6 +16,10 @@ from capsule import TARGETS
 from native import compile_object
 from rv64 import ROOT, zig
 from wayland_bridge import ARGB, EXPORTS, HEADER, XRGB, Stream, engine, frame_limit, import_frame
+
+
+OFFER = 0xff000000
+MIME = b"text/plain;charset=utf-8"
 
 
 def u32(*values):
@@ -149,6 +154,50 @@ class Wire(unittest.TestCase):
             with self.assertRaises(ValueError):
                 frame(pixel, **overrides)
 
+    def test_selection(self):
+        def send(cmd, size, expect):
+            self.assertEqual(engine().call("input", self.words, u32(cmd, 0, size, 0), self.reply),
+                             expect)
+            return struct.unpack("<9Q", self.reply)[:2]
+
+        struct.pack_into("<Q", self.words, 8*8, 1)
+        self.init()
+        self.call(9, 0, u32(10, 0, 2, 2, 8, 1), 6)
+        self.call(6, 1, u32(10, 0, 0))
+        self.call(6, 6, expect=9)
+        self.call(2, 0, u32(4)+string(b"wl_seat")+u32(6, 11), 10)
+        self.call(2, 0, u32(5)+string(b"wl_data_device_manager")+u32(3, 12))
+        send(2, 1, 2)
+        send(8, 1, 1)
+        self.call(12, 1, u32(13, 11))
+        self.call(12, 1, u32(14, 11), 0)
+        self.call(OFFER, 1, string(MIME), 0)
+        send(8, 0, 0)
+        send(8, 4097, 0)
+        self.assertEqual(send(8, 3, 8), (13, OFFER))
+        self.assertEqual(send(8, 7, 8), (13, OFFER+1))
+        self.call(OFFER, 1, string(MIME), 13)
+        self.call(OFFER, 2)
+        self.call(OFFER, 2, expect=0)
+        self.call(OFFER+1, 1, string(b"application/octet-stream"), 0)
+        self.assertEqual(self.call(OFFER+1, 1, string(MIME), 12)[1], 7)
+        self.call(OFFER+1, 1, string(MIME), 13)
+        self.call(OFFER+1, 2)
+        send(8, 20, 8)
+        send(2, 0, 2)
+        send(8, 100, 1)
+        send(2, 1, 2)
+        self.call(OFFER+2, 1, string(MIME), 13)
+        send(8, 4, 8)
+        self.call(13, 2, expect=7)
+        self.call(12, 1, u32(13, 11))
+        self.call(OFFER+3, 1, string(MIME), 13)
+        for i in range(4, 64):
+            self.assertEqual(send(8, 4096, 8), (13, OFFER+i))
+            self.call(OFFER+i, 2, expect=14)
+        send(8, 1, 0)
+        self.call(OFFER+64, 2, expect=0)
+
     def test_framing(self):
         payload = HEADER.pack(2, 1, 1, XRGB, 0, 0, 0) + b"\x54\x32\x10\x00"
         frame = WAYLAND+u32(len(payload))+payload
@@ -239,24 +288,33 @@ class Transfer(unittest.TestCase):
     def setUpClass(cls):
         work = Path(cls.enterClassContext(TemporaryDirectory()))
         cls.server = work/"server"
-        (work/"server.zig").write_text(
-            'pub fn main() !void { try @import("wayland.zig").serve(0, 1, false); }\n')
+        cls.interactive = work/"interactive"
         (work/"wayland.zig").write_bytes((ROOT/"aegis/data/wayland.zig").read_bytes())
         obj = compile_object(ROOT/"aegis/wayland", work, "wayland", EXPORTS, quiet=True)
-        subprocess.run([*zig(), "build-exe", "-O", "ReleaseSmall", "-target",
-                        platform.machine()+"-linux-musl", work/"server.zig", obj,
-                        "-femit-bin="+str(cls.server)], check=True)
+        for path, prefix, live in ((cls.server, "", "false"),
+                                   (cls.interactive, "pub const wayland_seat = true;\n", "true")):
+            source = path.with_suffix(".zig")
+            source.write_text(prefix+'pub fn main() !void { try @import("wayland.zig").serve(0, 1, '
+                              +live+'); }\n')
+            subprocess.run([*zig(), "build-exe", "-O", "ReleaseSmall", "-target",
+                            platform.machine()+"-linux-musl", source, obj,
+                            "-femit-bin="+str(path)], check=True)
 
-    def commit(self, fds, *, accept=False):
-        packet = b"".join((
+    @staticmethod
+    def setup_packet(extra=b""):
+        return b"".join((
             request(1, 1, u32(2)),
             request(2, 0, u32(1)+string(b"wl_compositor")+u32(4, 3)),
             request(2, 0, u32(2)+string(b"wl_shm")+u32(1, 4)),
             request(2, 0, u32(3)+string(b"xdg_wm_base")+u32(1, 5)),
             request(3, 0, u32(6)), request(5, 2, u32(7, 6)), request(7, 1, u32(8)),
             request(6, 6), request(7, 4, u32(1)),
+            extra,
             request(4, 0, u32(9, 28)), request(9, 0, u32(10, 4, 2, 2, 12, 1)),
             request(9, 1), request(6, 1, u32(10, 0, 0)), request(6, 6)))
+
+    def commit(self, fds, *, accept=False):
+        packet = self.setup_packet()
         rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array("i", fds))] if fds else []
         client, peer = socket.socketpair()
         with client, peer:
@@ -276,6 +334,72 @@ class Transfer(unittest.TestCase):
             with client.makefile("rb") as events:
                 self.assertTrue(events.read().endswith(request(10, 0)+request(8, 1)))
             return proc.stdout
+
+    def connect(self):
+        client, peer = socket.socketpair()
+        port, output = socket.socketpair()
+        self.enterContext(client)
+        self.enterContext(port)
+        client.settimeout(5)
+        port.settimeout(5)
+        with peer, output, TemporaryFile() as pool:
+            proc = self.enterContext(subprocess.Popen([self.interactive], stdin=peer,
+                                                       stdout=output, stderr=subprocess.PIPE))
+            self.addCleanup(lambda: proc.kill() if proc.poll() is None else None)
+            pool.truncate(28)
+            extra = (request(2, 0, u32(4)+string(b"wl_seat")+u32(6, 11))
+                     + request(2, 0, u32(5)+string(b"wl_data_device_manager")+u32(3, 12))
+                     + request(12, 1, u32(13, 11)))
+            socket.send_fds(client, [self.setup_packet(extra)], [pool.fileno()])
+            self.assertEqual(len(port.recv(52, socket.MSG_WAITALL)), 52)
+        port.sendall(u32(1, 30, 2, 31, 1, 0))
+        self.events = self.enterContext(client.makefile("rb"))
+        return proc, port, client
+
+    def expect(self, packet):
+        while True:
+            head = self.events.read(8)
+            self.assertEqual(len(head), 8)
+            size = struct.unpack_from("<H", head, 6)[0]
+            if head+self.events.read(size-8) == packet:
+                return
+
+    def test_pipe(self):
+        proc, port, client = self.connect()
+
+        def receive(offer, expected):
+            r, w = os.pipe()
+            with open(r, "rb") as reader:
+                with open(w, "wb"):
+                    socket.send_fds(client, [request(offer, 1, string(MIME))], [w])
+                self.assertTrue(select.select([reader], [], [], 5)[0])
+                self.assertEqual(reader.read(), expected)
+
+        data = "𐍈".encode()*1024
+        port.sendall(u32(8, 32, len(data), 0)+data)
+        self.expect(request(13, 0, u32(OFFER)))
+        self.expect(request(OFFER, 0, string(MIME)))
+        self.expect(request(13, 5, u32(OFFER)))
+        receive(OFFER, data)
+        receive(OFFER, b"")
+        port.sendall(u32(8, 33, 4, 0)+b"next")
+        self.expect(request(13, 5, u32(OFFER+1)))
+        port.sendall(u32(2, 34, 0, 0))
+        self.expect(request(13, 5, u32(0)))
+        receive(OFFER+1, b"")
+        port.sendall(bytes(8))
+        self.expect(request(8, 1))
+        client.shutdown(socket.SHUT_WR)
+        self.assertEqual(proc.wait(timeout=5), 0)
+
+    def test_requires_pipe(self):
+        proc, port, client = self.connect()
+        port.sendall(u32(8, 32, 4, 0)+b"test")
+        self.expect(request(13, 5, u32(OFFER)))
+        with TemporaryFile() as file:
+            socket.send_fds(client, [request(OFFER, 1, string(MIME))], [file.fileno()])
+            self.assertNotEqual(proc.wait(timeout=5), 0)
+            self.assertEqual(file.tell(), 0)
 
     def test_descriptors(self):
         with TemporaryFile() as pool:

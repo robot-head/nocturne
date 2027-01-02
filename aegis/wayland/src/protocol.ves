@@ -29,6 +29,10 @@ const CONFIGURE: u64 = 8;
 const PRESENT: u64 = 9;
 const CAPABILITIES: u64 = 10;
 const KEYMAP: u64 = 11;
+const SEND: u64 = 12;
+const EMPTY: u64 = 13;
+const FORGET: u64 = 14;
+const OFFER: u64 = 0xff000000;
 
 fn word(in msg: Slice[u8], offset: u64) -> u64 {
     msg.try_read_u32_le(offset).unwrap_or(u32::MAX) :> u64
@@ -257,6 +261,94 @@ fn shell(inout s: Slice[u64], in msg: Slice[u8], kind: u64, op: u64, arg: u64) -
     0
 }
 
+fn data_device(in s: Slice[u64]) -> u64 {
+    for i in 2..128 {
+        if get(in s, i *% 8) == DATA {
+            return i;
+        }
+    }
+    0
+}
+
+// Server IDs are never recycled. A late receive must not read the next
+// selection. Surface words 1..3 hold count, live names and unspent size.
+fn selection(inout s: Slice[u64], inout r: Slice[u64], size: u64) -> u64 {
+    let surface_id = get(in s, 0);
+    let device_id = data_device(in s);
+    if device_id == 0 || !live(in s, surface_id, SURFACE) {
+        return ACK;
+    }
+    let base = surface_id *% 8;
+    let count = get(in s, base +% 1);
+    if count >= 64 {
+        return 0;
+    }
+    let mask = get(in s, base +% 2) | (1u64 <<% (count as% u32));
+    set(inout s, base +% 1, count +% 1);
+    set(inout s, base +% 2, mask);
+    set(inout s, base +% 3, size);
+    set(inout r, 0, device_id);
+    set(inout r, 1, OFFER +% count);
+    8
+}
+
+fn revoke(inout s: Slice[u64]) -> bool {
+    let id = get(in s, 0);
+    if !live(in s, id, SURFACE) || get(in s, id *% 8 +% 3) == 0 {
+        return false;
+    }
+    set(inout s, id *% 8 +% 3, 0);
+    true
+}
+
+fn offer_request(
+    inout s: Slice[u64],
+    in msg: Slice[u8],
+    inout r: Slice[u64],
+    index: u64,
+    op: u64,
+) -> u64 {
+    let id = get(in s, 0);
+    if get(in s, 8) != 1 || !live(in s, id, SURFACE) || index >= 64 {
+        return 0;
+    }
+    let base = id *% 8;
+    let bit = 1u64 <<% (index as% u32);
+    let mask = get(in s, base +% 2);
+    if (mask & bit) == 0 {
+        return 0;
+    }
+    let latest = index +% 1 == get(in s, base +% 1);
+    if op == 2 && msg.len() == 8 {
+        set(inout s, base +% 2, mask & ~bit);
+        if latest && revoke(inout s) {
+            return FORGET;
+        }
+        return ACK;
+    }
+    let mime = "text/plain;charset=utf-8".as_bytes();
+    let len = mime.len() +% 1;
+    if op != 1
+        || word(in msg, 8) != len
+        || msg.len() != 12 +% ((len +% 3) & ~3)
+        || msg.try_get(11 +% len) != Option::Some(0u8)
+    {
+        return 0;
+    }
+    for i in 0..mime.len() {
+        if msg.try_get(12 +% i) != mime.try_get(i) {
+            return 0;
+        }
+    }
+    let size = get(in s, base +% 3);
+    if !latest || size == 0 || (get(in s, 12) & 4) == 0 {
+        return EMPTY;
+    }
+    let _spent = revoke(inout s);
+    set(inout r, 1, size);
+    SEND
+}
+
 pub fn process(inout s: Slice[u64], in msg: Slice[u8], inout r: Slice[u64]) -> u64 {
     if s.len() != 1024
         || r.len() != 9
@@ -277,6 +369,9 @@ pub fn process(inout s: Slice[u64], in msg: Slice[u8], inout r: Slice[u64]) -> u
     let arg = word(in msg, 8);
     set(inout r, 0, id);
     set(inout r, 1, arg);
+    if id >= OFFER {
+        return offer_request(inout s, in msg, inout r, id -% OFFER, op);
+    }
     if id == 1 && msg.len() == 12 {
         if op == 0 && live(in s, arg, 0) {
             return SYNC;
@@ -294,6 +389,7 @@ pub fn process(inout s: Slice[u64], in msg: Slice[u8], inout r: Slice[u64]) -> u
         && op == 1
         && msg.len() == 16
         && live(in s, word(in msg, 12), SEAT)
+        && data_device(in s) == 0
         && create(inout s, arg, DATA)
     {
         let version = get(in s, id *% 8 +% 1);
@@ -301,6 +397,7 @@ pub fn process(inout s: Slice[u64], in msg: Slice[u8], inout r: Slice[u64]) -> u
         return ACK;
     }
     if kind == DATA && op == 2 && msg.len() == 8 && get(in s, id *% 8 +% 1) >= 2 {
+        let _revoked = revoke(inout s);
         return destroy(inout s, id);
     }
     if kind == SEAT || kind == POINTER || kind == KEYBOARD {
@@ -431,11 +528,21 @@ pub fn deliver(inout s: Slice[u64], in packet: Slice[u8], inout r: Slice[u64]) -
         return 0;
     }
     let mut next = flags;
+    if cmd == 8 {
+        if a == 0 || a > 4096 || b != 0 {
+            return 0;
+        }
+        if (flags & 4) == 0 {
+            return ACK;
+        }
+        return selection(inout s, inout r, a);
+    }
     if cmd == 2 {
         if a > 1 || b != 0 {
             return 0;
         }
         if a == 0 {
+            let _revoked = revoke(inout s);
             next = 0;
         } else {
             next = flags | 4;

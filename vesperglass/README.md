@@ -184,7 +184,7 @@ the image. Desktop shortcuts stay local. Use Ctrl+Space to pause and
 Ctrl+Right to step while paused. The footer buttons control zoom and
 playback. Pause, focus loss, shell panels and X-Ray suspend input and
 discard queued events. Captures reject `--linux-input`. The guest has
-no host clipboard, network or GPU grant.
+no system clipboard, network or GPU grant.
 
 ### Opening a Linux compiler error in Folio
 
@@ -361,6 +361,14 @@ transfer too. Escape leaves X-Ray. No system clipboard is read.
 Conduit accepts only one printable line and never submits a pasted command.
 The receiver gets a new WorkspaceDoc containing only the selected text.
 A changed selection or a revoked surface invalidates an outstanding offer.
+
+For an interactive Linux window, use Ctrl+Shift+V in X-Ray and press
+Escape while that window is still focused. Switching away before leaving
+X-Ray cancels the transfer. Linux receives a [single Wayland selection](../aegis/wayland/#one-use-selection)
+of up to 4096 UTF-8 bytes without NUL. Use the client's paste shortcut
+if it needs one. Glass never types the text into the client. A Linux
+window cannot accept a drag, a directory or a live plot, or offer data
+to a host application.
 
 The hosted trusted path includes SDL, the OS event queue and the Python
 adapter. The Vesper seat checks the current focus, source revision and

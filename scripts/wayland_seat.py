@@ -55,7 +55,7 @@ class Seat:
         self.focused = self.closed = False
         self.queue = []
 
-    def _emit(self, tag, a=0, b=0):
+    def _emit(self, tag, a=0, b=0, payload=b""):
         if self.closed:
             return
         if tag == 3 and self.queue and self.queue[-1][0] == 3:
@@ -64,9 +64,9 @@ class Seat:
             # Release held keys/buttons and require fresh focus.
             self.queue.clear()
             self.focused = False
-            tag, a, b = 2, 0, 0
+            tag, a, b, payload = 2, 0, 0, b""
         tick = (monotonic_ns()//1_000_000) & 0xffffffff
-        self.queue.append(pack("<4I", tag, tick, a, b & 0xffffffff))
+        self.queue.append(pack("<4I", tag, tick, a, b & 0xffffffff)+payload)
 
     def focus(self, active):
         with self.guard:
@@ -80,6 +80,15 @@ class Seat:
         with self.guard:
             if self.focused and key in CODES:
                 self._emit(6, CODES[key][0], int(shift) | (int(ctrl) << 2))
+
+    def paste(self, payload):
+        with self.guard:
+            if not self.focused or self.closed:
+                return
+            if not 1 <= len(payload) <= 4096 or b"\0" in payload:
+                raise ValueError("invalid Wayland text")
+            payload.decode("utf-8")
+            self._emit(8, len(payload), 0, payload)
 
     def motion(self, x, y):
         with self.guard:

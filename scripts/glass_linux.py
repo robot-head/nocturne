@@ -66,6 +66,7 @@ class Port:
 class LinuxWindow:
     label, domain, icon = "Linux devbox", "@nocturne/aegis", "linux"
     provenance = trusted_edge = accent = "f4ac51"
+    accept_drop = False
 
     def __init__(self, spec, args=(), *, capture=None, interactive=False):
         if capture is not None and interactive:
@@ -77,6 +78,8 @@ class LinuxWindow:
         self.interactive = interactive
         self.seat = self.paper = None
         self.shown = self.inside = False
+        self.reviewing = False
+        self.pending_paste = None
         self.rev = 0
         self.frame = self.packet = self.future = self.port = None
         self.paused = self.step = self.original = False
@@ -111,6 +114,8 @@ class LinuxWindow:
             self.poll(wait=True)
 
     def stop(self):
+        self.pending_paste = None
+        self.reviewing = False
         if self.seat:
             self.seat.focus(False)
             self.seat.stop()
@@ -181,15 +186,30 @@ class LinuxWindow:
         return f"Linux   {self.arch}   {self.root}"
 
     def offer_label(self):
-        mode = "Focused input" if self.interactive else "Display only"
-        return mode+"   ·   No clipboard, network or GPU"
+        if self.interactive:
+            return "Focused input   ·   Ctrl+Shift+V offers selected text once"
+        return "Display only   ·   No clipboard, network or GPU"
 
-    def focus(self, active):
+    def paste(self, document):
+        if not self.reviewing or not self.active or self.paused:
+            raise PermissionError("A live, focused Linux input window is required")
+        payload = document.text.encode("utf-8")
+        if not 1 <= len(payload) <= 4096 or b"\0" in payload:
+            raise ValueError("Linux paste needs 1 to 4096 UTF-8 bytes without NUL")
+        self.pending_paste = payload
+        return "Text approved. Esc to offer it to Linux, or switch windows to cancel."
+
+    def focus(self, active, *, xray=False):
         if self.seat:
             grant = active and self.shown and self.active and not self.paused
-            if not grant:
+            self.reviewing = grant and xray
+            if not grant or xray:
                 self.inside = False
-            self.seat.focus(grant)
+            self.seat.focus(grant and not xray)
+            if self.pending_paste is not None and not self.reviewing:
+                if grant:
+                    self.seat.paste(self.pending_paste)
+                self.pending_paste = None
 
     def version(self):
         return self.rev
