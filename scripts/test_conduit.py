@@ -3,7 +3,9 @@ from dataclasses import replace
 import fcntl
 import os
 import struct
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import conduit as c
 
@@ -65,6 +67,7 @@ class ConduitTest(unittest.TestCase):
             with lane.receive() as frame:
                 self.assertEqual(frame.data, valid)
 
+    @unittest.skipUnless(c._HAS_MEMFD, "requires Linux file seals")
     def test_shared_descriptor_lifetime(self):
         fd = os.memfd_create("producer", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
         with os.fdopen(fd, "wb", buffering=0) as producer, c.DataLane() as lane:
@@ -85,6 +88,32 @@ class ConduitTest(unittest.TestCase):
             producer.close()
             with lane.receive() as frame:
                 self.assertEqual(frame.data, b"source")
+
+    @patch.object(c, "_HAS_MEMFD", False)
+    def test_private_snapshot(self):
+        with tempfile.TemporaryFile() as producer, c.DataLane(1) as lane:
+            producer.write(b"source")
+            producer.flush()
+            schema = c.SCHEMA[c.TEXT]
+            header = c.Descriptor(c.TEXT, 0, schema, 6).encode()
+            fd = producer.fileno()
+            with self.assertRaisesRegex(ValueError, "unfinished"):
+                lane.offer(header, fd, schema)
+            os.fchmod(fd, 0o400)
+            with patch("os.pread", return_value=b"short"), self.assertRaisesRegex(ValueError, "incomplete"):
+                lane.offer(header, fd, schema)
+            lane.offer(header, fd, schema)
+            self.assertEqual(producer.tell(), 6)
+            producer.seek(0)
+            producer.write(b"change")
+            producer.truncate(0)
+            with lane.receive() as frame:
+                self.assertTrue(frame.data.readonly)
+                self.assertEqual(frame.data, b"source")
+            lane.post(c.TEXT, b"")
+            with lane.receive() as frame:
+                self.assertEqual(frame.data, b"")
+        self.check_retained_table()
 
     def test_grid(self):
         columns = 4, 7, 8
@@ -109,6 +138,9 @@ class ConduitTest(unittest.TestCase):
                 self.assertEqual(frame.data, page)
 
     def test_retain_only_live_tables(self):
+        self.check_retained_table()
+
+    def check_retained_table(self):
         with c.DataLane(1) as lane, c.DataLane(1) as other:
             lane.post(c.TABLE, c.tiled((1,), [(12,)]), 1, schema=17)
             with lane.receive() as source:

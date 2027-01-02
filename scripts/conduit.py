@@ -1,4 +1,4 @@
-"""GlassTerm host adapter. Immutable Linux pages and a separate Chorus control lane."""
+"""GlassTerm host adapter. Immutable frames and a separate Chorus control lane."""
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import IntEnum
@@ -7,6 +7,7 @@ from functools import lru_cache
 import mmap
 import os
 import secrets
+import stat
 import struct
 import tempfile
 from threading import Lock
@@ -32,22 +33,49 @@ _HAS_MEMFD = hasattr(os, "memfd_create")
 def _new_page(name):
     if _HAS_MEMFD:
         return os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
-    fd, path = tempfile.mkstemp(prefix=f"{name}-")
-    os.unlink(path)
-    return fd
+    with tempfile.TemporaryFile(prefix=f"{name}-") as page:
+        return os.dup(page.fileno())
 
 
 def _seal_page(fd):
     if _HAS_MEMFD:
         fcntl.fcntl(fd, ADD_SEALS, SEALS)
     else:
+        # Signals a finished page. A writer can still hold an open fd.
         os.fchmod(fd, 0o400)
 
 
-def _is_sealed(fd):
+def _extent(handle):
+    info = os.fstat(handle)
+    if not stat.S_ISREG(info.st_mode) or not 0 <= info.st_size <= MAX_BYTES:
+        raise ValueError("invalid Conduit page extent")
+    return info
+
+
+def _take_page(fd):
+    """Keep a sealed Linux reference or a receiver-private snapshot."""
     if _HAS_MEMFD:
-        return fcntl.fcntl(fd, GET_SEALS) & SEALS == SEALS
-    return (os.fstat(fd).st_mode & 0o222) == 0
+        handle = os.dup(fd)
+        try:
+            if fcntl.fcntl(handle, GET_SEALS) & SEALS != SEALS:
+                raise ValueError("unsealed Conduit page")
+            return handle, _extent(handle).st_size
+        except BaseException:
+            os.close(handle)
+            raise
+    with os.fdopen(os.dup(fd), "rb", buffering=0) as source:
+        info = _extent(source.fileno())
+        # A mode change cannot revoke previously opened write handles.
+        # Read bounded bytes before validation and never mmap the source.
+        if info.st_mode & 0o222:
+            raise ValueError("unfinished Conduit page")
+        payload = os.pread(source.fileno(), info.st_size, 0)
+        if len(payload) != info.st_size:
+            raise ValueError("incomplete Conduit page")
+        with tempfile.TemporaryFile() as private:
+            private.write(payload)
+            private.flush()
+            return os.dup(private.fileno()), len(payload)
 
 
 @lru_cache(maxsize=1)
@@ -278,7 +306,7 @@ class DataLane(PageWriter):
         self._core = data_engine()
 
     def offer(self, header, fd, expected):
-        """Borrow the sender's sealed file. Acquire our own descriptor on admission."""
+        """The sender retains its file descriptor, even on rejection."""
         if not isinstance(header, bytes) or len(header) != HEADER.size:
             raise ValueError("bad Conduit header size")
         with self._lock:
@@ -286,13 +314,8 @@ class DataLane(PageWriter):
                 raise ValueError("Conduit closed")
             if self._tail - self._head == len(self._ring):
                 raise BlockingIOError("Conduit ring full")
-            handle = os.dup(fd)
+            handle, size = _take_page(fd)
             try:
-                if not _is_sealed(handle):
-                    raise ValueError("unsealed Conduit page")
-                size = os.fstat(handle).st_size
-                if size > MAX_BYTES:
-                    raise ValueError("oversize Conduit page")
                 if size:
                     with mmap.mmap(handle, size, access=mmap.ACCESS_READ) as page:
                         kind = self._core.call("inspect", header, page, expected)

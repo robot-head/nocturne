@@ -34,7 +34,7 @@ Run `sh scripts/test-conduit.sh`. A page contains at most 1 MiB. The
 The kind space has no control messages. A schema ID identifies a
 representation and confers no authority.
 
-## Linux adapter
+## Host adapter
 
 With CPython 3.11+, a host C linker and Vesper, `bin/conduit --boot`
 sends [the serial card](../../brand/boot.txt) through a sealed shared
@@ -43,7 +43,7 @@ page. `--text` accepts one fully checked UTF-8 frame from stdin.
 require the pinned Chorus sources. Run `sh scripts/test-control.sh` for
 the combined data and control tests.
 
-[DataLane](../../scripts/conduit.py) admits sealed memfd descriptors.
+On Linux [DataLane](../../scripts/conduit.py) admits sealed memfd descriptors.
 The receiver borrows the mapping for one context manager scope. The
 shared page stays immutable and occupies its ring slot until the end of
 that scope, even on an exception. The Python `post` convenience routine
@@ -53,6 +53,12 @@ borrows the mapping without a copy. Each table view can reorder row
 indices while the underlying data stays in its original tile layout.
 The [Chorus control lane](../control/) remains callable when all slots
 are occupied.
+
+On macOS the local lane copies at most 1 MiB into an anonymous
+receiver-owned file before validating or mapping the bytes. The writer
+marks its file read-only when finished. An existing descriptor could
+still write to that file, so readers use only the private snapshot.
+The cross-process transport below still requires Linux seals.
 
 ## Separate producer and terminal processes
 
