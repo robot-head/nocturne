@@ -45,6 +45,15 @@ policy run `python3 scripts/vesper_release.py --published`. An ambiguous
 tag, missing checksum or failed download stops the build. The default
 `sh scripts/build-vesper.sh` always requires an exact match at main.
 
+For a historical rebuild, open [Boot images](https://github.com/robot-head/nocturne/actions/workflows/boot-images.yml),
+choose **Run workflow** on `main` and enter a published tag such as
+`wave-205` in **vesper_wave**. Leave it blank for the newest published
+release. The rebuild selector accepts only a unique wave tag in the
+latest 64 first-parent commits of Vesper main. To reproduce that
+selection locally, run `python3 scripts/vesper_release.py --rebuild wave-205`.
+Use the returned executable path as `VESPER`. The release resolver never
+accepts a user-supplied compiler URL.
+
 For development, `--source` fetches a checkout for package sources and Lean
 models. The proof exporter uses the same published compiler as the images.
 Only the optional `--from-source` mode downloads the bootstrap seed with
@@ -179,7 +188,9 @@ configures this automatically in QEMU.
 The [workflow](.github/workflows/boot-images.yml) runs on pushes to
 `main` and on manual dispatch. It builds and boots each image, verifies
 the task ABI and checks the extracted launchers and volume grants in QEMU
-before uploading. GitHub retains the ZIPs for up to 30 days.
+before uploading. The Actions summary and the ZIP's `nocturne/README.txt`
+record the selected Vesper wave, full commit and compiler archive SHA-256.
+GitHub retains the ZIPs for up to 30 days.
 
 ### Build from a checkout
 

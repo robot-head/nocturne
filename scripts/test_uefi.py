@@ -1,5 +1,7 @@
 """Check the actual disk, stand-alone launcher and firmware refusal path."""
 from hashlib import sha256
+import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -133,6 +135,9 @@ class Efi(unittest.TestCase):
         with ZipFile(ARCHIVE) as archive:
             self.assertEqual(archive.namelist(), ["nocturne/README.txt"]+
                              ["nocturne/x86_64/"+name for name in names])
+            if selected := os.environ.get("NOCTURNE_VESPER_RELEASE"):
+                self.assertIn(json.loads(selected)["revision"].encode(),
+                              archive.read("nocturne/README.txt"))
             self.assertIsNone(archive.testzip())
             archive.extractall(tmp)
         (tmp/"nocturne").rename(tmp/"copy,1")

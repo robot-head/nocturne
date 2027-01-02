@@ -1,5 +1,6 @@
 """Check closed ZIP membership and the standalone volume launchers."""
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from console_bundle import pack
@@ -17,6 +19,29 @@ if __name__ == "__main__" and len(sys.argv) > 1 and not sys.argv[1].startswith("
 
 
 class Packaging(unittest.TestCase):
+    def test_release_record(self):
+        from vesper_release import resolve
+        spec = resolve(True)
+        root = Path(self.enterContext(TemporaryDirectory()))
+        archive = root/"images.zip"
+        manifest = root/"SHA256SUMS"
+        manifest.write_bytes(b"")
+        compiler = root/f"{spec.folder}-{spec.sha256}"/"vesper"
+        with patch.dict(os.environ, NOCTURNE_VESPER_RELEASE=json.dumps(vars(spec)),
+                        VESPER=str(compiler)):
+            for text in (None, "UEFI\n"):
+                pack(archive, {"x86_64": [manifest]}, readme=text)
+                with ZipFile(archive) as bundle:
+                    guide = bundle.read("nocturne/README.txt").decode()
+                    self.assertIn(spec.revision, guide)
+                    self.assertIn(spec.tag, guide)
+                    self.assertIn(spec.sha256, guide)
+            original = archive.read_bytes()
+            os.environ["VESPER"] = str(root/"vesper")
+            with self.assertRaises(ValueError):
+                pack(archive, {"x86_64": [manifest]})
+            self.assertEqual(archive.read_bytes(), original)
+
     def test_closed_set(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         (root/"unrelated").write_text("not exported")
@@ -49,6 +74,8 @@ class Packaging(unittest.TestCase):
             for name in archive.namelist():
                 self.assertTrue(name.startswith("nocturne/") and ".." not in Path(name).parts)
             guide = archive.read("nocturne/README.txt")
+            if selected := os.environ.get("NOCTURNE_VESPER_RELEASE"):
+                self.assertIn(json.loads(selected)["revision"].encode(), guide)
             keyboard = b"virtio-keyboard-" in archive.read("nocturne/riscv64/boot.sh")
             self.assertEqual(b"US keyboard" in guide, keyboard)
             self.assertEqual(b"F12 inspects" in guide, keyboard)

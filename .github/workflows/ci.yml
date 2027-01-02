@@ -23,6 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/test_vesper_release.py
-          compiler="$(python3 scripts/vesper_release.py --published)"
-          echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
+          selection=$(python3 scripts/vesper_release.py --published --print-selection)
+          echo "Vesper release \`$selection\`" >> "$GITHUB_STEP_SUMMARY"
+          compiler=$(python3 scripts/vesper_release.py --selection "$selection")
           VESPER="$compiler" sh scripts/test-nucleus.sh

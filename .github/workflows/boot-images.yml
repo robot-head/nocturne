@@ -8,6 +8,11 @@ on:
       - '**.pdf'
       - '**.typ'
   workflow_dispatch:
+    inputs:
+      vesper_wave:
+        description: 'Optional published wave for a rebuild (for example wave-205). Blank uses the newest release on main.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -28,10 +33,14 @@ jobs:
         with:
           persist-credentials: false
       - id: wave
+        env:
+          REBUILD_WAVE: ${{ inputs.vesper_wave }}
         run: |
           set -euo pipefail
           python3 scripts/test_vesper_release.py
-          selection=$(python3 scripts/vesper_release.py --published --print-selection)
+          policy=(--published)
+          if [[ -n "$REBUILD_WAVE" ]]; then policy=(--rebuild "$REBUILD_WAVE"); fi
+          selection=$(python3 scripts/vesper_release.py "${policy[@]}" --print-selection)
           echo "selection=$selection" >> "$GITHUB_OUTPUT"
           echo "Vesper release \`$selection\`" >> "$GITHUB_STEP_SUMMARY"
 
@@ -101,7 +110,8 @@ jobs:
           set -euo pipefail
           compiler=$(python3 scripts/vesper_release.py --selection "$RELEASE")
           echo "VESPER=$compiler" >> "$GITHUB_ENV"
-          echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
+          echo "NOCTURNE_VESPER_RELEASE=$RELEASE" >> "$GITHUB_ENV"
+          echo "Vesper release \`$RELEASE\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check the m1n1 handoff in AArch64 QEMU
         if: matrix.edition == 'serial'

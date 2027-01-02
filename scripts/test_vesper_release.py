@@ -91,6 +91,29 @@ class Waves(unittest.TestCase):
                 vr.main()
             self.assertEqual(install.call_args.args[0], self.pin)
 
+    def test_explicit_rebuild(self):
+        historical = "a"*40
+        with patch("subprocess.check_output", return_value=self.refs), \
+                patch.object(vr, "ancestors", return_value=[historical]) as history, \
+                patch.object(vr, "download") as download:
+            digest = "3"*64
+            download.side_effect = lambda tag, _, path: path.write_text(
+                f"{digest}  vesper-{tag}-x86_64-linux.tar.xz\n")
+            self.assertEqual(vr.resolve(False, rebuild="wave-1"),
+                             vr.Release(historical, "wave-1", digest))
+            history.assert_called_once_with(self.pin.revision)
+            self.assertEqual(vr.resolve(False, published_parent=True), self.pin)
+            self.assertEqual(vr.resolve(False, rebuild=self.pin.tag), self.pin)
+            for tag in ("", "main", "wave-99", historical, "wave-1\n", "../wave-1"):
+                with self.assertRaises(ValueError):
+                    vr.resolve(False, rebuild=tag)
+            with self.assertRaises(ValueError):
+                vr.published(self.refs+f"{historical}\trefs/tags/wave-2\n", rebuild="wave-1")
+            history.return_value = ["c"*40]
+            with self.assertRaises(ValueError):
+                vr.resolve(False, rebuild="wave-1")
+            self.assertEqual(download.call_count, 1)
+
     def test_install(self):
         folder = Path(self.enterContext(TemporaryDirectory()))
         archive = folder/"compiler.tar.xz"

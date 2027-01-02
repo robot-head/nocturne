@@ -45,12 +45,21 @@ def ancestors(revision):
                                        cwd=tmp, text=True, timeout=30).splitlines()[1:]
 
 
-def published(refs, *, pending_pin=None):
+def published(refs, *, pending_pin=None, rebuild=None):
     table = dict((ref, sha) for sha, ref in (line.split() for line in refs.splitlines()))
     revision = table.get("refs/heads/main", "")
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("missing Vesper main revision")
     waves = {k[10:]: v for k, v in table.items() if k.startswith("refs/tags/") and TAG.fullmatch(k[10:])}
+    if rebuild is not None:
+        target = waves.get(rebuild)
+        if not target or not re.fullmatch("[0-9a-f]{40}", target):
+            raise ValueError("expected a published Vesper wave tag")
+        if target != revision and target not in ancestors(revision):
+            raise ValueError("rebuild wave is outside recent Vesper main history")
+        if list(waves.values()).count(target) != 1:
+            raise ValueError("ambiguous rebuild tag")
+        return target, rebuild
     tags = [tag for tag, sha in waves.items() if sha == revision]
     if not tags and pending_pin and waves.get(pending_pin.tag) == pending_pin.revision:
         # Consecutive waves can be in flight together. Stay on main, stop
@@ -88,7 +97,7 @@ def download(tag, filename, path):
                     "-o", path, f"{REPO}/releases/download/{tag}/{filename}"], check=True)
 
 
-def resolve(locked, *, published_parent=False):
+def resolve(locked, *, published_parent=False, rebuild=None):
     pin = Release(**json.loads((ROOT/"tools/vesper-linux.json").read_text()))
     if pin.revision != (ROOT/"tools/vesper.rev").read_text().strip():
         raise ValueError("Linux release pin disagrees with tools/vesper.rev")
@@ -96,7 +105,7 @@ def resolve(locked, *, published_parent=False):
         return pin
     refs = subprocess.check_output(["git", "ls-remote", "--refs", REPO+".git",
                                     "refs/heads/main", "refs/tags/wave-*"], text=True, timeout=90)
-    revision, tag = published(refs, pending_pin=pin if published_parent else None)
+    revision, tag = published(refs, pending_pin=pin if published_parent else None, rebuild=rebuild)
     if revision == pin.revision or tag == pin.tag:
         if (revision, tag) != (pin.revision, pin.tag):
             raise ValueError("release tag disagrees with pinned revision")
@@ -106,6 +115,18 @@ def resolve(locked, *, published_parent=False):
         download(tag, sums.name, sums)
         digest = checksum(sums.read_text("ascii"), f"vesper-{tag}-x86_64-linux.tar.xz")
     return Release(revision, tag, digest)
+
+
+def read_selection(data):
+    spec = json.loads(data)
+    if (not isinstance(spec, dict) or set(spec) != {"revision", "tag", "sha256"}
+            or not all(isinstance(v, str) for v in spec.values())):
+        raise ValueError("invalid release selection")
+    release = Release(**spec)
+    pin = resolve(True)
+    if (release.revision == pin.revision or release.tag == pin.tag) and release != pin:
+        raise ValueError("release selection conflicts with local pin")
+    return release
 
 
 def extract(archive, dest, release):
@@ -150,22 +171,17 @@ def main():
     mode.add_argument("--locked", action="store_true")
     mode.add_argument("--published", action="store_true",
                       help="select the newest release on main while a wave is being published")
+    mode.add_argument("--rebuild", metavar="TAG",
+                      help="reproduce a published wave from the recent first-parent history of main")
     mode.add_argument("--selection", help="install the validated release JSON from the CI resolver")
     parser.add_argument("--print-selection", action="store_true", help="resolve without installing")
     args = parser.parse_args()
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         parser.error("the published toolchain installer requires Linux x86-64")
     if args.selection is not None:
-        spec = json.loads(args.selection)
-        if (not isinstance(spec, dict) or set(spec) != {"revision", "tag", "sha256"}
-                or not all(isinstance(v, str) for v in spec.values())):
-            raise ValueError("invalid release selection")
-        release = Release(**spec)
-        pin = resolve(True)
-        if (release.revision == pin.revision or release.tag == pin.tag) and release != pin:
-            raise ValueError("release selection conflicts with local pin")
+        release = read_selection(args.selection)
     else:
-        release = resolve(args.locked, published_parent=args.published)
+        release = resolve(args.locked, published_parent=args.published, rebuild=args.rebuild)
     print(f"Vesper {release.tag} at {release.revision} (sha256 {release.sha256})", file=sys.stderr)
     if args.print_selection:
         print(json.dumps(asdict(release), separators=(",", ":")))

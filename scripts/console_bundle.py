@@ -115,6 +115,21 @@ def _entry(archive, name, data, executable=False):
     archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
 
 
+def compiler_info():
+    """Keep CI's verified release with the download, including the EFI disk."""
+    selection = os.environ.get("NOCTURNE_VESPER_RELEASE")
+    if selection is None:
+        return ""
+    from vesper_release import read_selection
+    release = read_selection(selection)
+    compiler = Path(os.environ.get("VESPER", "")).resolve()
+    if compiler.name != "vesper" or compiler.parent.name != f"{release.folder}-{release.sha256}":
+        raise ValueError("Vesper compiler does not match the selected release")
+    return (f"\nBuilt with Vesper {release.tag}\n"
+            f"Vesper revision  {release.revision}\n"
+            f"Linux x86-64 compiler archive SHA-256  {release.sha256}\n")
+
+
 def pack(output, images, *, readme=None):
     """Fail before replacing a prior archive if any boot artifact changed."""
     output = Path(output)
@@ -124,7 +139,8 @@ def pack(output, images, *, readme=None):
     with TemporaryDirectory(dir=output.parent) as tmp:
         target = Path(tmp)/"release.zip"
         with ZipFile(target, "w") as archive:
-            _entry(archive, "README.txt", (guide(images) if readme is None else readme).encode())
+            instructions = guide(images) if readme is None else readme
+            _entry(archive, "README.txt", (instructions + compiler_info()).encode())
             for arch, files in images.items():
                 manifest = files[-1]
                 if manifest.name != "SHA256SUMS":
