@@ -43,6 +43,9 @@ and volume.py launchers use 4 KiB pages.
         usage += """
 Use 'sh aarch64/boot-m1n1.sh' to try the firmware handoff in QEMU virt.
 The stage-1 fixture starts a relocated 16 KiB kernel and a 24 MHz timer.
+Pass --sprr to check the supervisor's permission-mask changes against
+the live page tables using a simulated Apple register bank. QEMU enforces
+standard Arm page permissions in both cases.
 It uses a simulated device tree, GIC and PL011. These files are only
 for QEMU. Never install them as Apple firmware or an iBoot payload.
 """

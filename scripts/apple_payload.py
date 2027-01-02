@@ -4,9 +4,11 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 
 from apple_boot import APPLE, TEST, compile_stage1
+from apple_fast import instructions
 from capsule import TARGETS, pair
 import ports
 from rv64 import require
@@ -18,7 +20,24 @@ COMMANDS = (b'prism sysinfo\nframe put "evening star"\nprism vscan e\nframe unma
             b'prism vscan e\nframe map\nprism vscan e\nexit\n')
 
 
-def link(work, units, profile, loader):
+def check_sprr(obj, hardware):
+    ops = [word for _, word in instructions(obj.read_bytes())]
+    # Both paths install and read back the same EL1 mask. These MOVZ
+    # and MOVK immediates must agree with SPRR_KERNEL in the Vesper model.
+    require(sum((a, b) == (0xd2860009, 0xf2c42009) for a, b in zip(ops, ops[1:])) == 2,
+            "SPRR kernel mask changed")
+    writes = [i for i, word in enumerate(ops) if word & 0xfffff000 == 0xd51ef000]
+    if hardware:
+        require([ops[i] for i in writes] == [0xd51ef109, 0xd51ef1bf, 0xd51ef1c9, 0xd51ef1a0]
+                and all(ops[i+1] == 0xd5033fdf for i in writes)
+                and ops.count(0xd53ef1ca) == 2 and ops.count(0xd53ef1a0) == 1,
+                "unexpected Apple permission register access")
+    else:
+        require(not writes and not any(op & 0xfffff000 == 0xd53ef000 for op in ops),
+                "Apple register in the QEMU permission fixture")
+
+
+def link(work, units, profile, loader, *, sprr=False):
     """Only the hardware version contains the Samsung UART and AIC paths."""
     obj, _, cc, _ = units
     flags = ["-mno-outline-atomics", "-fno-pic"]
@@ -27,17 +46,24 @@ def link(work, units, profile, loader):
     if profile == "virt-el2":
         flags.append("-DNOCTURNE_TEST_EL2")
     objects = []
-    for src in (APPLE/"payload.S", APPLE/"payload.c", APPLE/"fiq.S", APPLE/"aic.c",
-                APPLE/"fast.c", APPLE/"fast-ipi.S" if profile == "t8132" else TEST/"fast-timer.S"):
-        output = work/f"{profile}-{src.name}.o"
+    name = profile + ("-sprr" if sprr else "")
+    sources = [APPLE/"payload.S", APPLE/"payload.c", APPLE/"fiq.S", APPLE/"aic.c",
+               APPLE/"fast.c", APPLE/"fast-ipi.S" if profile == "t8132" else TEST/"fast-timer.S"]
+    if sprr:
+        flags.append("-DNOCTURNE_SPRR")
+        sources.append(APPLE/"sprr.S")
+    for src in sources:
+        output = work/f"{name}-{src.name}.o"
         subprocess.run([*cc, *flags, "-c", src, "-o", output], check=True)
+        if src.name == "sprr.S":
+            check_sprr(output, profile == "t8132")
         objects.append(output)
 
-    text, peer = (loader.call("capsule", TARGETS["aarch64"][0], (work/f"{name}.elf").read_bytes())
-                  for name in ("user", "worker"))
-    image = work/f"{profile}.elf"
+    text, peer = (loader.call("capsule", TARGETS["aarch64"][0], (work/f"{task}.elf").read_bytes())
+                  for task in ("user", "worker"))
+    image = work/f"{name}.elf"
     ports.link(work, "aarch64", image, work/"board.o", False, pair(work), text, peer,
-               arm16=True, entry_objects=[*objects, obj], apple=profile)
+               arm16=True, entry_objects=[*objects, obj], apple=profile, sprr=sprr)
     require(not subprocess.check_output(["nm", "-u", image]).strip(), "unresolved m1n1 imports")
     segments, end = ports.segments_for(image, "aarch64", True, True)
     start = segments[0][0]
@@ -85,7 +111,7 @@ def command(stage, raw, base):
             "-kernel", str(stage), "-device", f"loader,file={raw},addr={base:#x},force-raw=on"]
 
 
-def boot(work, stage, raw, base, *, damaged=False):
+def boot(work, stage, raw, base, *, refusal=None, sprr=False, dropped=False):
     trace = work/"m1n1.trace"
     # Relative paths also handle commas in a checkout's name.
     args = command(stage.name, raw.name, base)
@@ -96,10 +122,16 @@ def boot(work, stage, raw, base, *, damaged=False):
     text = result.stdout
     require(all(x.startswith(("Taking exception ", "...", "Exception return "))
                 for x in log.splitlines()), "unexpected device error in the m1n1 fixture")
-    if damaged:
+    if refusal is not None:
         require(text == b"!" and "to AArch64 EL0" not in log,
-                "invalid arena reached user mode")
-        print("m1n1 refused a 2 MiB arena for the 4 MiB task pair before EL0")
+                f"failed to reject {refusal} before user mode")
+        print(f"m1n1 refused {refusal} before EL0")
+        return
+    require((b"Isolation  SPRR fixture\n" in text) == sprr, "unexpected SPRR state")
+    if dropped:
+        require(text.endswith(b"Isolation  SPRR fixture\n!") and "to AArch64 EL0" not in log,
+                "lost permission update reached EL0")
+        print("m1n1 declined a missing SPRR mask write before EL0")
         return
     require(b"AArch64 EL1  m1n1 fixture\nTranslation  TG0=16KiB" in text and
             b"vesh @ m1n1  wallet " in text and b"init@nocturne-m1n1\n" in text and
@@ -117,43 +149,93 @@ def boot(work, stage, raw, base, *, damaged=False):
     ports.supervisor_events(log, nested, "FIQ")
     require(events.count("FIQ") > int(nested), "missing FIQ from EL0")
     tiles = "ZT0 restored" if nested else "SME2 unavailable"
-    print(f"m1n1 console at {base:#x} passed FIQ, Vesh, worker and frame retirement ({tiles})")
+    overlay = "SPRR fixture" if sprr else "standard pages"
+    print(f"m1n1 console at {base:#x} passed FIQ, Vesh, worker and frame retirement ({tiles}, {overlay})")
     return text
+
+
+def permission_checks(work, stage, raw):
+    """Run only on the low relocation with its synthetic register bank."""
+    data = bytearray(raw.read_bytes())
+    bank = struct.pack("<5Q", 0x610f0520, 0, 0, 0, 0)
+    require(data.count(bank) == 1, "expected a single register fixture")
+    start = data.index(bank)
+    test = work/"sprr-registers.bin"
+    for index, value, reason in ((0, 0x410f0520, "non-Apple MIDR"),
+                                 (0, 0x610f0220, "unsupported Apple part"),
+                                 (1, 1, "active GXF"), (2, 1, "active SPRR"),
+                                 (2, 0x10, "locked permissions"), (0, 0x610f0530, None)):
+        registers = data.copy()
+        struct.pack_into("<Q", registers, start+index*8, value)
+        test.write_bytes(registers)
+        boot(work, stage, test, LOW, refusal=reason, sprr=True)
+    # Remove the fixture-only shadow store in a disposable test image.
+    sequence = struct.pack("<III", 0xf9001220, 0xd5033fdf, 0xd65f03c0)
+    require(data.count(sequence) == 1, "expected a single fixture store, ISB and RET")
+    struct.pack_into("<I", data, data.index(sequence), 0xd503201f)
+    out = raw.with_name("no-mask.bin")
+    out.write_bytes(data)
+    boot(work, stage, out, LOW, sprr=True, dropped=True)
 
 
 def portable(work, folder, loader):
     """Only export QEMU objects, with the actual relative-path launch command."""
     units = compile_stage1(work)
-    raw = link(work, units, "virt", loader)
+    # Check that the genuine register adapter still links. It must
+    # never be used as a virt image or included in the QEMU archive.
+    link(work, units, "t8132", loader, sprr=True)
     stage = fixture(work, units, LOW)
-    log = boot(work, stage, raw, LOW)
-    boot(work, fixture(work, units, LOW, damaged=True), raw, LOW, damaged=True)
     script = folder/"boot-m1n1.sh"
-    first, second = folder/"m1n1-fixture.elf", folder/"m1n1-virt.bin"
+    first = folder/"m1n1-fixture.elf"
     shutil.copyfile(stage, first)
-    shutil.copyfile(raw, second)
-    transcript = folder/"session-m1n1.txt"
-    transcript.write_bytes(log)
-    args = command(first.name, second.name, LOW)
-    script.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec '+shlex.join(args)+'\n')
+    files = [first, script]
+    commands = {}
+    for sprr in (False, True):
+        suffix = "-sprr" if sprr else ""
+        raw = link(work, units, "virt", loader, sprr=sprr)
+        log = boot(work, stage, raw, LOW, sprr=sprr)
+        if sprr:
+            permission_checks(work, stage, raw)
+        else:
+            boot(work, fixture(work, units, LOW, damaged=True), raw, LOW, refusal="a 2 MiB arena")
+        second = folder/f"m1n1-virt{suffix}.bin"
+        shutil.copyfile(raw, second)
+        transcript = folder/f"session-m1n1{suffix}.txt"
+        transcript.write_bytes(log)
+        files.extend((second, transcript))
+        commands[sprr] = shlex.join(command(first.name, second.name, LOW))
+    script.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\n'
+                      'if [ "$#" -eq 0 ]; then\n  exec '+commands[False]+'\n'
+                      'elif [ "$#" -eq 1 ] && [ "$1" = --sprr ]; then\n  exec '+commands[True]+'\n'
+                      'fi\necho "usage: sh boot-m1n1.sh [--sprr]" >&2\nexit 2\n')
     script.chmod(0o755)
-    return [first, second, transcript, script]
+    return files
 
 
 def export(work, folder, loader):
     units = compile_stage1(work)
-    production = link(work, units, "t8132", loader)
-    for base, profile in ((LOW, "virt"), (HIGH, "virt-el2")):
-        raw = link(work, units, profile, loader)
-        stage = fixture(work, units, base)
-        transcript = boot(work, stage, raw, base)
-        if base == LOW:
-            boot(work, fixture(work, units, base, damaged=True), raw, base, damaged=True)
+    verified = []
+    for sprr in (False, True):
+        production = link(work, units, "t8132", loader, sprr=sprr)
+        for base, profile in ((LOW, "virt"), (HIGH, "virt-el2")):
+            raw = link(work, units, profile, loader, sprr=sprr)
+            stage = fixture(work, units, base)
+            transcript = boot(work, stage, raw, base, sprr=sprr)
+            if base == LOW:
+                if sprr:
+                    permission_checks(work, stage, raw)
+                else:
+                    boot(work, fixture(work, units, base, damaged=True), raw, base,
+                         refusal="a 2 MiB arena")
+        verified.append(("-sprr" if sprr else "", production, transcript))
     folder.mkdir(parents=True, exist_ok=True)
-    output = folder/"nocturne-m4.bin"
-    shutil.copyfile(production, output)
-    (folder/"session-virt.txt").write_bytes(transcript)
-    digest = sha256(output.read_bytes()).hexdigest()
-    (folder/"SHA256SUMS").write_text(f"{digest}  {output.name}\n")
-    print(f"{digest}  {output}")
-    print("Experimental T8132 payload for an authenticated m1n1 handoff. The trace uses QEMU virt.")
+    sums = []
+    for suffix, source, transcript in verified:
+        output = folder/f"nocturne-m4{suffix}.bin"
+        shutil.copyfile(source, output)
+        (folder/f"session-virt{suffix}.txt").write_bytes(transcript)
+        digest = sha256(output.read_bytes()).hexdigest()
+        sums.append(f"{digest}  {output.name}\n")
+        print(f"{digest}  {output}")
+    (folder/"SHA256SUMS").write_text("".join(sums))
+    print("Experimental T8132 payloads for an authenticated m1n1 handoff. Traces use QEMU virt.")

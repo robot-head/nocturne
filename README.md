@@ -148,14 +148,16 @@ and isolated worker with no device grants.
 
 Run `sh aarch64/boot-m1n1.sh` from the serial ZIP to exercise the
 firmware handoff. QEMU loads a stage-1 fixture and a separate raw
-payload. Look for `m1n1 fixture` above the Vesh prompt. Both files
-are for QEMU virt only.
+payload. Look for `m1n1 fixture` above the Vesh prompt. Add `--sprr`
+to check client and worker permission changes against the active page
+tables. The Apple register bank is simulated. These files are for QEMU
+virt only.
 
-For Apple bring-up, `bin/nocturne build aarch64 --m4` builds an
-[experimental raw T8132 payload](nucleus/apple/#raw-console-payload).
-It requires an authenticated m1n1 handoff. The build runs a separate
-QEMU test configuration with the same two user tasks. Physical M4
-boot remains unverified.
+For Apple bring-up, `bin/nocturne build aarch64 --m4` builds two
+[experimental raw T8132 payloads](nucleus/apple/#raw-console-payload).
+The separate [SPRR variant](nucleus/apple/#permission-remapping)
+requires exclusive control of the permission registers. Both require an
+authenticated m1n1 handoff. Physical M4 boot remains unverified.
 
 For the graphical edition, extract
 the display ZIP into a separate directory. Type in the QEMU window with

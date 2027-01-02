@@ -94,7 +94,8 @@ def audit(image, arch, capsule=False, peer=False):
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
          network=False, keyboard=False, firmware=False, arm16=False, entry_objects=(), reflect=0,
-         apple=None):
+         apple=None, sprr=False):
+    require(not sprr or apple is not None, "SPRR requires an Apple handoff")
     require(not arm16 or (arch == "aarch64" and not (disk or network or display or keyboard or firmware)),
             "16 KiB TTBR0 requires the serial AArch64 board without devices")
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
@@ -138,6 +139,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
             args.append("-DNOCTURNE_ARM16")
         if apple is not None and name == "start":
             args.append("-DNOCTURNE_M4")
+            if sprr:
+                args.append("-DNOCTURNE_SPRR")
             if apple != "t8132":
                 args.append("-DNOCTURNE_M4_VIRT")
             if apple == "virt-el2":

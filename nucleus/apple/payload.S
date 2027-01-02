@@ -58,6 +58,12 @@ _start:
     and x2, x2, #15
     bl m4_prepare
     cbz x0, m4_decline
+#ifdef NOCTURNE_SPRR
+    mov x19, x0
+    bl nocturne_sprr_init
+    cbz x0, m4_decline
+    mov x0, x19
+#endif
     msr tcr_el1, x0
     mov x0, #0x4ff
     msr mair_el1, x0

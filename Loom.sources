@@ -247,8 +247,9 @@
 {"blake3":"e863bcf5770a6e250dee30bdce5996e254ba6121e0cf7d0667281bee397e0510","path":"nocturne/nucleus/apple/fast.h"}
 {"blake3":"196e87e1d9559db8b2091f9b50b2891eb2873bc9a9ab07e4be31f29e82e56b71","path":"nocturne/nucleus/apple/fiq.S"}
 {"blake3":"354ceb50940185b8118da37dcf06c835028a72bf50308afea35ba0600c231cad","path":"nocturne/nucleus/apple/handoff.h"}
-{"blake3":"870c9442fe993b20fb61c43911b717bf63a5d1179ad07d74795f287554493ea9","path":"nocturne/nucleus/apple/payload.S"}
+{"blake3":"4407dd48b465976bc24438c3ed5c5df38860e6fc277f322a8442a5570c3b191c","path":"nocturne/nucleus/apple/payload.S"}
 {"blake3":"3d44912096e23b594891d4254f26e0fffdd90fe54bf723e32b2c08f82981519e","path":"nocturne/nucleus/apple/payload.c"}
+{"blake3":"2739e904daa27d892a001a0c8e5b0e76313752de68c1109cad8a98b448c9c30f","path":"nocturne/nucleus/apple/sprr.S"}
 {"blake3":"8b4e7af86d952d18706b202fcde87aacddda40d6b2f9c22fa449a50b420ce9c6","path":"nocturne/nucleus/apple/src/aic.ves"}
 {"blake3":"41745e34af73756d00c7515b540502a163901891d0b780cf1a486ce233aa65cc","path":"nocturne/nucleus/apple/src/lib.ves"}
 {"blake3":"eb556f85bfa865a92b422b6fa8599814ef8d041682dd846c8e074fd9a219ffba","ceiling":[],"package":"@nocturne/dispatcher","path":"nocturne/nucleus/dispatcher/Loom.toml"}
@@ -286,13 +287,13 @@
 {"blake3":"1e2ba28f8d87b460715fb766ec6638b561b0be379e2306267353cce79613874e","path":"nocturne/nucleus/ports/aarch64/disk.S"}
 {"blake3":"7a9d26bacb46a0ff18856400d7e24dd306f37cab34a3cd1b4027b6f2fe7fc588","path":"nocturne/nucleus/ports/aarch64/exception.h"}
 {"blake3":"726e3c95861fe2312bb3bbb93394c3890568a6932e67990def3cb30577ed398a","path":"nocturne/nucleus/ports/aarch64/init.S"}
-{"blake3":"aaac4d8b85ba17ce0f3b834f742107e0c843d42821755153cabcf704bd69b750","path":"nocturne/nucleus/ports/aarch64/start.S"}
+{"blake3":"c18959fc070b76be89b664ecfaa6acdb617cf00e52c572ba4d4b1ae56385bc4b","path":"nocturne/nucleus/ports/aarch64/start.S"}
 {"blake3":"1727d5643703091fa40f25eb743cd76fb6516656e9d360be8739917758236e0f","path":"nocturne/nucleus/ports/aarch64/tile.S"}
 {"blake3":"a502051304b99837b2a813741a7b1805135e6ce39dcd3df06df5476f77a1f1d5","path":"nocturne/nucleus/ports/aarch64/vector.h"}
 {"blake3":"0cb1bc0cf054626c38da5399145b3cfff2f04a0b6b556c0c4a08e7c405a311b2","path":"nocturne/nucleus/ports/kernel.ld"}
 {"blake3":"a6fdb779dcdbf1506adc6b630ea4edd1ee9917f934cf7317cfade43c64529516","path":"nocturne/nucleus/ports/src/block.ves"}
-{"blake3":"658c533efc0d5a2c4e0d61b4ebaed3a39727e7d73cd5dd41266120e57113ddef","path":"nocturne/nucleus/ports/src/granule.ves"}
-{"blake3":"fdca324b3420c6f7b07e5a24f8564e17519468a381f796b1cb8437bfee3dd8fc","path":"nocturne/nucleus/ports/src/lib.ves"}
+{"blake3":"e74ef4327de9008274bba5744c330891c84bef200e0e47b091b114356559bacd","path":"nocturne/nucleus/ports/src/granule.ves"}
+{"blake3":"ec90921855260242da6cd4c739cf0dccec14dc01abfc9f969283be33df49ec91","path":"nocturne/nucleus/ports/src/lib.ves"}
 {"blake3":"b71d4d8c6e88a6dd5639851bbcfcb59662ab2b7f26c64a79f34b82d6b690a647","path":"nocturne/nucleus/ports/src/nvme.ves"}
 {"blake3":"b1f5fb51263f2c2e13417b47b0a7e0cf2ad28d0dd0970ce46878f1a0f822580f","path":"nocturne/nucleus/ports/src/tile.ves"}
 {"blake3":"cc66e3eb716d8b6ca1e100b40e42b8a4a50e09a4f09f0e388f8e24beec2a43a5","path":"nocturne/nucleus/ports/sys/board.vsys"}
@@ -322,7 +323,7 @@
 {"blake3":"58ce8afccd48d778d174ea32e7f54f9c4730d8bb0f2d81b9277567b640e20fa3","path":"nocturne/nucleus/src/lib.ves"}
 {"blake3":"314a093651ecd847c99ccdb8214eef406acde018ba3e7c3889209e251cd62156","path":"nocturne/nucleus/src/lineage.ves"}
 {"blake3":"e0324b51460e64c03490f3109ec5b3dfa61662046d18768035e815bcfa44a635","path":"nocturne/nucleus/src/mmu.ves"}
-{"blake3":"dae330db403e6c5456dbd6d52ec17af62864dfc7e9a4e3e25e26b963f29fed85","path":"nocturne/nucleus/src/overlay.ves"}
+{"blake3":"acc72235544139fb9dd2cb3b5c1dd2ebee5735787111698418142f8346cb42e9","path":"nocturne/nucleus/src/overlay.ves"}
 {"blake3":"0608caddd0748de39ec7aa7ae0aadad0f071605469130be026f21b79a11c4757","path":"nocturne/nucleus/src/quarantine.ves"}
 {"blake3":"88ae55564876607765569b921202880a21f4b45237620c20f6d19f2eaa16a763","path":"nocturne/nucleus/src/sme.ves"}
 {"blake3":"5badeb9048b261ce6d5f0e125abec177c02676cb37f9317d185a4cf34c0945df","path":"nocturne/nucleus/src/task.ves"}
@@ -710,7 +711,7 @@
 {"blake3":"ccd92e067a1d9ab05bed43ae9a8191bb0f6e1b5db2869b151d13778018087f69","ceiling":[],"package":"@nocturne/origin-check","path":"nocturne/tests/origin/Loom.toml"}
 {"blake3":"c3c27988e45a143b418d8d1b4664f578bcb2743a7e048e5cf109042efa8c155e","path":"nocturne/tests/origin/src/lib.ves"}
 {"blake3":"2e71985a8db8496a43ba09f005dc89de6c7f3c9804f75eb770c29f6dbb83d94d","ceiling":[],"package":"@nocturne/overlay-check","path":"nocturne/tests/overlay/Loom.toml"}
-{"blake3":"baea0d363bc00ebb8c4c185c42917cc4cfe8cfb4b0521c43d5a2cd2ea543cd9c","path":"nocturne/tests/overlay/src/lib.ves"}
+{"blake3":"482b8fa031592f4dd0807287877f05ac7b26b29a6148cce1ab3bca6242ea7c93","path":"nocturne/tests/overlay/src/lib.ves"}
 {"blake3":"fcadba1411579fabbabda7e11b9b56963b68c26e817089a33b39e78b103c991e","ceiling":["Alloc"],"package":"@nocturne/pager-check","path":"nocturne/tests/pager/Loom.toml"}
 {"blake3":"0df8cfa3e2bd32fc9cefb780eb49c2a743a607eed9a1c92078e7032b4a667930","path":"nocturne/tests/pager/src/lib.ves"}
 {"blake3":"d2ef131475da3f8e6e75438b3b86c4c97f08a0ed777fc9f9072e5079a15a26cc","path":"nocturne/tests/paired/extent.S"}

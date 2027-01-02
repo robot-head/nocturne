@@ -28,7 +28,7 @@ use @nocturne/nucleus::{
 };
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
 use @nocturne/nucleus::mmu::PtePerms;
-use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
+use @nocturne/nucleus::overlay::{enter_overlay, enter_sprr, leave_overlay, selected};
 use @nocturne/nucleus::trap::{
     AGAIN,
     ASID,
@@ -43,6 +43,7 @@ use @nocturne/nucleus::trap::{
 use self::block::{bind_pci, transfer, volume_info};
 use self::granule::{
     ARM16,
+    SPRR,
     invalidate_arm16,
     peer_arm16,
     prepare_arm16,
@@ -354,12 +355,22 @@ fn incoming(in ctx.{words}: UserContext, detail: u64, arm: bool) -> Event {
 
 // Keep the overlay live only during one user entry. A timer, fault or
 // service call restores the interrupted mask before dispatching anything.
-fn run_domain(inout ctx.{words}: UserContext, arm: bool) -> u64 eff [Ffi[Board]] {
-    if overlay_supported() == 0 {
+fn run_domain(inout ctx.{words}: UserContext, arm: bool, frame: bool) -> u64 eff [Ffi[Board]] {
+    let mode = overlay_supported();
+    if mode == 0 {
         return run_user(inout ctx.words[0..36]);
     }
     let isa = if arm { ARM64 } else { X64 };
-    let guard = enter_overlay(isa, 1, READ | WRITE, read_overlay());
+    let saved = read_overlay();
+    if (mode == SPRR && (!arm || saved != 0)) || mode > SPRR {
+        stop_bad_mapping();
+        return 0;
+    }
+    let guard = if mode == SPRR {
+        enter_sprr(if frame { READ | WRITE } else { 0u8 }, saved)
+    } else {
+        enter_overlay(isa, 1, READ | WRITE, saved)
+    };
     let value = selected(in guard).unwrap_or(0);
     let mut detail = 0u64;
     let mut ok = false;
@@ -378,8 +389,8 @@ fn run_domain(inout ctx.{words}: UserContext, arm: bool) -> u64 eff [Ffi[Board]]
     detail
 }
 
-fn enter(inout ctx.{words}: UserContext, arm: bool) -> Event eff [Ffi[Board]] {
-    let detail = run_domain(inout ctx, arm);
+fn enter(inout ctx.{words}: UserContext, arm: bool, frame: bool) -> Event eff [Ffi[Board]] {
+    let detail = run_domain(inout ctx, arm, frame);
     incoming(in ctx, detail, arm)
 }
 
@@ -414,9 +425,9 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
     while action == AGAIN {
         let worker = serving(in tasks);
         let event = if worker {
-            enter(inout tasks.service, arm)
+            enter(inout tasks.service, arm, false)
         } else {
-            enter(inout tasks.client, arm)
+            enter(inout tasks.client, arm, mapped)
         };
         // Poll the device on client traps, including timer interrupts.
         // The snapshot is derived from the Machine handler, never a syscall.

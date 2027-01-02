@@ -210,8 +210,10 @@ zero:
 
 .globl overlay_supported
 overlay_supported:
-#ifdef NOCTURNE_ARM16
-    mov x0, #0                 // virt has no Apple SPRR
+#ifdef NOCTURNE_SPRR
+    mov x0, #2
+#elif defined(NOCTURNE_ARM16)
+    mov x0, #0
 #else
     mrs x0, S3_0_C0_C7_3        // ID_AA64MMFR3_EL1.S1POE
     ubfx x0, x0, #16, #4
@@ -222,14 +224,22 @@ overlay_supported:
 
 .globl read_overlay
 read_overlay:
+#ifdef NOCTURNE_SPRR
+    b nocturne_sprr_read
+#else
     mrs x0, S3_3_C10_C2_4       // POR_EL0
     ret
+#endif
 
 .globl write_overlay
 write_overlay:
+#ifdef NOCTURNE_SPRR
+    b nocturne_sprr_write
+#else
     msr S3_3_C10_C2_4, x0
     isb
     ret
+#endif
 
 .globl console_profile
 console_profile:
@@ -583,7 +593,13 @@ tile_absent: .asciz "SME2  unavailable\n"
 #else
     .asciz "Nocturne  AArch64 EL1  GICv3\n"
 #endif
+#if defined(NOCTURNE_SPRR) && defined(NOCTURNE_M4_VIRT)
+active: .asciz "Isolation  SPRR fixture\n"
+#elif defined(NOCTURNE_SPRR)
+active: .asciz "Isolation  Apple SPRR\n"
+#else
 active: .asciz "Isolation  POR_EL0\n"
+#endif
 passed: .asciz "Nucleus  donation retired\n"
 
 

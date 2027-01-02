@@ -98,7 +98,7 @@ cd build/m4/aarch64
 sha256sum -c SHA256SUMS
 ~~~
 
-`nocturne-m4.bin` is the **stage-2 input** to the adapter above.
+`nocturne-m4.bin` is the default **stage-2 input** to the adapter above.
 It is 0x4c0000 bytes. Supply its first byte as the entry address.
 The trusted loader must authenticate the entire file, including zero
 padding, place it at a 16 KiB boundary at or above 0x42000000 and
@@ -134,6 +134,44 @@ The second run reserves a sparse 64 GiB virtual address range on the
 host. The negative run leaves only 2 MiB free for the 4 MiB pair.
 `session-virt.txt` records the high-address QEMU run. It provides
 no evidence of real Apple MMIO or silicon behavior.
+
+## Permission remapping
+
+`nocturne-m4-sprr.bin` is a separate experimental stage-2 image with
+the same entry ABI and size. It is intended for a T8132 boot core
+under the exclusive control of the Nucleus. The [register adapter](sprr.S)
+requires an Apple MIDR with part 0x52 or 0x53, inactive GXF and zero
+SPRR configuration. A different CPU, an existing firmware policy or a
+failed register readback stops entry. Never use the alternate image
+on a system where firmware retains control of these registers.
+
+The [Vesper guard](../src/overlay.ves) selects the permissions for one
+EL0 entry. AP, UXN and PXN identify the following permission indices.
+Unused indices and all guarded-mode permissions are zero.
+
+| Index | Page | EL1 | EL0 |
+| --- | --- | --- | --- |
+| 3 | Kernel data and Device mappings | RW | None |
+| 10 | Kernel text and temporary transition | RX | None |
+| 11 | Kernel constants | R | None |
+| 7 | Private data and stack | None | RW |
+| 13 | User text | None | RX |
+| 15 | User constants | None | R |
+| 6 | Donated frame | None | RW for the mapped client only |
+
+The worker has a separate translation root. Its permission mask always
+denies the frame index. On each trap the supervisor checks the active
+mask, restores zero EL0 permissions and verifies the readback before
+dispatch. The ordinary image uses standard Arm page descriptors.
+
+For a QEMU check run `sh aarch64/boot-m1n1.sh --sprr` from the extracted
+serial bundle. The fixture runs the same initialization and permission
+switches with a memory-backed register bank. It checks every grant
+against TTBR0 and the live frame PTE. QEMU enforces the regular Arm
+page permissions with WXN enabled. It cannot test the T8132 register
+semantics. `session-virt-sprr.txt` records the high relocation. The
+build also checks both CPU parts and refuses a lost permission write,
+foreign or unsupported CPUs, active GXF, active SPRR and locked policy.
 
 ## Interrupt delivery
 

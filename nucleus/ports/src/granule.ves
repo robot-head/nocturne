@@ -4,6 +4,7 @@ use @nocturne/engines::hal::{AppleM4Hal, Port};
 use @nocturne/nucleus::{EXECUTE, READ, WRITE};
 use @nocturne/nucleus::arch::{ArchHal, Flush};
 use @nocturne/nucleus::mmu::PtePerms;
+use @nocturne/nucleus::overlay::sprr_window;
 use @nocturne/nucleus::task::{
     MAX_TEXT,
     PEER_OFFSET,
@@ -29,6 +30,7 @@ use self::sys::board::{
 };
 
 pub const ARM16: u64 = 0x102;
+pub const SPRR: u64 = 2;
 const PAGE: u64 = 16384;
 const IMAGE: u64 = 0x40200000;
 const KERNEL: u64 = 0x40080000;
@@ -109,7 +111,7 @@ fn task(table: u64, image: u64, text: u64) -> bool eff [Ffi[Board]] {
 
 pub fn prepare_arm16(base: u64, start: u64, text: u64, ro: u64, guard: u64, end: u64) -> u64
     eff [Ffi[Board]] {
-    if start != KERNEL {
+    if start != KERNEL || overlay_supported() != 0 {
         return 1;
     }
     let result = prepare_space(base, start, text, ro, guard, end, IMAGE);
@@ -150,6 +152,10 @@ pub fn prepare_physical(
     // images. The latter are copied into a fresh pair of 2 MiB arenas.
     let raw = 0x4c0000u64;
     let pair = 0x400000u64;
+    let mode = overlay_supported();
+    if mode != 0 && mode != SPRR {
+        return 1;
+    }
     if !extent(start, raw)
         || !extent(arena, pair)
         || !extent(aic, span)
@@ -195,7 +201,6 @@ fn prepare_space(
         || guard >= end
         || end -% start > IMAGE -% KERNEL
         || disk_capability() != 0
-        || overlay_supported() != 0
         || network(0, 0) != 0
         || keyboard(0) != 0
     {
@@ -262,6 +267,9 @@ pub fn window_arm16(logical: u64, donation: u64) eff [Ffi[Board]] {
     let mut bits = 0u64;
     if logical != 0 {
         bits = leaf(pa, READ | WRITE, true);
+        if overlay_supported() == SPRR {
+            bits = sprr_window(bits).unwrap_or(0);
+        }
         if bits == 0 || !extent(pa, PAGE) || logical != ((donation <<% 10) | 23) {
             stop_bad_mapping();
             return;

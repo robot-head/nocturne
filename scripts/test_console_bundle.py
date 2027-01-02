@@ -83,9 +83,11 @@ class Packaging(unittest.TestCase):
             self.assertEqual(b"aarch64/boot-16k.sh" in guide, not display)
             self.assertEqual("nocturne/aarch64/board-16k.elf" in archive.namelist(), not display)
             self.assertEqual(b"aarch64/boot-m1n1.sh" in guide, not display)
-            for file in ("boot-m1n1.sh", "m1n1-virt.bin", "m1n1-fixture.elf", "session-m1n1.txt"):
+            self.assertEqual(b"Pass --sprr" in guide, not display)
+            for file in ("boot-m1n1.sh", "m1n1-virt.bin", "m1n1-fixture.elf", "session-m1n1.txt",
+                         "m1n1-virt-sprr.bin", "session-m1n1-sprr.txt"):
                 self.assertEqual("nocturne/aarch64/"+file in archive.namelist(), not display)
-            self.assertNotIn("nocturne/aarch64/nocturne-m4.bin", archive.namelist())
+            self.assertFalse(any("nocturne-m4" in file for file in archive.namelist()))
             archive.extractall(root)
         for arch in ("riscv64", "aarch64", "x86_64"):
             with self.subTest(arch=arch):
@@ -127,15 +129,21 @@ class Packaging(unittest.TestCase):
             self.assertIn(b"Selector: 129\n", other.stdout)
             self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", other.stdout)
             self.assertTrue(other.stdout.endswith(b"Nucleus  donation retired\n"))
-            relocated = subprocess.run(["sh", folder/"boot-m1n1.sh"], cwd=root,
-                                       capture_output=True, timeout=120, env=env, input=commands)
-            self.assertEqual(relocated.returncode, 0, relocated.stderr)
-            self.assertIn(b"AArch64 EL1  m1n1 fixture\nTranslation  TG0=16KiB", relocated.stdout)
-            self.assertIn(b"Selector: 129\n", relocated.stdout)
-            self.assertIn(b"init@nocturne-m1n1\n", relocated.stdout)
-            self.assertIn(b"Nucleus:  Vesper  16 KiB pages\n", relocated.stdout)
-            self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", relocated.stdout)
-            self.assertTrue(relocated.stdout.endswith(b"Nucleus  donation retired\n"))
+            for flags in ([], ["--sprr"]):
+                relocated = subprocess.run(["sh", folder/"boot-m1n1.sh", *flags], cwd=root,
+                                           capture_output=True, timeout=120, env=env, input=commands)
+                self.assertEqual(relocated.returncode, 0, relocated.stderr)
+                self.assertIn(b"AArch64 EL1  m1n1 fixture\nTranslation  TG0=16KiB", relocated.stdout)
+                self.assertEqual(b"Isolation  SPRR fixture\n" in relocated.stdout, bool(flags))
+                self.assertIn(b"Selector: 129\n", relocated.stdout)
+                self.assertIn(b"init@nocturne-m1n1\n", relocated.stdout)
+                self.assertIn(b"Nucleus:  Vesper  16 KiB pages\n", relocated.stdout)
+                self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", relocated.stdout)
+                self.assertTrue(relocated.stdout.endswith(b"Nucleus  donation retired\n"))
+            bad = subprocess.run(["sh", folder/"boot-m1n1.sh", "--invalid"], cwd=root,
+                                 capture_output=True, timeout=5, env=env, input=b"")
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn(b"usage:", bad.stderr)
         sample = folder/"evening.oxbow"
         image = root/"copy,0.oxbow"
         shutil.copyfile(sample, image)
