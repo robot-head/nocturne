@@ -238,7 +238,16 @@ def session_test(arch, image, harts):
             b"vesh> frame map\n[console:rw | frame:rw]" in editing and
             b"@length @line @offset\nvesh> vscan x |> vrel --field=\ncancelled" in editing,
             f"{arch} choices, cancellation or mapping completion failed")
-    print(f"{arch} {len(rows)} serial actions, {replies} worker replies, completion and donation retirement passed")
+    # Start through completion, splice Unicode at scalar boundaries, then
+    # cancel a second draft. The trailing LF in CRLF belongs to the shell.
+    editor = boot(arch, image, harts, b"frame put ab\nfo\t\n\x02X\x19\x1a\x19\x05\n"
+                  + "é🌔".encode() + b"\x02\x08\x0fframe show\nfolio\r\nunwanted\x03"
+                  b"frame show\nframe unmap\nfolio\nframe map\n")
+    require(b"Folio  applied 8 bytes\n" in editor and b"Folio  discarded\n" in editor
+            and editor.count(b"frame show\naXb\\x0a\\xf0\\x9f\\x8c\\x94\n") == 2
+            and b"Folio  line=2 col=2 bytes=8 undo=0 redo=0\n\\xf0\\x9f\\x8c\\x94<|>\nunwanted" in editor
+            and b"folio\nframe unavailable\n" in editor, f"{arch} Folio frame transaction failed")
+    print(f"{arch} {len(rows)} serial actions, {replies} worker replies, completion, Folio and retirement passed")
     return output
 
 

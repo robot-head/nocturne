@@ -78,6 +78,17 @@ class Keys:
         return typed
 
 
+class Chord(Keys):
+    """A keyboard shortcut whose response is consumed by the next marker."""
+
+    def __init__(self, *keys):
+        self.keys = keys
+
+    def send(self, process, control):
+        _chord(control, *self.keys)
+        return b""
+
+
 def _pixels(channel, path):
     _query(channel, "screendump", filename=str(path))
     require(path.stat().st_size == 16+1024*512*3, "wrong display dimensions")

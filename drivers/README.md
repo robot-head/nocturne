@@ -17,7 +17,9 @@ profile accepts type 18 with VERSION_1. It sets up 64 eight-byte event
 buffers in one 4 KiB page, checks the FIFO completion id and length,
 and uses wrapping 16-bit indices. The profile assumes QEMU returns
 entries in the order it took them. A key event emits at most one
-printable US-layout byte, Enter, Tab, Backspace, Ctrl-C or Ctrl-D. The
+printable US-layout byte, Enter, Tab, Backspace or a supported control
+code. Home, End, arrows, Delete and Ctrl combinations share the
+[Folio commands](../services/vesh/console/#edit-a-frame-in-folio) with serial. The
 decoder clears its modifier state and discards input through the next
 synchronization report after a dropped-event notification.
 F12 changes the [inspection route](../nucleus/display/#f12-inspection)

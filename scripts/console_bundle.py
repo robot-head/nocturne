@@ -81,6 +81,12 @@ an empty prompt.
   frame show
   exit
 
+At a fresh prompt try 'frame put dusk' and 'folio'. Type ' sky', then
+press Ctrl-O to apply. 'frame show' should print 'dusk sky'. Ctrl-C
+discards a draft. Ctrl-Z and Ctrl-Y undo and redo. Use Ctrl-B/F to move
+left/right and Ctrl-P/N for up/down. Ctrl-L prints the line and cursor.
+Edits are in memory until you run 'oxbow save FILE' on a writable volume.
+
 From inside each architecture directory, run 'sha256sum -c SHA256SUMS'
 to check for changed files. These checksums do not authenticate the
 publisher. session.txt records an actual boot. Tick counts vary.

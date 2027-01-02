@@ -41,6 +41,20 @@ other keyboard input until you press F12 again. Try it before and after
 Serial input remains active. The preview and labels reflect the time you
 pressed F12. Use this only for inspection. Never enter secrets here.
 
+## Folio
+
+Run [`folio`](../../services/vesh/console/#edit-a-frame-in-folio) on
+a mapped frame. The [view](src/editor.ves) shows 16 rows, wraps at 86
+scalars and highlights the caret. A plus sign in the margin indicates a
+continuation. Tabs appear as `>` and the ASCII atlas substitutes `?` for
+unsupported glyphs. The frame retains the original UTF-8. The delimiter
+warning counts characters without parsing the document.
+
+The [NFE1 snapshot](../../folio/page/) uses at most 4,120 bytes. While
+the view owns the cursor, the display ignores serial echoes and rejects
+other data panels. Closing clears the view before the prompt returns.
+Serial output still includes typed text and line excerpts.
+
 ## Scan results
 
 After `frame put "evening star"`, run `vscan e |>> conduit --grid` or
@@ -59,6 +73,8 @@ the scanout after login, line editing, a worker search and `prism sysinfo`.
 The keyboard run types edited commands via QMP key events, exercises both
 input sources, checks F12 across unmap and remap, completes a typed
 query with Tab, checks cancellation, and exits through the keyboard.
+A second session moves the Folio caret, edits a line, inspects an open
+draft, checks undo and redo, then applies the page and reads it back.
 The test also checks tables and plots against a native build of the same
 renderer, deriving packets independently from the expected matches. It
 compares every pixel. The [unit suite](../../scripts/test_ramfb_terminal.py)

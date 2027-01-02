@@ -30,6 +30,13 @@ def plot_packet(values):
     return Descriptor(PATHS, len(records), SCHEMA[PATHS], len(page)).encode()+page
 
 
+def folio_packet(text, caret, undo=0, redo=0, revision=0, warning=0):
+    return struct.pack("<4sBBHHHHHQ", b"NFE1", 5, warning, len(text), caret, undo, redo, 0, revision)+text
+
+
+FOLIO_CLOSE = b"NFE1\x06"+bytes(19)
+
+
 class Renderer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -86,6 +93,34 @@ class Renderer(unittest.TestCase):
                 with self.subTest(at=at, kind=data[4]):
                     self.assertEqual(self.present(2305, bytes(changed)), 0)
         self.assertEqual(before, self.frame)
+
+    def test_folio(self):
+        original = bytes(self.frame)
+        data = b"a"*86+b"\n"+b"x\n"*18+"é".encode()
+        state = self.present(1, folio_packet(data, 86))
+        self.assertEqual(state, 8193)
+        first = bytes(self.frame)
+        self.assertNotEqual(first, original)
+        self.assertEqual(self.present(state, folio_packet(data, len(data))), state)
+        last = bytes(self.frame)
+        self.assertNotEqual(first, last)
+        for byte in b"echo\n\b\r":
+            self.assertEqual(self.feed(state, byte), state)
+        self.assertEqual(last, self.frame)
+        for packet in (FOLIO_CLOSE[:-1], FOLIO_CLOSE[:-1]+b"!", grid_packet([(0, 1, 1)]),
+                       folio_packet(data, len(data)-1), folio_packet(b"x", 2),
+                       folio_packet(b"\xff", 0), folio_packet(b"x"*4097, 4097),
+                       folio_packet(b"", 0, 128, 1, 129), folio_packet(data, 1, 2, 0, 1),
+                       folio_packet(b"", 0, warning=4)):
+            self.assertEqual(self.present(state, packet), 0)
+        self.assertEqual(last, self.frame)
+        self.assertEqual(self.present(state, FOLIO_CLOSE), 1)
+        self.assertEqual(self.frame, original)
+        self.assertEqual(self.present(1, FOLIO_CLOSE), 0)
+        for invalid in (2, 8192, 8194, 8193+3*96):
+            self.assertEqual(self.present(invalid, folio_packet(b"", 0)), 0)
+        self.assertEqual(self.present(2305, folio_packet(b"x"*4096, 4096)), 8193+2*96)
+        self.assertEqual(self.present(8193+2*96, FOLIO_CLOSE), 193)
 
     def test_broker_grant(self):
         for access in range(3):

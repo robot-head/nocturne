@@ -36,6 +36,8 @@ and the launching terminal share one line editor. After mapping the
 frame again, try `vscan e |>> conduit --grid` or `vscan e |>> conduit --plot`.
 Both editions support Tab completion. With the same text in the frame,
 `vscan e |>> vrel --count --sum=offset` returns `{"count":2,"sum":2}`.
+Run `folio` to edit that frame. Press Ctrl-O to apply, then `frame show`
+to read the result. Ctrl-C cancels the edit.
 
 ## Coverage by chapter
 
@@ -57,7 +59,7 @@ separate measurements.
 | 9 · Astral | [Package admission](astral/), signed generations, policy and Wasm gates, rebuild checks, activation and rollback | Signing, admission and launch run on the host. Local key storage requires a protected directory. Use disposable test keys | [Astral](scripts/test-astral.sh), [machine](scripts/test_astral_machine.py) |
 | 10 · VesperGlass | [Hosted desktop](vesperglass/), Vello rendering, [guest terminal](vesperglass/terminal/) and [F12 capability inspection](nucleus/display/#f12-inspection) | QEMU switches between a client surface and a supervisor snapshot. Physical trusted input, credential handling, VBlank and sustained 120 Hz need validation | [Glass](scripts/test-glass.sh), [terminal](scripts/test_ramfb_terminal.py) |
 | 11 · Lumen | [Origin isolation](lumen/), broker, layout, Wasm admission, media, HTML parsing and a restricted script host | The compatibility lane covers a subset of the web platform. Fixture projections cannot establish general WPT conformance | [Lumen](scripts/test-lumen.sh), [media](scripts/test-codecs.sh), [legacy HTML](scripts/test-servo.sh) |
-| 12 · Atelier and Folio | [Editor](atelier/), shared sequences, diagnostics, typed holes, proof views, extension checks and recorded replay | Hosted development environment. Workspace mounting depends on host FUSE access. Replay covers recorded events | [Atelier](scripts/test-atelier.sh), [Folio](scripts/test-folio.sh), [workspace](scripts/test-workspace.sh) |
+| 12 · Atelier and Folio | [Atelier](atelier/), shared sequences, diagnostics, typed holes, proof views, extension checks, recorded replay and [guest Folio](services/vesh/console/#edit-a-frame-in-folio) | The guest edits one 4 KiB UTF-8 page on serial or the graphical terminal. The full development environment runs on the host. Workspace mounting needs FUSE | [Atelier](scripts/test-atelier.sh), [Folio](scripts/test-folio.sh), [workspace](scripts/test-workspace.sh) |
 | 13 · Pods | [Capsule handoff](pod/), state transfer, software nodes, checkpoints, failover, RV64 task migration and reconciliation | Software transport and bounded tasks. Physical CXL coherence and RDMA ordering need device tests | [Pod](scripts/test-pod.sh), [CLI](scripts/test-pod-cli.sh) |
 | 14 · Verification | [Lean and Logos](proofs/), Sundance source receipts, code generation checks, Loom inventory and ABI gates | Evidence covers the listed theorem roots, expressions and target paths. The entire kernel and all three binaries do not yet have end-to-end proofs | [Proofs](scripts/test-certified.sh), [code generation](scripts/test-codegen.sh), [Loom](scripts/test-loom.sh) |
 | 15 · References | [Buildable monograph](nocturne-vesper-os-manuscript.typ), [PDF](nocturne.pdf), mark, cards and bibliography | Document checks cover rendering and internal references. Performance claims require their own evidence | [Manuscript](scripts/manuscript.py) |

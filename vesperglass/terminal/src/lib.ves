@@ -1,6 +1,8 @@
 // A fixed, directly visible console for the single-surface boot profile.
 // Each word holds two XRGB8888 pixels. All text origins are even.
-use @nocturne/glass-raster::{glyph, line, rect};
+use @nocturne/glass-raster::{digits, glyph, line, rect};
+use @nocturne/folio-page::view::{HEADER, closing, inspect};
+use self::editor::paint;
 use self::results::{accept, cell, field};
 
 const WORDS: u64 = 262144;
@@ -18,6 +20,13 @@ const MUTE: u64 = 0x91a5b8;
 const EDGE: u64 = 0x273847;
 const GREEN: u64 = 0x80dcad;
 const FULL: u64 = 4096;
+const DRAFT: u64 = 8192;
+
+// A draft occupies 22 rows and owns its cursor until a checked close.
+// Only the three legal top rows can represent this state.
+fn editing(state: u64) -> bool {
+    state > DRAFT && state <= DRAFT +% 193 && (state -% DRAFT -% 1) % COLUMNS == 0
+}
 
 fn color(in art: Slice[u8], index: u64) -> u64 {
     let off = index *% 3;
@@ -138,6 +147,10 @@ pub fn feed(inout pixels: Slice[u64], in art: Slice[u8], state: u64, byte: u64) 
     if pixels.len() != WORDS || art.len() != ATLAS || state == 0 || byte > 255 {
         return 0;
     }
+    // Informational UART echoes cannot draw over the private draft.
+    if editing(state) {
+        return state;
+    }
     let pending = state > FULL;
     let mut pos = if pending {
         state -% FULL -% 1
@@ -187,25 +200,6 @@ pub fn feed(inout pixels: Slice[u64], in art: Slice[u8], state: u64, byte: u64) 
     }
     cursor(inout pixels, pos, TEAL);
     pos +% 1
-}
-
-fn digits(
-    inout pixels: Slice[u64],
-    in art: Slice[u8],
-    end: u64,
-    y: u64,
-    value: u64,
-    fg: u64,
-    bg: u64,
-) {
-    let mut n = value;
-    for i in 0..4 {
-        glyph(inout pixels, in art, end -% i *% 8, y, 48 +% n % 10, fg, bg, false);
-        n = n / 10;
-        if n == 0 {
-            return;
-        }
-    }
 }
 
 fn grid(inout pixels: Slice[u64], in art: Slice[u8], y: u64, in data: Slice[u8], rows: u64) {
@@ -279,8 +273,37 @@ pub fn present(
     state: u64,
     in packet: Slice[u8],
 ) -> u64 {
-    if pixels.len() != WORDS || art.len() != ATLAS || state == 0 || state > CELLS {
+    let active = editing(state);
+    if pixels.len() != WORDS || art.len() != ATLAS || state == 0 || (state > CELLS && !active) {
         return 0;
+    }
+    if active || packet.try_read_u32_be(0).unwrap_or(0) == 0x4e464531 {
+        let pos = if active {
+            state -% DRAFT -% 1
+        } else {
+            state -% 1
+        };
+        if pos % COLUMNS != 0 {
+            return 0;
+        }
+        if active && closing(in packet) {
+            rect(inout pixels, 24, TOP +% pos / COLUMNS *% 16, 768, 352, INK);
+            cursor(inout pixels, pos, TEAL);
+            return pos +% 1;
+        }
+        let view = match inspect(in packet) {
+            Option::Some(s) => s,
+            Option::None => {
+                return 0;
+            },
+        };
+        let mut first = pos / COLUMNS;
+        if first > 2 {
+            scroll(inout pixels, first -% 2);
+            first = 2;
+        }
+        paint(inout pixels, in art, TOP +% first *% 16, view, in packet[HEADER..packet.len()]);
+        return DRAFT +% first *% COLUMNS +% 1;
     }
     let pos = state -% 1;
     let kind = accept(in packet);

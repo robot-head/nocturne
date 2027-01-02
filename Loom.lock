@@ -419,6 +419,13 @@
             "features": [],
             "path": "../../conduit/plot"
           },
+          "@nocturne/folio-page": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../../folio/page"
+          },
           "@nocturne/oxbow-recovery": {
             "version": "^0.1",
             "effects": [],
@@ -1455,7 +1462,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.41e8231aa2543814a24faf6e4931613be4b8ddf99e56de305acf1f3eda17acaa",
+          "version": "0.1.0+blake3.e9f88f4a20bc246a8ea6aa26dbc33ddc0e11ebaf30586436f6b762f558ea3b13",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -3538,6 +3545,13 @@
             "optional": false,
             "features": [],
             "path": "../../services/conduit"
+          },
+          "@nocturne/folio-page": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../folio/page"
           },
           "@nocturne/glass-raster": {
             "version": "^0.1",

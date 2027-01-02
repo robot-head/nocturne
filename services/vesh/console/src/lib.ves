@@ -34,6 +34,7 @@ use self::disk::{
     execute,
     open_disk,
 };
+use self::editor::edit;
 use self::network::{fetch, origin};
 use self::results::{publish, report};
 use self::search::find;
@@ -362,7 +363,8 @@ fn storage(
     }
 }
 
-fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ffi[InitialTask]] {
+fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8], cr: bool) -> bool
+    eff [Ffi[InitialTask]] {
     let mut records: [u8; 192] = [0; 192];
     let n = scan(in raw, inout records[0..192]);
     if n == 0 {
@@ -376,7 +378,14 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ff
         say(in "syntax error\n");
     } else if n == 1 && is_word(in raw, cmd, in "exit") {
         return false;
+    } else if n == 1 && is_word(in raw, cmd, in "folio") {
+        if s.mapped {
+            s.length = edit(s.length, s.display, cr);
+        } else {
+            say(in "frame unavailable\n");
+        }
     } else if n == 1 && is_word(in raw, cmd, in "help") {
+        say(in "folio  edit the current frame   Ctrl-O apply   Ctrl-C discard\n");
         say(
             in "prism sysinfo | ps-cap | pulse-top | service | vscan PATTERN | lsd [DIR]\nvscan PATTERN |> vsort --reverse   vscan PATTERN |>> vrel --count\nvrel [--field=@offset --ge=N] [--count] [--sum=line]  fields: offset length line\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
@@ -508,7 +517,7 @@ fn interact(inout s: State) eff [Ffi[InitialTask]] {
                 say(in "cancelled\n");
             } else if bad {
                 say(in "line rejected\n");
-            } else if !dispatch(inout s, inout disk, in line[0..count]) {
+            } else if !dispatch(inout s, inout disk, in line[0..count], cr) {
                 return;
             }
             count = 0;

@@ -148,14 +148,45 @@ Completion has an empty effect ceiling and never reads the disk, frame
 contents or network. The fuel bound covers the gate. No interactive
 latency guarantee has been measured.
 
-Text is printable 7-bit ASCII. An invalid byte or more than 160 bytes
+Command lines are printable 7-bit ASCII. An invalid byte or more than 160 bytes
 invalidates the whole line. On a pipe, `bin/nocturne run` accepts up to
 64 KiB, sends a final exit and checks the returned boot and retirement
-markers. For a standalone launcher, include `exit` explicitly. The
+markers. Close any Folio draft first. For a standalone launcher, include `exit` explicitly. The
 automated session checks the exact response and worker reply counts, including
 rejected input, the [brand](../../../brand/) strokes, timer monotonicity and the state of
 the mapping. A live proof count requires an attestation service, so the
 serial card reports its absence.
+
+## Edit a frame in Folio
+
+Enter `frame put dusk` and then `folio`. The editor opens at the end
+of a private copy of the mapped frame. Type ` sky`, press **Ctrl-O**,
+then run `frame show`. You should see `dusk sky`. Try `folio` again
+and press **Ctrl-C** to discard a change.
+
+| Action | Either input | Also in the QEMU window |
+| --- | --- | --- |
+| Left, right, up, down | Ctrl-B, Ctrl-F, Ctrl-P, Ctrl-N | Arrow keys |
+| Line start or end | Ctrl-A, Ctrl-E | Home, End |
+| Delete before or after the caret | Backspace, Ctrl-X | Backspace, Delete |
+| Undo, redo | Ctrl-Z, Ctrl-Y | |
+| Print position and line excerpt | Ctrl-L | |
+| Apply to frame | Ctrl-O | |
+| Discard and return to Vesh | Ctrl-C or Ctrl-D | |
+
+Use the Ctrl combinations for movement on the serial terminal. The
+serial reader accepts UTF-8 and prints escaped bytes around a `<|>`
+caret. It does not interpret terminal escape sequences. Enter inserts
+LF and Tab inserts a literal tab. The [graphical view](../../../vesperglass/terminal/#folio)
+uses an ASCII font. F12 can inspect an open draft. Both input sources
+share one editor, and edits are visible on serial even if discarded.
+
+A [page](../../../folio/page/) holds up to 4,096 bytes of valid UTF-8
+and 128 reversible edits. Applying clears any unused frame bytes.
+To edit a file, use `oxbow load FILE` before opening Folio. Check the
+load succeeded. Saving requires a separate `oxbow save FILE` command
+and a [writable volume](#editing-an-oxbow-volume). Exiting discards
+unsaved frame contents.
 
 ## Running a compiled pipeline
 

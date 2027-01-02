@@ -28,7 +28,7 @@ static void put(uint64_t byte) {
 // Borrow the caller's bounded stack packet. No operation on the serial
 // stream can select this endpoint. The renderer checks the entire view.
 uint64_t present(const uint8_t *packet, size_t size) {
-    if (!cursor || !packet || size < 24 || size > 1536) return 0;
+    if (!cursor || !packet || size < 24 || size > 4120) return 0;
     const struct allocation owner = {size, size, (uintptr_t)packet};
     const struct slice view = {&owner, 0, size};
     uint64_t next = vesper_monitor_present(&frame, &art, cursor, &view);

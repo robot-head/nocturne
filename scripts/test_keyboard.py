@@ -67,6 +67,17 @@ class Keyboard(unittest.TestCase):
             self.key(modifier, 0)
         self.assertEqual(self.state, 0)
 
+    def test_editor(self):
+        for code, value in ((102, 1), (103, 16), (105, 2), (106, 6), (107, 5), (108, 14), (111, 24)):
+            self.assertEqual(self.key(code), bytes([value]))
+            self.assertEqual(self.key(code, 0), b"")
+        for side in (29, 97):
+            self.key(side)
+            for code, letter in zip((30, 48, 46, 32, 18, 33, 38, 49, 24, 25, 45, 21, 44),
+                                    b"abcdeflnopxyz", strict=True):
+                self.assertEqual(self.key(code), bytes([letter & 31]))
+            self.key(side, 0)
+
     def test_attention(self):
         self.key(42)
         self.assertEqual(self.key(88, 2), b"")

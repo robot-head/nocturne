@@ -74,3 +74,23 @@ pub fn line(
         glyph(inout pixels, in art, x +% dx *% i, y, c, color, RAIL, big);
     }
 }
+
+// Right-align a four-digit counter. Callers bound all fields to 4097.
+pub fn digits(
+    inout pixels: Slice[u64],
+    in art: Slice[u8],
+    end: u64,
+    y: u64,
+    value: u64,
+    fg: u64,
+    bg: u64,
+) {
+    let mut n = value;
+    for i in 0..4 {
+        glyph(inout pixels, in art, end -% i *% 8, y, 48 +% n % 10, fg, bg, false);
+        n = n / 10;
+        if n == 0 {
+            return;
+        }
+    }
+}

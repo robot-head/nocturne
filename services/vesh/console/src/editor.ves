@@ -1,0 +1,135 @@
+// A private Folio transaction on the current 4 KiB frame. No disk or
+// network call can occur in this loop. Only Ctrl-O publishes the draft.
+use @nocturne/folio-page::{
+    APPLY,
+    DISCARD,
+    PENDING,
+    Page,
+    begin,
+    empty,
+    byte,
+    length,
+    point,
+    press,
+    snapshot,
+    warning,
+};
+use @nocturne/folio-page::view::{CLOSE, PAINT, inspect};
+use self::serial::{number, put, say, visible_byte};
+use self::sys::initial::{frame_byte, invoke, present, set_frame_byte};
+
+fn draw(in p: Page, close: bool) -> bool eff [Ffi[InitialTask]] {
+    let mut output = [0u8; 4120];
+    let n = snapshot(in p, inout output[0..4120], close);
+    n >= 24 && present(in output[0..n]) == (if close { CLOSE } else { PAINT })
+}
+
+// The serial lane uses escaped text, never terminal control sequences.
+// Center a bounded excerpt of the logical line around the caret.
+fn context(in p: Page) eff [Ffi[InitialTask]] {
+    let mut output = [0u8; 4120];
+    let n = snapshot(in p, inout output[0..4120], false);
+    let state = match inspect(in output[0..n]) {
+        Option::Some(info) => info,
+        Option::None => {
+            return;
+        },
+    };
+    say(in "\nFolio  line=");
+    number(state.line);
+    say(in " col=");
+    number(state.column);
+    say(in " bytes=");
+    number(state.size);
+    say(in " undo=");
+    number(state.undo);
+    say(in " redo=");
+    number(state.redo);
+    put(10);
+    let at = point(in p);
+    let mut first = at;
+    while first != 0 && first > at -| 36 && byte(in p, first -% 1) != 10 {
+        first = first -% 1;
+    }
+    for i in first..at {
+        visible_byte(byte(in p, i), false);
+    }
+    say(in "<|>");
+    let mut j = at;
+    while j < length(in p) && j < at +% 36 && byte(in p, j) != 10 {
+        visible_byte(byte(in p, j), false);
+        j = j +% 1;
+    }
+    put(10);
+}
+
+fn echo(in p: Page, key: u64) eff [Ffi[InitialTask]] {
+    if warning(in p) == 1 {
+        say(in "\nFolio  frame full\n");
+    } else if warning(in p) == 2 {
+        say(in "\nFolio  invalid input\n");
+    } else if warning(in p) == 3 {
+        say(in "\nFolio  history boundary\n");
+    } else if key >= 32 && key <= 126 {
+        put(key);
+    } else {
+        context(in p);
+    }
+}
+
+pub fn edit(size: u64, display: bool, skip_lf: bool) -> u64 eff [Ffi[InitialTask]] {
+    if size > 4096 {
+        return size;
+    }
+    let mut original = [0u8; 4096];
+    for i in 0..size {
+        original[i % 4096] = wrapping_u8(frame_byte(i));
+    }
+    let mut p = empty();
+    if !begin(inout p, in original[0..size]) {
+        say(in "Folio  invalid UTF-8\n");
+        return size;
+    }
+    say(in "Folio  Ctrl-O apply to frame   Ctrl-C discard   Ctrl-L view\n");
+    if display && !draw(in p, false) {
+        say(in "Folio  display unavailable\n");
+        return size;
+    }
+    context(in p);
+    let mut cr = skip_lf;
+    loop {
+        let key = invoke(4, 2, 0, 0);
+        if key == u64::MAX {
+            continue;
+        }
+        if cr && key == 10 {
+            cr = false;
+            continue;
+        }
+        cr = key == 13;
+        let result = press(inout p, key);
+        if result == PENDING {
+            continue;
+        }
+        let done = result == APPLY || result == DISCARD;
+        if display && !draw(in p, done) {
+            say(in "\nFolio  display error\n");
+            return size;
+        }
+        if result == DISCARD {
+            say(in "\nFolio  discarded\n");
+            return size;
+        }
+        if result == APPLY {
+            let used = length(in p);
+            for j in 0..4096 {
+                set_frame_byte(j, byte(in p, j));
+            }
+            say(in "\nFolio  applied ");
+            number(used);
+            say(in " bytes\n");
+            return used;
+        }
+        echo(in p, key);
+    }
+}

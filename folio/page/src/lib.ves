@@ -26,17 +26,11 @@ pub struct Page {
     pending: u64,
 }
 
-pub fn begin(in text: Slice[u8]) -> Option[Page] {
-    let used = match measure(in text, 0) {
-        Option::None => {
-            return Option::None;
-        },
-        Option::Some(summary) => summary.utf8_bytes,
-    };
-    let mut page = Page {
+pub fn empty() -> Page {
+    Page {
         text: [0; 4096],
-        size: used,
-        caret: used,
+        size: 0,
+        caret: 0,
         goal: u64::MAX,
         edits: [0; 128],
         base: 0,
@@ -46,11 +40,25 @@ pub fn begin(in text: Slice[u8]) -> Option[Page] {
         warning: 0,
         sequence: [0; 4],
         pending: 0,
+    }
+}
+
+// Initialize by exclusive borrow. Wrapping a 4 KiB leaf inside an
+// option forces the native backend to copy the whole payload on match.
+pub fn begin(inout page: Page, in text: Slice[u8]) -> bool {
+    let used = match measure(in text, 0) {
+        Option::None => {
+            return false;
+        },
+        Option::Some(summary) => summary.utf8_bytes,
     };
+    page = empty();
+    page.size = used;
+    page.caret = used;
     for i in 0..used {
         page.text[i % LEAF] = text.try_get(i).unwrap_or(0);
     }
-    Option::Some(page)
+    true
 }
 
 pub fn length(in p: Page) -> u64 {

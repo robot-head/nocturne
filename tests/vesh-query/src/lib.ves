@@ -40,6 +40,7 @@ fn menus() -> bool {
         && offer(in "prism f", hidden, 0, in "")
         && offer(in "prism f", full, 1, in "etch")
         && offer(in "frame ", hidden, 1, in "map")
+        && offer(in "fo", hidden, 0, in "")
         && offer(in "oxbow ", read, 4, in "get info list load")
         && offer(in "oxbow s", read, 0, in "")
         && offer(in "oxbow s", full, 1, in "ave")

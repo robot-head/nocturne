@@ -186,6 +186,21 @@ def write_session(work, loader, harts, boot, *, arch="riscv64"):
         raw = disk.read_bytes()
         require(raw[:4096] == raw[4096:8192], "guest checkpoint slots disagree")
 
+        # Applying a draft updates only the frame, even with a writable
+        # volume. Persist once and check that the shared clone is unchanged.
+        result = boot(arch, image, harts,
+                      b"oxbow load dir/star\nfolio\ns\x0fframe show\noxbow get dir/star",
+                      volume=disk, writable=True)
+        require(b"frame show\nevening stars\n" in result and b"oxbow get dir/star\nevening star\n" in result
+                and disk.read_bytes() == raw, "Folio application wrote to disk")
+        result = boot(arch, image, harts, b"oxbow load dir/star\nfolio\ns\x0ffolio\n!\x03oxbow save dir/star",
+                      volume=disk, writable=True)
+        require(b"Folio  discarded\n" in result and b"committed generation=14\n" in result,
+                "Folio and Oxbow save disagreed")
+        with Volume(disk, background=False) as fs:
+            require(fs.generation == 14 and fs.read("dir/star") == b"evening stars"
+                    and fs.read("old") == b"evening star", "draft changed a sibling clone")
+
         # With one data block the removed page is pinned by a log record.
         # A full checkpoint makes it available for the next generation.
         disk = Path(tmp)/"tight.raw"

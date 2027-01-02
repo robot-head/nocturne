@@ -6,6 +6,7 @@ use @nocturne/folio-page::{
     REDRAW,
     begin,
     byte,
+    empty,
     length,
     point,
     press,
@@ -26,12 +27,10 @@ fn same(in p: Page, in text: Str, at: u64) -> bool {
 }
 
 fn motion() -> bool {
-    let mut p = match begin(in "abc\nx\nworld".as_bytes()) {
-        Option::None => {
-            return false;
-        },
-        Option::Some(leaf) => leaf,
-    };
+    let mut p = empty();
+    if !begin(inout p, in "abc\nx\nworld".as_bytes()) {
+        return false;
+    }
     if press(inout p, 2) != REDRAW
         || point(in p) != 10
         || press(inout p, 16) != REDRAW
@@ -57,12 +56,10 @@ fn motion() -> bool {
 }
 
 fn unicode() -> bool {
-    let mut p = match begin(in "AλB".as_bytes()) {
-        Option::None => {
-            return false;
-        },
-        Option::Some(leaf) => leaf,
-    };
+    let mut p = empty();
+    if !begin(inout p, in "AλB".as_bytes()) {
+        return false;
+    }
     if press(inout p, 2) != REDRAW
         || point(in p) != 3
         || press(inout p, 2) != REDRAW
@@ -99,10 +96,8 @@ pub fn main() -> u64 {
         return 2;
     }
     let bad = [192u8, 128];
-    match begin(in bad[0..2]) {
-        Option::None => 42,
-        Option::Some(_) => 3,
-    }
+    let mut p = empty();
+    if begin(inout p, in bad[0..2]) { 3 } else { 42 }
 }
 
 use @nocturne/folio-page::snapshot;
@@ -110,12 +105,10 @@ use @nocturne/folio-page::view::{closing, inspect};
 
 // A test bridge for comparison with an independent Unicode string model.
 pub fn simulate(in input: Slice[u8], in keys: Slice[u8], inout output: Slice[u8]) -> u64 {
-    let mut p = match begin(in input) {
-        Option::None => {
-            return 0;
-        },
-        Option::Some(leaf) => leaf,
-    };
+    let mut p = empty();
+    if !begin(inout p, in input) {
+        return 0;
+    }
     for i in 0..keys.len() {
         let action = press(inout p, keys.try_get(i).unwrap_or(0) :> u64);
         if action == DISCARD {

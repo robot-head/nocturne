@@ -1,0 +1,155 @@
+// Inline Folio surface. Only a validated page enters this renderer.
+// One display cell per Unicode scalar, including tabs and fallback marks.
+use @nocturne/folio-page::view::View;
+use @nocturne/glass-raster::{digits, glyph, line, rect};
+
+const INK: u64 = 0x0a111b;
+const RAIL: u64 = 0x111821;
+const WHITE: u64 = 0xeaf0f6;
+const TEAL: u64 = 0x40d7dc;
+const MUTE: u64 = 0x91a5b8;
+const EDGE: u64 = 0x273847;
+const CURRENT: u64 = 0x112731;
+const GOLD: u64 = 0xffc570;
+const WIDTH: u64 = 86;
+const ROWS: u64 = 16;
+
+fn header(inout p: Slice[u64], in art: Slice[u8], y: u64, state: View) {
+    rect(inout p, 24, y, 768, 40, RAIL);
+    rect(inout p, 24, y, 4, 40, TEAL);
+    let top = y +% 12;
+    line(inout p, in art, 46, top, in "FOLIO", TEAL, false);
+    line(inout p, in art, 114, top, in "Frame draft", WHITE, false);
+    line(inout p, in art, 224, top, in "UTF-8", MUTE, false);
+    digits(inout p, in art, 366, top, state.size, WHITE, RAIL);
+    line(inout p, in art, 382, top, in "/ 4096 B", MUTE, false);
+    line(inout p, in art, 558, top, in "Undo", MUTE, false);
+    digits(inout p, in art, 622, top, state.undo, WHITE, RAIL);
+    line(inout p, in art, 680, top, in "Redo", MUTE, false);
+    digits(inout p, in art, 744, top, state.redo, WHITE, RAIL);
+}
+
+fn footer(inout p: Slice[u64], in art: Slice[u8], y: u64, state: View) {
+    rect(inout p, 24, y, 768, 56, RAIL);
+    rect(inout p, 24, y, 768, 1, EDGE);
+    let row = y +% 6;
+    line(inout p, in art, 46, row, in "Line", MUTE, false);
+    digits(inout p, in art, 112, row, state.line, WHITE, RAIL);
+    line(inout p, in art, 128, row, in "/", MUTE, false);
+    digits(inout p, in art, 168, row, state.lines, MUTE, RAIL);
+    line(inout p, in art, 206, row, in "Column", MUTE, false);
+    digits(inout p, in art, 288, row, state.column, WHITE, RAIL);
+    if state.warning == 1 {
+        line(inout p, in art, 350, row, in "Frame full", GOLD, false);
+    } else if state.warning == 2 {
+        line(inout p, in art, 350, row, in "Invalid input", GOLD, false);
+    } else if state.warning == 3 {
+        line(inout p, in art, 350, row, in "History boundary", GOLD, false);
+    } else if state.trough < 0 {
+        line(inout p, in art, 350, row, in "Early closing delimiter", GOLD, false);
+    } else if state.balance > 0 {
+        line(inout p, in art, 350, row, in "Open delimiters", GOLD, false);
+        digits(inout p, in art, 508, row, state.balance as% u64, GOLD, RAIL);
+    }
+    line(inout p, in art, 658, row, in "Memory only", MUTE, false);
+    let keys = y +% 31;
+    line(inout p, in art, 46, keys, in "Ctrl-O", TEAL, false);
+    line(inout p, in art, 110, keys, in "Apply to frame", WHITE, false);
+    line(inout p, in art, 264, keys, in "Ctrl-C", TEAL, false);
+    line(inout p, in art, 328, keys, in "Discard", WHITE, false);
+    line(inout p, in art, 444, keys, in "Ctrl-Z / Y", TEAL, false);
+    line(inout p, in art, 542, keys, in "Undo / redo", WHITE, false);
+    line(inout p, in art, 660, keys, in "Arrows", TEAL, false);
+    line(inout p, in art, 724, keys, in "Move", WHITE, false);
+}
+
+// A full final column defers a wrap until the next non-LF scalar.
+// This keeps the cursor on the correct line at EOF and before LF.
+fn current(in data: Slice[u8], caret: u64) -> u64 {
+    let mut row = 0u64;
+    let mut col = 0u64;
+    for i in 0..(caret +% 1) {
+        let b = data.try_get(i).unwrap_or(10);
+        if (b & 192) != 128 {
+            if b != 10 && col == WIDTH {
+                row = row +% 1;
+                col = 0;
+            }
+            if i == caret {
+                return row;
+            }
+            if b == 10 {
+                row = row +% 1;
+                col = 0;
+            } else {
+                col = col +% 1;
+            }
+        }
+    }
+    row
+}
+
+pub fn paint(inout p: Slice[u64], in art: Slice[u8], y: u64, state: View, in data: Slice[u8]) {
+    header(inout p, in art, y, state);
+    footer(inout p, in art, y +% 296, state);
+    let focus = current(in data, state.caret);
+    let first = focus -| (ROWS -% 1);
+    let top = y +% 40;
+    rect(inout p, 24, top, 768, 256, INK);
+    rect(inout p, 24, top +% (focus -% first) *% 16, 768, 16, CURRENT);
+    rect(inout p, 72, top, 2, 256, EDGE);
+    let mut line_no = 1u64;
+    let mut row = 0u64;
+    let mut col = 0u64;
+    for i in 0..(state.size +% 1) {
+        let b = data.try_get(i).unwrap_or(10) :> u64;
+        if (b & 192) == 128 {
+            continue;
+        }
+        let wrap = b != 10 && col == WIDTH;
+        if wrap {
+            row = row +% 1;
+            col = 0;
+        }
+        if row >= first +% ROWS {
+            break;
+        }
+        if row >= first {
+            let base = top +% (row -% first) *% 16;
+            let x = 88 +% col *% 8;
+            let bg = if row == focus { CURRENT } else { INK };
+            if col == 0 {
+                if wrap {
+                    glyph(inout p, in art, 56, base, 43, MUTE, bg, false);
+                } else {
+                    let tint = if row == focus { TEAL } else { MUTE };
+                    digits(inout p, in art, 56, base, line_no, tint, bg);
+                }
+            }
+            let c = if b == 9 {
+                62u64
+            } else if b == 10 {
+                32
+            } else {
+                b
+            };
+            let tint = if b == 9 || b < 32 || b > 126 {
+                MUTE
+            } else {
+                WHITE
+            };
+            if i == state.caret {
+                glyph(inout p, in art, x, base, c, INK, TEAL, false);
+            } else if b != 10 {
+                glyph(inout p, in art, x, base, c, tint, bg, false);
+            }
+        }
+        if b == 10 {
+            row = row +% 1;
+            col = 0;
+            line_no = line_no +% 1;
+        } else {
+            col = col +% 1;
+        }
+    }
+}

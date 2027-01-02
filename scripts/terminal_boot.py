@@ -84,7 +84,7 @@ def scripted(arch, args, fds, commands, path, prompt, retired):
 def renderer():
     import local_library
     return local_library.load("vesperglass/terminal", "monitor", EXPORTS,
-                              ("services/conduit", "vesperglass/raster"))
+                              ("services/conduit", "vesperglass/raster", "folio/page", "folio/metrics"))
 
 
 def inspector():
@@ -117,6 +117,52 @@ def render(arch, access, text, packets=(), *, snapshot=None):
     rgb = bytearray(1024*512*3)
     rgb[0::3], rgb[1::3], rgb[2::3] = pixels[2::4], pixels[1::4], pixels[0::4]
     return bytes(rgb)
+
+
+def check_folio(arch, args, prompt, retired):
+    from display_session import Keys, Chord
+    from test_ramfb_terminal import folio_packet, FOLIO_CLOSE
+
+    original = b"fn main() -> u64 {\n    let total = 21;\n    total\n}"
+    put = b'frame put "'+original.replace(b"\n", b"\\n")+b'"\n'
+    steps = [(b"", prompt), (put, prompt), (Keys(b"folio\n"), b"}<|>\n"),
+             (Chord("up"), b" <|>   total\n"), (Chord("end"), b"    total<|>\n"),
+             (b" * 2", b" * 2"), (Chord("ctrl", "z"), b"    total * <|>\n"),
+             (Chord("ctrl", "y"), b"    total * 2<|>\n"), (Chord("ctrl", "o"), prompt),
+             (b"frame show\n", prompt)]
+    shots = {5: None}
+    trace, frames = display_session.capture(arch, args, steps, None, inspect=shots)
+    rows = trace.split(prompt)
+    end = original.index(b"\n}")
+    updated = original[:end]+b" * 2"+original[end:]
+    opening = b"folio\nFolio  Ctrl-O apply to frame   Ctrl-C discard   Ctrl-L view\n"
+    applied = b"\nFolio  applied "+str(len(updated)).encode()+b" bytes\n"
+    require(len(rows) == 5 and rows[2].startswith(opening) and rows[2].endswith(applied)
+            and rows[3] == b"frame show\n"+updated.replace(b"\n", b"\\x0a")+b"\n"
+            and rows[4] == b"\n"+retired, f"{arch} Folio keyboard transaction failed")
+    # Independently encode each view. Serial echoes stay off the draft and
+    # only the final applied result should remain on the terminal.
+    text = SPLASH.read_bytes()+b"".join(rows[0].splitlines(keepends=True)[-5:])+prompt
+    inputs = [b"", rows[1]+prompt, opening, b"", b"", b"", b"", b"", applied+prompt, rows[3]+prompt]
+    views = {2: folio_packet(original, len(original)),
+             3: folio_packet(original, original.index(b"    total")+1),
+             4: folio_packet(original, end),
+             5: folio_packet(updated, end+4, 4, 0, 4),
+             6: folio_packet(original[:end]+b" * "+original[end:], end+3, 3, 1, 5),
+             7: folio_packet(updated, end+4, 4, 0, 6),
+             8: FOLIO_CLOSE}
+    packets = []
+    for i, (frame, echo) in enumerate(zip(frames, inputs, strict=True)):
+        if i == 8:
+            packets.append((len(text), views[i]))
+        text += echo
+        if 2 <= i <= 7:
+            packets.append((len(text), views[i]))
+        require(frame == render(arch, 0, text, packets), f"{arch} Folio pixels differ at step {i}")
+        if i in shots:
+            require(shots[i] == render(arch, 0, text, packets, snapshot=(129 << 4) | 12),
+                    f"{arch} Folio inspection snapshot differs")
+    print(f"{arch} Folio matched {len(frames)} full frames and F12 during editing")
 
 
 def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keyboard=False):
@@ -191,4 +237,6 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keybo
                     f"{arch} F12 inspection differs at step {index}")
     print(f"{arch} guest and host terminal match on {len(frames)} full frames"
           + (f" and {len(inspect)} F12 snapshots with VirtIO keyboard" if keyboard else ""))
+    if keyboard and not access and not devices and not fds:
+        check_folio(arch, args, prompt, retired)
     return trace

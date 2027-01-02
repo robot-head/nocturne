@@ -131,6 +131,9 @@ Press **F12** in QEMU to [inspect the initial task's capabilities](nucleus/displ
 Press it again to return. The serial console remains live during inspection.
 In either edition, type `vscan e |> vrel --sum=@o` and press Tab to
 complete `@offset`. Press Enter to run the query.
+To try [Folio](services/vesh/console/#edit-a-frame-in-folio), enter
+`folio`, type some text and press **Ctrl-O**. Use `frame show` to see
+the result. **Ctrl-C** discards a draft. Both operations leave disks untouched.
 Set `NOCTURNE_HEADLESS=1` to suppress the display window.
 The default launchers attach neither a disk nor a network interface.
 
