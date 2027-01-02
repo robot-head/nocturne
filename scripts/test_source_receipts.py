@@ -14,8 +14,8 @@ class Inputs(unittest.TestCase):
     def test_lift(self):
         actual = {k: n for k, _, n in sources()}
         self.assertEqual(actual, {k: n for row in SUBJECTS.values() for k, n in row.items()})
-        self.assertEqual(len(actual), 7)
-        self.assertEqual(sum(actual.values()), 12)
+        self.assertEqual(len(actual), 14)
+        self.assertEqual(sum(actual.values()), 34)
         subject = """const MASK: u32 = 15;
 // @verify ensures result < 16
 fn tail(serial: u32) -> u32 {
@@ -23,7 +23,8 @@ fn tail(serial: u32) -> u32 {
 }"""
         self.assertTrue(lift(subject, {"tail": 1})["tail"].endswith(b"serial & 15\n}\n"))
         for text in (subject.replace("MASK:", "OTHER:"), subject.replace(": u32 =", ": u64 ="),
-                     subject.replace("@verify", "verify"), subject+"\n"+subject):
+                     subject.replace("@verify", "verify"), subject+"\n"+subject,
+                     subject.replace("// @verify", "// @verify requires serial == 0\n// @verify")):
             with self.assertRaises(ValueError):
                 lift(text, {"tail": 1})
 
@@ -71,6 +72,26 @@ class Receipts(unittest.TestCase):
                 produce(self.tools, self.example, bad)
         with self.assertRaisesRegex(ValueError, "independent receipt rejected"):
             replay(self.tools, replace(self.valid, records=records[:-1]))
+
+    def test_frame_and_io_mutations(self):
+        for function, good, bad in (
+            ("eligible_pages", b"available & allowed", b"available | allowed"),
+            ("clear_members", b"^ removed", b"| removed"),
+            ("restore_pages", b"available | returned", b"available ^ returned"),
+            ("in_progress", b"^ finished", b"| finished"),
+            ("loan_offset", b"slot <<% 12", b"slot <<% 11"),
+            ("physical_address", b"pte >>% 10", b"pte >>% 11"),
+            ("vacant_slots", b"(live | retiring)", b"live"),
+        ):
+            with self.subTest(function=function):
+                source, _ = self.subjects[function]
+                body = source.index(b"{")
+                self.assertEqual(source[body:].count(good), 1)
+                changed = source[:body]+source[body:].replace(good, bad)
+                prior = produce(self.tools, source)
+                for records in (None, prior.records):
+                    with self.assertRaisesRegex(ValueError, "refused"):
+                        produce(self.tools, changed, records)
 
     def test_obligations(self):
         manifest = read_report(self.valid.manifest)

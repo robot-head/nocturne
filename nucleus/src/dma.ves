@@ -105,6 +105,27 @@ fn bit(slot: u64) -> u64 {
     wrapping_shl_u64(1, wrapping_u32(slot))
 }
 
+// new_ring reserves a page-aligned extent with room for all 16 slots.
+// A slot names a unique page and the final byte is in the 64 KiB extent.
+// @verify requires slot < 16
+// @verify ensures result <= 61440
+// @verify ensures (result & 4095) == 0
+// @verify ensures (result >>% 12) == slot
+fn loan_offset(slot: u64) -> u64 {
+    slot <<% 12
+}
+
+fn loan_iova(base: u64, slot: u64) -> u64 {
+    base +% loan_offset(slot)
+}
+
+// @verify ensures (result & finished) == 0
+// @verify ensures (result & started) == result
+// @verify ensures (result | finished) == (started | finished)
+fn in_progress(started: u64, finished: u64) -> u64 {
+    started & (0xffffffffffffffff ^ finished)
+}
+
 fn same(a: QueueKey, b: QueueKey) -> bool {
     a.domain == b.domain && a.epoch == b.epoch && a.sqid == b.sqid
 }
@@ -157,7 +178,7 @@ fn reserve(
     q.serial = cid;
     q.live = q.live | bit(slot);
     let id = LoanId { queue: q.key, slot, cid };
-    Option::Some(Descriptor { id, iova: q.base +% (slot <<% 12), bytes, direction })
+    Option::Some(Descriptor { id, iova: loan_iova(q.base, slot), bytes, direction })
 }
 
 fn withdraw(inout q.{entries, live, serial}: Ring, d: Descriptor) {
@@ -206,7 +227,7 @@ pub fn dma_address(in q: Ring, domain: u64, addr: u64, bytes: u64, direction: u8
     }
     let delta = addr -% q.base;
     let slot = delta >>% 12;
-    if slot >= DEPTH || (q.live & ~q.invalidating & bit(slot)) == 0 {
+    if slot >= DEPTH || (in_progress(q.live, q.invalidating) & bit(slot)) == 0 {
         return Option::None;
     }
     let row = q.entries[slot & 15];
@@ -233,8 +254,8 @@ pub fn accept_cqe(inout q: Ring, cqe: Completion) -> bool {
     if q.stopped || !same(cqe.queue, q.key) || cqe.phase != expected_phase(in q) {
         return false;
     }
+    let eligible = in_progress(q.live, q.terminal);
     for i in 0..16 {
-        let eligible = q.live & ~q.terminal;
         if (eligible & bit(i)) != 0 && q.entries[i].cid == cqe.cid {
             let mut done = q.entries[i];
             done.status = cqe.status;
@@ -269,18 +290,18 @@ pub fn accept_drain(inout q.{key, stopping, stopped, terminal, live}: Ring, key:
 
 pub fn revoke_iova(inout q: Ring, id: LoanId) -> Option[IotlbFence] {
     let selected = bit(id.slot);
-    if !present(in q, id) || (q.terminal & ~q.invalidating & selected) == 0 {
+    if !present(in q, id) || (in_progress(q.terminal, q.invalidating) & selected) == 0 {
         return Option::None;
     }
     q.invalidating = q.invalidating | selected;
-    Option::Some(IotlbFence { id, iova: q.base +% (id.slot <<% 12) })
+    Option::Some(IotlbFence { id, iova: loan_iova(q.base, id.slot) })
 }
 
 pub fn accept_fence(inout q: Ring, done: IotlbFence) -> bool {
     let id = done.id;
     if !present(in q, id)
-        || done.iova != q.base +% (id.slot <<% 12)
-        || (q.invalidating & ~q.fenced & bit(id.slot)) == 0
+        || done.iova != loan_iova(q.base, id.slot)
+        || (in_progress(q.invalidating, q.fenced) & bit(id.slot)) == 0
     {
         return false;
     }

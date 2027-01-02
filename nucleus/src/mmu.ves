@@ -296,6 +296,15 @@ pub fn read_pte(in t: Table, vaddr: u64) -> Option[u64] {
     Option::Some(t.rows[slot & 15].pte)
 }
 
+// leaf_pte bounds the PPN to 44 bits. Touching A/D only changes flags.
+// @verify requires pte < 18014398509481984
+// @verify ensures (result & 4095) == (vaddr & 4095)
+// @verify ensures (result >>% 12) == (pte >>% 10)
+// @verify ensures result < 72057594037927936
+fn physical_address(pte: u64, vaddr: u64) -> u64 {
+    ((pte >>% 10) <<% 12) | (vaddr & OFFSET_MASK)
+}
+
 pub fn translate(in t: Table, vaddr: u64, access: u8, user: bool) -> Option[u64] {
     match read_pte(in t, vaddr) {
         Option::Some(pte) => {
@@ -307,17 +316,25 @@ pub fn translate(in t: Table, vaddr: u64, access: u8, user: bool) -> Option[u64]
             {
                 return Option::None;
             }
-            Option::Some(((pte >>% 10) <<% 12) | (vaddr & OFFSET_MASK))
+            Option::Some(physical_address(pte, vaddr))
         },
         Option::None => Option::None,
     }
+}
+
+// @verify ensures result < 65536
+// @verify ensures (result & live) == 0
+// @verify ensures (result & retiring) == 0
+// @verify ensures ((result | live | retiring) & 65535) == 65535
+fn vacant_slots(live: u64, retiring: u64) -> u64 {
+    ALL & (0xffffffffffffffff ^ (live | retiring))
 }
 
 pub fn insert_leaf(inout t: Table, vaddr: u64, pfn: u64, perms: PtePerms) -> Option[MappingId] {
     if !page_aligned(vaddr) || t.serial == u64::MAX || (perms.user && (vaddr >>% 47) != 0) {
         return Option::None;
     }
-    let vacant = ALL & ~(t.live | t.retiring);
+    let vacant = vacant_slots(t.live, t.retiring);
     let vpn = vpn_of(vaddr);
     if vacant == 0 || walk_vpn(in t, vpn) != MISS {
         return Option::None;

@@ -281,6 +281,42 @@ fn copy_reservations() -> bool {
         && !quiescent(in ring, b.id)
 }
 
+// Last admissible base. The very last IOVA is u64::MAX. Neither the
+// byte count nor an issue in an adjacent slot may wrap into this one.
+fn end_of_space() -> bool {
+    let base = 0xffffffffffff0000u64;
+    let mut q = match new_ring(key(3), base) {
+        Option::Some(r) => r,
+        Option::None => {
+            return false;
+        },
+    };
+    for i in 0..16 {
+        let pfn = 0xfffffffffff -% i;
+        let d = match submit(inout q, pfn, 4096, FROM_DEVICE) {
+            Option::Some(desc) => desc,
+            Option::None => {
+                return false;
+            },
+        };
+        let first = base +% i *% 4096;
+        let last = first +% 4095;
+        let frame = pfn *% 4096;
+        if d.id.slot != i
+            || d.iova != first
+            || dma_address(in q, 1, first, 4096, FROM_DEVICE) != Option::Some(frame)
+            || dma_address(in q, 1, last, 1, FROM_DEVICE) != Option::Some(frame +% 4095)
+            || dma_address(in q, 1, last, 2, FROM_DEVICE).is_some()
+            || dma_address(in q, 1, first, u64::MAX, FROM_DEVICE).is_some()
+        {
+            return false;
+        }
+    }
+    outstanding(in q) == 16
+        && dma_address(in q, 1, base -% 1, 1, FROM_DEVICE).is_none()
+        && dma_address(in q, 1, 0, 1, FROM_DEVICE).is_none()
+}
+
 pub fn main() -> u64 eff [IoReap @<= 3, EscrowMem @<= 24] {
     if admitted(key(0), 4096)
         || admitted(key(1), 0)
@@ -289,7 +325,7 @@ pub fn main() -> u64 eff [IoReap @<= 3, EscrowMem @<= 24] {
     {
         return 1;
     }
-    if !single_arm() || !copy_reservations() {
+    if !single_arm() || !copy_reservations() || !end_of_space() {
         return 5;
     }
     if !abort_barrier() {

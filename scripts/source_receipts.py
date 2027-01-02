@@ -18,10 +18,22 @@ from rv64 import ROOT
 
 MAX_MANIFEST = 64 << 20
 MAX_RECEIPT = 16 << 20
+# Two independent 64-bit input masks need more than the default 4096
+# search steps. Complete audit and exact receipt consumption stay on.
+SEARCH_BUDGET = 1 << 21
 SUBJECTS = {
-    "lib": {"clear_sie": 2, "merge_sie": 2},
-    "dma": {"submission_tail": 2},
-    "mmu": {"level_shift": 2, "bank_a": 1, "bank_b": 2, "vpn_of": 1},
+    "lib": {"clear_sie": 2, "merge_sie": 2, "eligible_pages": 3,
+            "clear_members": 3, "restore_pages": 3},
+    "dma": {"submission_tail": 2, "loan_offset": 3, "in_progress": 3},
+    "mmu": {"level_shift": 2, "bank_a": 1, "bank_b": 2, "vpn_of": 1,
+            "vacant_slots": 4, "physical_address": 3},
+}
+# Narrowing the input domain can make a formerly false theorem provable.
+# Review the permitted assumptions separately from the implementation.
+ASSUMPTIONS = {
+    "level_shift": ("level <= 3",),
+    "physical_address": ("pte < 18014398509481984",),
+    "loan_offset": ("slot < 16",),
 }
 # Restrict lifting to one straight-line scalar expression. All the constants
 # in these functions are unsigned literals declared at top level.
@@ -43,6 +55,8 @@ def lift(text, names):
     for headers, signature, name, ty, body in FUNCTION.findall(text):
         require(name in names and name not in found, "unexpected contract")
         clauses = [s.removeprefix("// @verify ") for s in headers.splitlines()]
+        premises = tuple(s[9:] for s in clauses if s.startswith("requires "))
+        require(premises == ASSUMPTIONS.get(name, ()), "unexpected source preconditions")
         require(sum(s.startswith("ensures ") for s in clauses) == names[name],
                 "lost a required postcondition")
 
@@ -105,7 +119,7 @@ def produce(tools, source, prior=None):
             (path/"prior.bin").write_bytes(prior)
         reuse = "true" if prior is not None else "false"
         args = [WASMTIME, "run", "--allow-precompiled", "--dir", scratch+"::.",
-                "--invoke", f"main({reuse},0,true)", tools.producer]
+                "--invoke", f"main({reuse},{SEARCH_BUDGET},true)", tools.producer]
         result = subprocess.run(args, cwd=tools.tree, capture_output=True, check=True,
                                 stdin=subprocess.DEVNULL, timeout=900)
         require(result.stdout.strip() == b"true", "source receipt refused")

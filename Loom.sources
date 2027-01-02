@@ -189,13 +189,13 @@
 {"blake3":"b7ea6d731c2929ab804bff4b77490a7386a76e25175cf7757c3d0f2aedaa95a7","path":"nocturne/nucleus/src/arch.ves"}
 {"blake3":"f50fd29ac112cf9ba6cd6152511323ec91937b471f0086159a79bee789f56108","path":"nocturne/nucleus/src/cdt.ves"}
 {"blake3":"9fcc85ef0e039f9f3fb34e6ea404d7a37a7fa0d53b7dbe34b7d686b02859c726","path":"nocturne/nucleus/src/dispatch.ves"}
-{"blake3":"3e8eebf365f9aaf493c207c2b456821666deb0269e47049f6678cc241b09ed3c","path":"nocturne/nucleus/src/dma.ves"}
+{"blake3":"ddabe4e5962943b62c8cc27578338dba493ab4784dffb9ebef0915683c476e6d","path":"nocturne/nucleus/src/dma.ves"}
 {"blake3":"0448d8636ba3737edc11a76db948e660c7ee7422742499b7e0547b059c420721","path":"nocturne/nucleus/src/doorbell.ves"}
 {"blake3":"b28b2fc78894d8c803f4af74f6cc6dad7e18a118f1de4c683a7f1d24c43064e5","path":"nocturne/nucleus/src/escrow.ves"}
 {"blake3":"16271bad7ae3700e07a20e1681331ad53a695a97617d5598ad51c135e7a08e15","path":"nocturne/nucleus/src/index.ves"}
-{"blake3":"756df3f3be41ff8d444be6b68c7ad0abbc6d9e7977128b5216d64d7705681331","path":"nocturne/nucleus/src/lib.ves"}
+{"blake3":"2384064e555923846efb4cb8fc4d93c4ebaadd4f09e3ebaa9ecb0b815bc37ccd","path":"nocturne/nucleus/src/lib.ves"}
 {"blake3":"314a093651ecd847c99ccdb8214eef406acde018ba3e7c3889209e251cd62156","path":"nocturne/nucleus/src/lineage.ves"}
-{"blake3":"781e325f78261495b75cb3843494db4e3aee4a2faebe2a84eba69667a0b4e52b","path":"nocturne/nucleus/src/mmu.ves"}
+{"blake3":"e0324b51460e64c03490f3109ec5b3dfa61662046d18768035e815bcfa44a635","path":"nocturne/nucleus/src/mmu.ves"}
 {"blake3":"dae330db403e6c5456dbd6d52ec17af62864dfc7e9a4e3e25e26b963f29fed85","path":"nocturne/nucleus/src/overlay.ves"}
 {"blake3":"0608caddd0748de39ec7aa7ae0aadad0f071605469130be026f21b79a11c4757","path":"nocturne/nucleus/src/quarantine.ves"}
 {"blake3":"3dc45b76d2fe1c423370de1078383dc2cef72b53ef89b69b95d6aa607398701a","path":"nocturne/nucleus/src/task.ves"}
@@ -376,7 +376,7 @@
 {"blake3":"988aa8d03bbff71f5f7b3cca19623d59ab2ad0dbbf1d60d75cd629b0316d464d","path":"nocturne/tests/display/src/lib.ves"}
 {"blake3":"0e02972aebc86cd05487a82af61977e6baedefad25cf176085f5ccf8d9ad5e4a","path":"nocturne/tests/dma.ves"}
 {"blake3":"eccc9a889973f7a9cb925e5d66978859884f17326a471b5aef709b5a7eaa1015","ceiling":[],"package":"@nocturne/dma-check","path":"nocturne/tests/dma/Loom.toml"}
-{"blake3":"7b2964abc3967cb4850053793c021241912af74ab52b6d2db39399f3981da49d","path":"nocturne/tests/dma/src/lib.ves"}
+{"blake3":"798a55865d686e8291abb0b85fdae26624bc7613a611a9207de8a860cdcb4097","path":"nocturne/tests/dma/src/lib.ves"}
 {"blake3":"49625c6b88dacd8739233bac664150ef7f1efe9e2905ac1df2f0a7874ba3fe7c","ceiling":["DetFloat","Isa"],"package":"@nocturne/dom-escape","path":"nocturne/tests/dom-escape/Loom.toml"}
 {"blake3":"32e591b2a7c737191ad7250871528cea68354f2374f0c890205e57f9959f6757","path":"nocturne/tests/dom-escape/src/lib.ves"}
 {"blake3":"57e4dfd00892473b001d6c055d04919a36161346e1d083899d8a986f7d3f685e","ceiling":["DetFloat","Isa"],"package":"@nocturne/dom-files","path":"nocturne/tests/dom-files/Loom.toml"}

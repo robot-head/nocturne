@@ -93,6 +93,29 @@ fn available_pages(in pool: FramePool) -> u64 {
     count_ones_u64(pool.available) :> u64
 }
 
+// The two subset checks forbid invented authority. The third clause
+// requires every bit present on both inputs to survive selection.
+// @verify ensures (result & available) == result
+// @verify ensures (result & allowed) == result
+// @verify ensures (result | (available ^ allowed)) == (available | allowed)
+fn eligible_pages(available: u64, allowed: u64) -> u64 {
+    available & allowed
+}
+
+// @verify ensures (result & removed) == 0
+// @verify ensures (result | removed) == (current | removed)
+// @verify ensures (result & current) == result
+fn clear_members(current: u64, removed: u64) -> u64 {
+    current & (0xffffffffffffffff ^ removed)
+}
+
+// @verify ensures (result & returned) == returned
+// @verify ensures (result | returned) == (available | returned)
+// @verify ensures (result & available) == available
+fn restore_pages(available: u64, returned: u64) -> u64 {
+    available | returned
+}
+
 // Deterministic lowest-free allocation. The state is unchanged on refusal.
 fn allocate(
     inout pool.{base, region_id, rights, available}: FramePool,
@@ -109,12 +132,12 @@ fn allocate_mask(
     if !valid_rights(rights) || (rights & pool.rights) != rights {
         return Option::None;
     }
-    let eligible = pool.available & mask;
+    let eligible = eligible_pages(pool.available, mask);
     if eligible == 0 {
         return Option::None;
     }
     let index = trailing_zeros_u64(eligible) :> u64;
-    pool.available = pool.available & ~bit(index);
+    pool.available = clear_members(pool.available, bit(index));
     // The availability mask is a subset of the validated extent.
     Option::Some(PhysFrame4K { pfn: pool.base +% index, region_id: pool.region_id, rights })
 }
@@ -147,7 +170,7 @@ fn release(
         return Option::Some(frame);
     }
     let PhysFrame4K { pfn: _, region_id: _, rights: _ } = frame;
-    pool.available = pool.available | selected;
+    pool.available = restore_pages(pool.available, selected);
     Option::None
 }
 
@@ -225,7 +248,7 @@ fn acknowledge_hart(
     if (pending.waiting & selected) == 0 {
         return false;
     }
-    pending.waiting = pending.waiting & ~selected;
+    pending.waiting = clear_members(pending.waiting, selected);
     true
 }
 

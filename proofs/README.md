@@ -66,9 +66,11 @@ Cranelift compatibility path relies on Wasmtime for instruction selection.
 ## Source certificates for kernel arithmetic
 
 The complete-coverage [receipt runner](../scripts/source_receipts.py)
-checks seven production functions with twelve postconditions. These
-cover preservation of unrelated interrupt bits, the DMA submission
-tail, the Sv48 shift and VPN bounds, and both disjoint cuckoo banks.
+checks 14 production functions with 34 postconditions. The contracts
+cover frame selection, allocation and release masks, hart acknowledgement,
+interrupt masking, DMA progress and slot offsets, the submission tail,
+the Sv48 shift and VPN bounds, both disjoint cuckoo banks, physical
+address assembly and exclusion of live and retiring translation slots.
 
 ~~~sh
 sh scripts/vesper-source.sh
@@ -88,14 +90,19 @@ The pin belongs to the revision in tools/vesper.rev.
 The verifier receives each actual straight-line expression with its
 adjacent verification clauses. Named constants are expanded only from
 same-width unsigned literals in the same module. The runner requires
-one word model and one word refutation per postcondition. It replays
+an exact list of permitted assumptions, one word model and one word
+refutation per postcondition. Cold search has a budget of 2,097,152
+steps for the two-variable 64-bit mask formulas. The checker replays
 the entire stream with no search, compares every regenerated obligation,
 then passes the exact manifest and stream to KernelReceiptMain with no
 trusted declarations. The independent checker must echo both inputs
 byte for byte. The saved input.ves is for inspection. Replay always
 derives the claim from the current checkout.
 
-This checks those fixed-width expressions under their preconditions.
+The DMA slot receipt covers the page offset before adding the queue
+base. The [DMA replay](../tests/dma/src/lib.ves) covers all sixteen
+pages of the highest addressable window including the final byte.
+The source certificates check fixed-width expressions under their preconditions.
 Call sites, compound transitions and platform code need separate evidence.
 The [doorbell test](../scripts/test_doorbell.py) binds the strong-update
 signature to the production body and checks invalid exits and discarded
