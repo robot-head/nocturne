@@ -52,6 +52,9 @@ class Packaging(unittest.TestCase):
             keyboard = b"virtio-keyboard-" in archive.read("nocturne/riscv64/boot.sh")
             self.assertEqual(b"US keyboard" in guide, keyboard)
             self.assertEqual(b"F12 inspects" in guide, keyboard)
+            display = "nocturne/aarch64/FONT.txt" in archive.namelist()
+            self.assertEqual(b"aarch64/boot-16k.sh" in guide, not display)
+            self.assertEqual("nocturne/aarch64/board-16k.elf" in archive.namelist(), not display)
             archive.extractall(root)
         for arch in ("riscv64", "aarch64", "x86_64"):
             with self.subTest(arch=arch):
@@ -78,6 +81,15 @@ class Packaging(unittest.TestCase):
         self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", result.stdout)
         self.assertEqual(b"display:rw]" in result.stdout, display)
         self.assertTrue(result.stdout.endswith(b"Nucleus  donation retired\n"))
+        if folder.name == "aarch64" and not display:
+            other = subprocess.run(["sh", folder/"boot-16k.sh"], cwd=root, capture_output=True,
+                                   timeout=120, env=env, input=commands)
+            self.assertEqual(other.returncode, 0, other.stderr)
+            self.assertNotIn(b"TG0=16KiB", result.stdout)
+            self.assertIn(b"TG0=16KiB", other.stdout)
+            self.assertIn(b"Selector: 129\n", other.stdout)
+            self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", other.stdout)
+            self.assertTrue(other.stdout.endswith(b"Nucleus  donation retired\n"))
         sample = folder/"evening.oxbow"
         image = root/"copy,0.oxbow"
         shutil.copyfile(sample, image)

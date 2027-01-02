@@ -32,6 +32,13 @@ The write grant covers the entire image. Only use disposable data here.
 """
     graphical = [name for name, files in arches.items() if any(p.name == "FONT.txt" for p in files)]
     edition, usage = "Serial", ""
+    if any(p.name == "boot-16k.sh" for p in arches.get("aarch64", ())):
+        usage = """
+For 16 KiB AArch64 translation, use 'sh aarch64/boot-16k.sh' with the
+QEMU max CPU. Look for TG0=16KiB before the prompt. This variant runs
+the same shell and worker without device grants. The default boot.sh
+and volume.py launchers use 4 KiB pages.
+"""
     if graphical:
         edition = "Display"
         keyboards = [name for name in graphical if any(
@@ -126,7 +133,8 @@ def pack(output, images, *, readme=None):
                 for path in files[:-1]:
                     data = path.read_bytes()
                     expected.append(f"{sha256(data).hexdigest()}  {path.name}\n")
-                    _entry(archive, arch+"/"+path.name, data, path.name in ("volume.py", "boot.sh", "boot.py"))
+                    _entry(archive, arch+"/"+path.name, data,
+                           path.name in ("volume.py", "boot.sh", "boot-16k.sh", "boot.py"))
                 contents = "".join(expected).encode()
                 if manifest.read_bytes() != contents:
                     raise ValueError(f"{arch} images changed during packaging")

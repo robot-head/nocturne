@@ -272,7 +272,8 @@ def compile_worker(work, arch, service=None, *, quiet=False):
 
 
 def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-          service=None, keyboard=False, firmware=False):
+          service=None, keyboard=False, firmware=False, arm16=False):
+    require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
     require(1 <= harts <= 4 and (harts == 1 or arch == "riscv64"), "only RV64 supports SMP")
     work.mkdir()
     target = TARGETS[arch][1]+"-unknown-linux-gnu"
@@ -283,12 +284,13 @@ def build(work, arch, harts, loader, *, disk=False, quiet=False, display=False, 
     else:
         ports.compile_board(work, arch, quiet=quiet)
     return link_tasks(work, arch, harts, loader, disk=disk, quiet=quiet, display=display, network=network,
-                      keyboard=keyboard, firmware=firmware)
+                      keyboard=keyboard, firmware=firmware, arm16=arm16)
 
 
 def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=False, network=False,
-               keyboard=False, firmware=False):
+               keyboard=False, firmware=False, arm16=False):
     require(not firmware or arch == "x86_64", "the UEFI port requires x86-64")
+    require(not arm16 or arch == "aarch64", "16 KiB translation requires aarch64")
     module = work/"bootsh.o"
     if display:
         _, size = terminal_boot.user(work, arch, loader, module, USER/"task.c", quiet=quiet)
@@ -302,11 +304,33 @@ def link_tasks(work, arch, harts, loader, *, disk=False, quiet=False, display=Fa
                   keyboard=keyboard)
     else:
         image = ports.link(work, arch, image, work/"board.o", False, init, size, peer,
-                           disk=disk, display=display, network=network, keyboard=keyboard, firmware=firmware)
+                           disk=disk, display=display, network=network, keyboard=keyboard, firmware=firmware,
+                           arm16=arm16)
     kernel = machine_image.inspect(work, arch, image)
     if not quiet:
         print(f"{arch} admitted {kernel} kernel, {size} client and {peer} worker code bytes", file=sys.stderr)
     return image
+
+
+def arm16_files(work, folder, loader):
+    # Reuse both admitted tasks unchanged, including a custom worker.
+    size, peer = (loader.call("capsule", TARGETS["aarch64"][0], (work/f"{name}.elf").read_bytes())
+                  for name in ("user", "worker"))
+    require(size and peer, "invalid 16 KiB client or worker")
+    image = ports.link(work, "aarch64", work/"board-16k.elf", work/"board.o", False,
+                       pair(work), size, peer, arm16=True)
+    machine_image.inspect(work, "aarch64", image)
+    trace = session_test("aarch64", image, 1)
+    require(b"Translation  TG0=16KiB  TTBR0=48bit\n" in trace, "missing TG0 readback")
+    shutil.copyfile(image, folder/image.name)
+    log = folder/"session-16k.txt"
+    log.write_bytes(trace)
+    launcher = folder/"boot-16k.sh"
+    args = command("aarch64", image.name, 1)
+    args[0] = "qemu-system-aarch64"
+    launcher.write_text('#!/bin/sh\nset -eu\ncd -P "$(dirname "$0")"\nexec '+shlex.join(args)+'\n')
+    launcher.chmod(0o755)
+    return [folder/image.name, log, launcher]
 
 
 def export(work, folder, arch, image, harts, transcript, loader, *, display=False, keyboard=False):
@@ -318,6 +342,8 @@ def export(work, folder, arch, image, harts, transcript, loader, *, display=Fals
         shutil.copyfile(source, files[-1])
     (folder/"session.txt").write_bytes(transcript)
     files.append(folder/"session.txt")
+    if arch == "aarch64" and not display:
+        files.extend(arm16_files(work, folder, loader))
     # Ship a launcher with a relative image and the exact linked hart count.
     # Keep the compiler host's QEMU overrides out of the published script.
     args = command(arch, image.name, harts)
@@ -383,6 +409,7 @@ def main():
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--archive", type=Path, help="export a portable .zip with the selected boards")
     parser.add_argument("--uefi", action="store_true", help="boot x86-64 from a serial UEFI disk with OVMF")
+    parser.add_argument("--arm16", action="store_true", help="run the diskless AArch64 16 KiB serial image")
     parser.add_argument("--store", type=Path, help="boot the selected, locally reproduced Astral machine")
     parser.add_argument("--service", type=Path, metavar="FILE",
                         help="bind a frame-local Vesh count/sum pipeline to the isolated worker")
@@ -399,6 +426,12 @@ def main():
     parser.add_argument("--write-volume", action="store_true",
                         help="grant the guest shell write access to the specified --volume")
     args = parser.parse_args()
+    if args.arm16:
+        if (args.mode != "run" or args.arch not in (None, "aarch64") or args.uefi or args.store
+                or args.display or args.capture or args.keyboard or args.net_origin or args.local_origin
+                or args.volume):
+            parser.error("--arm16 requires run aarch64 without device grants or store")
+        args.arch = "aarch64"
     if args.uefi and (args.arch not in (None, "x86_64") or args.store or args.display or args.capture
                       or args.keyboard or args.net_origin or args.local_origin):
         parser.error("--uefi requires a serial x86_64 build without store or network grants")
@@ -470,7 +503,7 @@ def main():
             image = build(work, arch, args.harts, loader, disk=disk, quiet=args.mode == "run",
                           display=display and args.mode != "test",
                           keyboard=args.keyboard and args.mode != "test",
-                          network=broker is not None, service=service)
+                          network=broker is not None, service=service, arm16=args.arm16)
             if args.mode == "run":
                 try:
                     result = boot(arch, image, args.harts, volume=args.volume, writable=args.write_volume,

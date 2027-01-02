@@ -124,7 +124,12 @@ sh riscv64/boot.sh
 ~~~
 
 Use `sh aarch64/boot.sh` or `sh x86_64/boot.sh` for the other boards.
-Try `prism sysinfo`, `help` and `exit`. For the graphical edition, extract
+Try `prism sysinfo`, `help` and `exit`. The serial ZIP also includes
+`sh aarch64/boot-16k.sh` for [16 KiB translation on QEMU virt](nucleus/ports/#aarch64).
+Look for `TG0=16KiB` before the prompt. This variant uses the same shell
+and isolated worker with no device grants.
+
+For the graphical edition, extract
 the display ZIP into a separate directory. Type in the QEMU window with
 a US keyboard layout or in the terminal where you started QEMU. Try
 `frame put "evening star"` and `vscan e |>> conduit --grid`.
@@ -182,6 +187,7 @@ bin/oxbow build/evening.raw new --blocks 64
 printf 'evening star' | bin/oxbow build/evening.raw put greeting
 printf 'oxbow load greeting\nprism vscan e\n' | bin/nocturne run riscv64 --volume build/evening.raw
 printf 'frame put "evening star"\nprism vscan e\nframe unmap\nframe map\nframe show\n' | bin/nocturne run aarch64
+printf 'prism sysinfo\n' | bin/nocturne run aarch64 --arm16
 printf 'frame put "night sky"\noxbow save copy\n' | bin/nocturne run aarch64 --volume build/evening.raw --write-volume
 printf 'oxbow get copy\n' | bin/nocturne run x86_64 --volume build/evening.raw
 bin/oxbow build/evening.raw get copy

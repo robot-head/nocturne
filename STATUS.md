@@ -4,7 +4,9 @@
 unprivileged Vesh console and a worker shared by Prism and the Lumen reader.
 Each board can edit a UTF-8 frame in Folio, read a small HTML document,
 display the terminal, attach an Oxbow volume and use a broker restricted
-to a single origin. RV64 also supports multiple harts. A separate
+to a single origin. RV64 also supports multiple harts. The serial ZIP
+includes an extra [16 KiB Arm guest](nucleus/ports/#aarch64) without
+device grants. A separate
 [x86-64 UEFI disk](nucleus/uefi/) boots the serial console via OVMF.
 
 **Hosted on Linux** — The larger Vesh and Prism toolsets, Astral deployment
