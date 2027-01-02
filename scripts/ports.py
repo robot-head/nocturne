@@ -86,13 +86,15 @@ def audit(image, arch, capsule=False, peer=False):
 
 
 def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=False, display=False,
-         network=False, keyboard=False, firmware=False, arm16=False):
+         network=False, keyboard=False, firmware=False, arm16=False, entry_objects=()):
     require(not arm16 or (arch == "aarch64" and not (disk or network or display or keyboard or firmware)),
             "16 KiB TTBR0 requires the serial AArch64 board without devices")
     require(disk in (False, "volume-ro", "volume-rw") and (not disk or init is not None),
             "invalid block grant")
     _, base, user = LAYOUTS[arch]
-    objects = []
+    require(not entry_objects or (arm16 and not init and not negative),
+            "the m1n1 handoff check requires the 16 KiB init board")
+    objects = list(entry_objects)
     if firmware:
         import uefi
         require(arch == "x86_64" and peer and not (display or network or keyboard or negative),
@@ -115,6 +117,8 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
         args = ["-DNO_HANDLER"] if negative else []
         if arm16:
             args.append("-DNOCTURNE_ARM16")
+        if entry_objects and name == "start":
+            args.append("-D_start=resume_board")
         if firmware and name == "start":
             args.append("-DNOCTURNE_UEFI")
             if disk:
@@ -152,15 +156,22 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     return audit(image, arch, bool(text), bool(peer))
 
 
-def boot_arm(image, cpu, negative, *, arm16=False):
+def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
     trace = image.with_suffix(".trace")
     qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")
+    boot = (["-kernel", stage1, "-device", f"loader,file={image}"] if stage1
+            else ["-kernel", image])
     result = subprocess.run([qemu, "-machine", "virt,gic-version=3", "-cpu", cpu,
                              "-m", "128M", "-nic", "none", "-monitor", "none", "-nographic",
-                             "-serial", "stdio", "-kernel", image, "-d", "int,guest_errors",
+                             "-serial", "stdio", *boot, "-d", "int,guest_errors",
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, check=True)
     prefix = SPLASH.read_bytes() + b"Nocturne  AArch64 EL1  GICv3\n"
+    if damaged:
+        require(stage1 and result.stdout == b"!" and "from EL0" not in trace.read_text(),
+                "corrupt handoff did not stop before EL0")
+        print("AArch64 declined damaged firmware handoff before EL0")
+        return
     if arm16 and cpu == "cortex-a72":
         require(result.stdout == b"!" and "from EL0" not in trace.read_text(),
                 "unsupported translation granule reached user mode")

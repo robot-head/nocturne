@@ -37,3 +37,54 @@ every record. Only kind 1 is allocatable. The region outside the usable
 aperture, the image, low allocations and all firmware claims stay
 reserved. An aligned, unshared scanout can receive kind 4. Any partial
 overlap keeps the whole scanout reserved. Holes have no authority.
+
+## m1n1 stage 1
+
+Run `python3 scripts/apple_boot.py` for the two-ELF QEMU test. To build
+a relocatable object for an existing [m1n1 checkout](https://github.com/AsahiLinux/m1n1),
+use its real headers. This invocation tests the same object before
+saving it. The default fixture headers cannot produce an output object.
+
+~~~sh
+mkdir -p build
+python3 scripts/apple_boot.py --m1n1 ../m1n1 --output build/nocturne-m1n1.o
+~~~
+
+The adapter compiles against m1n1 commit
+`e7183b6424838460052e637ffd0222bee0804fd7`. Link the resulting object
+into stage 1. After m1n1 initializes the ADT, heap and secondary CPUs,
+call `nocturne_m1n1_prepare(image, byte_length, entry)` from the payload
+dispatcher. Supply an authenticated raw image already occupying a
+16 KiB aligned private heap allocation. A successful call returns zero
+and installs `next_stage` for m1n1's normal shutdown path. Finish
+allocations first. On failure abort the handoff.
+
+The [adapter](adapter.c) checks the ADT header, chip ID and DRAM
+properties. It consumes both memory maps, including unrecognized
+coprocessor names, and reserves the entire active VRAM region. It
+accepts AIC v2 or v3 and the debug UART. It obtains the release slots of
+all live secondary cores, selects WFE parking and synchronizes caches.
+The only undefined symbols of this object belong to m1n1.
+
+The entry receives the physical [record](handoff.h) in x0 and its used
+byte length in x1. x2 through x4 are zero. Stage 1 owns the record and
+must keep it readable across the jump. The receiving Vesper `admit`
+checks it against the independently linked image and proposed user
+memory before returning a 4 KiB PFN. Zero denies admission. The record
+carries no cryptographic authentication. The loader and its inputs are
+part of the trusted boot path.
+
+## What the QEMU test establishes
+
+The first ELF supplies test ADT, CPU and cache operations to the real
+adapter. It checks nineteen invalid entries and then jumps through
+`next_stage`. The second ELF checks the record before starting the
+16 KiB EL1 port. QEMU's loader has already installed the init task in
+the proposed arena. The test checks its EL0 traps, interrupts and frame
+retirement. A separate run damages the extent count after preparation
+and must stop before EL0.
+
+This test uses QEMU virt, GICv3, PL011 and the stage-1 test stack.
+It does not run iBoot, parse a physical machine's ADT, service AIC
+interrupts, or start a physical M4. The downloadable Arm image uses
+the normal QEMU entry point. The link object by itself is not bootable.

@@ -75,7 +75,7 @@ distinctions matter when choosing hardware or downloading an image.
 
 | Section | Available now | Remaining work |
 | --- | --- | --- |
-| 4.5 · Firmware bootstrap | [x86-64 UEFI entry in QEMU](nucleus/uefi/), [memory extents](nucleus/firmware/), ACPI discovery, [scalable VT-d and interrupt remapping](nucleus/uefi/#vt-d-remapping), [Arm 16 KiB QEMU boot](nucleus/ports/#aarch64), [nested SME2 save and restore](nucleus/ports/#sme2-startup-check), [overlay admission](astral/#elf-admission) | Apple boot, asynchronous vector state, AIC and DART, multi-unit DMAR and hardware tests |
+| 4.5 · Firmware bootstrap | [x86-64 UEFI entry in QEMU](nucleus/uefi/), [memory extents](nucleus/firmware/), ACPI discovery, [scalable VT-d and interrupt remapping](nucleus/uefi/#vt-d-remapping), [m1n1 handoff and QEMU validation](nucleus/apple/), [Arm 16 KiB QEMU boot](nucleus/ports/#aarch64), [nested SME2 save and restore](nucleus/ports/#sme2-startup-check), [overlay admission](astral/#elf-admission) | Physical Apple boot, asynchronous vector state, AIC and DART, multi-unit DMAR and hardware tests |
 | 6.4 · Native storage | [NVMe and VirtIO](drivers/) on QEMU, [x86-64 ECAM discovery and NVMe Oxbow volumes](nucleus/uefi/#nvme-storage) with flush and recovery | Physical VT-d domains and MSI-X, Apple ANS and RTKit device operation |
 | 9.4 · Provisioning | [Astral machine profiles](astral/), hosted workspaces and volume tools | Board firmware bundles and direct workspace mounts on physical devices |
 | 9.5 · Aegis | Per-task mappings and a capability broker | OCI layers, Linux personality, second-stage translation and device grants |

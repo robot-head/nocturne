@@ -83,6 +83,10 @@ jobs:
           echo "VESPER=$compiler" >> "$GITHUB_ENV"
           echo "Vesper package: $(basename "$(dirname "$compiler")")" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check the m1n1 handoff in AArch64 QEMU
+        if: matrix.edition == 'serial'
+        run: python3 scripts/apple_boot.py
+
       - name: Build and boot RV64, AArch64 and x86-64
         if: matrix.edition != 'uefi'
         shell: bash

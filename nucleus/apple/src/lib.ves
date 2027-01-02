@@ -179,3 +179,97 @@ pub fn layout(in boot: Slice[u64], in claims: Slice[u64], inout dst: Slice[u8]) 
         0
     }
 }
+
+const FIXED: u64 = 600;
+
+fn field(in record: Slice[u8], pos: u64) -> u64 {
+    record.try_read_u64_le(pos).unwrap_or(u64::MAX)
+}
+
+fn holds(in map: Slice[u8], base: u64, bytes: u64) -> bool {
+    inside(base, bytes, PAGE, END)
+        && covers(in map, 14, low(base), high(base +% bytes) -% low(base), KEEP) == 1
+}
+
+fn cores(in packet: Slice[u8], in map: Slice[u8], address: u64) -> bool {
+    let count = field(in packet, 80);
+    if count >= 32 {
+        return false;
+    }
+    let boot = field(in packet, 72);
+    let image = field(in packet, 16);
+    let stop = image +% field(in packet, 24);
+    for i in 0..count {
+        let at = 88 +% 16 *% i;
+        let mpidr = field(in packet, at);
+        let slot = field(in packet, at +% 8);
+        if mpidr == boot
+            || slot % 8 != 0
+            || !holds(in map, slot, 8)
+            || (address <= slot && slot < address +% packet.len())
+            || (image <= slot && slot < stop)
+        {
+            return false;
+        }
+        for j in 0..i {
+            let off = 88 +% 16 *% j;
+            if mpidr == field(in packet, off) || slot == field(in packet, off +% 8) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+// Validate the packet again on the receiving side, before clearing any
+// task memory. The linker supplies the expected image and the proposed
+// task arena. Neither address comes from the packet itself.
+pub fn admit(
+    in packet: Slice[u8],
+    address: u64,
+    image: u64,
+    length: u64,
+    arena: u64,
+    size: u64,
+) -> u64 {
+    if packet.len() < FIXED +% WIDTH
+        || packet.len() > FIXED +% WIDTH *% 1024
+        || field(in packet, 0) != 0x314d344d54434f4e
+        || field(in packet, 8) != packet.len() -% FIXED
+        || field(in packet, 16) != image
+        || field(in packet, 24) != length
+        || (image | address) % PAGE != 0
+        || !inside(address, packet.len(), PAGE, END)
+        || !inside(image, length, PAGE, END)
+        || (address < image +% length && image < address +% packet.len())
+    {
+        return 0;
+    }
+    let aic = field(in packet, 32);
+    let span = field(in packet, 40);
+    let uart = field(in packet, 48);
+    let window = field(in packet, 56);
+    let offset = field(in packet, 64);
+    let map = packet[FIXED..packet.len()];
+    let tail = map.len() -% WIDTH;
+    // covers checks the full sorted table against the shared 52-bit
+    // ceiling. The M4 profile is narrower. Check both outer bounds.
+    if !holds(in map, address, packet.len())
+        || field(in map, 0) == 0
+        || !inside(field(in map, tail), field(in map, tail +% 8), PAGE, END)
+        || !holds(in map, image, length)
+        || covers(in map, 14, arena, size, RAM) != 1
+        || covers(in map, 14, aic, span, DEVICE) != 1
+        || covers(in map, 14, uart, window, DEVICE) != 1
+        || (aic < uart +% window && uart < aic +% span)
+        || aic == 0
+        || uart == 0
+        || arena == 0
+        || offset % 4 != 0
+        || offset > span -% 4
+        || !cores(in packet, in map, address)
+    {
+        return 0;
+    }
+    arena >>% 12
+}
