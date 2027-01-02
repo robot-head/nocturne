@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/gpu"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/nv-gpfifo" = { version = "^0.1", path = "../nv_ad102/gpfifo" }
+"@nocturne/nucleus" = { version = "^0.1", path = "../../nucleus" }

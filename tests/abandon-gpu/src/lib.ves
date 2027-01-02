@@ -1,0 +1,5 @@
+use @nocturne/gpu::{TilePass, command};
+
+fn abandon(sink pass: TilePass) -> u64 {
+    command(in pass).stamp
+}

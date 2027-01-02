@@ -1,26 +1,28 @@
 // §10.4, AD102. Single-page R535 RM allocations in a non-confidential
 // channel. The platform retains the PCI, memory and doorbell capabilities.
-use self::bounds::{at, span, valid};
+use @nocturne/nv-gpfifo::bounds::{at, span, valid};
+use @nocturne/nv-gpfifo::encode;
+pub use @nocturne/nv-gpfifo::{
+    COMPUTE,
+    COPY,
+    PAGE,
+    DEPTH,
+    GPU_LIMIT,
+    DMA_LIMIT,
+    VRAM_LIMIT,
+    INSTANCE,
+    MAX_ID,
+};
 
 pub const CHANNEL: u64 = 0xc56f;
-pub const COMPUTE: u64 = 0xc9c0;
-pub const COPY: u64 = 0xc7b5;
 pub const INIT: u64 = 0x1001;
 pub const RM_ALLOC: u64 = 103;
-pub const PAGE: u64 = 4096;
-pub const DEPTH: u64 = 512;
-pub const GPU_LIMIT: u64 = 0x10000000000;
-pub const DMA_LIMIT: u64 = 0x8000000000;
-// AD102 24 GiB profile. Exclude the upper 256 MiB from channel objects.
-pub const VRAM_LIMIT: u64 = 0x5f0000000;
-pub const INSTANCE: u64 = 0x10000;
 const USERD: u64 = 512;
 const HEADER: u64 = 48;
 const RPC: u64 = 32;
 const OBJECT: u64 = 32;
 const PARAMS: u64 = 360;
 const CHECKSUM: u64 = 32;
-pub const MAX_ID: u64 = 0xffffffff;
 const VERSION: u32 = 0x03000000;
 const SIGNATURE: u32 = 0x43505256;
 const DENY_PHYSICAL_AND_PRIVILEGED: u64 = 0x400080;
@@ -210,11 +212,7 @@ pub fn program(
     inout push: Slice[u8],
     inout fifo: Slice[u8],
 ) -> u64 {
-    let address = at(in grant, 7);
-    if !valid(in grant) || (address >= base && address -% base < 5 *% PAGE) {
-        return 0;
-    }
-    self::fifo::encode(base, bytes, stamp, inout push, inout fifo)
+    encode(in grant, base, bytes, stamp, inout push, inout fifo)
 }
 
 // The staging adapter lends a device-read-only window and ordered IOVAs.

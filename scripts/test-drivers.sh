@@ -16,9 +16,11 @@ python3 scripts/test_rtkit.py
 check_package drivers/ans
 replay_package tests/ans
 python3 scripts/test_ans.py
+check_package drivers/nv_ad102/gpfifo
 check_package drivers/nv_ad102
 replay_package tests/nv_ad102
 python3 scripts/test_nv_ad102.py
+sh scripts/test-gpu.sh
 replay_package tests/block-bus
 check_package tests/nvme-bus
 native_package tests/nvme-bus

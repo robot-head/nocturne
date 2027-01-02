@@ -1,0 +1,161 @@
+// This replay shares the private representation so it can dispose of a
+// synthetic grant on an assertion failure. Production has no abandon path.
+fn rejected(sink pass: TilePass) -> bool {
+    let TilePass { arena, command: _, encoded: _, resetting: _, stopped: _, released: _ } = pass;
+    let _pfn = detach(sink arena);
+    false
+}
+
+fn release_bad(sink returned: Option[VelloTileArena]) -> bool {
+    match returned {
+        Option::Some(arena) => {
+            let _pfn = detach(sink arena);
+            false
+        },
+        Option::None => false,
+    }
+}
+
+fn trial(engine: u64, mode: u64) -> bool eff [IoReap @<= 3, EscrowMem @<= 24] {
+    let key = QueueKey { domain: 1, epoch: 9, sqid: 2 };
+    let size = if engine == AD102 { 4096u64 } else { 16384u64 };
+    let stamp = if engine == AD102 { 1u64 } else { 256u64 };
+    let arena = match attach(engine, 231, key, 0x200000, 54) {
+        Option::Some(v) => v,
+        Option::None => {
+            return false;
+        },
+    };
+    let intact = match kick(sink arena, size +% 16) {
+        Result::Err(tile) => tile,
+        Result::Ok(pass) => {
+            return rejected(sink pass);
+        },
+    };
+    let pending = match kick(sink intact, 128) {
+        Result::Ok(pass) => pass,
+        Result::Err(tile) => {
+            return release_bad(Option::Some(tile));
+        },
+    };
+    let c = command(in pending);
+    let good = Signal { engine, cookie: 231, queue: key, stamp, cid: 1 };
+    let fence = IotlbFence { id: c.dma.id, iova: 0x200000 };
+    let valid = c.stamp == stamp
+        && c.cookie == good.cookie
+        && c.bytes == 128
+        && c.dma.id.cid == 1
+        && c.dma.bytes == size
+        && c.dma.iova == fence.iova
+        && c.dma.direction == TO_DEVICE
+        && mapped(in pending);
+    let mut pass = match collect(sink pending, fence) {
+        Result::Err(p) => p,
+        Result::Ok(done) => {
+            return release_bad(sink done);
+        },
+    };
+    if engine == AD102 {
+        let grant = [1u64, 2, 231, 4, 5, 6, 1, 0x4000, 0x10000, 0x20000, 0x80000, 4096];
+        let mut push = [0u8; 256];
+        let mut fifo = [0u8; 16];
+        if signal(inout pass, good).is_some()
+            || encode_ad102(
+                inout pass,
+                in grant[0..12],
+                0x100002000,
+                fence.iova +% 4096,
+                inout push[0..256],
+                inout fifo[0..16],
+            )
+            || !encode_ad102(
+                inout pass,
+                in grant[0..12],
+                0x100002000,
+                fence.iova,
+                inout push[0..256],
+                inout fifo[0..16],
+            )
+            || encode_ad102(
+                inout pass,
+                in grant[0..12],
+                0x100002000,
+                fence.iova,
+                inout push[0..256],
+                inout fifo[0..16],
+            )
+            || push[56] != 1
+            || push[184] != 1
+            || push[36] != 128
+            || fifo[5] != 0x44
+        {
+            return rejected(sink pass);
+        }
+    }
+    let mut stale = good;
+    stale.stamp = 0;
+    if signal(inout pass, stale).is_some() {
+        return rejected(sink pass);
+    }
+    stale = good;
+    stale.cookie = 9;
+    if signal(inout pass, stale).is_some() {
+        return rejected(sink pass);
+    }
+    stale = good;
+    stale.queue.epoch = 8;
+    if signal(inout pass, stale).is_some() || !mapped(in pass) {
+        return rejected(sink pass);
+    }
+    // Mode 1 resets while executing. Mode 2 loses the first IOTLB ack
+    // and must reset even though the engine signalled completion.
+    if mode != 1
+        && (signal(inout pass, good).is_none()
+            || mapped(in pass)
+            || signal(inout pass, good).is_some())
+    {
+        return rejected(sink pass);
+    }
+    if mode != 0
+        && (!reset(inout pass)
+            || reset(inout pass)
+            || signal(inout pass, good).is_some()
+            || drained(inout pass, stale).is_some())
+    {
+        return rejected(sink pass);
+    }
+    let mut bad = fence;
+    if mode == 0 {
+        bad.iova = bad.iova +% 4096;
+    }
+    let mut held = match collect(sink pass, bad) {
+        Result::Err(p) => p,
+        Result::Ok(done) => {
+            return release_bad(sink done);
+        },
+    };
+    if mode != 0
+        && (drained(inout held, good).is_none()
+            || drained(inout held, good).is_some()
+            || mapped(in held))
+    {
+        return rejected(sink held);
+    }
+    match collect(sink held, fence) {
+        Result::Err(p) => rejected(sink p),
+        Result::Ok(done) => match done {
+            Option::Some(tile) => detach(sink tile) == 54 && mode == 0 && valid,
+            Option::None => mode != 0 && valid,
+        },
+    }
+}
+
+pub fn main() -> u64 eff [IoReap @<= 18, EscrowMem @<= 24] {
+    for i in 0u64..6 {
+        let engine = if i < 3 { AD102 } else { AGX };
+        if !trial(engine, i % 3) {
+            return i +% 1;
+        }
+    }
+    42
+}

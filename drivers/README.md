@@ -125,6 +125,31 @@ selects `0xc56f` for the channel, `0xc9c0` for compute and
 for DMA. The copy class [`0xc8b5` in §10.4](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/common/sdk/nvidia/inc/class/clc8b5.h)
 is a Hopper class. The AD102 profile refuses it.
 
+## GPU tile loans
+
+The [typed driver](gpu/) moves a linear `VelloTileArena` into a
+`TilePass` with a Nucleus queue and consumes one pinned
+`DeviceDoorbell` to issue the command. The board supplies a unique
+frame grant, a preinstalled mapping and an engine-specific cookie.
+An unpublished failure returns the idle mapping to its caller.
+The AD102 path shares its [GPFIFO encoder](nv_ad102/gpfifo/) with
+the GSP driver and checks the channel object and tile IOVA before
+encoding. The AGX profile uses a 16 KiB page and advances by 0x100
+per stamp.
+
+The board reports a matching event and a separate invalidation
+completion. Only the latter lets the [Nucleus waiter](../nucleus/src/escrow.ves)
+resume or reap. A rejected fence returns the live pass. If reset starts
+after the hardware signal, collection still waits for reset completion
+and a fence. One delivery permits one reap and a 24-byte notification
+cell. The tile stays in the donated frame. The typed adapter models
+custody and command publication. A physical board still has to order
+its cache operations and perform the MMIO write.
+
+Run `sh scripts/test-gpu.sh` for both page sizes, stale identities, a
+lost fence, duplicate publication, both terminal outcomes and a
+compiler rejection for dropping the pending transfer.
+
 ## Block transport
 
 The [block transport](transport/) depends on no kernel package. The
