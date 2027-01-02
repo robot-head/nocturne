@@ -31,7 +31,7 @@ def main(argv):
         if name == "run":
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
             sub.add_argument("--stage2", action="store_true",
-                             help="start Linux under Nocturne EL2 in QEMU (AArch64)")
+                             help="start Linux under Nocturne in QEMU (Arm EL2 or RV64-H)")
             sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--record", type=Path, help="save a private Tier 1 Chronicle")

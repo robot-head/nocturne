@@ -69,3 +69,19 @@ def arm(base, size, initrd, length, bootargs):
                           "clock-names": "uartclk\0apb_pclk"},
     })
     return tree(root)
+
+
+def rv(base, size, initrd, length, bootargs):
+    root = system(base, size, initrd, length, "/serial@10000000", bootargs)
+    root.update({
+        "cpus": {"#address-cells": cells(1), "#size-cells": cells(0),
+                 "timebase-frequency": cells(10000000),
+                 "cpu@0": {"device_type": "cpu", "compatible": "riscv", "reg": cells(0),
+                           "status": "okay", "mmu-type": "riscv,sv48",
+                           "riscv,isa": "rv64imafdc_zicsr_zifencei_zicntr_sstc",
+                           "interrupt-controller": {"compatible": "riscv,cpu-intc", "phandle": cells(1),
+                                                  "interrupt-controller": b"", "#interrupt-cells": cells(1)}}},
+        "serial@10000000": {"compatible": "ns16550a", "reg": cells(0, 0x10000000, 0, 0x100),
+                            "clock-frequency": cells(3686400), "current-speed": cells(115200)},
+    })
+    return tree(root)

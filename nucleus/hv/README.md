@@ -1,6 +1,6 @@
 # Nocturne stage 2
 
-[Run a signed Linux image](../../aegis/#running-linux-under-nocturne-el2)
+[Run a signed Linux image](../../aegis/#running-linux-under-nocturne-stage-2)
 with `bin/aegis run --stage2`. This is a separate QEMU boot profile.
 The existing serial, display and UEFI console images do not load a VM.
 
@@ -38,3 +38,19 @@ kernel. Physical interrupts go directly to the guest. No virtual AIC,
 IOMMU, DMA devices, shared storage, or second guest is present.
 `python3 scripts/test_stage2.py` boots a freestanding probe in QEMU and
 checks the memory limits, MMIO policy and unsupported CPU path.
+
+## RV64 virt
+
+[The H-extension adapter](rv64/boot.S) starts in M-mode with OpenSBI
+disabled. PMP grants HS only the finisher, UART and configured RAM.
+The HS monitor occupies the first 32 MiB at 0x80000000. Its 16 KiB
+Sv48x4 root at 0x80100000 maps each RAM extent using sixteen 2 MiB
+leaves and the UART using one 4 KiB page. The VS guest starts at
+0x82200000 with the boot hart ID in a0 and its device tree in a1.
+
+The guest receives virtual timer interrupts via Sstc. A small SBI
+adapter handles base queries, TIME and shutdown through SRST. Unknown
+extensions report unsupported. The guest polls the 16550 UART and
+receives no PLIC or disk. After guest shutdown or a fault, HS unlinks
+the device subtree and executes `hfence.gvma` for VMID 1 after each
+extent removal, then clears `hgatp`.

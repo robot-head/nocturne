@@ -13,6 +13,7 @@ HV = ROOT / "nucleus/hv"
 MIB = 1 << 20
 RETIRED = b"\nNocturne stage2 retired\n"
 ARM = 0x42000000
+RV = 0x82000000
 
 
 @dataclass(frozen=True)
@@ -24,16 +25,22 @@ class Layout:
 
 
 def layout(arch, memory, boot, size):
-    check(arch == "aarch64", "stage 2 requires an AArch64 image")
+    check(arch in ("aarch64", "rv64"), "stage 2 requires AArch64 or RV64")
     check(64 <= memory <= 512 and memory % 32 == 0,
           "stage 2 needs 64 to 512 MiB in whole 32 MiB extents")
-    check(len(boot) >= 64 and boot[56:60] == b"ARM\x64", "expected an uncompressed Arm64 Image")
+    check(len(boot) >= 64, "truncated Linux Image")
     offset, length, flags = struct.unpack_from("<3Q", boot, 8)
-    check(not flags & 1 and offset < 2*MIB and offset % 4096 == 0 and length > 0,
-          "unsupported Linux load fields")
-    entry = ARM + offset
-    dtb = ARM + (memory-2)*MIB
-    initrd = (dtb-size) & - (2*MIB)
+    check(not flags & 1 and length > 0, "unsupported Linux load fields")
+    if arch == "rv64":
+        check(boot[56:60] == b"RSC\x05" and offset == 2*MIB, "expected a supervisor RV64 Image")
+        base = RV
+    else:
+        check(boot[56:60] == b"ARM\x64" and offset < 2*MIB and offset % 4096 == 0,
+              "expected an uncompressed Arm64 Image")
+        base = ARM
+    entry = base + offset
+    dtb = base + (memory-2)*MIB
+    initrd = (dtb-size) & -(2*MIB)
     check(0 < size <= memory*MIB//2 and entry + max(length, len(boot)) <= initrd,
           "kernel, initrd and device tree must fit disjoint guest memory")
     return Layout(memory, entry, initrd, dtb)
@@ -42,8 +49,9 @@ def layout(arch, memory, boot, size):
 def compile_board(work, arch):
     interface = work / "hv.json"
     obj = work / "hv.o"
+    target = "riscv64gc" if arch == "rv64" else arch
     subprocess.run([VESPER, "build", HV / "virt", "--lib", "--lib-name", "hv",
-                    "--interface", interface, "--target", arch+"-unknown-linux-gnu",
+                    "--interface", interface, "--target", target+"-unknown-linux-gnu",
                     "--simple", "-o", obj], stdout=subprocess.DEVNULL, check=True)
     abi = json.loads(interface.read_bytes())
     scalar = {"kind": "scalar", "name": "u64"}
@@ -58,12 +66,17 @@ def compile_board(work, arch):
 
 def link(work, arch, plan, board):
     obj = work / "boot.o"
-    kernel = work / "nocturne.bin"
-    subprocess.run([*zig(), "cc", "-target", arch+"-linux-gnu", "-ffreestanding", "-nostdlib",
+    if arch == "rv64":
+        target, base, fmt = "riscv64", 0x80000000, ["-m", "elf64lriscv"]
+        kernel = work / "nocturne.elf"
+    else:
+        target, base, fmt = "aarch64", 0x40080000, ["-m", "aarch64elf", "--oformat", "binary"]
+        kernel = work / "nocturne.bin"
+    subprocess.run([*zig(), "cc", "-target", target+"-linux-gnu", "-ffreestanding", "-nostdlib",
                     "-g0", f"-DGUEST_MIB={plan.memory}", f"-DGUEST_ENTRY={plan.entry:#x}",
                     "-c", HV / arch / "boot.S", "-o", obj], check=True)
-    subprocess.run([*zig(), "ld.lld", "-m", "aarch64elf", "-static", "--gc-sections",
-                    "--no-relax", "--oformat", "binary", "--defsym=KERNEL=0x40080000",
+    subprocess.run([*zig(), "ld.lld", *fmt, "-static", "--gc-sections",
+                    "--no-relax", f"--defsym=KERNEL={base:#x}",
                     "-T", HV / "kernel.ld", obj, board, "-o", kernel], check=True)
     return kernel
 
@@ -78,13 +91,19 @@ def command(arch, memory, boot, work, *, board=None):
     size = disk.stat().st_size
     plan = layout(arch, memory, boot, size)
     fdt = work / "guest.dtb"
-    fdt.write_bytes(guest_fdt.arm(ARM, memory*MIB, plan.initrd, size,
-                                  "console=ttyAMA0 quiet loglevel=0 panic=-1 rdinit=/init"))
+    if arch == "rv64":
+        tree, base, tty = guest_fdt.rv, RV, "ttyS0"
+        qemu = os.environ.get("QEMU_RV64", "qemu-system-riscv64")
+        machine = ["-bios", "none", "-machine", "virt", "-cpu", "rv64,h=on,sstc=on"]
+    else:
+        tree, base, tty = guest_fdt.arm, ARM, "ttyAMA0"
+        qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")
+        machine = ["-machine", "virt,virtualization=on,gic-version=3,secure=off",
+                   "-cpu", "max,sve=off,sme=off"]
+    fdt.write_bytes(tree(base, memory*MIB, plan.initrd, size,
+                         f"console={tty} quiet loglevel=0 panic=-1 rdinit=/init"))
     monitor = link(work, arch, plan, board or compile_board(work, arch))
-    qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")
-    return [qemu, "-nodefaults", "-no-user-config", "-machine",
-            "virt,virtualization=on,gic-version=3,secure=off",
-            "-accel", "tcg", "-cpu", "max,sve=off,sme=off", "-m", str(memory+32),
+    return [qemu, "-nodefaults", "-no-user-config", *machine, "-accel", "tcg", "-m", str(memory+32),
             "-smp", "1", "-nic", "none", "-display", "none", "-monitor", "none",
             "-serial", "stdio", "-no-reboot", "-kernel", monitor,
             *loader(work / "kernel", plan.entry), *loader(disk, plan.initrd), *loader(fdt, plan.dtb)]

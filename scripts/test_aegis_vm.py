@@ -137,7 +137,7 @@ echo done >/dev/null
 $b cat
 exit 7"""
         payload = START+b"\0\1"+END
-        for options in ([[], ["--stage2"]] if arch == "aarch64" else [[]]):
+        for options in ([[], ["--stage2"]] if arch in ("aarch64", "rv64") else [[]]):
             with self.subTest(options=options):
                 r = subprocess.run([*cmd, "run", *args, "--kernel", kernel, "--stdin",
                                     "--timeout", "120", *options, "--", "sh", "-c", script],

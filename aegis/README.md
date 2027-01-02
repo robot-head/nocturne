@@ -369,14 +369,16 @@ The CPU limit is per process. It does not establish deterministic
 instruction counts or hardware isolation. Tier 1 packages cannot
 silently opt into this backend.
 
-### Running Linux under Nocturne EL2
+### Running Linux under Nocturne stage 2
 
-Add `--stage2` to give a signed Tier 2 AArch64 image a private physical
+Add `--stage2` to give a signed Tier 2 AArch64 or RV64 image a private physical
 memory range under the [Nocturne monitor](../nucleus/hv/). For example,
 use a store containing the matching Arm BusyBox and a local Linux Image.
 
 ~~~sh
 bin/aegis run --stage2 --store demo/arm-store 1 --kernel demo/Image \
+  --entrypoint /bin/busybox --timeout 120 -- uname -m
+bin/aegis run --stage2 --store demo/rv-store 1 --kernel demo/vmlinux-riscv64 \
   --entrypoint /bin/busybox --timeout 120 -- uname -m
 ~~~
 
@@ -386,14 +388,20 @@ of 32 MiB. QEMU reserves an additional 32 MiB for Nocturne. The default
 Tier 2 command still boots Linux directly. A failed monitor launch exits
 with an error and never retries the direct path.
 
-The monitor selects VHE and a 16 KiB second-stage granule. The guest can
+On Arm the monitor selects VHE and a 16 KiB second-stage granule. The guest can
 use 4 KiB pages. Its device tree names only the boot CPU, memory, timer,
-GICv3, PL011 and PSCI. A guest fault stops the VM. The launcher accepts
+GICv3, PL011 and PSCI. On RV64, Nocturne provides the M-mode startup,
+SBI calls, a virtual timer and polled UART. The guest runs in VS mode
+with Sv48x4 translation and needs a supervisor Image with a 2 MiB load
+offset. The stage-2 path requires the H and Sstc extensions in QEMU.
+
+A guest fault stops the VM. The launcher accepts
 the PID 1 result only after the monitor has retired its mappings. The
 serial result still depends on a trusted kernel. This single-CPU TCG
 profile has no hardware AIC, virtual block or network devices, or live
 migration. `python3 scripts/test_stage2.py` exercises the monitor with a
-small EL1 program that needs no guest distribution.
+small program at the guest privilege level on each board without a
+guest distribution.
 
 To reproduce the boot check with your own matching kernel and static
 BusyBox binary, run the following from the repository root. Without
