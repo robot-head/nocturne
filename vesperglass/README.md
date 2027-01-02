@@ -107,11 +107,40 @@ F8 navigates to the latest linked diagnostic in scrollback.
 
 The terminal matches a [DIAG1 byte span](../services/conduit/) to the
 original visible prompt and converts the endpoints to character
-positions. Only a token from the compiler's command source qualifies.
+positions. A prompt link requires a token from the command source.
 Secret-bearing prompts, hidden input and runtime data errors have no
 link. Lines printed by a stage cannot create one. A changed scrollback
 invalidates a pointer target until the next paint. Evicting the prompt
 also retires its link.
+
+### Opening a Linux compiler error in Folio
+
+Start VesperGlass with the [pinned developer tools](../atelier/linux/)
+and an Oxbow directory containing the source file.
+
+~~~sh
+bin/vesperglass --devbox demo/project demo/linux-store demo/bzImage \
+  --image demo/dev.ox --cwd src
+~~~
+
+In GlassTerm, use a compiler installed in that Linux image.
+
+~~~text
+crucible [@cwd=cwd] exec -- gcc -fsyntax-only "-fdiagnostics-format=json" main.c
+~~~
+
+For the first recognized error, **F8** or a click on the underline
+opens the file in Folio and selects the affected text. The Linux stage
+accepts GCC JSON, Clang SARIF and Rust JSON, including Cargo message
+wrappers. It checks byte, Unicode scalar and UTF-16 coordinates against
+the actual source and sends the range over the diagnostic lane.
+
+The guest may refer only to files within the directory it received.
+The link records fingerprints of the name and file version. Navigation
+requires a current read grant, a matching file and a clean editor. A
+stale or unrecognized report cannot open another file. Guest diagnostic
+messages stay out of the trusted link and history. An error in the
+discarded workspace has no committed generation to undo.
 
 ## Table results
 

@@ -62,7 +62,7 @@ class Desktop:
             self.picker = stack.enter_context(Picker())
             self.desk = Manager(seat, width, height, tiled=True)
             self.console = stack.enter_context(Console(self.wallet, args, connections=self.facts))
-            self.apps[CONDUIT] = ConsoleApp(self.console, self.preferences)
+            self.apps[CONDUIT] = ConsoleApp(self.console, self.preferences, open_source=self._compiler_source)
             atelier = getattr(args, "atelier", False)
             self.apps[FOLIO] = FolioApp(self.wallet, args.file, atelier=atelier,
                                         trace=getattr(args, "chronicle", None))
@@ -131,6 +131,23 @@ class Desktop:
             return Rect(width-w-round(width*.035), cy-h//2, w, h)
         w, h = min(a.w, 1060), min(a.h, 760)
         return Rect(cx-w//2, cy-h//2, w, h)
+
+    def _compiler_source(self, source):
+        current = self.console.runtime.wallet
+        if current.rights & RO != RO:
+            raise ValueError("The source directory grant has expired")
+        key, version, start, end = source.resolve(current)
+        name = key.decode()
+        if printable(name) != name:
+            raise ValueError("The source filename is not displayable")
+        folio = self.apps[FOLIO]
+        with current._at(key, RO) as (volume, target):
+            with volume.pinned(target, version.inode):
+                if folio.wallet.read_version(key) != version:
+                    raise ValueError("The compiler input has changed")
+                folio.open_file(name)
+                folio.editor.select(start, end)
+        self.show(FOLIO)
 
     def show(self, owner):
         if owner not in self.apps:

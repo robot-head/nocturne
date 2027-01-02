@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass
 from threading import Lock
+from typing import TYPE_CHECKING
 from unicodedata import category
 
 from conduit import DataLane, Operation, Session, viewport
@@ -15,6 +16,9 @@ from vesh_complete import Sample, candidates, lex
 from vesh_history import History
 from vesh_runtime import JobControl, Runtime
 from vesh_syntax import Kind
+
+if TYPE_CHECKING:
+    from linux_diag import Source
 
 LINE = 4096
 SCROLLBACK = 1024
@@ -28,8 +32,8 @@ def printable(text):
 class Line:
     text: str
     style: str
-    # Local codepoint range in the immediately preceding visible prompt.
-    source: tuple[int, int] | None = None
+    # Local prompt codepoint range or a content-bound guest source span.
+    source: "tuple[int, int] | Source | None" = None
 
 
 class Tape:
@@ -66,14 +70,19 @@ class Tape:
             self.revision += 1
             return self.lines[-1] if text.endswith("\n") else None
 
-    def link(self, prompt, record):
+    def link(self, prompt, record, source=None):
         """Bind a checked DIAG1 byte range to the prompt that produced it."""
         with self.lock:
             if (len(self.lines) < 2 or self.lines[-2] is not prompt
                     or prompt.style != "prompt" or self.lines[-1].style != "error"):
                 return
-            raw = prompt.text.encode()
             start, end = record["start"], record["end"]
+            if source is not None:
+                if (start, end) == (source.start, source.end):
+                    self.lines[-1] = Line(self.lines[-1].text, "error", source)
+                    self.revision += 1
+                return
+            raw = prompt.text.encode()
             if not 0 <= start < end <= len(raw):
                 return
             try:
@@ -232,10 +241,11 @@ class Console:
                 self.terminal.checkpoint = None
             return 0
         except CliDiag as err:
-            width = spans.get(err.at) if err.command else None
+            source = getattr(err, "source", None) if spans else None
+            width = source.end-source.start if source else spans.get(err.at) if err.command else None
             record = self.terminal.error(err, width=width or 1)
             if width:
-                self.tape.link(prompt, record)
+                self.tape.link(prompt, record, source)
             return 2
 
     def submit(self):

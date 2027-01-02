@@ -50,7 +50,8 @@ class ConsoleApp:
     label, domain, icon, accent = "GlassTerm", "@nocturne/conduit", "terminal", TEAL
     note = "vesh"
 
-    def __init__(self, console: Console, preferences=None):
+    def __init__(self, console: Console, preferences=None, *, open_source=None):
+        self.open_source = open_source
         self.console = console
         self.preferences = preferences
         self.drag = self.chosen = None
@@ -247,7 +248,13 @@ class ConsoleApp:
         tick, lines = self.console.tape.snapshot()
         if tick != self.displayed:
             return False
-        start, end = self.sources[index]
+        source = self.sources[index]
+        if not isinstance(source, tuple):
+            if not self.open_source:
+                return False
+            self.open_source(source)
+            return True
+        start, end = source
         self.drag = None
         self.chosen = tick, (index-1, start), (index-1, end)
         columns, rows = self.wrap

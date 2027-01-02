@@ -41,6 +41,10 @@ def execute(devbox, stage, source, run, directory):
         except SubprocessError:
             raise CliDiag("E_LINUX", stage.offset, "guest could not be started") from None
         if result.status:
+            from linux_diag import diagnostic
+            issue = diagnostic(project, result)
+            if issue is not None:
+                raise issue
             raise CliDiag("E_LINUX", stage.offset, f"guest exited with status {result.status}")
         output = Stream.raw(result.stdout).checked_legacy()
         if stage.output == LINUX_LINES:

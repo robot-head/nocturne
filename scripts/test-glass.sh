@@ -80,6 +80,7 @@ python3 scripts/test_glass_loupe.py
 python3 scripts/test_glass_powerbox.py
 python3 scripts/test_glass_share.py
 python3 scripts/test_glass_terminal.py
+python3 scripts/test_linux_diag.py
 python3 scripts/test_glass_grid.py
 python3 scripts/test_glass_jobs.py
 check_hole_package examples/evening
