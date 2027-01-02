@@ -1,3 +1,4 @@
+use @nocturne/drivers::nvme_received;
 use @nocturne/nucleus::dma::{FROM_DEVICE, QueueKey, cq_head, expected_phase, new_ring, submit};
 use @nocturne/oxbow::{JournalExtent, Staging, harvest, scatter, stamp_headers};
 
@@ -81,12 +82,33 @@ fn completions() -> bool {
         }
         // Reverse completion order. A stale command in the middle
         // must stop the consumer before any later ready entries.
-        if !emit_cqe(inout buf[0..256], i) {
+        let at = i *% 16;
+        if !emit_cqe(inout buf[0..256], i)
+            || !nvme_received(in buf[at..(at +% 16)], key.sqid, (16 -% i) as% u16, 0)
+        {
             return false;
         }
     }
+    // A mismatched queue or phase at the head must consume nothing.
+    buf[10] = 1;
+    if nvme_received(in buf[0..16], key.sqid, 16, 0)
+        || harvest(in buf[0..256], key, inout q) != 0
+        || cq_head(in q) != 0
+    {
+        return false;
+    }
+    buf[10] = 2;
+    buf[14] = 0;
+    if nvme_received(in buf[0..16], key.sqid, 16, 0)
+        || harvest(in buf[0..256], key, inout q) != 0
+        || cq_head(in q) != 0
+    {
+        return false;
+    }
+    buf[14] = 1;
     buf[60] = 0;
-    if harvest(in buf[0..255], key, inout q) != 0
+    if nvme_received(in buf[48..64], key.sqid, 13, 0)
+        || harvest(in buf[0..255], key, inout q) != 0
         || harvest(in buf[0..256], key, inout q) != 3
         || cq_head(in q) != 3
         || harvest(in buf[0..256], key, inout q) != 0
