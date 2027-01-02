@@ -78,7 +78,10 @@ bin/oxbow demo.oxbow get note
 
 The adapter negotiates RTKit power, maps three scratch buffers and
 checks the boot status before installing six disjoint 16 KiB queue
-pages. Following the [m1n1 ANS register layout](https://github.com/AsahiLinux/m1n1/blob/e7183b6424838460052e637ffd0222bee0804fd7/src/nvme.c),
+pages. Both devices share one [DART stream](#apple-dart). The storage
+peer walks the submission and NVMMU pages as a reader, the completion
+pages as a writer and each data frame only in its granted direction.
+Following the [m1n1 ANS register layout](https://github.com/AsahiLinux/m1n1/blob/e7183b6424838460052e637ffd0222bee0804fd7/src/nvme.c),
 it creates the I/O CQ before the SQ and supplies both T8132 base
 addresses. Each submission pairs a 64-byte NVMe command with a zeroed
 128-byte NVMMU slot. Hardware tags rotate over 64 slots. Nucleus loan
@@ -92,6 +95,8 @@ separate FLUSH barriers. The driver checks the CQ phase and tag,
 invalidates the TCB, then acknowledges the CQ head. Only a matching
 DART fence releases the frame. Timeout or a controller error adds
 a reset before invalidation and closes the queue.
+The volume drains all six pages after the last command. RTKit returns
+its buffers and retires the stream after the coprocessor stops.
 
 Run `python3 scripts/test_ans.py` for concurrent checkpoints, readback,
 phase wrap, controller faults and failed drains. [Vesper tests](../tests/ans/)

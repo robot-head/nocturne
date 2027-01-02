@@ -11,9 +11,10 @@ import os
 from struct import iter_unpack, pack, unpack
 from threading import RLock
 
+import dart
 import local_library
 from oxbow import BLOCK, Volume as Oxbow, _check
-from rtkit import ASC, Kind, Mailbox, WAKE, word
+from rtkit import ASC, Kind, Mailbox, REGION, WAKE, word
 
 PAGE = 4 * BLOCK
 FLUSH, WRITE, READ, CREATE = range(4)
@@ -64,9 +65,20 @@ class Queue:
             raise ValueError("invalid ANS grant, boot status or power receipt")
         setup = tuple(iter_unpack("<QQ", plan))
         self.install = setup[8:]
-        board.configure(setup[:8])
-        self.execute(CREATE)
-        self.execute(CREATE)
+        board.bind(self.owner)
+        try:
+            board.configure(setup[:8])
+            self.execute(CREATE)
+            self.execute(CREATE)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        self.failed = True
+        if self.loan is not None or self._pending is not None:
+            raise OSError("ANS DMA still outstanding")
+        self.board.close()
 
     def _event(self, event, value=0, status=0, packet=b"", *, owner=None):
         ack = words(*(self.owner if owner is None else owner),
@@ -156,13 +168,31 @@ class FileBoard:
     boot_status = 0xde71ce55
     lba_shift = 12
 
-    def __init__(self, fd):
+    def __init__(self, fd, *, space=None):
         self.fd = fd
+        self.space = space
+        self.owns_space = space is None
+        self.queues = []
+        self.data = None
         self.blocks = os.fstat(fd).st_size // BLOCK
         self.live = None
         self.ready = False
         self.admin = self.io = 0
         self.active = self.invalidated = None
+
+    def bind(self, owner):
+        if self.space is None:
+            self.space = dart.Space(owner)
+        _check(self.space.owner == owner and not self.queues, "wrong ANS DART binding")
+
+    def close(self):
+        _check(self.active is None and self.live is None, "ANS queue has not drained")
+        self.ready = False
+        while self.queues:
+            self.space.drain(self.queues[-1])
+            self.queues.pop()
+        if self.owns_space:
+            self.space.close()
 
     def configure(self, setup):
         base = dict(setup)[0x28]
@@ -170,6 +200,10 @@ class FileBoard:
                          (0x28108, base+4*PAGE), (0x28110, base+5*PAGE),
                          (0x28, base), (0x30, base+PAGE), (0x24, 0x3f003f)),
                "invalid NVMMU geometry")
+        # Admin SQ/CQ, I/O SQ/CQ, then the two linear NVMMU tables.
+        for k, mode in enumerate((dart.READ, dart.WRITE, dart.READ, dart.WRITE,
+                                  dart.READ, dart.READ)):
+            self.queues.append(self.space.map(base+k*PAGE, PAGE, mode))
         self.sq, self.cq = base+2*PAGE, base+3*PAGE
 
     def set_io(self, setup):
@@ -179,13 +213,22 @@ class FileBoard:
         return self.sq, self.cq
 
     def map(self, loan):
-        _check(self.live is None and len(loan.frame) == PAGE, "bad DART map")
+        _check(self.live is None and len(loan.frame) == PAGE and loan.owner == self.space.owner
+               and loan.direction in (WRITE, READ), "bad DART map")
         self.live = loan
+        mode = dart.WRITE if loan.direction == READ else dart.READ
+        self.data = self.space.map(loan.iova, PAGE, mode)
+
+    def _slot(self, queue, offset, length, mode):
+        lease = self.queues[queue]
+        self.space.access(lease, lease.base+offset, length, mode)
 
     def post(self, admin, tag, sqe, tcb):
         position = self.admin if admin else self.io
         _check(self.active is None and tag == position % 64, "TCB still active or wrong tag")
         self.active = tag
+        self._slot(0 if admin else 2, tag*64, 64, dart.READ)
+        self._slot(4 if admin else 5, tag*128, 128, dart.READ)
         op, flags, cid, ns, cmd, meta, prp, prp2, lba, nlb, hints, tags = unpack("<BBHI5QIIQ", sqe)
         _check(cid == tag and not (flags or cmd or meta or prp2 or hints or tags),
                "malformed SQE")
@@ -205,6 +248,7 @@ class FileBoard:
                    and prp == self.live.iova and nlb < 4 and lba+nlb < self.blocks,
                    "command outside ANS grant")
             size = (nlb+1)*BLOCK
+            self.space.access(self.data, prp, size, dart.WRITE if op == READ else dart.READ)
             frame = self.live.frame
             _check(not any(frame[size:]), "unexpected data in DART frame padding")
             if op == READ:
@@ -213,6 +257,7 @@ class FileBoard:
                 frame[:size] = raw
             else:
                 _check(os.pwrite(self.fd, frame[:size], lba*BLOCK) == size, "short ANS write")
+        self._slot(1 if admin else 3, tag*16, 16, dart.WRITE)
         return pack("<12xHH", tag, int(not position & 64))
 
     def poll(self, admin):
@@ -240,9 +285,10 @@ class FileBoard:
         return owner, 0
 
     def invalidate(self, loan):
-        _check(self.active is None and (self.live is loan or (not self.ready and self.live is None)),
+        _check(self.active is None and self.live is loan and self.data is not None,
                "unmap before TCB drain")
-        self.live = None
+        self.space.drain(self.data)
+        self.live = self.data = None
         return loan.owner, loan.iova, loan.cid
 
 
@@ -257,14 +303,18 @@ class Volume(Oxbow):
 
     def _recover(self, expected):
         self.queue = Queue(self._mailbox, self._adapter(self.fd), self.blocks)
-        super()._recover(expected)
+        try:
+            super()._recover(expected)
+        except BaseException:
+            self.queue.close()
+            raise
 
     def close(self):
         try:
             super().close()
         finally:
             if self._closed:
-                self.queue.failed = True
+                self.queue.close()
 
     def _read(self, lba):
         _check(0 <= lba < self.blocks, "LBA outside device")
@@ -312,6 +362,8 @@ class Coprocessor:
     def __init__(self):
         self.incoming = deque()
         self.scratch = {}
+        self.space = None
+        self.leases = {}
 
     def send(self, low, high):
         if high:
@@ -330,11 +382,25 @@ class Coprocessor:
         return self.incoming.popleft() if self.incoming else None
 
     def map_zeroed(self, stream, epoch, address, size):
+        if self.space is None:
+            self.space = dart.Space((1, epoch, stream))
+        _check(self.space.owner == (1, epoch, stream) and address not in self.scratch,
+               "duplicate or stale RTKit scratch request")
         self.scratch[address] = bytearray(size)
+        lease = self.space.map(address, size, dart.BOTH)
+        self.leases[address] = lease
+        self.space.access(lease, address, size, dart.BOTH)
         return epoch, address, size
 
     def invalidate(self, stream, epoch, base, size):
-        self.scratch.clear()
+        _check(self.space.owner == (1, epoch, stream) and size == REGION
+               and all(base <= k <= base+size-len(v) for k, v in self.scratch.items()),
+               "wrong RTKit scratch aperture")
+        while self.leases:
+            address = next(iter(self.leases))
+            self.space.drain(self.leases[address])
+            del self.leases[address], self.scratch[address]
+        self.space.close()
         return epoch, stream, base
 
 
@@ -350,7 +416,7 @@ def model(path, volume, store, root, handoff):
     peer.send(action.low, action.high)
     _check(box.pump(peer).kind == Kind.READY and len(peer.scratch) == 3, "RTKit boot failed")
     try:
-        with Volume(path, box, volume=volume) as fs:
+        with Volume(path, box, volume=volume, adapter=lambda fd: FileBoard(fd, space=peer.space)) as fs:
             yield fs
     finally:
         _check(box.pump(peer, stop=True).kind == Kind.RETIRED, "RTKit stop failed")

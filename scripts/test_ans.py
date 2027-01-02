@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import ans
+import dart
 from ans import BLOCK, CREATE, FLUSH, PAGE, READ, WRITE
 import oxbow
 
@@ -78,6 +79,62 @@ class Storage(unittest.TestCase):
 
     def mount(self):
         return ans.Volume(self.image, self.box, core=self.core, adapter=Probe, volume=42)
+
+    def test_shared_stream(self):
+        space = self.peer.space
+        self.assertEqual(len(space.leases), 3)
+        with ans.Volume(self.image, self.box, core=self.core, volume=42,
+                        adapter=lambda fd: ans.FileBoard(fd, space=space)) as fs:
+            queue = fs.queue
+            self.assertEqual(space.owner, queue.owner)
+            self.assertEqual(len(space.leases), 9)
+            self.assertEqual(tuple(l.mode for l in queue.board.queues), (1, 2, 1, 2, 1, 1))
+            fs.write("stream", b"through the DART")
+            self.assertEqual(len(space.leases), 9)
+            self.assertIsNone(queue.board.data)
+            self.assertGreater(queue.cid, 1)
+            self.assertIn((0x80, 0x102), space.bank.trace)
+        self.assertEqual(len(space.leases), 3)
+        self.assertEqual(self.box.pump(self.peer, stop=True).kind, ans.Kind.RETIRED)
+        self.assertFalse(space.leases)
+        self.assertFalse(space.bank.enabled)
+        self.assertEqual(space.phase, dart.RETIRED)
+
+    def test_direction(self):
+        with self.mount() as fs:
+            board = fs.queue.board
+            for op, ok, denied in ((READ, dart.WRITE, dart.READ), (WRITE, dart.READ, dart.WRITE)):
+                loan = ans.Loan(fs.queue.owner, 77, fs.queue.data, op, bytearray(PAGE))
+                board.map(loan)
+                self.assertTrue(board.space.access(board.data, loan.iova, PAGE, ok))
+                with self.assertRaises(OSError):
+                    board.space.access(board.data, loan.iova, 1, denied)
+                board.invalidate(loan)
+                self.assertIsNone(board.data)
+
+    def test_flush_timeout_pins(self):
+        class Stuck(Probe):
+            stuck = False
+
+            def invalidate(self, loan):
+                if self.stuck:
+                    self.space.bank.delay = 64
+                return super().invalidate(loan)
+
+        fs = ans.Volume(self.image, self.box, core=self.core, adapter=Stuck, volume=42)
+        q = fs.queue
+        board = q.board
+        board.stuck = True
+        with self.assertRaises(OSError):
+            q.execute(READ, 42, 1)
+        self.assertIsNotNone(q.loan)
+        self.assertIs(q.loan, board.live)
+        self.assertEqual(board.space.phase, dart.POISON)
+        self.assertFalse(board.space.bank.enabled)
+        self.assertIn(board.data.serial, board.space.leases)
+        with self.assertRaises(OSError):
+            fs.close()
+        self.assertIs(q.loan, board.live)
 
     def test_roundtrip(self):
         raw = bytes(range(256))*97
