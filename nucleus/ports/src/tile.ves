@@ -1,5 +1,6 @@
-// Boot-time matrix custody. Run once at EL1 and once from its synchronous
-// exception handler. No guard or register image crosses the native ABI.
+// Boot-time matrix custody. The outer operation survives two independent
+// nested owners, one in SVC and one in the timer IRQ or FIQ. No guard or
+// register image crosses the native ABI.
 use @nocturne/nucleus::sme::{enter_za, leave_za, selected_svcr};
 use self::sys::board::{
     tile_begin,

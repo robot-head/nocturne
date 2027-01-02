@@ -181,7 +181,23 @@ def link(work, arch, image, board, negative, init=None, text=0, peer=0, *, disk=
     return audit(image, arch, bool(text), bool(peer))
 
 
-def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
+def supervisor_events(trace, nested, timer):
+    """A successful SME2 guard goes through both an SVC and a real timer."""
+    kinds = re.findall(r"Taking exception \d+ \[([^]]+)\] on CPU 0\n\.\.\.from EL1 to EL1", trace)
+    expected = ["SVC", timer] if nested else []
+    # IRQ and FIQ need not update ESR_EL1. A timer may still show the
+    # preceding SVC's syndrome, even when it interrupted a different PC.
+    svc = re.findall(r"\[SVC\] on CPU 0\n\.\.\.from EL1 to EL1\n\.\.\.with ESR ([^\n]+)", trace)
+    interrupted = re.findall(r"\.\.\.from EL1 to EL1\n(?:\.\.\.[^\n]*\n)*?\.\.\.with ELR (0x\w+)", trace)
+    resumed = re.findall(r"Exception return from AArch64 EL1 to AArch64 EL1 PC (0x\w+)", trace)
+    require(kinds == expected and trace.count("...from EL1 to EL1") == len(expected)
+            and svc == (["0x15/0x5600005a"] if nested else [])
+            and len(interrupted) == len(expected) and interrupted == resumed,
+            f"unexpected EL1h sequence {kinds!r}: {svc!r}, {interrupted!r} -> {resumed!r}")
+    return len(expected)
+
+
+def run_arm(image, cpu, stage1=None):
     trace = image.with_suffix(".trace")
     qemu = os.environ.get("QEMU_AARCH64", "qemu-system-aarch64")
     boot = (["-kernel", stage1, "-device", f"loader,file={image}"] if stage1
@@ -191,6 +207,43 @@ def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
                              "-serial", "stdio", *boot, "-d", "int,guest_errors",
                              "-D", trace], timeout=20, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, check=True)
+    return result, trace
+
+
+def damaged_tiles(image):
+    """Omit one bank restore in a disposable copy of the checked kernel."""
+    segments, _ = segments_for(image, "aarch64")
+    code = segments[0][1]
+    raw = image.read_bytes()
+    start = raw.index(code)
+    # LDR ZA[W12,0], LDR ZT0, LDR Z31 and LDR P15 from the spill area.
+    # ZT0 also occurs in the initial product, before the ZA restore.
+    pos = 0
+    for name, op in (("za", 0xe1000120), ("zt0", 0xe11f8120), ("z31", 0x85835d3f),
+                     ("p15", 0x85811d2f)):
+        word = struct.pack("<I", op)
+        require(code.count(word, pos) == 1, f"expected a single {name} restore")
+        pos = code.index(word, pos)
+        require(pos % 4 == 0, "unaligned tile instruction")
+        broken = bytearray(raw)
+        struct.pack_into("<I", broken, start+pos, 0xd503201f)  # NOP
+        test = image.with_name(f"no-{name}.elf")
+        test.write_bytes(broken)
+        result, trace = run_arm(test, "max")
+        log = trace.read_text()
+        require(result.stdout.endswith(b"Translation  TG0=16KiB  TTBR0=48bit\n!")
+                and "to AArch64 EL0" not in log and "handled as PSCI" in log,
+                f"missing {name} restore went undetected")
+        if name in ("za", "zt0"):
+            require(log.count("...from EL1 to EL1") == log.count("0x5600005a") == 1
+                    and "[IRQ]" not in log, f"incorrect {name} refusal point")
+        else:
+            supervisor_events(log, True, "IRQ")
+    print("AArch64 caught missing ZA, ZT0, Z31 and P15 restores before EL0")
+
+
+def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
+    result, trace = run_arm(image, cpu, stage1)
     prefix = SPLASH.read_bytes() + b"Nocturne  AArch64 EL1  GICv3\n"
     if damaged:
         require(stage1 and result.stdout == b"!" and "from EL0" not in trace.read_text(),
@@ -222,10 +275,9 @@ def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
     require(set(traps) <= {"SVC", "IRQ", "Data Abort", "Hypervisor Call"}
             and traps.count("Hypervisor Call") == 1 and "handled as PSCI call" in events,
             "unexpected EL1 trap or shutdown")
-    traps_el1 = int(nested is not None)
-    require(events.count("...from EL0 to EL1") == len(traps) - 1 - traps_el1
-            and events.count("...from EL1 to EL1") == traps_el1
-            and events.count("0x5600005a") == traps_el1, "unexpected supervisor trap")
+    traps_el1 = supervisor_events(events, nested is not None, "IRQ")
+    require(events.count("...from EL0 to EL1") == len(traps) - 1 - traps_el1,
+            "unexpected supervisor trap")
     faults = [(int(esr, 16), int(far, 16)) for esr, far in re.findall(
         r"with ESR 0x24/0x(\w+)\n\.\.\.with FAR 0x(\w+)", events)]
     wanted = ([(0x9200000f, 0x9000000)] if negative else
@@ -234,7 +286,8 @@ def boot_arm(image, cpu, negative, *, arm16=False, stage1=None, damaged=False):
     require(faults == wanted and traps.count("Data Abort") == len(wanted),
             f"unexpected data aborts {faults!r}")
     if not negative:
-        require(traps.count("IRQ") > 0 and traps.count("SVC") > 50, "missing IRQ or syscall")
+        require(traps.count("IRQ") > int(nested is not None) and traps.count("SVC") > 50,
+                "missing EL0 IRQ or syscall")
     mode = "POR_EL0" if active else "separate mapping"
     if arm16:
         mode += ", 16 KiB"
@@ -310,6 +363,7 @@ def main():
                 if not bad:
                     boot_arm(large, "cortex-a72", bad, arm16=True)
                     if svl:
+                        damaged_tiles(large)
                         for cap, flags in ((128, "sme256=off,sme512=off"), (256, "sme512=off"), (0, "sme=off")):
                             require(boot_arm(large, "max,"+flags, False, arm16=True) == cap,
                                     "incorrect streaming vector length or feature fallback")

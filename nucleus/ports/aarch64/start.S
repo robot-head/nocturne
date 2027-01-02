@@ -160,6 +160,7 @@ _start:
 #endif
     ldr x0, =greeting
     bl puts
+    bl clock_init
 #ifdef NOCTURNE_ARM16
     bl tile_startup
     cbz x0, 4f
@@ -186,7 +187,7 @@ _start:
     ldr x0, =active
     bl puts
 3:
-    bl clock_start
+    bl arm_timer
 #ifdef NOCTURNE_M4
     cbz w0, stop_bad_mapping
     ldr x0, =m4_donation
@@ -350,7 +351,7 @@ off:
     wfi
     b 1b
 
-clock_start:
+clock_init:
 #if !defined(NOCTURNE_M4) || defined(NOCTURNE_M4_VIRT)
     mov x0, #1
     msr ICC_SRE_EL1, x0
@@ -386,7 +387,7 @@ clock_start:
 #endif
     isb
 #endif
-    b arm_timer
+    ret
 
 arm_timer:
 #ifdef NOCTURNE_M4

@@ -63,7 +63,7 @@ interrupts as FIQ.
 ### SME2 startup check
 
 On CPUs that advertise SME2 the 16 KiB image runs a nested
-[matrix operation](src/tile.ves) before enabling the timer.
+[matrix operation](src/tile.ves) before launching the first task.
 QEMU 11.1.3 with `-cpu max` exercises this path. The startup line
 reports the streaming vector length in bits. On QEMU 10.0.13 the
 same image reports `SME2  unavailable` and continues into the shell.
@@ -76,13 +76,22 @@ most 512 bits. An outer guard computes four signed byte products per
 32-bit lane. A synchronous SVC enters EL1h again, spills ZA, ZT0
 and the streaming vector and predicate banks, clears them and computes
 a different result under a second guard. On return the first guard
-checks every word of ZA and ZT0. The adapter wipes the spill area and
-restores the prior VBAR, SMCR and CPACR. Startup stops on mismatch.
+checks every word of ZA and ZT0, fills all 32 streaming vectors and
+16 predicates with distinct values, then arms the physical timer.
+PPI 30 delivers an IRQ on virt. The m1n1 payload uses the EL1h FIQ
+path. The interrupted operation checks both banks and its matrix
+again after the handler computes an independent result.
 
-The temporary vector table accepts only this one synchronous request.
-User mode has no SME access. This checks a single level of nesting
-with asynchronous interrupts masked. User context switching, Apple
-FIQ handling and cluster scheduling still require separate tests.
+The [exception frame](aarch64/exception.h) saves all general registers
+and the exception return state. The matrix handler also saves FPCR
+and FPSR. Startup requires a single timer completion within one second,
+checks the cleared spill area and restores VBAR, SMCR and CPACR. The
+[QEMU tests](../../scripts/ports.py) remove individual ZA, ZT0, Z31
+and P15 loads in four disposable kernels. Each stops before EL0.
+
+This path supports one level of preemption on one processor. User
+mode has no SME access. User task migration, shared cluster scheduling
+and physical Apple FIQ delivery still need hardware validation.
 
 The init page runs at 0x400000. X10–X12 carry three arguments, X17 the
 operation. SVC 0 returns through X10. The task checks denial, donation,

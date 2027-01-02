@@ -113,7 +113,10 @@ def boot(work, stage, raw, base, *, damaged=False):
             and ("EL2 to AArch64 EL1" in log) == (base == HIGH)
             and "from EL0 to EL1" in log and "handled as PSCI" in log,
             "unexpected exception or entry level in the m1n1 fixture")
-    tiles = "ZT0 restored" if b"ZT0 restored" in text else "SME2 unavailable"
+    nested = b"ZT0 restored" in text
+    ports.supervisor_events(log, nested, "FIQ")
+    require(events.count("FIQ") > int(nested), "missing FIQ from EL0")
+    tiles = "ZT0 restored" if nested else "SME2 unavailable"
     print(f"m1n1 console at {base:#x} passed FIQ, Vesh, worker and frame retirement ({tiles})")
     return text
 
