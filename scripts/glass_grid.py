@@ -33,6 +33,7 @@ class Grid:
         self.geometry = None
         self.plotting = False
         self.plot_bounds = None
+        self.anchor = self.band = None
         self.selected = self.failed = False
         self.visible = True
         self.version = 1
@@ -55,6 +56,7 @@ class Grid:
         self.visible = visible
         self.plotting = False
         self.plot_bounds = self.geometry = None
+        self.anchor = self.band = None
         self.selected = False
         self.version += 1
 
@@ -73,6 +75,7 @@ class Grid:
         if self.col != col:
             self.plotting = False
             self.plot_bounds = None
+            self.anchor = self.band = None
         self.row = min(max(row, 0), self.table.count-1)
         self.col = min(max(col, 0), self.width-1)
         self.selected = select
@@ -83,6 +86,7 @@ class Grid:
         if self.table.sort(self.worker, self.columns[col]):
             self.plotting = False
             self.plot_bounds = None
+            self.anchor = self.band = None
             self.failed = False
             self._move(0, col, select=False)
 
@@ -91,6 +95,7 @@ class Grid:
             return False
         self.plotting = not self.plotting
         self.geometry = self.plot_bounds = None
+        self.anchor = self.band = None
         self.selected = self.failed = False
         self.version += 1
         return True
@@ -111,6 +116,10 @@ class Grid:
         return True
 
     def key(self, key):
+        if key == "escape" and self.band:
+            self.anchor = self.band = None
+            self.version += 1
+            return True
         if key == "escape" and self.plotting:
             return self.toggle_plot()
         if key == "escape":
@@ -138,12 +147,27 @@ class Grid:
         self._move(self.row+amount, self.col)
 
     def pointer(self, phase, x, y):
+        if phase in ("move", "up") and self.anchor:
+            area, start = self.anchor
+            if self.plot_bounds != area:
+                self.anchor = self.band = None
+            elif abs(y-start) >= 4:
+                from glass_brush import Band
+                self.band = Band.select(area, start, y)
+            else:
+                self.band = None
+            if phase == "up":
+                self.anchor = None
+            self.version += 1
+            return
         if phase == "down" and self.plot_bounds:
             area = self.plot_bounds
+            self.anchor = self.band = None
             if area.back(x, y):
                 self.toggle_plot()
             elif (row := area.pick(x, y)) is not None:
                 self._move(row, self.col)
+                self.anchor = (area, y)
             return
         if phase != "down" or self.geometry is None:
             return
@@ -201,7 +225,7 @@ class Grid:
         self.geometry = self.plot_bounds = None
         if self.plotting and self.table.chart is not None:
             from glass_plot import paint
-            self.plot_bounds = paint(scene, box, self.table, self.row, active)
+            self.plot_bounds = paint(scene, box, self.table, self.row, active, band=self.band)
             return
         box = self._detail(scene, box)
         if box is None:

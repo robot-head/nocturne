@@ -122,6 +122,7 @@ class Console:
         self.serial = 1
         self.control = JobControl()
         self.future = None
+        self.producer = None
         self.table = None
         self.selection = None
         self._stack = ExitStack()
@@ -253,6 +254,7 @@ class Console:
         spans = {a: b-a for _, a, b, _ in tokens} if visible else {}
         self.clear_table()
         prompt = self.tape.put((line if visible else "…")+"\n", "prompt")
+        self.producer = line if visible else None
         self.control = JobControl()
         self.future = self.worker.submit(self._run, line, prompt, spans)
 
@@ -265,9 +267,11 @@ class Console:
             if status == 0 and not self.control.interrupted:
                 self.table = self.terminal.take()
                 if self.table is not None:
+                    self.table.command = self.producer
                     self.serial += 1
             return status
         finally:
+            self.producer = None
             self.terminal.clear()
             # A pause may race the last checkpoint. Retire the receipt
             # before another command can acquire this session.

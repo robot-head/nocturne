@@ -192,6 +192,12 @@ class ConsoleApp:
             return True
         if ctrl and not shift and key == "p" and self.grid and self.grid.visible:
             return self.grid.toggle_plot()
+        if (ctrl and not shift and key == "return" and self.grid and self.grid.visible
+                and self.grid.plotting and self.grid.band):
+            from glass_brush import filtered
+            if term.line or term.busy:
+                raise ValueError("An empty prompt is required for a filter")
+            return self.insert(filtered(term.runtime, self.grid.table, self.grid.band))
         if key == "f8" and not ctrl and not shift and not (self.grid and self.grid.visible):
             return self._source(max(self.sources, default=-1))
         if self.grid and self.grid.visible and not ctrl:

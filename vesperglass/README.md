@@ -140,6 +140,19 @@ cursor marks the selected sample. Esc or Ctrl+P returns to the grid.
 Enter orders the column and returns to the grid. Text columns cannot
 be plotted as numeric dictionary identifiers.
 
+Drag vertically across the plot to select an inclusive band of values.
+The footer shows the exact integer endpoints, including on dense plots.
+Press **Ctrl+Enter** to prepare a `vrel` stage in an empty prompt.
+The [Vesper inverse transform](../services/conduit/plot/src/lib.ves)
+uses the same integer scale as the plot. A band from 325 through 387 on
+`latency_us` produces `|>> vrel --field=@latency_us --ge=325 --lt=388`.
+At the maximum unsigned value only the lower bound is needed.
+
+Preparation checks the new pipeline's arguments, source and schema. It
+works on one visible read-only pipeline, preserving any input redirection.
+Hidden prompts and multi-command scripts cannot be reused. Press Enter
+to read the source again or **Esc** while brushing to clear the band.
+
 For more than 160 rows, the shaded ranges preserve the smallest and
 largest values in each interval and the line connects its final sample.
 Clicking selects that final sample. Arrow keys can still inspect every

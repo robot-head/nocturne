@@ -90,7 +90,7 @@ def _at(part, span):
     return (1024+(63487*part//span if span else 31743))/65535
 
 
-def paint(scene, box, table, row, active):
+def paint(scene, box, table, row, active, *, band=None):
     chart = table.chart
     e = chart.extent
     x, y, w, h = box.x, box.y, box.w, box.h
@@ -134,6 +134,12 @@ def paint(scene, box, table, row, active):
     if field.w >= 240:
         label(scene, field.x+field.w/2-21, field.y+field.h+17, "Row", MUTED, 11)
     _marks(scene, field, chart.marks)
+    if band:
+        top = field.y+field.h*band.top/65535
+        bottom = field.y+field.h*band.bottom/65535
+        scene.rect(field.x, top, field.w, max(1, bottom-top), "40d7dc32")
+        for edge in (top, bottom):
+            scene.rect(field.x, edge, field.w, 1, TEAL)
 
     index = ((row+1)*e.bins-1)//e.count
     cursor = field.x+field.w*_at(index, e.bins-1)
@@ -145,11 +151,22 @@ def paint(scene, box, table, row, active):
     foot = y+h-35
     scene.rect(x, foot, w, 35, "121f2d")
     scene.rect(x, foot, w, 1, RULE)
+    if band:
+        text = f"{band.limits[0]} .. {band.limits[1]}" if band.limits else "Empty range"
+        hint = "Ctrl+Enter   Prepare filter" if band.limits and table.command else "Esc   Clear"
+        limit = (w-28)//7
+        if len(text)+len(hint)+4 > limit:
+            hint = ""
+        mono(scene, x+14, foot+22, text if len(text) <= limit else text[:limit-1]+"…", TEAL, 11)
+        mono(scene, x+w-16-len(hint)*cell(11), foot+22, hint, MOON, 11)
+        return Area(box, field, e)
     number = f"Row {row+1:,}" if w >= 305 else str(row+1)
     mono(scene, x+14, foot+22, number, WARM, 12)
     offset = x+31+len(number)*cell(12)
     mono(scene, offset, foot+22, str(value), MOON, 11 if w < 260 else 12)
-    if w >= 525:
+    if w >= 525 and table.command:
+        label(scene, x+w-225, foot+22, "Drag vertically to filter values", TEAL, 12)
+    elif w >= 525:
         mono(scene, x+w-170, foot+22, "←  →", TEAL, 13)
         label(scene, x+w-125, foot+22, "Inspect samples", MUTED, 12)
     return Area(box, field, e)

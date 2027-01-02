@@ -240,6 +240,79 @@ class Grids(unittest.TestCase):
         self.assertFalse(self.app.has_selection())
         self.assertIsNone(self.app.grid.geometry)
 
+    def test_brush(self):
+        self.term.runtime._input = lambda: b"red red "*60
+        self.submit('vscan red |>> vrel --project="offset,line"')
+        self.plot()
+        self.display(850, 368)
+        grid = self.app.grid
+        field = grid.plot_bounds.field
+        x, y = field.x+20, field.y
+        self.app.pointer("down", x, y+field.h//4)
+        self.app.pointer("move", x, y+3*field.h//4)
+        self.display(850, 368)
+        self.app.pointer("up", x, y+3*field.h//4)
+        low, high = grid.band.limits
+        self.assertLess(0, low)
+        self.assertLess(high, 476)
+        self.assertEqual(self.term.line, "")
+        self.key("return", True)
+        self.assertFalse(self.term.busy)
+        self.assertEqual(self.term.line, 'vscan red |>> vrel --project="offset,line"'
+                         +f' |>> vrel --field=@offset --ge={low} --lt={high+1}')
+        self.assertFalse(grid.visible)
+        self.key("return")
+        self.assertEqual(self.term.poll(wait=True), 0)
+        self.app.poll()
+        t = self.term.table
+        self.assertEqual([t.value(i, 0) for i in range(t.count)],
+                         [i for i in range(0, 480, 4) if low <= i <= high])
+
+    def test_brush_guards(self):
+        from glass_brush import Band, filtered
+        self.term.runtime._input = lambda: b"x x x"
+        self.submit("vscan x")
+        self.plot()
+        self.display(500, 390)
+        t = self.term.table
+        whole = Band(0, 65535, (0, (1 << 64)-1))
+        self.assertEqual(filtered(self.term.runtime, t, whole), "vscan x |>> vrel --field=@offset --ge=0")
+        for command in ("vscan x; vscan x", None, "vscan --metrics", "vscan x |>> vrel --count"):
+            t.command = command
+            with self.assertRaises(ValueError):
+                filtered(self.term.runtime, t, whole)
+        f = self.app.grid.plot_bounds.field
+        self.app.pointer("down", f.x+1, f.y+2)
+        self.app.pointer("up", f.x+1, f.y+18)
+        with self.assertRaises(ValueError):
+            self.app.key("return", True, False)
+        self.key("escape")
+        self.assertTrue(self.app.grid.plotting)
+        self.assertIsNone(self.app.grid.band)
+        self.assertFalse(self.term.line)
+
+    def test_brush_file(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from oxbow import Volume, format_volume
+        from wallet import RO
+        from glass_brush import Band, filtered
+        path = Path(self.enterContext(TemporaryDirectory()))/"oxbow"
+        format_volume(path, blocks=64)
+        fs = self.enterContext(Volume(path))
+        fs.mkdir("work")
+        fs.write("work/infø", "β β β".encode())
+        wallet = Wallet.attach(fs, "work", RO)
+        self.term = self.enterContext(Console(wallet, SimpleNamespace(store=None, vault=None), greet=False))
+        self.app = ConsoleApp(self.term)
+        self.submit('vscan "β" < path"infø"')
+        self.plot()
+        line = filtered(self.term.runtime, self.term.table, Band(0, 65535, (2, 5)))
+        self.assertEqual(line, 'vscan "β" |>> vrel --field=@offset --ge=2 --lt=6 < path"infø"')
+        self.submit(line)
+        self.assertEqual(self.term.table.count, 1)
+        self.assertEqual(self.term.table.value(0, 0), 3)
+
     def test_plot_retirement(self):
         table = self.load()
         view = table.pages[0].data
