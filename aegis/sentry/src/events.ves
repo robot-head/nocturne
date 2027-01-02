@@ -199,9 +199,122 @@ pub fn wait(
         let _cursor = state.try_set(next, (index +% 1) & (COUNT -% 1));
         delivered = delivered +% 1;
     }
-    if delivered == 0 && (timeout & 0x80000000) != 0 {
-        0 -% 11
-    } else {
-        delivered
+    if delivered == 0 {
+        if (timeout & 0x80000000) != 0 {
+            return 0 -% 11;
+        }
+        self::time::advance(inout state, (timeout & 0xffffffff) *% 1000000, false);
     }
+    delivered
+}
+
+// Polling an epoll fd must not consume a one-shot event or rotate it.
+fn active_set(in state: Slice[u64], ep: u64) -> bool {
+    for i in 0u64..32 {
+        let slot = FIRST +% i *% 4;
+        if value(in state, slot) == ep && interested(in state, slot) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn available(in state: Slice[u64], fd: u64) -> u64 {
+    if fd >= 0x80000000 {
+        return 0;
+    }
+    if !opened(in state, fd) {
+        return 32;
+    }
+    if fd == 0 {
+        return 1;
+    }
+    if fd <= 2 {
+        return if value(in state, 5 +% fd) < 32768 {
+            4
+        } else {
+            8
+        };
+    }
+    let tag = kind(in state, fd);
+    if tag == PIPE_READ || tag == PIPE_WRITE {
+        return ready(in state, fd);
+    }
+    if tag == EPOLL {
+        return if active_set(in state, fd) { 1 } else { 0 };
+    }
+    // A regular file always polls ready even if an actual write is denied.
+    5
+}
+
+fn scan(in state: Slice[u64], inout dst: Slice[u8], at: u64, count: u64) -> u64 {
+    if at > dst.len() || count *% 8 > dst.len() -% at {
+        return FAULT;
+    }
+    let mut matches = 0u64;
+    let mut i = 0u64;
+    while i < count {
+        let slot = at +% i *% 8;
+        let row = dst.try_read_u64_le(slot).unwrap_or(0);
+        let mask = (row >>% 32) & 0xffff;
+        let active = available(in state, row & 0xffffffff);
+        let bits = (active | ((active & 5) <<% 6)) & (mask | 56);
+        if bits != 0 {
+            matches = matches +% 1;
+        }
+        let _ok = dst.try_write_u64_le(slot, (row & 0xffffffffffff) | (bits <<% 48));
+        i = i +% 1;
+    }
+    matches
+}
+
+pub fn poll(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    count: u64,
+    timeout: u64,
+    precise: bool,
+) -> u64 {
+    if count > 64 {
+        return INVALID;
+    }
+    let infinite = if precise {
+        timeout == 0
+    } else {
+        (timeout & 0x80000000) != 0
+    };
+    let ns = if infinite {
+        0u64
+    } else if precise {
+        self::time::duration(in state, in code, in ro, in data, in stack, timeout)
+    } else {
+        (timeout & 0xffffffff) *% 1000000
+    };
+    if ns > 0x7fffffffffffffff {
+        return ns;
+    }
+    if !access(in state, ptr, count *% 8, true) {
+        return FAULT;
+    }
+    let n = if count == 0 {
+        0u64
+    } else if ptr >= STACK {
+        scan(in state, inout stack, ptr -% STACK, count)
+    } else {
+        scan(in state, inout data, ptr -% DATA, count)
+    };
+    if n == 0 {
+        if infinite {
+            return 0 -% 11;
+        }
+        self::time::advance(inout state, ns, false);
+        if precise {
+            let _left = self::time::report(in state, inout data, inout stack, timeout, 0, false);
+        }
+    }
+    n
 }

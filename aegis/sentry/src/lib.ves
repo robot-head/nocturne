@@ -45,6 +45,7 @@ fn generic(isa: u64, nr: u64) -> u64 {
         1 => 64,
         3 => 57,
         5 => 80,
+        7 => 7,
         8 => 62,
         9 => 222,
         10 => 226,
@@ -54,12 +55,14 @@ fn generic(isa: u64, nr: u64) -> u64 {
         17 => 67,
         19 => 65,
         20 => 66,
+        35 => 101,
         39 => 172,
         41 => 198,
         53 => 199,
         60 => 93,
         63 => 160,
         79 => 17,
+        96 => 169,
         102 => 174,
         104 => 176,
         107 => 175,
@@ -70,10 +73,14 @@ fn generic(isa: u64, nr: u64) -> u64 {
         202 => 98,
         213 => 213,
         218 => 96,
+        228 => 113,
+        229 => 114,
+        230 => 115,
         231 => 94,
         232 => 232,
         233 => 21,
         257 => 56,
+        271 => 73,
         273 => 99,
         281 => 22,
         291 => 20,
@@ -378,6 +385,40 @@ fn service(
     let b = call.b;
     let c = call.c;
     let isa = word(in state, 0);
+    if op == 98 {
+        let mask = word(in frame, if isa == 1 { 15u64 } else { 5u64 });
+        return self::time::futex(
+            inout state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+            mask,
+        );
+    }
+    if op == 101 || (op >= 113 && op <= 115) || op == 169 {
+        return self::time::clock(inout state, in code, in ro, inout data, inout stack, op, a, b, c);
+    }
+    if op == 73 || (op == 7 && isa == X64) {
+        if op == 73 && fourth(isa, in frame) != 0 {
+            return ENOSYS;
+        }
+        return self::events::poll(
+            inout state,
+            in code,
+            in ro,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            op == 73,
+        );
+    }
     if op == 20 {
         return self::events::new(inout state, a);
     }
@@ -547,7 +588,9 @@ fn service(
 }
 
 // ctx: ISA, uid, gid, call budget, sequence, status+1, out/err counts,
-// input cursor, closed fds, initial/current brk, mmap cursor, clear_tid.
+// input cursor, closed stdio, brk limits, clear_tid, FS, grant size,
+// pages, pending leaves, virtual clock. Rows 32..95 are descriptors,
+// 96..111 are queues, 128..255 are epoll registrations.
 pub fn dispatch(
     inout state: Slice[u64],
     in frame: Slice[u64],
@@ -577,6 +620,7 @@ pub fn dispatch(
         return EINVAL;
     }
     let _ok = state.try_set(4, seq +% 1);
+    self::time::advance(inout state, 1000, false);
     let call = handle LinuxSyscall in {
         invoke(isa, in frame)
     } with {

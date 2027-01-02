@@ -137,8 +137,20 @@ across the pipe descriptors. x86-64 also accepts `epoll_create` and
 space, hangup and error. A one-shot registration needs an explicit
 `EPOLL_CTL_MOD` to rearm. Close retires a descriptor's registrations
 before reuse. The sentry rejects edge-triggered events, nested epoll
-sets and signal masks. A finite wait with no ready events returns zero
-immediately. An indefinite wait in that state returns EAGAIN.
+sets and signal masks. `ppoll` and x86-64 `poll` accept up to 64
+entries, including streams, files and epoll descriptors. A finite wait
+with no ready events advances the private clock by the timeout and
+returns zero. An indefinite wait in that state returns EAGAIN.
+
+The Linux clock starts at zero. Each reflected call adds a microsecond
+of virtual time. `clock_gettime`, `clock_getres` and `gettimeofday`
+expose this deterministic timebase, with nanosecond resolution and no
+host wall time. `nanosleep` and `clock_nanosleep` advance it without
+blocking the host. The single-task `futex` subset checks alignment,
+permissions and values, including private and bitset operations.
+Wake returns zero. A matching wait with a deadline advances time to
+its expiry and returns ETIMEDOUT. A mismatch or indefinite wait
+returns EAGAIN. There is no concurrent task or shared futex namespace.
 
 `mmap`, `mprotect` and `munmap` use a 256 KiB private arena. A
 `MAP_PRIVATE` mapping can start zeroed (`MAP_ANONYMOUS`) or copy pages
