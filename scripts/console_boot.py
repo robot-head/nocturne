@@ -164,8 +164,6 @@ def session_test(arch, image, harts):
         elif b"--count" in pipe.split():
             body = '{"count":'+str(len(offsets))+"}\n"
         else:
-            if pipe.endswith(b"--reverse"):
-                offsets = offsets[::-1]
             body = f"matches={len(offsets)}" + "".join(f" {i}" for i in offsets) + "\n"
         return prefix+b"vscan "+line+pipe+b"\n", body.encode("ascii")
 
@@ -212,11 +210,20 @@ def session_test(arch, image, harts):
         (b"frame put ababa\n", b"5 bytes written\n"),
         search(b"aba", 5, 3, [0, 2]),
         search(b"aba", 5, 3, [0, 2], prefix=b"", pipe=b" |>> vrel --count"),
-        search(b"aba", 5, 3, [0, 2], pipe=b" |> vsort --reverse"),
+        search(b"aba", 5, 3, [2, 0], pipe=b" |> vsort --reverse"),
+        search(b"aba", 5, 3, [2], pipe=b" |>> vtop --tail --limit=1"),
+        search(b"zzz", 5, 3, [], pipe=b" |> vtop --by=@line"),
+        (b"vscan a |> vtop --limit=0\n", b"unknown command or arguments\n"),
+        (b"vscan a |> vsort --by=path\n", b"unknown command or arguments\n"),
+        (b"vscan a |> vtop --tail --tail\n", b"unknown command or arguments\n"),
         search(b"aba", 5, 3, [0, 2], total=2, pipe=b" |>> vr\t --su\t@o\t"),
         search(b"aba", 5, 3, [2], pipe=b" |> vrel --field=@offset --gt=0"),
         search(b"aba", 5, 3, [], pipe=b" |>> vrel --eq=2 --field=length --sum=@length", total=0),
         (b'frame put "aaa\\naaa"\n', b"7 bytes written\n"),
+        search(b"aa", 7, 2, [4, 5, 0], prefix=b"", pipe=b" |>> vt\t --by=@li\t --li\t3"),
+        search(b"aa", 7, 2, [0, 1, 4], pipe=b" |>> vtop --by=line --tail --limit=3"),
+        search(b"aa", 7, 2, [4, 5, 0, 1], pipe=b" |> vsort --reverse --by=@line"),
+        search(b"aa", 7, 2, [0, 1, 4, 5], pipe=b" |> vsort --by=length --reverse"),
         search(b"aa", 7, 2, [4, 5], prefix=b"", total=9,
                pipe=b" |>> vrel --field=@line --eq=2 --count --sum=offset"),
         search(b"aa", 7, 2, [1, 4, 5], total=5,
@@ -238,7 +245,11 @@ def session_test(arch, image, harts):
         (b"prism vscan $value\n", b"unknown command or arguments\n"),
         (b"frame put "+b"x"*150+b"\n", b"150 bytes written\n"),
         search(b"x", 150, 1, range(150)),
-        search(b"x", 150, 1, range(150), pipe=b" |>> vsort --reverse"),
+        search(b"x", 150, 1, range(149, -1, -1), pipe=b" |>> vsort --reverse"),
+        search(b"x", 150, 1, range(10), pipe=b" |> vtop"),
+        search(b"xx", 150, 2, range(139, 149), pipe=b" |>> vtop --tail"),
+        search(b"xx", 150, 2, range(148, 62, -1), pipe=b" |> vtop --by=offset --limit=86"),
+        search(b"x", 150, 1, range(150), pipe=b" |>> vtop --limit=65536 --by=@length"),
         search(b"xx", 150, 2, range(149), pipe=b" |> vrel --count"),
         search(b"xx", 150, 2, range(64, 149), total=sum(range(64, 149)),
                pipe=b" |>> vrel --sum=offset --field=@offset --ge=64 --count"),

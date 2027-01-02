@@ -106,6 +106,7 @@ class Packaging(unittest.TestCase):
         if display:
             self.assertIn(b"Bitstream", (folder/"FONT.txt").read_bytes())
         commands = (b'prism sysinfo\nframe put "<h1>evening</h1>"\n'
+                    b'vscan e |> vtop --by=@offset --limit=1\n'
                     b'prism vwire --offset=4 --width=1\n'
                     b'prism vpatch --offset=4 --width=1 --value=69\n'
                     b'folio\n star\x0flumen\nexit\n')
@@ -120,6 +121,7 @@ class Packaging(unittest.TestCase):
         self.assertIn(b"Nocturne 0.1.0 ["+profile+b"]\n", result.stdout)
         self.assertIn(b"Shell:    vesh  "+profile+b" profile\n", result.stdout)
         self.assertIn(word, result.stdout)
+        self.assertIn(b"matches=1 6\n", result.stdout)
         self.assertIn(b"Folio  applied 21 bytes\n", result.stdout)
         self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", result.stdout)
         self.assertEqual(b"display:rw]" in result.stdout, display)

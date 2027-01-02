@@ -3,8 +3,11 @@
 use @nocturne/preview-lane::candidates64;
 use @nocturne/vesh-syntax::scan;
 use self::{
+    BY,
     EQUAL,
     FLAG,
+    FLIP,
+    LIMIT,
     OFFER_COUNT,
     OFFER_FIELD,
     OFFER_OP,
@@ -14,6 +17,7 @@ use self::{
     TILE,
     WORD,
     is_word,
+    order,
     remaining,
     spelling,
     token,
@@ -236,6 +240,7 @@ fn context(
         add(inout menu, in "conduit", BY_TILE, MAPPED | DISPLAY);
         add(inout menu, in "vrel", BY_TILE | BY_ROW, MAPPED);
         add(inout menu, in "vsort", BY_TILE | BY_ROW, MAPPED);
+        add(inout menu, in "vtop", BY_TILE | BY_ROW, MAPPED);
         return if kind == TILE { BY_TILE } else { BY_ROW };
     }
     let verb = token(in records, pipe +% 1);
@@ -253,8 +258,31 @@ fn context(
         } else {
             flags(inout menu, remaining(in raw, in records, start, n));
         }
-    } else if n == start && is_word(in raw, verb, in "vsort") {
-        add(inout menu, in "--reverse", PARAM, MAPPED);
+    } else if is_word(in raw, verb, in "vsort") || is_word(in raw, verb, in "vtop") {
+        let top = is_word(in raw, verb, in "vtop");
+        let value = n >= start +% 2 && token(in records, n -% 1).kind == EQUAL;
+        let end = if value { n -% 2 } else { n };
+        let (_, allowed) = order(in raw, in records, start, end, top);
+        if value {
+            let flag = token(in records, end);
+            if (allowed & BY) != 0 && flag.kind == FLAG && spelling(in raw, flag, in "--by") {
+                fields(inout menu, cursor == raw.len() || raw.try_get(cursor).unwrap_or(0) == 64);
+            }
+        } else {
+            if (allowed & BY) != 0 {
+                add(inout menu, in "--by=", PARAM, MAPPED);
+            }
+            if (allowed & LIMIT) != 0 {
+                add(inout menu, in "--limit=", PARAM, MAPPED);
+            }
+            if (allowed & FLIP) != 0 {
+                if top {
+                    add(inout menu, in "--tail", PARAM, MAPPED);
+                } else {
+                    add(inout menu, in "--reverse", PARAM, MAPPED);
+                }
+            }
+        }
     } else if n == start && kind == TILE && is_word(in raw, verb, in "conduit") {
         add(inout menu, in "--grid", PARAM, MAPPED | DISPLAY);
         add(inout menu, in "--plot", PARAM, MAPPED | DISPLAY);

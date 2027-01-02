@@ -86,7 +86,7 @@ A scan can cover the entire 4096-byte frame. The worker matches across
 seven-byte IPC packet boundaries and returns a bit mask of match endings
 per packet. The shell checks the mask positions and final count before it
 prints anything. Both `vscan` and `prism vscan` accept one row (`|>`) or
-tile (`|>>`) pipe to `vsort --reverse` or [`vrel`](../query/). Both
+tile (`|>>`) pipe to `vsort`, `vtop` or [`vrel`](../query/). All three
 consume the same offset set in the initial task. A relation accepts
 one unsigned comparison (`--eq`, `--gt`, `--ge` or `--lt`) paired
 with `--field`, a count, a sum, or a combination. The visible fields
@@ -94,6 +94,16 @@ are zero-based byte `offset`, byte `length` and one-based `line`.
 The `@` prefix is optional. The shell checks the complete query before
 contacting the worker. With no aggregate, a filter prints the selected
 offsets in order.
+
+`vtop` returns the first ten matches. Pass `--limit=N` (1 to 65536) to
+change the count or `--tail` to take the last matches in input order.
+With `--by`, it chooses the greatest keys first, or the least keys with
+`--tail`. `vsort` orders the whole set by increasing offset by default.
+It accepts `--by` and `--reverse`. Both tools keep ties in input order.
+For example, in a note containing two lines of `aaa`, the command
+`vscan aa |> vtop --by=@line --limit=3` prints `matches=3 4 5 0`.
+Each match has the same width, so even a reverse sort by length leaves
+the original sequence intact.
 
 ```text
 vesh> frame put ababa

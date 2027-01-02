@@ -8,7 +8,6 @@ use @nocturne/vesh-query::{
     PLOT,
     Query,
     RELATION,
-    REVERSE,
     STRING,
     Token,
     WORD,
@@ -39,7 +38,7 @@ use self::disk::{
 use self::editor::edit;
 use self::network::{fetch, origin};
 use self::reader::read;
-use self::results::{publish, report};
+use self::results::{ordered, publish, report};
 use self::search::find;
 use self::wire::run;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
@@ -142,7 +141,7 @@ fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
                 say(in "Shell:    vesh  serial profile");
             }
         },
-        7 => say(in "CoreCLI:  Prism vscan / vrel / vsort / vwire / vpatch"),
+        7 => say(in "CoreCLI:  Prism vscan vrel vsort vtop vwire vpatch"),
         8 => say(in "Image:    Astral client + search worker"),
         9 => {
             say(in "Ticks:    ");
@@ -274,20 +273,7 @@ fn vscan(in s: State, in raw: Slice[u8], part: Token, plan: Query) eff [Ffi[Init
         report(in hits[0..64], s.length, n, plan);
         return;
     }
-    say(in "matches=");
-    number(count);
-    for j in 0..s.length {
-        let i = if plan.mode == REVERSE {
-            s.length -% j -% 1
-        } else {
-            j
-        };
-        if ((hits[(i >>% 6) & 63] >>% ((i & 63) as% u32)) & 1) != 0 {
-            put(32);
-            number(i);
-        }
-    }
-    put(10);
+    ordered(in hits[0..64], s.length, count, plan);
 }
 
 fn stat(index: u64) eff [Ffi[InitialTask]] {
@@ -479,6 +465,8 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8], cr: bool) -> bo
         say(
             in "prism sysinfo | ps-cap | pulse-top | service | vscan PATTERN | lsd [DIR]\nvscan PATTERN |> vsort --reverse   vscan PATTERN |>> vrel --count\nvrel [--field=@offset --ge=N] [--count] [--sum=line]  fields: offset length line\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
+        say(in "vscan PATTERN |> vtop [--limit=N] [--tail] [--by=@offset|@line|@length]\n");
+        say(in "vscan PATTERN |> vsort [--by=@offset|@line|@length] [--reverse]\n");
         say(in "prism vwire --format=hex|unhex|raw|utf8|word|frame|inspect\n");
         say(in "prism vpatch --offset=N --width=1|2|4|8 --value=N [--little]\n");
         if s.broker {

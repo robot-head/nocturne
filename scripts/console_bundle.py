@@ -90,6 +90,7 @@ an empty prompt.
   prism sysinfo
   frame put "evening star"
   prism vscan e
+  vscan e |> vtop --by=@offset --limit=1
   vscan e |>> vrel --field=@offset --ge=2 --count --sum=offset
   prism vwire --format=hex
   prism vpatch --offset=0 --width=1 --value=69

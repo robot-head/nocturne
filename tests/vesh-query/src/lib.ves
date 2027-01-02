@@ -1,6 +1,8 @@
 use @nocturne/vesh-query::{
     FORWARD,
     GRID,
+    LAST,
+    LINE_DESC,
     PLOT,
     Query,
     RELATION,
@@ -47,12 +49,19 @@ fn menus() -> bool {
         && offer(in "oxbow s", full, 1, in "ave")
         && offer(in "prism cp", read, 0, in "")
         && offer(in "prism cp", full, 1, in "-ref")
-        && offer(in "vscan x |> ", full, 2, in "vrel vsort")
-        && offer(in "vscan x |>> ", local, 2, in "vrel vsort")
-        && offer(in "vscan x |>> ", full, 3, in "conduit vrel vsort")
+        && offer(in "vscan x |> ", full, 3, in "vrel vsort vtop")
+        && offer(in "vscan x |>> ", local, 3, in "vrel vsort vtop")
+        && offer(in "vscan x |>> ", full, 4, in "conduit vrel vsort vtop")
         && offer(in "vscan x |>> conduit --g", full, 1, in "rid")
         && offer(in "vscan x |> conduit --g", full, 0, in "")
-        && offer(in "prism vscan x |>> vsort --", local, 1, in "reverse")
+        && offer(in "prism vscan x |>> vsort --", local, 2, in "--by= --reverse")
+        && offer(in "prism vscan x |>> vtop --", local, 3, in "--by= --limit= --tail")
+        && offer(in "vscan x |> vtop --tail --by=@o", local, 1, in "ffset")
+        && offer(in "vscan x |> vtop --limit=3 --l", local, 0, in "")
+        && offer(in "vscan x |> vtop --by=line --by=", local, 0, in "")
+        && offer(in "vscan x |> vsort --by=le", local, 1, in "ngth")
+        && offer(in "vscan x |> vsort --by=length --", local, 1, in "reverse")
+        && offer(in "vscan x |> vt", hidden, 0, in "")
 }
 
 fn columns() -> bool {
@@ -97,6 +106,33 @@ fn malformed() -> bool {
         && query(in "vscan e |> vrel --sum=\"line\"").mode == 0
         && query(in "vscan e |> conduit --grid").mode == 0
         && query(in "vscan e |>> conduit --plot extra").mode == 0
+}
+
+fn orders() -> bool {
+    let first = query(in "vscan e |> vtop");
+    let last = query(in "vscan e |>> vtop --limit=1 --tail");
+    let high = query(in "vscan e |> vtop --limit=65536 --by=@offset");
+    first.mode == FORWARD
+        && first.limit == 10
+        && last.mode == LAST
+        && last.limit == 1
+        && high.mode == REVERSE
+        && high.limit == 65536
+        && query(in "vscan e |> vtop --by=offset --tail").mode == FORWARD
+        && query(in "vscan e |> vtop --by=@line").mode == LINE_DESC
+        && query(in "vscan e |> vsort --by=line --reverse").mode == LINE_DESC
+        && query(in "vscan e |> vsort --reverse --by=length").mode == FORWARD
+        && query(in "vscan e |> vsort --by=@offset").mode == FORWARD
+        && query(in "vscan e |> vsort --by=path").mode == 0
+        && query(in "vscan e |> vsort --by=line --by=line").mode == 0
+        && query(in "vscan e |> vsort --limit=2").mode == 0
+        && query(in "vscan e |> vsort --tail").mode == 0
+        && query(in "vscan e |> vtop --limit=0").mode == 0
+        && query(in "vscan e |> vtop --limit=65537").mode == 0
+        && query(in "vscan e |> vtop --limit=-1").mode == 0
+        && query(in "vscan e |> vtop --limit=3 --limit=5").mode == 0
+        && query(in "vscan e |> vtop --reverse").mode == 0
+        && query(in "vscan e |> vtop --tail --tail").mode == 0
 }
 
 fn wire(in line: Str) -> Option[Wire] {
@@ -155,6 +191,9 @@ fn wire_cases() -> bool {
 }
 
 pub fn main() -> u64 eff [] {
+    if !orders() {
+        return 7;
+    }
     if !wire_cases() {
         return 6;
     }
