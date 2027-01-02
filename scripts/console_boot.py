@@ -152,10 +152,16 @@ def session_test(arch, image, harts):
         (b"exit\x03", b"cancelled\n"),
         (b"frame show\n", note+b"\n"),
         (b"echo moonx\x7f\n", b"moon\n"),
+        (b"ec\t stars\n", b"stars\n"),
+        (b"ec\tX\x7f moon\n", b"moon\n"),
+        (b"prism fe\t\n", b"unavailable in serial profile\n"),
+        (b"ec\xff\t\n", b"line rejected\n"),
+        (b"exit"+b" "*153+b"ec\t\n", b"unknown command or arguments\n"),
         (b"frame put ababa\n", b"5 bytes written\n"),
         search(b"aba", 5, 3, [0, 2]),
         search(b"aba", 5, 3, [0, 2], prefix=b"", pipe=b" |>> vrel --count"),
         search(b"aba", 5, 3, [0, 2], pipe=b" |> vsort --reverse"),
+        search(b"aba", 5, 3, [0, 2], total=2, pipe=b" |>> vr\t --su\t@o\t"),
         search(b"aba", 5, 3, [2], pipe=b" |> vrel --field=@offset --gt=0"),
         search(b"aba", 5, 3, [], pipe=b" |>> vrel --eq=2 --field=length --sum=@length", total=0),
         (b'frame put "aaa\\naaa"\n', b"7 bytes written\n"),
@@ -192,6 +198,8 @@ def session_test(arch, image, harts):
         (b"exit\n", RETIRED),
     ]
     output = boot(arch, image, harts, b"".join(c for c, _ in rows))
+    require(b"vesh> prism fe\n" in output and b"vesh> echo stars\nstars\n" in output,
+            f"{arch} completion ignored the active wallet")
     start, *answers = output.split(PROMPT)
     require(len(rows) == len(answers), f"{arch} unexpected transcript {output[-512:]!r}")
     glyph = (USER/"data/login.txt").read_bytes().splitlines()
@@ -222,7 +230,15 @@ def session_test(arch, image, harts):
             elapsed, _, switches, preemptions, count = map(int, state.groups())
             require(elapsed >= ticks and switches >= 2*count and preemptions <= switches
                     and count == replies, f"invalid timer or IPC statistics {body!r}")
-    print(f"{arch} {len(rows)} serial actions, {replies} worker replies, remapping and donation retirement passed")
+    # Ambiguous prefixes print another prompt. Check their redraw and the
+    # mapping transition separately from the one-response-per-line script.
+    editing = boot(arch, image, harts, b"prism p\t\x03frame unmap\nframe \t\n"
+                  b"vscan x |> vrel --field=\t\x03prism ps-cap\nexit\n")
+    require(b"ps-cap pulse-top\nvesh> prism p\ncancelled\n" in editing and
+            b"vesh> frame map\n[console:rw | frame:rw]" in editing and
+            b"@length @line @offset\nvesh> vscan x |> vrel --field=\ncancelled" in editing,
+            f"{arch} choices, cancellation or mapping completion failed")
+    print(f"{arch} {len(rows)} serial actions, {replies} worker replies, completion and donation retirement passed")
     return output
 
 

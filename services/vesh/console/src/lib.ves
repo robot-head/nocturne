@@ -16,6 +16,7 @@ use @nocturne/vesh-query::{
     reduction,
     token,
 };
+use @nocturne/vesh-query::prompt::{complete, grants};
 use @nocturne/vesh-syntax::scan;
 use self::disk::{
     CHECKPOINT,
@@ -459,6 +460,26 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8]) -> bool eff [Ff
     true
 }
 
+fn tab(in s: State, inout line: Slice[u8], count: u64) -> u64 eff [Ffi[InitialTask]] {
+    let available = grants(s.mapped, s.display, s.broker, s.volume);
+    let mut proposal = [0u8; 160];
+    let hint = complete(in line[0..count], available, inout proposal[0..160]);
+    if hint.choices == 1 && hint.size <= INPUT -% count {
+        for i in 0..hint.size {
+            let _ok = line.try_set(count +% i, proposal[i % INPUT]);
+        }
+        print_bytes(in proposal[0..hint.size]);
+        return count +% hint.size;
+    }
+    if hint.choices > 1 {
+        put(10);
+        print_bytes(in proposal[0..hint.size]);
+        say(in "\nvesh> ");
+        print_bytes(in line[0..count]);
+    }
+    count
+}
+
 // A damaged or oversized line is drained, never executed as a prefix.
 fn interact(inout s: State) eff [Ffi[InitialTask]] {
     let mut disk = open_disk(s.selector, s.volume);
@@ -493,6 +514,8 @@ fn interact(inout s: State) eff [Ffi[InitialTask]] {
             count = 0;
             bad = false;
             say(in "vesh> ");
+        } else if !bad && key == 9 {
+            count = tab(in s, inout line[0..160], count);
         } else if !bad && (key == 8 || key == 127) {
             if count > 0 {
                 count = count -% 1;

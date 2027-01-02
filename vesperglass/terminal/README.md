@@ -46,7 +46,8 @@ and all pixels unchanged. The panel scrolls with the surrounding text.
 `bin/nocturne test` checks all three targets. A private QMP socket captures
 the scanout after login, line editing, a worker search and `prism sysinfo`.
 The keyboard run types edited commands via QMP key events, exercises both
-input sources, checks cancellation, and exits through the keyboard.
+input sources, completes a typed query with Tab, checks cancellation,
+and exits through the keyboard.
 The test also checks tables and plots against a native build of the same
 renderer, deriving packets independently from the expected matches. It
 compares every pixel. The [unit suite](../../scripts/test_ramfb_terminal.py)

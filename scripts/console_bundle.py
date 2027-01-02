@@ -65,11 +65,13 @@ one launcher. You do not need Vesper, Zig, KVM or a cross compiler.
 {usage}
 The default launchers use 128 MiB RAM, a serial terminal and no network
 or disk. Type 'help' to see the serial subset of Vesh and Prism.
-Ctrl-C cancels a line and Ctrl-D at an empty prompt exits.
+Press Tab for completions. Ctrl-C cancels a line and Ctrl-D exits at
+an empty prompt.
 
   prism sysinfo
   frame put "evening star"
   prism vscan e
+  vscan e |>> vrel --field=@offset --ge=2 --count --sum=offset
   prism pulse-top
   frame unmap
   prism ps-cap

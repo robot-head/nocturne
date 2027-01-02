@@ -60,7 +60,7 @@ pub fn main() -> u64 {
     let shift = stroke(0, 0x1002a0001);
     let star = stroke(shift >>% 8, 0x100090001);
     let release = stroke(star >>% 8, 0x2a0001);
-    if shift == 256 && release == 0 {
+    if shift == 256 && release == 0 && stroke(0, 0x1000f0001) == 9 {
         star & 255
     } else {
         3

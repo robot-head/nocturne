@@ -129,13 +129,17 @@ def check(arch, command, prompt, retired, *, devices=(), fds=(), access=0, keybo
         # of keys, then exercise cancellation and retirement without UART.
         for i in (1, 4, 5):
             steps[i] = display_session.Keys(steps[i][0]), prompt
-        steps += [(display_session.Keys(b"frame scrub\x03"), prompt),
+        steps += [(display_session.Keys(b"vs\t aa |>> vr\t --su\t@o\t\n",
+                                       completions=(b"can", b"el", b"m=", b"ffset")), prompt),
+                  (display_session.Keys(b"frame scrub\x03"), prompt),
                   (display_session.Keys(b"echo Ok\n"), prompt)]
     trace, frames = display_session.capture(arch, args, steps, None if keyboard else b"exit\n", fds=fds)
     splash = SPLASH.read_bytes()
     require(trace.startswith(splash) and trace.endswith(retired), "incomplete graphical session")
     rows = trace.split(prompt)
     if keyboard:
+        require(rows[-4] == b'vscan aa |>> vrel --sum=@offset\n{"sum":465}\n',
+                "keyboard MATCH completion or reduction failed")
         require(rows[-3:] == [b"frame scrub\ncancelled\n", b"echo Ok\nOk\n", b"\n"+retired],
                 "keyboard command, cancellation or Ctrl-D failed")
     require(len(rows) == len(steps)+1 and len(frames) == len(steps)

@@ -36,7 +36,7 @@ class Keyboard(unittest.TestCase):
                         self.assertEqual(self.key(code, 2), bytes([expected]))
                         self.assertEqual(self.key(code, 0), b"")
                 self.key(42, 0)
-        self.assertEqual(b"".join(map(self.key, [57, 14, 28, 96])), b" \b\r\r")
+        self.assertEqual(b"".join(map(self.key, [57, 14, 15, 28, 96])), b" \b\t\r\r")
 
     def test_modifiers(self):
         self.key(42)

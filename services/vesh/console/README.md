@@ -133,7 +133,22 @@ profile accepts a single word or quoted string for TEXT. Other pipelines,
 variable expansion and the rest of the [host Vesh](../) language are
 unavailable.
 
-Input is printable 7-bit ASCII. An invalid byte or more than 160 bytes
+Press Tab to complete a command, flag or field. For example, type
+`vscan e |>> vrel --sum=@o` and press Tab. The editor inserts `ffset`
+and waits for Enter. An ambiguous prefix such as `prism p` prints
+`ps-cap pulse-top` and restores the line. Tab on an unknown prefix
+leaves it alone. Completion never submits the line.
+
+The [completion engine](../query/src/prompt.ves) uses the scanner and
+the same relation parser as Enter. It considers the current mapping,
+device grants, pipe type and previous flags. A read-only volume offers
+`oxbow get` and hides `oxbow save`. The [64-lane gate](../../preview/lane/)
+checks shapes and authority in eight groups of at most 256 fuel each.
+Completion has an empty effect ceiling and never reads the disk, frame
+contents or network. The fuel bound covers the gate. No interactive
+latency guarantee has been measured.
+
+Text is printable 7-bit ASCII. An invalid byte or more than 160 bytes
 invalidates the whole line. On a pipe, `bin/nocturne run` accepts up to
 64 KiB, sends a final exit and checks the returned boot and retirement
 markers. For a standalone launcher, include `exit` explicitly. The

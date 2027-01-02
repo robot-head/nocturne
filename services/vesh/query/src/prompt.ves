@@ -1,0 +1,300 @@
+// The prompt receives only the unfinished line and a snapshot of grants.
+// Never open files, contact the broker, or run a command for completion.
+use @nocturne/preview-lane::candidates64;
+use @nocturne/vesh-syntax::scan;
+use self::{
+    EQUAL,
+    FLAG,
+    OFFER_COUNT,
+    OFFER_FIELD,
+    OFFER_OP,
+    OFFER_SUM,
+    ROW,
+    STRING,
+    TILE,
+    WORD,
+    is_word,
+    remaining,
+    spelling,
+    token,
+};
+
+const MAPPED: u64 = 1;
+const DISPLAY: u64 = 2;
+const NETWORK: u64 = 4;
+const READ: u64 = 8;
+const WRITE: u64 = 16;
+
+const COMMAND: u64 = 1;
+const BY_ROW: u64 = 2;
+const BY_TILE: u64 = 4;
+const PARAM: u64 = 8;
+
+pub fn grants(mapped: bool, display: bool, broker: bool, volume: u64) -> u64 {
+    let disk = if volume == 0 {
+        0u64
+    } else if (volume & 0x8000) != 0 {
+        READ | WRITE
+    } else {
+        READ
+    };
+    disk
+        | (if mapped { MAPPED } else { 0u64 })
+        | (if display { DISPLAY } else { 0u64 })
+        | (if broker { NETWORK } else { 0u64 })
+}
+
+// Store the words with their shape and capability requirements. The
+// 64-lane preview kernel consumes eight groups of eight. Each group
+// has a certified fuel allowance of 256. At most 16 words fit a menu.
+struct Menu {
+    page: [u64; 64],
+    words: [u8; 256],
+    lengths: [u64; 16],
+    count: u64,
+}
+
+fn add(inout menu: Menu, in name: Str, shapes: u64, needs: u64) {
+    let index = menu.count;
+    let text = name.as_bytes();
+    if index >= 16 || text.len() > 16 {
+        return;
+    }
+    menu.page[index & 63] = shapes | (needs <<% 4);
+    menu.lengths[index & 15] = text.len();
+    for j in 0..text.len() {
+        menu.words[(index *% 16 +% j) & 255] = text.try_get(j).unwrap_or(0);
+    }
+    menu.count = index +% 1;
+}
+
+fn commands(inout menu: Menu) {
+    add(inout menu, in "echo", COMMAND, 0);
+    add(inout menu, in "exit", COMMAND, 0);
+    add(inout menu, in "frame", COMMAND, 0);
+    add(inout menu, in "help", COMMAND, 0);
+    add(inout menu, in "oxbow", COMMAND, MAPPED | READ);
+    add(inout menu, in "prism", COMMAND, 0);
+    add(inout menu, in "vscan", COMMAND, MAPPED);
+}
+
+fn prism(inout menu: Menu) {
+    add(inout menu, in "cp-ref", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "fetch", COMMAND, MAPPED | NETWORK);
+    add(inout menu, in "lsd", COMMAND, MAPPED | READ);
+    add(inout menu, in "net-cap", COMMAND, MAPPED | NETWORK);
+    add(inout menu, in "ps-cap", COMMAND, 0);
+    add(inout menu, in "pulse-top", COMMAND, 0);
+    add(inout menu, in "service", COMMAND, MAPPED);
+    add(inout menu, in "sysinfo", COMMAND, 0);
+    add(inout menu, in "unlink", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "vscan", COMMAND, MAPPED);
+    add(inout menu, in "xmv", COMMAND, MAPPED | WRITE);
+}
+
+fn disk(inout menu: Menu) {
+    add(inout menu, in "checkpoint", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "get", COMMAND, MAPPED | READ);
+    add(inout menu, in "info", COMMAND, MAPPED | READ);
+    add(inout menu, in "list", COMMAND, MAPPED | READ);
+    add(inout menu, in "load", COMMAND, MAPPED | READ);
+    add(inout menu, in "mkdir", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "put", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "reflink", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "remove", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "rename", COMMAND, MAPPED | WRITE);
+    add(inout menu, in "save", COMMAND, MAPPED | WRITE);
+}
+
+fn flags(inout menu: Menu, allowed: u64) {
+    if (allowed & OFFER_COUNT) != 0 {
+        add(inout menu, in "--count", PARAM, MAPPED);
+    }
+    if (allowed & OFFER_FIELD) != 0 {
+        add(inout menu, in "--field=", PARAM, MAPPED);
+    }
+    if (allowed & OFFER_SUM) != 0 {
+        add(inout menu, in "--sum=", PARAM, MAPPED);
+    }
+    if (allowed & OFFER_OP) != 0 {
+        add(inout menu, in "--eq=", PARAM, MAPPED);
+        add(inout menu, in "--ge=", PARAM, MAPPED);
+        add(inout menu, in "--gt=", PARAM, MAPPED);
+        add(inout menu, in "--lt=", PARAM, MAPPED);
+    }
+}
+
+fn fields(inout menu: Menu, quoted: bool) {
+    if quoted {
+        add(inout menu, in "@length", PARAM, MAPPED);
+        add(inout menu, in "@line", PARAM, MAPPED);
+        add(inout menu, in "@offset", PARAM, MAPPED);
+    } else {
+        add(inout menu, in "length", PARAM, MAPPED);
+        add(inout menu, in "line", PARAM, MAPPED);
+        add(inout menu, in "offset", PARAM, MAPPED);
+    }
+}
+
+fn context(
+    inout menu: Menu,
+    in raw: Slice[u8],
+    in records: Slice[u8],
+    n: u64,
+    cursor: u64,
+    wallet: u64,
+) -> u64 {
+    if n == 0 {
+        commands(inout menu);
+        return COMMAND;
+    }
+    let head = token(in records, 0);
+    let prefixed = is_word(in raw, head, in "prism");
+    if n == 1 {
+        if prefixed {
+            prism(inout menu);
+        } else if is_word(in raw, head, in "frame") {
+            if (wallet & MAPPED) == 0 {
+                add(inout menu, in "map", COMMAND, 0);
+            } else {
+                add(inout menu, in "put", COMMAND, MAPPED);
+                add(inout menu, in "scrub", COMMAND, MAPPED);
+                add(inout menu, in "show", COMMAND, MAPPED);
+                add(inout menu, in "unmap", COMMAND, MAPPED);
+            }
+        } else if is_word(in raw, head, in "oxbow") {
+            disk(inout menu);
+        }
+        return COMMAND;
+    }
+    let pipe = if prefixed { 3u64 } else { 2u64 };
+    if n <= pipe || !is_word(in raw, token(in records, pipe -% 2), in "vscan") {
+        return 0;
+    }
+    let pattern = token(in records, pipe -% 1);
+    if pattern.kind != WORD && (pattern.kind != STRING || pattern.hi -% pattern.lo <= 2) {
+        return 0;
+    }
+    let kind = token(in records, pipe).kind;
+    if kind != ROW && kind != TILE {
+        return 0;
+    }
+    if n == pipe +% 1 {
+        add(inout menu, in "conduit", BY_TILE, MAPPED | DISPLAY);
+        add(inout menu, in "vrel", BY_TILE | BY_ROW, MAPPED);
+        add(inout menu, in "vsort", BY_TILE | BY_ROW, MAPPED);
+        return if kind == TILE { BY_TILE } else { BY_ROW };
+    }
+    let verb = token(in records, pipe +% 1);
+    let start = pipe +% 2;
+    if is_word(in raw, verb, in "vrel") {
+        if n >= start +% 2 && token(in records, n -% 1).kind == EQUAL {
+            let flag = token(in records, n -% 2);
+            let allowed = remaining(in raw, in records, start, n -% 2);
+            if flag.kind == FLAG
+                && (((allowed & OFFER_SUM) != 0 && spelling(in raw, flag, in "--sum"))
+                    || ((allowed & OFFER_FIELD) != 0 && spelling(in raw, flag, in "--field")))
+            {
+                fields(inout menu, cursor == raw.len() || raw.try_get(cursor).unwrap_or(0) == 64);
+            }
+        } else {
+            flags(inout menu, remaining(in raw, in records, start, n));
+        }
+    } else if n == start && is_word(in raw, verb, in "vsort") {
+        add(inout menu, in "--reverse", PARAM, MAPPED);
+    } else if n == start && kind == TILE && is_word(in raw, verb, in "conduit") {
+        add(inout menu, in "--grid", PARAM, MAPPED | DISPLAY);
+        add(inout menu, in "--plot", PARAM, MAPPED | DISPLAY);
+    }
+    PARAM
+}
+
+pub copy struct Hint {
+    pub choices: u64,
+    pub size: u64,
+}
+
+fn empty() -> Hint {
+    Hint { choices: 0, size: 0 }
+}
+
+// A single hit returns just the suffix. Ambiguous hits return complete
+// words for display. Neither case may submit the current command.
+pub fn complete(in raw: Slice[u8], wallet: u64, inout dst: Slice[u8]) -> Hint {
+    if raw.len() >= 160 || dst.len() < 160 {
+        return empty();
+    }
+    let mut records = [0u8; 192];
+    let mut n = scan(in raw, inout records[0..192]);
+    if n > 16 {
+        return empty();
+    }
+    let mut cursor = raw.len();
+    if n != 0 {
+        let last = token(in records[0..192], n -% 1);
+        if last.hi == raw.len() && (last.kind == WORD || last.kind == FLAG) {
+            n = n -% 1;
+            cursor = last.lo;
+        } else if last.hi == raw.len() && last.kind != EQUAL {
+            return empty();
+        }
+    }
+    // No completion after an ignored comment or across a line break.
+    let end = if n == 0 {
+        0u64
+    } else {
+        token(in records[0..192], n -% 1).hi
+    };
+    for i in end..cursor {
+        if raw.try_get(i).unwrap_or(0) != 32 {
+            return empty();
+        }
+    }
+    let mut menu = Menu { page: [0; 64], words: [0; 256], lengths: [0; 16], count: 0 };
+    let shape = context(inout menu, in raw, in records[0..192], n, cursor, wallet);
+    if shape == 0 || menu.count == 0 {
+        return empty();
+    }
+    let mut bits = candidates64(in menu.page[0..64], shape, wallet);
+    let prefix = raw.len() -% cursor;
+    let mut count = 0u64;
+    for i in 0..menu.count {
+        let bit = 1u64 <<% i;
+        if (bits & bit) == 0 {
+            continue;
+        }
+        let len = menu.lengths[i & 15];
+        if prefix > len || cursor +% len > 160 {
+            bits = bits & ~bit;
+            continue;
+        }
+        for j in 0..prefix {
+            if raw.try_get(cursor +% j).unwrap_or(0) != menu.words[(16 *% i +% j) & 255] {
+                bits = bits & ~bit;
+                break;
+            }
+        }
+        if (bits & bit) != 0 {
+            count = count +% 1;
+        }
+    }
+    let mut used = 0u64;
+    let drop = if count == 1 { prefix } else { 0u64 };
+    for i in 0..menu.count {
+        if (bits & (1u64 <<% i)) != 0 {
+            if used != 0 {
+                if !dst.try_set(used, 32) {
+                    return empty();
+                }
+                used = used +% 1;
+            }
+            for j in drop..menu.lengths[i & 15] {
+                if !dst.try_set(used, menu.words[(i *% 16 +% j) & 255]) {
+                    return empty();
+                }
+                used = used +% 1;
+            }
+        }
+    }
+    Hint { choices: count, size: used }
+}

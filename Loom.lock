@@ -1447,7 +1447,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.6eb5ae08c8c735f860b8346fe6ee89d69da45f6535fd209b223979b34d9d42ad",
+          "version": "0.1.0+blake3.29f7084c8039b97add049f212961dd2684e24c16a243e0f123f2edc48ecceb48",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -8069,7 +8069,22 @@
           "forbid_unsafe_ffi": true
         },
         "features": {},
-        "dependencies": {},
+        "dependencies": {
+          "@nocturne/preview-lane": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../preview/lane"
+          },
+          "@nocturne/vesh-syntax": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../syntax"
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null

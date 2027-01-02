@@ -58,7 +58,7 @@
 {"blake3":"e6f26d4200a2a42387ba8f42a4c1349981c1a8de2e4b4a170996367769208db4","path":"nocturne/drivers/broker/src/lib.ves"}
 {"blake3":"f1e8932f0b5b8d5d90ecf32080f672f298622dd69159b9dcab78c0ecbeead3b4","ceiling":[],"package":"@nocturne/keyboard","path":"nocturne/drivers/keyboard/Loom.toml"}
 {"blake3":"1d277486182346605de32c3e1379fe99e6964faf72126285604be567768b336a","path":"nocturne/drivers/keyboard/adapter.c"}
-{"blake3":"29014b0578ab102c5623c80aad0ddd5f9085588402cadc7c1590faa27fe451b2","path":"nocturne/drivers/keyboard/src/lib.ves"}
+{"blake3":"456c776930ff74508bc1ea69a5cd2b53c4becc2bae84a44f7ba1f07aa239a6a1","path":"nocturne/drivers/keyboard/src/lib.ves"}
 {"blake3":"b4b5f34e5e06c330ee54281f01fbc9797869d9be47ecb16fcfc5e723f29408ee","ceiling":[],"package":"@nocturne/nic","path":"nocturne/drivers/nic/Loom.toml"}
 {"blake3":"107363e328832085ae1422885179bf7b39fe908b639feda3cf01af20a30341e9","path":"nocturne/drivers/nic/adapter.c"}
 {"blake3":"0a3069561521cb508343f817d7b995f4300f3fafe19099c4a9dd5737fb6953bf","path":"nocturne/drivers/nic/src/lib.ves"}
@@ -306,7 +306,7 @@
 {"blake3":"043bb4e6b14f6a993d4717d1472e095eca682ed1bf06497e303ef6aa412f2bc7","path":"nocturne/services/vesh/console/data/login.txt"}
 {"blake3":"56fffa3f40b8acf267f9cf3d716a6ada15bdf066585fe8422f9b523aa71bf39f","path":"nocturne/services/vesh/console/data/sysinfo.txt"}
 {"blake3":"7eef343cc8ba868e9b6d3d766e1fff57cef6a3c4aa41df0fa5f44cc8a08db20f","path":"nocturne/services/vesh/console/src/disk.ves"}
-{"blake3":"028f3b92bcc405d7e60b50a656644164eb47fc78e8993d2217c238ea6d68eae5","path":"nocturne/services/vesh/console/src/lib.ves"}
+{"blake3":"9f39f47f42a064bc35dbc1f76f3fb3a5cffcf8c72e104d8534a30174b162ce07","path":"nocturne/services/vesh/console/src/lib.ves"}
 {"blake3":"5adc1d0f83e5f3c244081b42bde6b45649e9ddd5f4c54665745e26493b4aaa3d","path":"nocturne/services/vesh/console/src/network.ves"}
 {"blake3":"56152cc6546ce5e031c1ae25c3372ec520187365bd2cdfbe2ccc722d7aa3527a","path":"nocturne/services/vesh/console/src/reducer.ves"}
 {"blake3":"b8d869d6235210ff04834fbdb8abc2c405f5178692744faf97d099b9226cfe02","path":"nocturne/services/vesh/console/src/results.ves"}
@@ -314,8 +314,9 @@
 {"blake3":"2990de028f5bc9272c2a0168194cf09ff051900603121a5732ec12e4be73ab51","path":"nocturne/services/vesh/console/src/serial.ves"}
 {"blake3":"5ee632956d500e5b756214647800e8dfbe750b1067de5bbb568015c040e07e23","path":"nocturne/services/vesh/console/sys/initial.vsys"}
 {"blake3":"b65e7428417926886fc85d3b996e5978463b5f8b0fe627b9d836fdc4e90dcfaa","path":"nocturne/services/vesh/console/task.c"}
-{"blake3":"f7b23b9bd8cb47a9e7d2ae265d988e3ccd7839d1760f96e1fa58373e574c2993","ceiling":[],"package":"@nocturne/vesh-query","path":"nocturne/services/vesh/query/Loom.toml"}
-{"blake3":"97877d407c4136642bfed7fa20b018f1b1d49c0500f2de20aa63767aef13056c","path":"nocturne/services/vesh/query/src/lib.ves"}
+{"blake3":"2c0be3bc7f5ce89891761e15af9973eeadffa62d71425720d6e712e480b999be","ceiling":[],"package":"@nocturne/vesh-query","path":"nocturne/services/vesh/query/Loom.toml"}
+{"blake3":"437b4209ac8ec4cc6ea6318f5a89be520f73d8a528ea7f4db3612af2d0229343","path":"nocturne/services/vesh/query/src/lib.ves"}
+{"blake3":"5c1cbca197ef61d30dfd7cca04b8a8dec562131b5207cff087387b3193cb4664","path":"nocturne/services/vesh/query/src/prompt.ves"}
 {"blake3":"4550960f0e70b1f512677ee13b5b304d81abde0f39b00b1200901e4ddf588e2b","ceiling":[],"package":"@nocturne/vesh-scope","path":"nocturne/services/vesh/scope/Loom.toml"}
 {"blake3":"7b533ed0f367335410ceab771e0252414e0f2a66c231cafd5a5047486497cd86","path":"nocturne/services/vesh/scope/src/lib.ves"}
 {"blake3":"855b43528eb5b26884b2b0653336d4399c77442d8f40b352fb5fbcfb20e46da1","path":"nocturne/services/vesh/src/directory.ves"}
@@ -451,7 +452,7 @@
 {"blake3":"39070d051b997031b6d920d5bd11e13c35e3256197f67608cc105d0bdd988bf4","ceiling":[],"package":"@nocturne/journal-check","path":"nocturne/tests/journal/Loom.toml"}
 {"blake3":"4e8f28460fadcc54e9439aa07d9bd5ab6113dc6053578d51d02c699cca7927f8","path":"nocturne/tests/journal/src/lib.ves"}
 {"blake3":"fbebd496e663f6d40567584ea2c11c4bff20b46d9f37ba5a5bf36fc9a0a6e9f6","ceiling":[],"package":"@nocturne/keyboard-check","path":"nocturne/tests/keyboard/Loom.toml"}
-{"blake3":"ccb13eea63a20d40fdd723ad04db42296482e07f5704420e1d87f9aa96972b7e","path":"nocturne/tests/keyboard/src/lib.ves"}
+{"blake3":"86144ce8d465485fc0e7ad394666299e730ad71000521771523467cefe1499fb","path":"nocturne/tests/keyboard/src/lib.ves"}
 {"blake3":"d5cd0c718137d492fb763ab5bd653fcaf2162c24eb76de9a32141e2d544352bb","ceiling":["Alloc"],"package":"@nocturne/kv-check","path":"nocturne/tests/kv/Loom.toml"}
 {"blake3":"f37ccd4f7e7198d61c678ad3d258dc6955e36d524f79f8b24a2a77b02c2ac782","path":"nocturne/tests/kv/src/lib.ves"}
 {"blake3":"fcb0cf68896c56c10ca3f0757660878c5f7c4bb3366dd0b99b91d9ca74b167f4","ceiling":["Alloc"],"package":"@nocturne/layout-box-check","path":"nocturne/tests/layout-box/Loom.toml"}
@@ -618,7 +619,7 @@
 {"blake3":"d53bd7674c3a03fbda9919dea689438b38c0b1f42f40e31ae19f71a62d5a79b1","ceiling":[],"package":"@nocturne/vault-tests","path":"nocturne/tests/vault/Loom.toml"}
 {"blake3":"ff98ed921c98607a01ef480e47d6e7011c5ae0f076aab9c8670cc9195455026f","path":"nocturne/tests/vault/src/lib.ves"}
 {"blake3":"288be35afd3c7c362901f3a65618c3a4250be9ffece6bc1fa00985aa1b630724","ceiling":[],"package":"@nocturne/vesh-query-tests","path":"nocturne/tests/vesh-query/Loom.toml"}
-{"blake3":"c9534377e1a649017c74b3f815f423a1abd3feebeaaf05d961afb9385050648d","path":"nocturne/tests/vesh-query/src/lib.ves"}
+{"blake3":"502d5b1ca0a7181115ba660f3c3767bdff9b210a8dbd66a63806d7fbb725af67","path":"nocturne/tests/vesh-query/src/lib.ves"}
 {"blake3":"48bdf91f80f8c83dc8a71392df1658a75839185d895a0c5c48bee507d4c4b0d6","ceiling":[],"package":"@nocturne/vesh-stream-tests","path":"nocturne/tests/vesh-stream/Loom.toml"}
 {"blake3":"6447ef6b33c5606934de5e1b8f6dd20931a5f2992d8c183196770c6d867fe471","path":"nocturne/tests/vesh-stream/src/lib.ves"}
 {"blake3":"d8f335e8d8d11f42d56eeaa9d7004b190a2c32a1bbd51c6c26fdb448d730ed37","ceiling":["Alloc"],"package":"@nocturne/vesh-check","path":"nocturne/tests/vesh/Loom.toml"}

@@ -34,6 +34,8 @@ second scan should report that the frame is unavailable. Reaching
 For the graphical edition, use `--display --keyboard`. The QEMU window
 and the launching terminal share one line editor. After mapping the
 frame again, try `vscan e |>> conduit --grid` or `vscan e |>> conduit --plot`.
+Both editions support Tab completion. With the same text in the frame,
+`vscan e |>> vrel --count --sum=offset` returns `{"count":2,"sum":2}`.
 
 ## Coverage by chapter
 

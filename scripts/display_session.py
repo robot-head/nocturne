@@ -46,14 +46,18 @@ def _chord(control, *keys):
 class Keys:
     """An edited command typed on the emulated keyboard, one echo at a time."""
 
-    def __init__(self, line):
+    def __init__(self, line, *, completions=()):
         self.line = line
+        self.completions = completions
 
     def send(self, process, control):
         require(self.line.endswith((b"\n", b"\x03")), "keyboard line needs a terminator")
         typed = bytearray()
         codes = {" ": ("spc",), "\b": ("backspace",), "-": ("minus",),
+                 "\t": ("tab",), "=": ("equal",), "@": ("shift", "2"),
                  '"': ("shift", "apostrophe"), "|": ("shift", "backslash"), ">": ("shift", "dot")}
+        require(self.line.count(b"\t") == len(self.completions), "missing keyboard completion")
+        completions = iter(self.completions)
         for char in self.line[:-1].decode("ascii"):
             if char in codes:
                 _chord(control, *codes[char])
@@ -63,6 +67,8 @@ class Keys:
                 require(char.isalnum(), "missing QEMU key code")
                 _chord(control, char)
             echo = b"\b \b" if char == "\b" else char.encode("ascii")
+            if char == "\t":
+                echo = next(completions)
             require(_until(process, echo) == echo, "unexpected keyboard echo")
             typed.extend(echo)
         if self.line.endswith(b"\x03"):

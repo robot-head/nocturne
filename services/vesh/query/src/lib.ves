@@ -163,10 +163,28 @@ fn relation(in raw: Slice[u8], in records: Slice[u8], start: u64, n: u64) -> Que
         }
         i = i +% 3;
     }
-    if (q.field == 0) != (q.op == 0) {
-        return plan(0);
-    }
     q
+}
+
+// Use the same parser for the complete flags before a cursor. An open
+// field or comparison can be completed, but cannot yet be executed.
+pub const OFFER_COUNT: u64 = 1;
+pub const OFFER_SUM: u64 = 2;
+pub const OFFER_FIELD: u64 = 4;
+pub const OFFER_OP: u64 = 8;
+
+pub fn remaining(in raw: Slice[u8], in records: Slice[u8], start: u64, n: u64) -> u64 {
+    if raw.len() > 160 || n > 16 || n *% 12 > records.len() || start > n {
+        return 0;
+    }
+    let q = relation(in raw, in records, start, n);
+    if q.mode != RELATION {
+        return 0;
+    }
+    (if q.count { 0u64 } else { OFFER_COUNT })
+        | (if q.sum == 0 { OFFER_SUM } else { 0u64 })
+        | (if q.field == 0 { OFFER_FIELD } else { 0u64 })
+        | (if q.op == 0 { OFFER_OP } else { 0u64 })
 }
 
 pub fn reduction(in raw: Slice[u8], in records: Slice[u8], n: u64, first: u64) -> Query {
@@ -186,7 +204,11 @@ pub fn reduction(in raw: Slice[u8], in records: Slice[u8], n: u64, first: u64) -
         return plan(0);
     }
     if is_word(in raw, verb, in "vrel") {
-        return relation(in raw, in records, first +% 2, n);
+        let q = relation(in raw, in records, first +% 2, n);
+        if (q.field == 0) != (q.op == 0) {
+            return plan(0);
+        }
+        return q;
     }
     if n != first +% 3 {
         return plan(0);

@@ -127,6 +127,8 @@ Try `prism sysinfo`, `help` and `exit`. For the graphical edition, extract
 the display ZIP into a separate directory. Type in the QEMU window with
 a US keyboard layout or in the terminal where you started QEMU. Try
 `frame put "evening star"` and `vscan e |>> conduit --grid`.
+In either edition, type `vscan e |> vrel --sum=@o` and press Tab to
+complete `@offset`. Press Enter to run the query.
 Set `NOCTURNE_HEADLESS=1` to suppress the display window.
 The default launchers attach neither a disk nor a network interface.
 

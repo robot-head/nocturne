@@ -11,7 +11,66 @@ use @nocturne/vesh-query::{
     reduction,
     token,
 };
+use @nocturne/vesh-query::prompt::{complete, grants};
 use @nocturne/vesh-syntax::scan;
+
+fn offer(in line: Str, wallet: u64, choices: u64, in expected: Str) -> bool {
+    let mut text = [0u8; 160];
+    let hint = complete(in line.as_bytes(), wallet, inout text[0..160]);
+    let bytes = expected.as_bytes();
+    if hint.size != bytes.len() || hint.choices != choices {
+        return false;
+    }
+    for i in 0..hint.size {
+        if text[i % 160] != bytes.try_get(i).unwrap_or(0) {
+            return false;
+        }
+    }
+    true
+}
+
+fn menus() -> bool {
+    let local = grants(true, false, false, 0);
+    let hidden = grants(false, true, true, 0x8001);
+    let full = grants(true, true, true, 0x8001);
+    let read = grants(true, false, false, 1);
+    offer(in "pr", local, 1, in "ism")
+        && offer(in "prism p", local, 2, in "ps-cap pulse-top")
+        && offer(in "prism f", local, 0, in "")
+        && offer(in "prism f", hidden, 0, in "")
+        && offer(in "prism f", full, 1, in "etch")
+        && offer(in "frame ", hidden, 1, in "map")
+        && offer(in "oxbow ", read, 4, in "get info list load")
+        && offer(in "oxbow s", read, 0, in "")
+        && offer(in "oxbow s", full, 1, in "ave")
+        && offer(in "prism cp", read, 0, in "")
+        && offer(in "prism cp", full, 1, in "-ref")
+        && offer(in "vscan x |> ", full, 2, in "vrel vsort")
+        && offer(in "vscan x |>> ", local, 2, in "vrel vsort")
+        && offer(in "vscan x |>> ", full, 3, in "conduit vrel vsort")
+        && offer(in "vscan x |>> conduit --g", full, 1, in "rid")
+        && offer(in "vscan x |> conduit --g", full, 0, in "")
+        && offer(in "prism vscan x |>> vsort --", local, 1, in "reverse")
+}
+
+fn columns() -> bool {
+    let local = grants(true, false, false, 0);
+    offer(in "vscan x |>> vrel --fi", local, 1, in "eld=")
+        && offer(in "vscan x |> vrel --field=", local, 3, in "@length @line @offset")
+        && offer(in "prism vscan \"a x\" |>> vrel --sum=@l", local, 2, in "@length @line")
+        && offer(in "vscan x |> vrel --field=@o", local, 1, in "ffset")
+        && offer(in "vscan x |> vrel --field=@line --ge=1 --sum=of", local, 1, in "fset")
+        && offer(in "vscan x |>> vrel --field=line --eq=2 --", local, 2, in "--count --sum=")
+        && offer(in "vscan x |>> vrel --field=line --field=", local, 0, in "")
+        && offer(in "vscan x |> vrel --count --c", local, 0, in "")
+        && offer(in "vscan x |> vrel --bogus --f", local, 0, in "")
+        && offer(in "vscan x |> vrel --field=bogus --s", local, 0, in "")
+        && offer(in "vscan $x |> vrel --s", local, 0, in "")
+        && offer(in "vscan \"\" |> vrel --s", local, 0, in "")
+        && offer(in "prism \"", local, 0, in "")
+        && offer(in "prism # ", local, 0, in "")
+        && offer(in "prism 'ps-cap'", local, 0, in "")
+}
 
 fn query(in line: Str) -> Query {
     let mut records = [0u8; 192];
@@ -39,6 +98,12 @@ fn malformed() -> bool {
 }
 
 pub fn main() -> u64 eff [] {
+    if !menus() {
+        return 4;
+    }
+    if !columns() {
+        return 5;
+    }
     let none = [0u8; 1];
     if token(in none[0..1], 0).kind != 0
         || reduction(in "e".as_bytes(), in none[0..1], 1, 1).mode != 0

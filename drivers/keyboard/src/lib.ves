@@ -125,6 +125,7 @@ fn character(code: u64, flags: u64) -> u64 {
     }
     match code {
         14 => 8,
+        15 => 9,
         26 => if shift { 123 } else { 91 },
         27 => if shift { 125 } else { 93 },
         39 => if shift { 58 } else { 59 },
