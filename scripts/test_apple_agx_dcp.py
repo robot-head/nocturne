@@ -1,0 +1,228 @@
+"""Synthetic iBoot snapshot, independent wire encoders and scripted ASC."""
+from collections import deque
+from dataclasses import replace
+import json
+from pathlib import Path
+from struct import pack, pack_into
+from tempfile import TemporaryDirectory
+import unittest
+
+from apple_agx_dcp import Agx, Grant, PAGE, engine, words
+from astral_cli import subdirectory
+from astral_firmware import APPLE, Bundle
+from astral_store import Store
+from rtkit import Kind, Mailbox
+from test_identity import invoke
+from test_rtkit import Board as Asc, HELLO, AP, ON, DONE, msg
+
+GRANT = Grant(9, 2, 1, 94, 0x400000, tuple(0x100000 + i*PAGE for i in range(10)))
+
+
+def handshake(companion):
+    mask = 1 | (1 << (companion - 32))
+    return [(HELLO, 0), (msg(8, 1), 0), (msg(8, DONE | (1 << 32) | mask), 0), (ON, 0), (AP, 0)]
+
+
+class ComputeBoard(Asc):
+    fault = None
+    reset_ok = fence_ok = True
+
+    def __init__(self):
+        super().__init__(handshake(0x21))
+        self.head = self.read = self.tail = self.write_ptr = self.serial = 0
+        self.log = []
+        self.events = deque()
+
+    def install(self, grant, owner):
+        self.log.append("install")
+        self.grant = grant
+        return None if self.fault == "install" else owner
+
+    def queues(self):
+        raw = bytearray(192)
+        pack_into("<I44xI12xI12xI", raw, 0, self.head, self.head, self.head, 0x500)
+        pack_into("<I28xI", raw, 96, self.tail, self.tail)
+        pack_into("<I28xI", raw, 144, self.read, self.write_ptr)
+        if self.fault == "busy":
+            raw[96] ^= 1
+        return bytes(raw)
+
+    def write(self, work):
+        self.log.append("write")
+        assert (work.slot, work.tx, work.encoder) == (self.head, self.tail, self.grant.pages[3])
+        self.head = (self.head+1) % 0x500
+        self.tail = (self.tail+1) % 256
+        assert work.command == pack("<IQIIIQ16x", 2, self.grant.pages[0], self.head,
+                                    self.grant.event, int(self.serial == 0), 0)
+        self.serial += 1
+        assert (work.tail, work.stamp) == (self.tail, self.serial*256)
+        self.work = work
+
+    def send(self, low, high):
+        super().send(low, high)
+        if high != 33:
+            return
+        self.log.append("kick")
+        assert low == 0x83000000000002 | self.grant.lane << 2
+        if self.fault == "timeout":
+            return
+        if self.fault == "old":
+            self.queue.append((0x42000000000000, 32))
+            self.events.append(self.work.stamp-256)
+        self.queue.append((0x42000000000000 if self.fault != "notification" else 0, 32))
+        self.events.append(self.work.stamp)
+
+    def sample(self, slot):
+        assert self.read == slot
+        self.write_ptr = (self.read+1) % 256
+        flags = 1 << self.grant.event
+        sample = bytearray(pack("<I", 1)+flags.to_bytes(16, "little")+bytes(36)
+                           + pack("<II", self.events.popleft(), 0) + self.queues())
+        offsets = {"fault": 0, "bit": 9, "padding": 37, "stamp": 58, "done": 64,
+                   "depth": 144, "tx": 160, "rx": 240}
+        if self.fault in offsets:
+            sample[offsets[self.fault]] ^= 1
+        if self.fault == "size":
+            return sample[:-1]
+        return sample
+
+    def consume(self, head):
+        self.log.append("event")
+        assert head == self.write_ptr
+        self.read = head
+
+    def reset(self, stream, epoch, base):
+        self.log.append("reset")
+        return super().reset(stream, epoch, base) if self.reset_ok else None
+
+    def drain(self, key, reset):
+        self.log.append("drain" if reset else "unmap")
+        if not self.fence_ok:
+            return None
+        return key if self.fault != "late" else (*key[:-1], key[-1]+256)
+
+
+class Graphics(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        base = Path(cls.enterClassContext(TemporaryDirectory()))
+        keys, public, source, store = (base/k for k in ("keys", "public", "source", "store"))
+        keys.mkdir(mode=0o700)
+        source.mkdir()
+        manifest = ["chip = 0x8132"]
+        for i, name in enumerate(APPLE):
+            manifest.append(f"{name} = {{ stream = {i}, base = {65536*(i+1)} }}")
+            (source/(name+".bin")).write_bytes(bytes([9+i])*PAGE)
+        (source/"handoff.toml").write_text("\n".join(manifest))
+        vault = ("prism", "--vault", keys, "vault", "--key=builder")
+        invoke(*vault, "--action=create")
+        public.write_bytes(invoke(*vault, "--action=public"))
+        invoke("astral", "init", store, "--publisher", public, "--arch", "aarch64")
+        package = invoke("astral", "firmware", "--source", source, "--target", "t8132",
+                         "--vault", keys, "--key", "builder")
+        root = json.loads(invoke("prism", "--store", store, "astral", "import", data=package))["root"]
+        cls.bundle = Bundle(cls.enterClassContext(Store(store)), root, "t8132")
+        cls.fd = cls.enterClassContext(subdirectory(source))
+        cls.source = source
+
+    def open(self, grant=GRANT):
+        board = ComputeBoard()
+        queue = Agx(board, grant)
+        queue.start(self.bundle, self.fd)
+        self.assertEqual(queue.mailbox.stream, 1)
+        return board, queue
+
+    def test_measurements(self):
+        raw = self.source/"agx.bin"
+        old = raw.read_bytes()
+        raw.write_bytes(bytes(PAGE))
+        board = ComputeBoard()
+        try:
+            with self.assertRaises(ValueError):
+                Agx(board, GRANT).start(self.bundle, self.fd)
+            self.assertEqual(board.sent, [])
+        finally:
+            raw.write_bytes(old)
+        for fb, ep in ((False, 35), (True, 55)):
+            board, box = Asc(handshake(ep)), Mailbox()
+            self.assertEqual(box.start_graphics(self.bundle, self.fd, "dcp", 1, 0x800000,
+                                                framebuffer=fb).kind, Kind.SEND)
+            self.assertEqual(box.pump(board).kind, Kind.READY)
+            self.assertEqual((box.stream, box.ready >> 48), (2, 32+256*ep))
+
+    def test_grant(self):
+        ready = words(0x21200b0c00000001, 9)
+        for g in (replace(GRANT, lane=4), replace(GRANT, context=0), replace(GRANT, event=128),
+                  replace(GRANT, epoch=10), replace(GRANT, scratch=GRANT.pages[0]),
+                  *(replace(GRANT, pages=(*GRANT.pages[:-1], v))
+                    for v in (0, 0x21000, GRANT.pages[1], 1 << 40))):
+            state = bytearray(176)
+            self.assertFalse(engine().call("compute", state, g.encode(1), ready))
+            self.assertEqual(state, bytes(176))
+
+    def test_install(self):
+        board = ComputeBoard()
+        queue = Agx(board, replace(GRANT, event=128))
+        with self.assertRaises(ValueError):
+            queue.start(self.bundle, self.fd)
+        self.assertEqual(board.log, ["reset"])
+        board = ComputeBoard()
+        board.fault = "install"
+        queue = Agx(board, GRANT)
+        with self.assertRaises(OSError):
+            queue.start(self.bundle, self.fd)
+        self.assertEqual(board.log, ["install", "reset", "drain"])
+        self.assertTrue(queue.close())
+
+    def test_ring(self):
+        board, queue = self.open()
+        for invalid in (b"", bytes(15), bytes(PAGE+16), bytearray(16)):
+            with self.assertRaises(ValueError):
+                queue.submit(invalid, 1)
+        board.fault = "busy"
+        with self.assertRaises(ValueError):
+            queue.submit(bytes(16), 1)
+        self.assertEqual(board.log, ["install"])
+        board.fault = "old"
+        self.assertEqual(queue.submit(b"k"*32, 1), 256)
+        self.assertEqual(board.work.data, b"k"*32+bytes(PAGE-32))
+        self.assertEqual(board.log, ["install", "write", "kick", "event", "event", "unmap"])
+        with self.assertRaises(ValueError):
+            queue.submit(bytes(32), 1)
+        board.fault = None
+        for i in range(2, 1282):
+            self.assertEqual(queue.submit(bytes(32), i), i*256)
+        self.assertEqual((board.head, board.tail, board.read), (1, 1, 2))
+        self.assertTrue(queue.close())
+        self.assertTrue(queue.close())
+        self.assertEqual(board.log[-2:], ["reset", "drain"])
+        self.assertIsNone(queue.loan)
+        with self.assertRaises(ValueError):
+            queue.submit(bytes(16), 1282)
+
+    def test_events(self):
+        for fault in ("timeout", "notification", "fault", "bit", "size", "padding", "done",
+                      "depth", "stamp", "tx", "rx", "late"):
+            with self.subTest(fault=fault):
+                board, queue = self.open()
+                board.fault, board.reset_ok = fault, False
+                with self.assertRaises(OSError):
+                    queue.submit(bytes(PAGE), 15)
+                self.assertIsNotNone(queue.loan)
+                self.assertFalse(queue.online)
+                self.assertEqual(board.log[-1], "reset")
+                board.reset_ok, board.fence_ok = True, False
+                self.assertFalse(queue.close())
+                self.assertIsNotNone(queue.loan)
+                board.fence_ok = True
+                if fault == "late":
+                    self.assertFalse(queue.close())
+                    self.assertIsNotNone(queue.loan)
+                board.fault = None
+                self.assertTrue(queue.close())
+                self.assertIsNone(queue.loan)
+                self.assertFalse(queue.online)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

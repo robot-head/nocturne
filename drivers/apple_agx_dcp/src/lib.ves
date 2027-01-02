@@ -1,0 +1,39 @@
+// §10.4. The platform supplies the ASC, cache barriers, DART and UAT
+// mappings. The driver only sees bounded wire snapshots and epoch grants.
+
+pub const READY: u64 = 1;
+pub const POST: u64 = 2;
+pub const POLL: u64 = 3;
+pub const UNMAP: u64 = 4;
+pub const RESUME: u64 = 5;
+pub const RESET: u64 = 6;
+pub const REAP: u64 = 7;
+
+pub const FLAG: u64 = 1;
+pub const TIMEOUT: u64 = 2;
+pub const RESET_DONE: u64 = 3;
+pub const FENCED: u64 = 4;
+pub const PAGE: u64 = 16384;
+pub const LIMIT: u64 = 0x10000000000;
+
+pub fn compute(inout state: Slice[u64], in grant: Slice[u64], in proof: Slice[u8]) -> u64 {
+    self::agx::attach(inout state, in grant, in proof)
+}
+
+pub fn dispatch(
+    inout state: Slice[u64],
+    in loan: Slice[u64],
+    in queues: Slice[u8],
+    inout packet: Slice[u8],
+    inout publish: Slice[u64],
+) -> u64 {
+    self::agx::dispatch(inout state, in loan, in queues, inout packet, inout publish)
+}
+
+pub fn event(inout state: Slice[u64], in key: Slice[u64], in sample: Slice[u8]) -> u64 {
+    self::agx::advance(inout state, in key, in sample)
+}
+
+pub fn event_head(in state: Slice[u64]) -> u64 {
+    self::agx::event_head(in state)
+}

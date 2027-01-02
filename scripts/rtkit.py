@@ -62,6 +62,7 @@ class Mailbox:
         self._state = bytearray(32*8)
         self.epoch = self.stream = self.base = self.ready = 0
         self.endpoints = 0
+        self.profile = rendezvous.Protocol.RTKIT
         self._drain = None
 
     def start(self, epoch, stream, base, endpoint=0, *, companion=None):
@@ -74,6 +75,8 @@ class Mailbox:
             raise ValueError("invalid RTKit grant or outstanding session")
         self.epoch, self.stream, self.base, self.ready = epoch, stream, base, 0
         self.endpoints = endpoint | ((companion or 0) << 8)
+        self.profile = {0x21: rendezvous.Protocol.AGX, 0x23: rendezvous.Protocol.DCP,
+                        0x37: rendezvous.Protocol.DCP}.get(companion, rendezvous.Protocol.RTKIT)
         return Action(result, WAKE, 0)
 
     def start_ans(self, bundle, handoff, epoch, base, endpoint=0):
@@ -82,20 +85,34 @@ class Mailbox:
         rendezvous.project(rendezvous.Protocol.RTKIT)
         return self.start(epoch, record["stream"], base, endpoint)
 
+    def start_graphics(self, bundle, handoff, role, epoch, base, *, framebuffer=False):
+        if role not in ("agx", "dcp") or (framebuffer and role != "dcp"):
+            raise ValueError("unsupported graphics endpoint")
+        record, = (row for row in bundle.attest(handoff) if row["role"] == role)
+        companion = 0x21 if role == "agx" else 0x37 if framebuffer else 0x23
+        rendezvous.project(rendezvous.Protocol.AGX if role == "agx" else rendezvous.Protocol.DCP)
+        return self.start(epoch, record["stream"], base, 0x20, companion=companion)
+
     def recover(self, adapter):
         """Recover a failed endpoint only after reset and acknowledged invalidation."""
         if self._drain == Kind.INVALIDATE:
             return self._invalidate(adapter)
         if self._drain != Kind.RESET:
             return Action(Kind.REJECT)
-        epoch, stream, base = adapter.reset(self.stream, self.epoch, self.base)
+        proof = adapter.reset(self.stream, self.epoch, self.base)
+        if type(proof) is not tuple or len(proof) != 3:
+            return Action(Kind.REJECT)
+        epoch, stream, base = proof
         result = self.step(Event.RESET_DONE, stream, base, epoch=epoch)
         if result.kind != Kind.INVALIDATE:
             return result
         return self._invalidate(adapter)
 
     def _invalidate(self, adapter):
-        epoch, stream, base = adapter.invalidate(self.stream, self.epoch, self.base, REGION)
+        proof = adapter.invalidate(self.stream, self.epoch, self.base, REGION)
+        if type(proof) is not tuple or len(proof) != 3:
+            return Action(Kind.REJECT)
+        epoch, stream, base = proof
         return self.step(Event.FENCE_DONE, stream, base, epoch=epoch)
 
     def step(self, event, low=0, high=0, *, epoch=None):
@@ -114,7 +131,7 @@ class Mailbox:
             seal = engine().call("receipt", bytes(output[:8]))
             if not seal or seal != a or b != epoch or (seal >> 48) != self.endpoints:
                 raise ValueError("bad RTKit power receipt")
-            self.ready = rendezvous.complete(rendezvous.Protocol.RTKIT, epoch, WAKE, WAKE, seal)
+            self.ready = rendezvous.complete(self.profile, epoch, WAKE, WAKE, seal)
         if kind == Kind.RESET or (event == Event.STOP and kind == Kind.SEND):
             self.ready = 0
         return Action(kind, a, b)

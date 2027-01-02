@@ -180,6 +180,58 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/apple-agx-dcp",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/rtkit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../rtkit"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/apple-agx-dcp-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/apple-agx-dcp": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/apple_agx_dcp"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/apple-handoff",
           "version": "0.1.0",
           "edition": "2026",
@@ -1830,7 +1882,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.d834d82017ffb859ed1401ad3bdc9c96e44810dfeda2da128bf445f1783d82e1",
+          "version": "0.1.0+blake3.31f2878d3aec50d56c167e04107c08cf09d7e5873517c8d97bac1359df0dc5a5",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1876,6 +1928,12 @@
             "features": []
           },
           "@nocturne/ans-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/apple-agx-dcp-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,

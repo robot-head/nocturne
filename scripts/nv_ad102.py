@@ -31,7 +31,7 @@ def engine():
         "bind_reply": ("word_buffer", "u64", "bytes", "buffer"),
         "submit": ("word_buffer", "words", "bytes", "buffer", "buffer"),
         "event": ("word_buffer", "words", "bytes"),
-    })
+    }, ("drivers/nv_ad102/gpfifo",))
 
 
 def words(*items):

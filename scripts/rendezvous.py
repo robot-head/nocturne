@@ -12,6 +12,8 @@ class Protocol(IntEnum):
     HISTORY = 5
     RTKIT = 6
     GSP = 7
+    AGX = 8
+    DCP = 9
 
 
 @lru_cache(maxsize=1)

@@ -77,6 +77,33 @@ exercise the same command path with Nucleus descriptors. The model uses
 one outstanding command, namespace 1 and 4 KiB logical sectors. Physical
 M4 operation still needs MMIO, cache barriers and DART hardware support.
 
+## AGX compute channel
+
+The [Apple graphics driver](apple_agx_dcp/) authenticates the AGX
+handoff through Astral, starts the ASC and negotiates endpoints
+`0x20` and `0x21` through [RTKit](#apple-coprocessor-mailbox).
+One grant describes a UAT context, a compute queue, a single event
+number and ten disjoint 16 KiB mappings. The first page holds queue
+information and the fourth is the work command. The last holds one
+tile. The board supplies the pointers, rings, stamps and event storage.
+No application page may overlap the three scratch regions.
+
+The [host adapter](../scripts/apple_agx_dcp.py) publishes one
+[RunCmdQueue message](https://github.com/AsahiLinux/m1n1/blob/e7183b6424838460052e637ffd0222bee0804fd7/proxyclient/m1n1/fw/agx/channels.py)
+after checking the idle command and channel pointers. An ASC
+notification wakes the driver. The dedicated event bit, consumption
+of the command and the matching stamp must agree before the adapter
+can request an unmap. A stale stamp keeps the tile on loan. Timeouts
+and malformed events require reset before drain. A missing or stale
+DART fence leaves the tile and work command unavailable.
+
+Run `python3 scripts/test_apple_agx_dcp.py` after
+`sh scripts/vesper-source.sh`. The scripted ASC exercises 1,281
+submissions, including both channel and command ring wrap. It supplies
+synthetic firmware measurements and work completion. G16G command
+construction, shader execution, UAT and DART programming and hardware
+interrupts still need a physical board implementation.
+
 ## AD102 compute channel
 
 The [Vesper driver](nv_ad102/) accepts a fixed set of channel grants

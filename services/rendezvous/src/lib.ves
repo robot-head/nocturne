@@ -48,7 +48,22 @@ const RTKIT_SESSION: Str = "roles NucleusHost, AscMailbox, AnsRtKit;\nNucleusHos
 pub const GSP: u64 = 7;
 const GSP_SESSION: Str = "roles HostGpuDriver, Ad102GspRm;\nHostGpuDriver -> Ad102GspRm: RmAlloc(u64);\nAd102GspRm -> HostGpuDriver: BoundObject(u64);\n";
 
+pub const AGX: u64 = 8;
+const AGX_SESSION: Str = "roles NucleusHost, AscMailbox, AgxRtKit;\nNucleusHost -> AscMailbox: BootPower(u64);\nAscMailbox -> AgxRtKit: BootPower(u64);\nAgxRtKit -> AscMailbox: ReadyMask(u64);\nAscMailbox -> NucleusHost: ReadyMask(u64);\n";
+pub const DCP: u64 = 9;
+const DCP_SESSION: Str = "roles NucleusHost, AscMailbox, DcpRtKit;\nNucleusHost -> AscMailbox: BootPower(u64);\nAscMailbox -> DcpRtKit: BootPower(u64);\nDcpRtKit -> AscMailbox: ReadyMask(u64);\nAscMailbox -> NucleusHost: ReadyMask(u64);\n";
+
+fn firmware(profile: u64) -> bool {
+    profile == RTKIT || profile == AGX || profile == DCP
+}
+
 fn protocol(profile: u64) -> Str {
+    if profile == AGX {
+        return AGX_SESSION;
+    }
+    if profile == DCP {
+        return DCP_SESSION;
+    }
     if profile == GSP {
         return GSP_SESSION;
     }
@@ -92,7 +107,7 @@ impl RoleName for Term {
                     "OriginCapsule"
                 } else if self.profile == POD {
                     "PodClient"
-                } else if self.profile == RTKIT {
+                } else if firmware(self.profile) {
                     "NucleusHost"
                 } else {
                     "LocalLog"
@@ -114,7 +129,7 @@ impl RoleName for Host {
                     "NetworkBroker"
                 } else if self.profile == POD {
                     "PodRouter"
-                } else if self.profile == RTKIT {
+                } else if firmware(self.profile) {
                     "AscMailbox"
                 } else {
                     "HistoryRelay"
@@ -139,6 +154,10 @@ impl RoleName for Worker {
                     "Transport"
                 } else if self.profile == POD {
                     "RegionOwner"
+                } else if self.profile == AGX {
+                    "AgxRtKit"
+                } else if self.profile == DCP {
+                    "DcpRtKit"
                 } else if self.profile == RTKIT {
                     "AnsRtKit"
                 } else {
@@ -164,7 +183,7 @@ impl Label for Control {
                     "HttpRequest"
                 } else if self.profile == POD {
                     "RegionTransfer"
-                } else if self.profile == RTKIT {
+                } else if firmware(self.profile) {
                     "BootPower"
                 } else {
                     "HistoryOffer"
@@ -193,7 +212,7 @@ impl Label for Receipt {
                     "HttpResponse"
                 } else if self.profile == POD {
                     "PodAck"
-                } else if self.profile == RTKIT {
+                } else if firmware(self.profile) {
                     "ReadyMask"
                 } else {
                     "MergedHistory"
@@ -228,7 +247,7 @@ impl Codec[u64] for Receipt {
 }
 
 pub fn explore(profile: u64) -> u64 {
-    if profile < SHELL || profile > GSP {
+    if profile < SHELL || profile > DCP {
         return 0;
     }
     let spec = protocol(profile);
@@ -244,7 +263,7 @@ pub fn explore(profile: u64) -> u64 {
 }
 
 pub fn complete(profile: u64, channel: u64, request: u64, expected: u64, reply_word: u64) -> u64 {
-    if profile < SHELL || profile > GSP || channel == 0 || request == 0 || reply_word == 0 {
+    if profile < SHELL || profile > DCP || channel == 0 || request == 0 || reply_word == 0 {
         return 0;
     }
     if profile == GSP {

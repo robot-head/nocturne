@@ -16,6 +16,9 @@ python3 scripts/test_rtkit.py
 check_package drivers/ans
 replay_package tests/ans
 python3 scripts/test_ans.py
+check_package drivers/apple_agx_dcp
+replay_package tests/apple_agx_dcp
+python3 scripts/test_apple_agx_dcp.py
 check_package drivers/nv_ad102/gpfifo
 check_package drivers/nv_ad102
 replay_package tests/nv_ad102

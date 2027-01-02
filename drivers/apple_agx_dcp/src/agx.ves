@@ -1,0 +1,270 @@
+// m1n1 AGX RunCmdQueueMsg, 0x30-byte layout. The adapter installs the
+// queue info and work command, with release semantics on the doorbell.
+use self::{FLAG, FENCED, PAGE, POLL, POST, READY, REAP, RESET, RESET_DONE, RESUME, TIMEOUT, UNMAP};
+use self::common::{clear, put32, put64, read32, ready, region, set, word};
+
+pub wire struct RunCmdQueueWire {
+    pub const kind: u32le = 2,
+    pub queue: u64le,
+    pub head: u32le,
+    pub event: u32le,
+    pub first: u32le,
+    pub const timestamp: u64le = 0,
+    pub const zero_a: u64le = 0,
+    pub const zero_b: u64le = 0,
+}
+
+wire struct NotifyWire {
+    const payload: u64le = 0x42000000000000,
+    const endpoint: u64le = 32,
+}
+
+wire struct FlagWire {
+    const kind: u32le = 1,
+    lo: u64le,
+    hi: u64le,
+    const pad: u32le = 0,
+    const a: u64le = 0,
+    const b: u64le = 0,
+    const c: u64le = 0,
+    const d: u64le = 0,
+}
+
+const WORDS: u64 = 22;
+const QUEUE_LEN: u64 = 0x500;
+const DEPTH: u64 = 256;
+const ONLINE: u64 = 1;
+const BUSY: u64 = 2;
+const DRAIN: u64 = 3;
+const STOP: u64 = 4;
+const STOPPED: u64 = 5;
+const DEAD: u64 = 6;
+const CID: u64 = 17;
+const STAMP: u64 = 18;
+const HEAD: u64 = 19;
+const TX: u64 = 20;
+const RX: u64 = 21;
+
+fn halt(inout state: Slice[u64]) -> u64 {
+    set(inout state, 0, STOP);
+    RESET
+}
+
+// Slots 1..16 hold the stream, epoch, context, lane, event number,
+// RTKit scratch, then ten separate 16 KiB mappings. The event and run
+// rings each fit in one granule. All addresses are in the UAT aperture.
+pub fn attach(inout state: Slice[u64], in grant: Slice[u64], in proof: Slice[u8]) -> u64 {
+    let epoch = word(in grant, 1);
+    let scratch = word(in grant, 5);
+    if state.len() != WORDS
+        || word(in state, 0) != 0
+        || grant.len() != 16
+        || word(in grant, 0) > 255
+        || epoch == 0
+        || word(in grant, 2) == 0
+        || word(in grant, 2) > 63
+        || word(in grant, 3) >= 4
+        || word(in grant, 4) >= 128
+        || !region(scratch, 0x300000)
+        || !ready(in proof, 0x2120)
+        || proof.try_read_u64_le(8) != Option::Some(epoch)
+    {
+        return 0;
+    }
+    for i in 6u64..16 {
+        let page = word(in grant, i);
+        if !region(page, PAGE) || (page >= scratch && page < scratch +% 0x300000) {
+            return 0;
+        }
+        for j in 6u64..i {
+            if word(in grant, j) == page {
+                return 0;
+            }
+        }
+    }
+    for i in 1u64..CID {
+        set(inout state, i, word(in grant, i -% 1));
+    }
+    for i in CID..WORDS {
+        set(inout state, i, 0);
+    }
+    set(inout state, 0, ONLINE);
+    READY
+}
+
+fn next(n: u64, limit: u64) -> u64 {
+    if n +% 1 == limit { 0 } else { n +% 1 }
+}
+
+// Snapshot of CommandQueuePointers, then the TX and RX channel states.
+// Require an idle command queue and no unconsumed events before a kick.
+fn pointers(in data: Slice[u8], head: u64, tx: u64, rx: u64, after: bool) -> bool {
+    head < QUEUE_LEN
+        && tx < DEPTH
+        && rx < DEPTH
+        && read32(in data, 0) == head
+        && read32(in data, 0x30) == head
+        && read32(in data, 0x40) == head
+        && read32(in data, 0x50) == QUEUE_LEN
+        && read32(in data, 0x60) == tx
+        && read32(in data, 0x80) == tx
+        && read32(in data, 0x90) == rx
+        && read32(in data, 0xb0) == if after { next(rx, DEPTH) } else { rx }
+}
+
+fn owner(in state: Slice[u64], in key: Slice[u64]) -> bool {
+    word(in key, 0) == word(in state, 1)
+        && word(in key, 1) == word(in state, 2)
+        && word(in key, 2) == word(in state, 3)
+        && word(in key, 3) == word(in state, 16)
+}
+
+// Validate the actual packed bytes before publishing either ring pointer.
+fn command(in packet: Slice[u8], queue: u64, head: u64, event: u64, first: u64) -> bool {
+    let Result::Ok(msg) = packet.view_wire_checked[RunCmdQueueWire]() else {
+        return false;
+    };
+    msg.queue == queue
+        && widen_u64(msg.head) == head
+        && widen_u64(msg.event) == event
+        && widen_u64(msg.first) == first
+}
+
+// Loan = stream, epoch, context, tile IOVA, Nucleus CID, prefix length.
+// Publish = work slot and pointer, TX slot and tail, stamp, ASC pair.
+pub fn dispatch(
+    inout state: Slice[u64],
+    in loan: Slice[u64],
+    in queues: Slice[u8],
+    inout packet: Slice[u8],
+    inout publish: Slice[u64],
+) -> u64 {
+    let cid = word(in loan, 4);
+    let bytes = word(in loan, 5);
+    let head = word(in state, HEAD);
+    let tx = word(in state, TX);
+    let stamp = word(in state, STAMP);
+    if state.len() != WORDS
+        || word(in state, 0) != ONLINE
+        || loan.len() != 6
+        || !owner(in state, in loan)
+        || cid <= word(in state, CID)
+        || cid > 65535
+        || bytes == 0
+        || bytes > PAGE
+        || (bytes & 15) != 0
+        || stamp > 0xfffffe00
+        || packet.len() != 48
+        || publish.len() != 7
+        || queues.len() != 192
+        || !pointers(in queues, head, tx, word(in state, RX), false)
+    {
+        return 0;
+    }
+    let work = next(head, QUEUE_LEN);
+    let tail = next(tx, DEPTH);
+    let completion = stamp +% 256;
+    clear(inout packet);
+    put32(inout packet, 0, 2);
+    put64(inout packet, 4, word(in state, 7));
+    put32(inout packet, 12, work);
+    put32(inout packet, 16, word(in state, 5));
+    let first: u64 = if stamp == 0 { 1 } else { 0 };
+    put32(inout packet, 20, first);
+    if !command(in packet, word(in state, 7), work, word(in state, 5), first) {
+        return 0;
+    }
+    set(inout publish, 0, head);
+    set(inout publish, 1, word(in state, 10));
+    set(inout publish, 2, tx);
+    set(inout publish, 3, tail);
+    set(inout publish, 4, completion);
+    set(inout publish, 5, 0x83000000000002 | (word(in state, 4) <<% 2));
+    set(inout publish, 6, 0x21);
+    set(inout state, CID, cid);
+    set(inout state, HEAD, work);
+    set(inout state, TX, tail);
+    set(inout state, STAMP, completion);
+    set(inout state, 0, BUSY);
+    POST
+}
+
+pub fn event_head(in state: Slice[u64]) -> u64 {
+    if state.len() == WORDS && word(in state, 0) != 0 {
+        word(in state, RX)
+    } else {
+        DEPTH
+    }
+}
+
+// A notification and a bit in the event ring are wakeups. Neither one
+// transfers ownership. An acquire snapshot must also show the promised
+// stamp and that the GPU consumed the work queue and TX message.
+fn completion(inout state: Slice[u64], in sample: Slice[u8]) -> u64 {
+    if sample.len() != 272 {
+        return halt(inout state);
+    }
+    let Result::Ok(_notification) = sample[0..16].view_wire_checked[NotifyWire]() else {
+        return halt(inout state);
+    };
+    let Result::Ok(bits) = sample[16..72].view_wire_checked[FlagWire]() else {
+        return halt(inout state);
+    };
+    let event = word(in state, 5);
+    let bit = 1u64 <<% ((event & 63) as% u32);
+    let lo = if event < 64 { bit } else { 0 };
+    let hi = if event < 64 { 0 } else { bit };
+    let stamp = read32(in sample, 72);
+    let rx = word(in state, RX);
+    if bits.lo != lo
+        || bits.hi != hi
+        || read32(in sample, 76) != 0
+        || stamp > word(in state, STAMP)
+        || (stamp & 255) != 0
+        || !pointers(in sample[80..272], word(in state, HEAD), word(in state, TX), rx, true)
+    {
+        return halt(inout state);
+    }
+    set(inout state, RX, next(rx, DEPTH));
+    if stamp != word(in state, STAMP) {
+        return POLL;
+    }
+    set(inout state, 0, DRAIN);
+    UNMAP
+}
+
+// ACK = stream, epoch, context, IOVA, CID, expected stamp, operation.
+pub fn advance(inout state: Slice[u64], in key: Slice[u64], in sample: Slice[u8]) -> u64 {
+    if state.len() != WORDS
+        || key.len() != 7
+        || !owner(in state, in key)
+        || word(in state, CID) != word(in key, 4)
+        || word(in state, STAMP) != word(in key, 5)
+    {
+        return 0;
+    }
+    let phase = word(in state, 0);
+    let kind = word(in key, 6);
+    if kind == FLAG && phase == BUSY {
+        return completion(inout state, in sample);
+    }
+    if !sample.is_empty() {
+        return 0;
+    }
+    if kind == TIMEOUT && (phase == ONLINE || phase == BUSY || phase == DRAIN) {
+        return halt(inout state);
+    }
+    if kind == RESET_DONE && phase == STOP {
+        set(inout state, 0, STOPPED);
+        return UNMAP;
+    }
+    if kind == FENCED && phase == DRAIN {
+        set(inout state, 0, ONLINE);
+        return RESUME;
+    }
+    if kind == FENCED && phase == STOPPED {
+        set(inout state, 0, DEAD);
+        return REAP;
+    }
+    0
+}
