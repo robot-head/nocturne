@@ -53,6 +53,13 @@ Its wallet changes after a successful mapping syscall. A volume and a
 broker grant are optional on each board. The shell has no process launch
 authority.
 
+`prism sysinfo` reports the [boot profile](../../../nucleus/ports/),
+translation page size and serial or display grant in the running guest.
+The standard launcher identifies itself as `virt`. The 16 KiB Arm
+launcher keeps that name and reports the larger page size. The m1n1
+fixture uses `m1n1` and the UEFI image uses `uefi`. The shell's editable
+frame stays limited to 4 KiB on every profile.
+
 Try these commands after the splash.
 
 ```text

@@ -219,7 +219,11 @@ def session_test(arch, image, harts):
             require(len(fields) == len(symbol) == 13 and
                     all(row.startswith(stroke.ljust(39)) for row, stroke in zip(fields, symbol)),
                     "incorrect sysinfo mark")
-            require(fields[3][39:] == b"ISA:      "+LABEL[arch].encode()
+            page = b"16" if b"Translation  TG0=16KiB " in start else b"4"
+            require(fields[0][39:] == b"init@nocturne-virt"
+                    and fields[3][39:] == b"ISA:      "+LABEL[arch].encode()
+                    and fields[4][39:] == b"Nucleus:  Vesper  "+page+b" KiB pages"
+                    and fields[6][39:] == b"Shell:    vesh  serial profile"
                     and fields[10][39:] == b"Selector: 129" and fields[11][39:] == b"Note:     11 bytes"
                     and fields[12][39:] == b"Wallet:   [console:rw | frame:rw]", "stale sysinfo")
             ticks = int(fields[9].split()[-1])

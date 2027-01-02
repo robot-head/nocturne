@@ -108,6 +108,11 @@ class Packaging(unittest.TestCase):
                                 timeout=120, env=env, input=commands)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"Selector: 129\n", result.stdout)
+        self.assertIn(b"init@nocturne-virt\n", result.stdout)
+        self.assertIn(b"Nucleus:  Vesper  4 KiB pages\n", result.stdout)
+        profile = b"display" if display else b"serial"
+        self.assertIn(b"Nocturne 0.1.0 ["+profile+b"]\n", result.stdout)
+        self.assertIn(b"Shell:    vesh  "+profile+b" profile\n", result.stdout)
         self.assertIn(b"Folio  applied 21 bytes\n", result.stdout)
         self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", result.stdout)
         self.assertEqual(b"display:rw]" in result.stdout, display)
@@ -118,6 +123,7 @@ class Packaging(unittest.TestCase):
             self.assertEqual(other.returncode, 0, other.stderr)
             self.assertNotIn(b"TG0=16KiB", result.stdout)
             self.assertIn(b"TG0=16KiB", other.stdout)
+            self.assertIn(b"Nucleus:  Vesper  16 KiB pages\n", other.stdout)
             self.assertIn(b"Selector: 129\n", other.stdout)
             self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", other.stdout)
             self.assertTrue(other.stdout.endswith(b"Nucleus  donation retired\n"))
@@ -126,6 +132,8 @@ class Packaging(unittest.TestCase):
             self.assertEqual(relocated.returncode, 0, relocated.stderr)
             self.assertIn(b"AArch64 EL1  m1n1 fixture\nTranslation  TG0=16KiB", relocated.stdout)
             self.assertIn(b"Selector: 129\n", relocated.stdout)
+            self.assertIn(b"init@nocturne-m1n1\n", relocated.stdout)
+            self.assertIn(b"Nucleus:  Vesper  16 KiB pages\n", relocated.stdout)
             self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", relocated.stdout)
             self.assertTrue(relocated.stdout.endswith(b"Nucleus  donation retired\n"))
         sample = folder/"evening.oxbow"

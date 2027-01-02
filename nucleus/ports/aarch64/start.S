@@ -230,6 +230,15 @@ write_overlay:
     isb
     ret
 
+.globl console_profile
+console_profile:
+#ifdef NOCTURNE_M4_VIRT
+    mov x0, #0x302
+    ret
+#elif defined(NOCTURNE_M4)
+    mov x0, #0x202
+    ret
+#endif
 .globl architecture
 architecture:
 #ifdef NOCTURNE_ARM16

@@ -28,6 +28,9 @@ const DENIED: u64 = 13;
 const INVALID: u64 = 22;
 const BAD_ADDRESS: u64 = 14;
 const CB: u64 = 4;
+// Read-only console sub-operation. Only the paired client can query
+// the boot profile. No address, device identity or grant is returned.
+pub const BOARD_QUERY: u64 = 6;
 
 pub struct UserContext {
     pub words: [u64; 36],
@@ -195,6 +198,9 @@ pub fn deliver_with_link(
                 return reply(inout ctx, ctx.ticks);
             }
             if arg == 1 || arg == 2 {
+                return CONSOLE;
+            }
+            if linked && arg == BOARD_QUERY && value == 0 && ctx.words[12] == 0 {
                 return CONSOLE;
             }
             if arg == 3 {

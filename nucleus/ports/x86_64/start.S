@@ -277,6 +277,12 @@ write_overlay:
     lfence
     ret
 
+.globl console_profile
+console_profile:
+#ifdef NOCTURNE_UEFI
+    movl $0x103, %eax
+    ret
+#endif
 .globl architecture
 architecture:
     movl $3, %eax

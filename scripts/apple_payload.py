@@ -102,6 +102,8 @@ def boot(work, stage, raw, base, *, damaged=False):
         print("m1n1 refused a 2 MiB arena for the 4 MiB task pair before EL0")
         return
     require(b"AArch64 EL1  m1n1 fixture\nTranslation  TG0=16KiB" in text and
+            b"vesh @ m1n1  wallet " in text and b"init@nocturne-m1n1\n" in text and
+            b"Nucleus:  Vesper  16 KiB pages\n" in text and
             b"Selector: 129\n" in text and text.count(b"matches=2 0 2\n") == 2 and
             b"frame unavailable\n" in text and text.endswith(b"Nucleus  donation retired\n"),
             f"raw console session failed at {base:#x}: {text[-200:]!r}")

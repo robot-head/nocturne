@@ -5,6 +5,7 @@ sys module board capability Board;
 link system "nocturne_board";
 
 fn architecture() -> u64;
+fn console_profile() -> u64;
 fn run_user(@len_elems(len) inout ctx: *mut [u64], len: usize) -> u64;
 fn put_byte(value: u64);
 fn poll_byte() -> u64;

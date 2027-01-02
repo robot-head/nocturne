@@ -12,6 +12,15 @@ a zero-extended byte or all 64 bits set if the FIFO is empty. The
 positive init images verify the empty result before exercising the
 rest of the ABI.
 
+In a paired image the initial client can use `invoke(4, 6, 0, 0)` to read
+the boot profile. Its low byte identifies the ISA (1 for RV64, 2 for
+AArch64 and 3 for x86-64). Standard QEMU images return that byte alone.
+The Arm 16 KiB board returns `0x102`, the physical T8132 build `0x202`,
+the m1n1 fixture `0x302` and the x86-64 UEFI boot path `0x103`. The
+supervisor checks both reserved operands, rejects unpaired queries and
+denies the worker. The profile describes the linked board code. It
+confers no authority and provides no hardware attestation.
+
 ## AArch64
 
 Use Zig 0.14.1, Python 3 and QEMU with the Arm virt machine. Both the

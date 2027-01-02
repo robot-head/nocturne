@@ -123,8 +123,9 @@ The physical profile expects at most 4,096 active interrupt lines in
 total and a register aperture no larger than 16 MiB. External lines
 start masked. An EL0 timer FIQ enters the normal dispatcher. The console
 polls the Samsung-compatible UART. The other cores remain parked and the
-boot core waits for events after `exit`. The shell currently uses its
-generic `virt` host label on all serial boards.
+boot core waits for events after `exit`. The physical build identifies
+itself to Vesh as `m4`. The QEMU handoff fixture uses `m1n1`. Both report
+16 KiB pages in `prism sysinfo`.
 
 The build separately links QEMU test adapters that use PL011 and GIC
 Group 0. It runs the same checked Vesh and worker binaries with a

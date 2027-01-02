@@ -143,6 +143,8 @@ def check_session(disk):
                      rb"ACPI  enabled=1  ECAM=[1-9]\d*  DRHD=[1-9]\d*\n", trace),
             f"incomplete ACPI discovery {trace[:140]!r}")
     for expected in (b"PCIe  q35=1  NVMe=0\n", SPLASH.read_bytes(),
+                     b"vesh @ uefi  wallet ", b"init@nocturne-uefi\n",
+                     b"Nucleus:  Vesper  4 KiB pages\n",
                      b"Nocturne  x86-64  IDT  PML4", b"Selector: 129\n",
                      b"matches=2 4 5\n", b"Lumen  frame  page=1/1\n| boot\n",
                      b"frame show\nframe unavailable\n", b"preemptions="):

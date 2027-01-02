@@ -29,7 +29,17 @@ use @nocturne/nucleus::{
 use @nocturne/nucleus::arch::{ARM64, ArchHal, Event, Flush, X64, arm_event, x86_event};
 use @nocturne/nucleus::mmu::PtePerms;
 use @nocturne/nucleus::overlay::{enter_overlay, leave_overlay, selected};
-use @nocturne/nucleus::trap::{AGAIN, ASID, CONSOLE, NETWORK, USER_PC, UserContext, VOLUME, WINDOW};
+use @nocturne/nucleus::trap::{
+    AGAIN,
+    ASID,
+    BOARD_QUERY,
+    CONSOLE,
+    NETWORK,
+    USER_PC,
+    UserContext,
+    VOLUME,
+    WINDOW,
+};
 use self::block::{bind_pci, transfer, volume_info};
 use self::granule::{
     ARM16,
@@ -43,6 +53,7 @@ use self::nvme::pages;
 use sys::board::{
     architecture,
     capsule_text,
+    console_profile,
     disk_capability,
     install,
     invalidate,
@@ -424,7 +435,9 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
             tasks.client.words[10] = peer_page(arm, tasks.client.words[11]);
             action = AGAIN;
         } else if action == CONSOLE {
-            if tasks.client.words[10] == 1 {
+            if tasks.client.words[10] == BOARD_QUERY {
+                tasks.client.words[10] = console_profile();
+            } else if tasks.client.words[10] == 1 {
                 put_byte(tasks.client.words[11] & 255);
                 tasks.client.words[10] = 0;
             } else {

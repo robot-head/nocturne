@@ -15,7 +15,7 @@ use @nocturne/nucleus::task::{
     rights,
     valid_peer,
 };
-use @nocturne/nucleus::trap::{AGAIN, CONSOLE, NETWORK, UserContext, VOLUME};
+use @nocturne/nucleus::trap::{AGAIN, BOARD_QUERY, CONSOLE, NETWORK, UserContext, VOLUME};
 use self::block::{transfer, volume_info};
 use sys::virt::{
     board_flush,
@@ -89,7 +89,11 @@ fn resume_task(inout tasks: Tasks, selector: u64, mapped: bool) -> u64 eff [Ffi[
         } else if action == CONSOLE {
             let op = tasks.client.words[10];
             let byte = tasks.client.words[11] & 255;
-            let serial = console(op, byte);
+            let serial = if op == BOARD_QUERY {
+                RV64 :> u64
+            } else {
+                console(op, byte)
+            };
             tasks.client.words[10] = if op == 2 && serial == u64::MAX {
                 keyboard(2)
             } else {

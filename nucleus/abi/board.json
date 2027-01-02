@@ -242,6 +242,7 @@
       "symbols": [
         "architecture",
         "capsule_text",
+        "console_profile",
         "disk_capability",
         "disk_read",
         "disk_reset",

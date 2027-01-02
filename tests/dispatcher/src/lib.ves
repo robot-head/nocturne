@@ -61,6 +61,8 @@ fn live() -> bool {
         || t.service.words[10] != 13
         || call(inout t, 4, 1, 65) != AGAIN
         || t.service.words[10] != 13
+        || call(inout t, 4, 6, 0) != AGAIN
+        || t.service.words[10] != 13
         || call(inout t, 3, 129, 1) != AGAIN
         || t.service.words[10] != 13
         || call(inout t, 3, 129, 5) != AGAIN
@@ -90,6 +92,9 @@ fn live() -> bool {
         && t.client.words[9] == 12
         && t.client.ticks == 2
         && t.service.ticks == 1
+        && call(inout t, 4, 6, 1) == AGAIN
+        && t.client.words[10] == 22
+        && call(inout t, 4, 6, 0) == CONSOLE
         && call(inout t, 4, 1, 65) == CONSOLE
 }
 

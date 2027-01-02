@@ -44,8 +44,16 @@ use sys::initial::{frame_byte, invoke, set_frame_byte};
 
 const WINDOW: u64 = 0x580000;
 const INPUT: u64 = 160;
+// Sub-operation 6 returns the ISA in the low byte and the boot path
+// in the next byte. The display bit comes from the separate entry ABI.
+const ARM16: u64 = 0x102;
+const M4: u64 = 0x202;
+const M1N1_FIXTURE: u64 = 0x302;
+const UEFI: u64 = 0x103;
+
 struct State {
     isa: u64,
+    board: u64,
     display: bool,
     broker: bool,
     selector: u64,
@@ -76,10 +84,33 @@ fn wallet(in s: State) eff [Ffi[InitialTask]] {
     put(93);
 }
 
+fn board_name(profile: u64) eff [Ffi[InitialTask]] {
+    if profile == M4 {
+        say(in "m4");
+    } else if profile == M1N1_FIXTURE {
+        say(in "m1n1");
+    } else if profile == UEFI {
+        say(in "uefi");
+    } else if profile == ARM16 || (profile >= 1 && profile <= 3) {
+        say(in "virt");
+    } else {
+        say(in "boot");
+    }
+}
+
 fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
     match index {
-        0 => say(in "init@nocturne-virt"),
-        1 => say(in "=================="),
+        0 => {
+            say(in "init@nocturne-");
+            board_name(s.board);
+        },
+        1 => {
+            if s.board == M4 {
+                say(in "================");
+            } else {
+                say(in "==================");
+            }
+        },
         2 => say(in "OS:       Nocturne 0.1.0 (Modal Framekernel)"),
         3 => {
             say(in "ISA:      ");
@@ -91,9 +122,24 @@ fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
                 say(in "x86_64  PML4  CPL3");
             }
         },
-        4 => say(in "Nucleus:  Vesper  4 KiB frames"),
+        4 => {
+            say(in "Nucleus:  Vesper  ");
+            if s.board == ARM16 || s.board == M4 || s.board == M1N1_FIXTURE {
+                say(in "16 KiB pages");
+            } else if s.board == UEFI || (s.board >= 1 && s.board <= 3) {
+                say(in "4 KiB pages");
+            } else {
+                say(in "page size unavailable");
+            }
+        },
         5 => say(in "Proofs:   no live attestation"),
-        6 => say(in "Shell:    vesh  serial profile"),
+        6 => {
+            if s.display {
+                say(in "Shell:    vesh  display profile");
+            } else {
+                say(in "Shell:    vesh  serial profile");
+            }
+        },
         7 => say(in "CoreCLI:  Prism sysinfo / ps-cap / pulse-top / vscan"),
         8 => say(in "Image:    Astral client + search worker"),
         9 => {
@@ -131,9 +177,15 @@ fn card(in s: State, in mark: Str, login: bool) eff [Ffi[InitialTask]] {
                 if !login {
                     info(in s, row);
                 } else if row == 1 {
-                    say(in "Nocturne 0.1.0 [serial]");
+                    if s.display {
+                        say(in "Nocturne 0.1.0 [display]");
+                    } else {
+                        say(in "Nocturne 0.1.0 [serial]");
+                    }
                 } else {
-                    say(in "vesh @ virt  wallet ");
+                    say(in "vesh @ ");
+                    board_name(s.board);
+                    say(in "  wallet ");
                     wallet(in s);
                 }
             }
@@ -588,6 +640,7 @@ pub fn session(isa: u64) -> u64 eff [Ffi[InitialTask]] {
     // Bit eight is set only by the display-linked user entry.
     let mut s = State {
         isa: isa & 255,
+        board: invoke(4, 6, 0, 0),
         display: (isa & 256) != 0,
         broker: invoke(3, grant, 5, 0) == 0x4e42,
         selector: grant,
