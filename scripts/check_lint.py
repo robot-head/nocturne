@@ -1,4 +1,4 @@
-"""Fail closed on Vesper bootstrap-4 lint JSON (schema version 1)."""
+"""Fail closed on Vesper lint JSON (schema version 1)."""
 import json
 from pathlib import Path
 import sys
