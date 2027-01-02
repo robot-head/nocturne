@@ -163,6 +163,14 @@ static void timers(void) {
 _Noreturn void probe(word *sp) {
     if ((word)sp % 16 || sp[0] != 2 || sp[3] != 0 || !sp[4]) stop(82);
     char *arg = (char *)sp[2];
+#ifdef SEALED
+    static volatile word seal __attribute__((section(".data.rel.ro"))) = 42;
+    if (seal != 42) stop(126);
+    if (*arg == 's') {
+        seal = 7;
+        stop(127);
+    }
+#endif
     if (*arg == 't') threads();
     if (*arg == 'u') ring();
     if (*arg == 'r') {

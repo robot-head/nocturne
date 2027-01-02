@@ -1,6 +1,7 @@
 // File grants live after stdin in the private input view. The host
 // supplies absolute canonical names and the signed image's mode bits.
 // Neither the Linux address nor the name can reach a host syscall.
+use self::address::{code_at, data_at, ro_at, stack_at};
 use self::pages::access;
 
 const NO_ENTRY: u64 = 0xfffffffffffffffe;
@@ -8,8 +9,6 @@ const INVALID: u64 = 0xffffffffffffffea;
 const DENIED: u64 = 0xfffffffffffffff3;
 const ADDRESS: u64 = 0xfffffffffffffff2;
 const BAD_FD: u64 = 0xfffffffffffffff7;
-const SLOT: u64 = 0x520000;
-const STACK: u64 = 0x5a0000;
 
 // File metadata offsets are strictly below the input view's 64 KiB bound.
 pub const PIPE_READ: u64 = 65536;
@@ -66,20 +65,21 @@ pub fn close(inout state: Slice[u64], fd: u64) -> u64 {
 }
 
 fn byte(
+    in state: Slice[u64],
     in code: Slice[u8],
     in ro: Slice[u8],
     in data: Slice[u8],
     in stack: Slice[u8],
     addr: u64,
 ) -> Option[u8] {
-    if addr >= STACK {
-        stack.try_get(addr -% STACK)
-    } else if addr >= SLOT {
-        data.try_get(addr -% SLOT)
-    } else if addr >= 0x500000 {
-        ro.try_get(addr -% 0x500000)
-    } else if addr >= 0x400000 {
-        code.try_get(addr -% 0x400000)
+    if addr >= stack_at(in state) {
+        stack.try_get(addr -% stack_at(in state))
+    } else if addr >= data_at(in state) {
+        data.try_get(addr -% data_at(in state))
+    } else if addr >= ro_at(in state) {
+        ro.try_get(addr -% ro_at(in state))
+    } else if addr >= code_at(in state) {
+        code.try_get(addr -% code_at(in state))
     } else {
         Option::None
     }
@@ -179,7 +179,7 @@ pub fn openat(
         if !access(in state, ptr +| i, 1, false) {
             return ADDRESS;
         }
-        let Option::Some(c) = byte(in code, in ro, in data, in stack, ptr +| i) else {
+        let Option::Some(c) = byte(in state, in code, in ro, in data, in stack, ptr +| i) else {
             return ADDRESS;
         };
         if c == 0 {
@@ -304,9 +304,9 @@ pub fn fstat(
     ) {
         return ADDRESS;
     }
-    if ptr >= STACK {
-        attributes(inout stack, ptr -% STACK, in state, in packet, fd)
+    if ptr >= stack_at(in state) {
+        attributes(inout stack, ptr -% stack_at(in state), in state, in packet, fd)
     } else {
-        attributes(inout data, ptr -% SLOT, in state, in packet, fd)
+        attributes(inout data, ptr -% data_at(in state), in state, in packet, fd)
     }
 }

@@ -1,6 +1,7 @@
 // Linux io_uring ABI, single issuer. Only the peer sees the 64-byte
 // SQEs and 16-byte CQEs. The private cursor copies cannot be forged by
 // editing a shared header. The peer stays stopped for each enter call.
+use self::address::{arena, arena_end, data_at, stack_at};
 use self::files::{URING, base, kind};
 use self::pages::{access, shared};
 use self::pipes::vacant;
@@ -15,8 +16,6 @@ const TAIL: u64 = 118;
 const RETIRED: u64 = 119;
 const DETACHED: u64 = 120;
 const EVENTS: u64 = 122;
-const DATA: u64 = 0x520000;
-const STACK: u64 = 0x5a0000;
 const INVALID: u64 = 0xffffffffffffffea;
 const FAULT: u64 = 0xfffffffffffffff2;
 const BAD_FD: u64 = 0xfffffffffffffff7;
@@ -103,10 +102,10 @@ pub fn setup(
     if !access(in state, ptr, 120, true) {
         return FAULT;
     }
-    let result = if ptr >= STACK {
-        parameters(inout stack, ptr -% STACK, entries)
+    let result = if ptr >= stack_at(in state) {
+        parameters(inout stack, ptr -% stack_at(in state), entries)
     } else {
-        parameters(inout data, ptr -% DATA, entries)
+        parameters(inout data, ptr -% data_at(in state), entries)
     };
     if result > 0x7fffffffffffffff {
         return result;
@@ -149,11 +148,11 @@ pub fn mapping(
         return BUSY;
     }
     let ptr = shared(inout state, inout data);
-    if ptr < 0x540000 || ptr >= 0x580000 {
+    if ptr < arena(in state) || ptr >= arena_end(in state) {
         return ptr;
     }
     if rings {
-        let at = ptr -% DATA;
+        let at = ptr -% data_at(in state);
         put(inout data, at +% 8, sq -% 1);
         put(inout data, at +% 12, sq);
         put(inout data, at +% 32, cq -% 1);
@@ -207,10 +206,10 @@ pub fn registration(
     if !access(in state, ptr, 16 +% n *% 8, true) {
         return FAULT;
     }
-    if ptr >= STACK {
-        probe(inout stack, ptr -% STACK, n)
+    if ptr >= stack_at(in state) {
+        probe(inout stack, ptr -% stack_at(in state), n)
     } else {
-        probe(inout data, ptr -% DATA, n)
+        probe(inout data, ptr -% data_at(in state), n)
     }
 }
 
@@ -223,8 +222,8 @@ copy struct Cursors {
 }
 
 fn cursors(in state: Slice[u64], in data: Slice[u8]) -> Option[Cursors] {
-    let at = get(in state, RINGS) -% DATA;
-    let entries = get(in state, SQES) -% DATA;
+    let at = get(in state, RINGS) -% data_at(in state);
+    let entries = get(in state, SQES) -% data_at(in state);
     let sq = get(in state, SQ);
     let cq = get(in state, CQ);
     let head = get(in state, HEAD);
@@ -360,8 +359,8 @@ pub fn acquire(
     let empty = Work { code: 0, fd: 0, offset: 0, addr: 0, size: 0, user: 0, error: 0 };
     let mut entries = [empty; 32];
     let head = get(in state, HEAD);
-    let array = get(in state, RINGS) -% DATA +% INDEX;
-    let base = get(in state, SQES) -% DATA;
+    let array = get(in state, RINGS) -% data_at(in state) +% INDEX;
+    let base = get(in state, SQES) -% data_at(in state);
     for i in 0u64..count {
         let index = (head +% i) & (sq -% 1);
         let slot = u32_at(in data, array +% index *% 4);
@@ -379,7 +378,7 @@ pub fn item(in batch: Batch, index: u64) -> Work {
 }
 
 pub fn complete(inout state: Slice[u64], inout data: Slice[u8], user: u64, result: u64) {
-    let at = get(in state, RINGS) -% DATA;
+    let at = get(in state, RINGS) -% data_at(in state);
     let tail = get(in state, TAIL);
     let off = at +% RESULTS +% (tail & (get(in state, CQ) -% 1)) *% 16;
     let _user = data.try_write_u64_le(off, user);

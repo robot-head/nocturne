@@ -2,12 +2,10 @@
 // one executes, and only between traps. A bank number is never a TID.
 // The private supervisor keeps blocked results and performs Linux policy.
 // Context switches copy no registers through guest-writable memory.
+use self::address::{code_at, data_at, stack_at, stack_end};
 use self::pages::access;
 use self::time::{advance, now};
 
-const DATA: u64 = 0x520000;
-const STACK: u64 = 0x5a0000;
-const LIMIT: u64 = 0x600000;
 const FAULT: u64 = 0xfffffffffffffff2;
 const AGAIN: u64 = 0xfffffffffffffff5;
 const INVALID: u64 = 0xffffffffffffffea;
@@ -89,14 +87,15 @@ fn range(ptr: u64, n: u64, start: u64, bytes: u64) -> bool {
 }
 
 fn writable(in state: Slice[u64], data: u64, stack: u64, ptr: u64, n: u64) -> bool {
-    (range(ptr, n, DATA, data) || range(ptr, n, STACK, stack)) && access(in state, ptr, n, true)
+    (range(ptr, n, data_at(in state), data) || range(ptr, n, stack_at(in state), stack))
+        && access(in state, ptr, n, true)
 }
 
-fn put(inout data: Slice[u8], inout stack: Slice[u8], ptr: u64, value: u64) {
-    if ptr >= STACK {
-        let _ok = stack.try_write_u32_le(ptr -% STACK, value as% u32);
+fn put(in state: Slice[u64], inout data: Slice[u8], inout stack: Slice[u8], ptr: u64, value: u64) {
+    if ptr >= stack_at(in state) {
+        let _ok = stack.try_write_u32_le(ptr -% stack_at(in state), value as% u32);
     } else {
-        let _ok = data.try_write_u32_le(ptr -% DATA, value as% u32);
+        let _ok = data.try_write_u32_le(ptr -% data_at(in state), value as% u32);
     }
 }
 
@@ -131,9 +130,9 @@ pub fn spawn(
     let clear = (flags & 0x200000) != 0;
     let alignment = if get(in state, 0) == 2 { 15u64 } else { 7u64 };
     if (sp & alignment) != 0
-        || sp > LIMIT
-        || sp < DATA +% 16
-        || (thread && tls != 0 && (tls < 0x400000 || tls >= LIMIT))
+        || sp > stack_end(in state)
+        || sp < data_at(in state) +% 16
+        || (thread && tls != 0 && (tls < code_at(in state) || tls >= stack_end(in state)))
     {
         return INVALID;
     }
@@ -150,10 +149,10 @@ pub fn spawn(
     }
     let id = last +% 1;
     if parent_set {
-        put(inout data, inout stack, parent, id);
+        put(in state, inout data, inout stack, parent, id);
     }
     if child_set {
-        put(inout data, inout stack, child, id);
+        put(in state, inout data, inout stack, child, id);
     }
     let at = row(slot);
     for i in 1u64..10 {
@@ -246,7 +245,7 @@ pub fn leave(
             if at == me || group {
                 let ptr = get(in state, at +% CLEAR);
                 if ptr != 0 && writable(in state, data.len(), stack.len(), ptr, 4) {
-                    put(inout data, inout stack, ptr, 0);
+                    put(in state, inout data, inout stack, ptr, 0);
                     let _woken = wake(inout state, ptr, 0xffffffff, 0, 1);
                 }
                 for j in 0u64..10 {

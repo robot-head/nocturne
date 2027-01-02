@@ -1,5 +1,6 @@
 // Level-triggered epoll with round-robin delivery. Registrations belong to
 // descriptor lifetimes. Close removes all references before fd reuse.
+use self::address::{code_at, data_at, ro_at, stack_at};
 use self::files::{EPOLL, PIPE_READ, PIPE_WRITE, URING, base, kind, opened};
 use self::pages::access;
 use self::pipes::{ready, vacant};
@@ -9,8 +10,6 @@ const COUNT: u64 = 32;
 const BAD_FD: u64 = 0xfffffffffffffff7;
 const FAULT: u64 = 0xfffffffffffffff2;
 const INVALID: u64 = 0xffffffffffffffea;
-const DATA: u64 = 0x520000;
-const STACK: u64 = 0x5a0000;
 const ONESHOT: u64 = 0x40000000;
 const DISARMED: u64 = 0x100000000;
 
@@ -113,14 +112,14 @@ pub fn control(
     if !access(in state, ptr, size, false) {
         return FAULT;
     }
-    let r = if ptr >= STACK {
-        load(in stack, ptr -% STACK, size)
-    } else if ptr >= DATA {
-        load(in data, ptr -% DATA, size)
-    } else if ptr >= 0x500000 {
-        load(in ro, ptr -% 0x500000, size)
+    let r = if ptr >= stack_at(in state) {
+        load(in stack, ptr -% stack_at(in state), size)
+    } else if ptr >= data_at(in state) {
+        load(in data, ptr -% data_at(in state), size)
+    } else if ptr >= ro_at(in state) {
+        load(in ro, ptr -% ro_at(in state), size)
     } else {
-        load(in code, ptr -% 0x400000, size)
+        load(in code, ptr -% code_at(in state), size)
     };
     let Option::Some(event) = r else {
         return FAULT;
@@ -189,10 +188,10 @@ pub fn wait(
         }
         let ptr = addr +| delivered *% size;
         let key = value(in state, slot +% 3);
-        let ok = access(in state, ptr, size, true) && if ptr >= STACK {
-            store(inout stack, ptr -% STACK, size, mask, key)
+        let ok = access(in state, ptr, size, true) && if ptr >= stack_at(in state) {
+            store(inout stack, ptr -% stack_at(in state), size, mask, key)
         } else {
-            store(inout data, ptr -% DATA, size, mask, key)
+            store(inout data, ptr -% data_at(in state), size, mask, key)
         };
         if !ok {
             return if delivered == 0 { FAULT } else { delivered };
@@ -310,10 +309,10 @@ pub fn poll(
     }
     let n = if count == 0 {
         0u64
-    } else if ptr >= STACK {
-        scan(in state, inout stack, ptr -% STACK, count)
+    } else if ptr >= stack_at(in state) {
+        scan(in state, inout stack, ptr -% stack_at(in state), count)
     } else {
-        scan(in state, inout data, ptr -% DATA, count)
+        scan(in state, inout data, ptr -% data_at(in state), count)
     };
     if n == 0 {
         if infinite {

@@ -13,7 +13,7 @@ from aegis_vm import Result, TARGET
 from astral_manifest import check
 from boot_abi import check_manifests
 from capsule import ABI, TARGETS, capsule, pair
-from capsule_layout import MAX_TEXT, PAYLOAD, PEER, STACK_TOP
+from capsule_layout import MAX_TEXT, PAYLOAD, PEER, peer_base
 from castore import canonical
 from console_boot import RETIRED, command
 import local_library
@@ -41,13 +41,13 @@ class Plan:
 
 @lru_cache(maxsize=1)
 def checker():
-    return local_library.load("aegis/elf", "linuxelf", {"layout": ["u8", "bytes", "word_buffer"]},
+    return local_library.load("aegis/elf", "linuxelf", {"layout": ["u8", "u64", "bytes", "word_buffer"]},
                               ("astral", "nucleus"))
 
 
-def layout(arch, raw):
+def layout(arch, raw, *, arm16=False):
     words = bytearray(53*8)
-    count = checker().call("layout", TARGETS[arch][0], raw, words)
+    count = checker().call("layout", TARGETS[arch][0], 16384 if arm16 else 4096, raw, words)
     check(0 < count <= 16, "unsupported static Linux ELF or task layout")
     payload = bytearray(PAYLOAD)
     for i in range(count):
@@ -106,7 +106,7 @@ def stack(plan, raw, argv, env, name, uid, gid, pagesize, seed=None):
 
     def push(data):
         area[:0] = data
-        return STACK_TOP-len(area)
+        return peer_base(plan.text)+PEER-len(area)
 
     values = [push(v+b"\0") for v in argv]
     environ = [push(v+b"\0") for v in env]
@@ -132,7 +132,7 @@ def prepare(image, args, entry, stdin, *, arm16=False, files=(), trace=None):
     cwd, name, *strings = control[20:-1].split(b"\0")
     check(len(strings) == argc+envc and argc)
     raw = executable(image, cwd, name, uid, gid)
-    plan = layout(arch, raw)
+    plan = layout(arch, raw, arm16=arm16)
     initial = stack(plan, raw, strings[:argc], strings[argc:], name, uid, gid,
                     16384 if arm16 else 4096, trace.seed if trace else None)
     grants = grant_files(image, files, cwd, uid, gid, 65536-len(stdin))

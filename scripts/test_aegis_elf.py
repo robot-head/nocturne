@@ -18,17 +18,22 @@ from rv64 import ROOT, zig
 from test_aegis_vm import fixture
 
 
-def program(work, arch):
+def program(work, arch, *, sealed=False):
+    source_dir = ROOT/"tests/aegis-linux"
+    flags = ["-DSEALED"] if sealed else []
     objects = []
     for source in ("start.S", "linux.c"):
         obj = work/(source+".o")
         subprocess.run([*zig(), "cc", "-target", arch+"-linux-gnu", "-Oz", "-g0",
                         "-nostdlib", "-fno-stack-protector", "-ffreestanding", "-fno-pic", "-c",
-                        ROOT/"tests/aegis-linux"/source, "-o", obj], check=True)
+                        *flags, source_dir/source, "-o", obj], check=True)
         objects.append(obj)
-    elf = work/"linux"
+    elf = work/("sealed" if sealed else "linux")
+    script = source_dir/"static.ld" if sealed else sentry.DATA/"linux.ld"
+    origin = 0x10000 if arch == "riscv64" else 0x400000
+    symbols = ["--defsym", f"origin={origin}"] if sealed else []
     subprocess.run([*zig(), "ld.lld", "-m", TARGETS[arch][2], "-static", "--no-relax",
-                    "-T", sentry.DATA/"linux.ld", "-z", "max-page-size=16384", *objects, "-o", elf],
+                    *symbols, "-T", script, "-z", "max-page-size=16384", *objects, "-o", elf],
                    check=True)
     return elf
 
@@ -106,13 +111,44 @@ class Linux(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sentry.layout("x86_64", raw[:end])
 
+    def test_sealed(self):
+        with TemporaryDirectory() as tmp:
+            raw = program(Path(tmp), "x86_64", sealed=True).read_bytes()
+        plan = sentry.layout("x86_64", raw)
+        self.assertEqual(plan.phdr, 0x400040)
+        self.assertEqual(plan.payload[0xc000:0xc008], struct.pack("<Q", 42))
+        self.assertEqual(plan.text >> 30 & 511, 16)
+        rx, ro, rw, seal, stack = (64+i*56 for i in range(1, 6))
+        # Entry in header or constants, page sharing, two RX loads,
+        # shifted/short/duplicate seal, bad alignment, writable code,
+        # executable stack, dynamic segment and ranges beyond the slot.
+        for off, fmt, value in ((24, "Q", 0x400200), (24, "Q", 0x408000),
+                                (rx+4, "I", 7), (ro+4, "I", 5), (ro+16, "Q", 0x404000),
+                                (rw+16, "Q", 0x540000), (rw+48, "Q", 0x2001),
+                                (seal+4, "I", 6), (seal+8, "Q", 0), (seal+16, "Q", 0x410000),
+                                (seal+40, "Q", 0), (seal+40, "Q", 2**64-1),
+                                (seal, "I", 0), (stack, "I", 2), (stack+4, "I", 7)):
+            with self.subTest(off=off, value=value):
+                bad = bytearray(raw)
+                struct.pack_into("<"+fmt, bad, off, value)
+                with self.assertRaises(ValueError):
+                    sentry.layout("x86_64", bytes(bad))
+        for dest, src in ((stack, seal), (seal, stack)):
+            with self.assertRaises(ValueError):
+                sentry.layout("x86_64", raw[:dest]+raw[src:src+56]+raw[dest+56:])
+        # The same bytewise x86 admission check applies to this layout.
+        bad = raw[:0x4040]+bytes.fromhex("0f01ef")+raw[0x4043:]
+        with self.assertRaises(ValueError):
+            sentry.layout("x86_64", bad)
+
     def check_arch(self, name, unpacker):
         arch = TARGET[name][0]
         work = Path(self.enterContext(TemporaryDirectory()))
         elf = program(work, arch)
         raw = elf.read_bytes()
+        sealed = program(work, arch, sealed=True).read_bytes()
         root = fixture(work, unpacker, name, raw, tier=1, user="guest:team",
-                       extra=(("etc/locked", b"private", 0o600),))
+                       extra=(("etc/locked", b"private", 0o600), ("bin/sealed", sealed, 0o755)))
         payload = b"\0\n"+bytes(range(96))
         expected = Result(37, b"hello World"+payload, b"done\n")
         if shutil.which("qemu-"+arch):
@@ -131,6 +167,17 @@ class Linux(unittest.TestCase):
                     sentry.prepare(img, ["read"], None, b"", files=bad)
             sentry.compile_pair(work, arch)
             for large in ([False, True] if arch == "aarch64" else [False]):
+                for arg in ("World", "seal", "threads"):
+                    with self.subTest(arch=arch, sealed=arg, arm16=large):
+                        _, plan, profile = sentry.prepare(img, [arg], "/bin/sealed", payload, arm16=large)
+                        self.assertEqual(plan.phdr, 0x10040 if arch == "riscv64" else 0x400040)
+                        board = sentry.link(work, arch, plan, profile, arm16=large)
+                        if arg == "seal":
+                            with self.assertRaises(ValueError):
+                                sentry.execute(arch, board, 10, img.fuel)
+                        else:
+                            result = expected if arg == "World" else Result(0, b"child\n"*3, b"")
+                            self.assertEqual(sentry.execute(arch, board, 10, img.fuel), result)
                 with self.subTest(arch=arch, threads=True, arm16=large):
                     path = work/f"threads-{large}.ncr"
                     session = Session()

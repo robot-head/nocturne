@@ -89,13 +89,13 @@ passes scoped memory views and transports the result to the host.
 Neither task has disk or network access.
 
 The [ELF checker](elf/) accepts little-endian static executables fitting
-the [board layout](data/linux.ld). Code starts at 0x400000, constants
-at 0x500000 and writable data at 0x520000. Interpreter, relocation,
-executable stack and unsupported program headers cause rejection.
-The loadable bytes are copied without patching. This is an initial
-subset for small programs. Ordinary distribution binaries generally
-need Tier 2. The static profile supports threads within a process.
-It does not yet support fork, a file tree mount or a dynamic linker.
+the [board layout](data/linux.ld) or the [sealed distribution profile](#alpine-busybox).
+The fixed layout starts code at 0x400000, constants at 0x500000 and
+writable data at 0x520000. Both profiles reject interpreters, dynamic
+segments, executable stacks and unsupported program headers. Loadable
+bytes are copied without patching. The static profile supports threads
+within a process. It does not yet support fork, a file tree mount or a
+dynamic linker.
 
 Implemented operations cover standard descriptor reads, writes, close,
 scatter/gather I/O with up to 64 iovecs, process and user IDs, break
@@ -122,6 +122,38 @@ The Astral pager supplies the granted bytes. `openat` accepts the exact
 path or a name relative to the image working directory. Descriptors
 support `read`, `readv`, `pread64`, `lseek`, `fstat` and `close`.
 The static profile reserves descriptors 0–2 for the three streams.
+
+### Alpine BusyBox
+
+With Alpine 3.22 `busybox-static` 1.37.0-r24 installed as a regular
+`/bin/busybox` in a signed Tier 1 image, run individual applets on the
+Nocturne board. The same commands work for all three architectures.
+
+~~~sh
+bin/aegis run --store demo/linux-store 1 --entrypoint /bin/busybox -- echo evening
+printf 'zeta\nalpha\nbeta\n' | bin/aegis run --store demo/linux-store 1 --entrypoint /bin/busybox --stdin -- sort
+bin/aegis run --store demo/linux-store 1 --entrypoint /bin/busybox --file /etc/passwd -- cat /etc/passwd
+~~~
+
+The checker requires an ELF header in the first load, one audited RX
+extent, and a final RW segment beginning with a page-sealable GNU RELRO
+prefix. Code and data cannot share a board page. Seal pages are read-only
+from the first instruction. The program must fit below 0x540000 on
+the normal boards or in 0x10000–0x13ffff for low RV64 executables.
+The [mapping descriptor](../nucleus/dispatcher/#on-the-boards) keeps
+guards, the mmap arena and stack at fixed offsets from the slot base.
+All missing bytes inside the mapped read-only range are zero.
+
+To repeat the distribution check, put the unmodified executables in
+`x86_64.busybox`, `aarch64.busybox` and `riscv64.busybox` under one
+directory and set `AEGIS_BUSYBOX_ROOT` to its path. Run
+`python3 scripts/test_aegis_busybox.py` after the Aegis build. It uses
+local files only and exercises an imported, signed image in QEMU,
+including 16 KiB Arm. The default suite builds a separate
+[fixture](../tests/aegis-linux/static.ld) and checks that a store into
+the sealed range traps. Other BusyBox versions or applets can require
+additional calls or a different layout. A binary that fails Astral's
+instruction audit cannot enter this profile.
 
 ### Threads and I/O
 

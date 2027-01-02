@@ -1,5 +1,6 @@
 // No host clocks or scheduler access. Futex waits share the address
 // space's private replay clock and cooperative run queue.
+use self::address::{code_at, data_at, ro_at, stack_at};
 use self::pages::access;
 
 const ADDRESS: u64 = 0xfffffffffffffff2;
@@ -7,8 +8,6 @@ const INVALID: u64 = 0xffffffffffffffea;
 const UNSUPPORTED: u64 = 0xffffffffffffffda;
 const AGAIN: u64 = 0xfffffffffffffff5;
 const TIMED_OUT: u64 = 0xffffffffffffff92;
-const STACK: u64 = 0x5a0000;
-const DATA: u64 = 0x520000;
 const MAX_TIME: u64 = 0x7fffffffffffffff;
 
 pub fn now(in state: Slice[u64]) -> u64 {
@@ -48,14 +47,14 @@ pub fn duration(
     if !access(in state, ptr, 16, false) {
         return ADDRESS;
     }
-    if ptr >= STACK {
-        decode(in stack, ptr -% STACK)
-    } else if ptr >= DATA {
-        decode(in data, ptr -% DATA)
-    } else if ptr >= 0x500000 {
-        decode(in ro, ptr -% 0x500000)
+    if ptr >= stack_at(in state) {
+        decode(in stack, ptr -% stack_at(in state))
+    } else if ptr >= data_at(in state) {
+        decode(in data, ptr -% data_at(in state))
+    } else if ptr >= ro_at(in state) {
+        decode(in ro, ptr -% ro_at(in state))
     } else {
-        decode(in code, ptr -% 0x400000)
+        decode(in code, ptr -% code_at(in state))
     }
 }
 
@@ -80,10 +79,10 @@ pub fn report(
     if !access(in state, ptr, 16, true) {
         return ADDRESS;
     }
-    if ptr >= STACK {
-        put(inout stack, ptr -% STACK, ns, micros)
+    if ptr >= stack_at(in state) {
+        put(inout stack, ptr -% stack_at(in state), ns, micros)
     } else {
-        put(inout data, ptr -% DATA, ns, micros)
+        put(inout data, ptr -% data_at(in state), ns, micros)
     }
 }
 
@@ -158,14 +157,14 @@ pub fn futex(
     if !access(in state, addr, 4, false) {
         return ADDRESS;
     }
-    let word = if addr >= STACK {
-        stack.try_read_u32_le(addr -% STACK)
-    } else if addr >= DATA {
-        data.try_read_u32_le(addr -% DATA)
-    } else if addr >= 0x500000 {
-        ro.try_read_u32_le(addr -% 0x500000)
+    let word = if addr >= stack_at(in state) {
+        stack.try_read_u32_le(addr -% stack_at(in state))
+    } else if addr >= data_at(in state) {
+        data.try_read_u32_le(addr -% data_at(in state))
+    } else if addr >= ro_at(in state) {
+        ro.try_read_u32_le(addr -% ro_at(in state))
     } else {
-        code.try_read_u32_le(addr -% 0x400000)
+        code.try_read_u32_le(addr -% code_at(in state))
     };
     let Option::Some(value) = word else {
         return ADDRESS;

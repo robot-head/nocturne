@@ -1,6 +1,7 @@
 // Per-container byte queues. Both endpoints name the same ring. Closing
 // the writer preserves pending data, and only the last close frees a ring.
 // The supervisor's output view has private scratch space after both streams.
+use self::address::{code_at, data_at, ro_at, stack_at};
 use self::files::{PIPE_READ, PIPE_WRITE, base, opened};
 use self::pages::access;
 
@@ -12,8 +13,6 @@ const BAD_FD: u64 = 0xfffffffffffffff7;
 const INVALID: u64 = 0xffffffffffffffea;
 const FULL: u64 = 0xffffffffffffffe8;
 const BROKEN: u64 = 0xffffffffffffffe0;
-const STACK: u64 = 0x5a0000;
-const DATA: u64 = 0x520000;
 
 fn get(in state: Slice[u64], i: u64) -> u64 {
     state.try_get(i).unwrap_or(0)
@@ -61,10 +60,10 @@ pub fn create(
         return FAULT;
     }
     let pair = r | (w <<% 32);
-    let ok = if ptr >= STACK {
-        stack.try_write_u64_le(ptr -% STACK, pair)
+    let ok = if ptr >= stack_at(in state) {
+        stack.try_write_u64_le(ptr -% stack_at(in state), pair)
     } else {
-        data.try_write_u64_le(ptr -% DATA, pair)
+        data.try_write_u64_le(ptr -% data_at(in state), pair)
     };
     if !ok {
         return FAULT;
@@ -188,14 +187,14 @@ pub fn transfer(
             return FAULT;
         }
         let tail = head +% length;
-        let ok = if ptr >= STACK {
-            push(in stack, ptr -% STACK, inout output, start, tail, n)
-        } else if ptr >= DATA {
-            push(in data, ptr -% DATA, inout output, start, tail, n)
-        } else if ptr >= 0x500000 {
-            push(in ro, ptr -% 0x500000, inout output, start, tail, n)
+        let ok = if ptr >= stack_at(in state) {
+            push(in stack, ptr -% stack_at(in state), inout output, start, tail, n)
+        } else if ptr >= data_at(in state) {
+            push(in data, ptr -% data_at(in state), inout output, start, tail, n)
+        } else if ptr >= ro_at(in state) {
+            push(in ro, ptr -% ro_at(in state), inout output, start, tail, n)
         } else {
-            push(in code, ptr -% 0x400000, inout output, start, tail, n)
+            push(in code, ptr -% code_at(in state), inout output, start, tail, n)
         };
         if !ok {
             return FAULT;
@@ -210,10 +209,10 @@ pub fn transfer(
     if !access(in state, ptr, n, true) {
         return FAULT;
     }
-    let ok = if ptr >= STACK {
-        pop(in output, start, head, inout stack, ptr -% STACK, n)
+    let ok = if ptr >= stack_at(in state) {
+        pop(in output, start, head, inout stack, ptr -% stack_at(in state), n)
     } else {
-        pop(in output, start, head, inout data, ptr -% DATA, n)
+        pop(in output, start, head, inout data, ptr -% data_at(in state), n)
     };
     if !ok {
         return FAULT;

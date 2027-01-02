@@ -1,6 +1,7 @@
 // §9.5. All Linux numbers, guest pointers, descriptors and results
 // stay in the unprivileged personality. The peer is stopped for this
 // entire call. The scoped slices belong to its supervisor.
+use self::address::{arena, code_at, data_at, ro_at, stack_at, stack_end};
 use @nocturne/aegis::fd::admits;
 use self::files::{PIPE_READ, PIPE_WRITE, base, close, fstat, kind, openat, opened, seek};
 use self::pages::{access, update};
@@ -26,9 +27,6 @@ const ENOSPC: u64 = 0xffffffffffffffe4;
 const X64: u64 = 3;
 const ARM: u64 = 2;
 const MAX_OUT: u64 = 32768;
-const SLOT: u64 = 0x520000;
-const STACK: u64 = 0x5a0000;
-const LIMIT: u64 = 0x540000;
 
 fn word(in values: Slice[u64], at: u64) -> u64 {
     values.try_get(at).unwrap_or(0)
@@ -181,10 +179,10 @@ fn input_read(
     if !access(in state, addr, n, true) {
         return EFAULT;
     }
-    let result = if addr >= STACK {
-        copyout(in input, start +| pos, inout stack, addr -% STACK, n)
+    let result = if addr >= stack_at(in state) {
+        copyout(in input, start +| pos, inout stack, addr -% stack_at(in state), n)
     } else {
-        copyout(in input, start +| pos, inout data, addr -% SLOT, n)
+        copyout(in input, start +| pos, inout data, addr -% data_at(in state), n)
     };
     if result == n && offset.is_none() {
         let _ok = state.try_set(slot, pos +% n);
@@ -222,14 +220,14 @@ fn emit(
     if !access(in state, addr, n, false) {
         return EFAULT;
     }
-    let result = if addr >= STACK {
-        copyout(in stack, addr -% STACK, inout output, to, n)
-    } else if addr >= SLOT {
-        copyout(in data, addr -% SLOT, inout output, to, n)
-    } else if addr >= 0x500000 {
-        copyout(in ro, addr -% 0x500000, inout output, to, n)
+    let result = if addr >= stack_at(in state) {
+        copyout(in stack, addr -% stack_at(in state), inout output, to, n)
+    } else if addr >= data_at(in state) {
+        copyout(in data, addr -% data_at(in state), inout output, to, n)
+    } else if addr >= ro_at(in state) {
+        copyout(in ro, addr -% ro_at(in state), inout output, to, n)
     } else {
-        copyout(in code, addr -% 0x400000, inout output, to, n)
+        copyout(in code, addr -% code_at(in state), inout output, to, n)
     };
     if result == n {
         let _ok = state.try_set(5 +% fd, pos +% n);
@@ -243,20 +241,21 @@ copy struct Iovec {
 }
 
 fn load_word(
+    in state: Slice[u64],
     in code: Slice[u8],
     in ro: Slice[u8],
     in data: Slice[u8],
     in stack: Slice[u8],
     ptr: u64,
 ) -> Option[u64] {
-    if ptr >= STACK {
-        stack.try_read_u64_le(ptr -% STACK)
-    } else if ptr >= SLOT {
-        data.try_read_u64_le(ptr -% SLOT)
-    } else if ptr >= 0x500000 {
-        ro.try_read_u64_le(ptr -% 0x500000)
-    } else if ptr >= 0x400000 {
-        code.try_read_u64_le(ptr -% 0x400000)
+    if ptr >= stack_at(in state) {
+        stack.try_read_u64_le(ptr -% stack_at(in state))
+    } else if ptr >= data_at(in state) {
+        data.try_read_u64_le(ptr -% data_at(in state))
+    } else if ptr >= ro_at(in state) {
+        ro.try_read_u64_le(ptr -% ro_at(in state))
+    } else if ptr >= code_at(in state) {
+        code.try_read_u64_le(ptr -% code_at(in state))
     } else {
         Option::None
     }
@@ -292,10 +291,17 @@ fn scatter(
         if !access(in state, at, 16, false) {
             return EFAULT;
         }
-        let Option::Some(base) = load_word(in code, in ro, in data, in stack, at) else {
+        let Option::Some(base) = load_word(in state, in code, in ro, in data, in stack, at) else {
             return EFAULT;
         };
-        let Option::Some(count) = load_word(in code, in ro, in data, in stack, at +| 8) else {
+        let Option::Some(count) = load_word(
+            in state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            at +| 8,
+        ) else {
             return EFAULT;
         };
         total = total +| count;
@@ -651,7 +657,7 @@ fn service(
         if a != 0x1002 {
             return EINVAL;
         }
-        if b >= 0x600000 || (b != 0 && b < 0x400000) {
+        if b >= stack_end(in state) || (b != 0 && b < code_at(in state)) {
             return EACCES;
         }
         let _ok = state.try_set(14, b +% 1);
@@ -697,7 +703,7 @@ fn service(
         );
     }
     if op == 214 {
-        if a >= word(in state, 10) && a <= word(in state, 12) && a <= LIMIT {
+        if a >= word(in state, 10) && a <= word(in state, 12) && a <= arena(in state) {
             let _ok = state.try_set(11, a);
         }
         return word(in state, 11);
@@ -709,7 +715,10 @@ fn service(
         if !access(in state, a, 4, true) {
             return EFAULT;
         }
-        if a != 0 && !includes(a, 4, SLOT, data.len()) && !includes(a, 4, STACK, stack.len()) {
+        if a != 0
+            && !includes(a, 4, data_at(in state), data.len())
+            && !includes(a, 4, stack_at(in state), stack.len())
+        {
             return EFAULT;
         }
         return self::threads::set_clear(inout state, a);
@@ -745,8 +754,8 @@ fn remember(inout state: Slice[u64], in frame: Slice[u64], isa: u64) {
 }
 
 // ctx: ISA, uid, gid, call budget, sequence, status+1, out/err counts,
-// input cursor, closed stdio, brk limits, reserved, FS, grant size,
-// pages, pending leaves, virtual clock and Chronicle request and flag.
+// input cursor, closed stdio, brk limits, program start, FS, grant size,
+// pages, pending leaves, virtual clock, Chronicle request and flag, data start.
 // Rows 32..95 are descriptors,
 // 96..111 are pipe queues, 112..127 hold one io_uring and its cursors,
 // 128..255 are epoll registrations. Rows 256..303 hold the cooperative
@@ -767,9 +776,7 @@ pub fn dispatch(
         || frame.len() != 32
         || isa < 1
         || isa > 3
-        || code.len() > 0x100000
-        || ro.len() > 0x20000
-        || data.len() > 0x60000
+        || !self::address::views(in state, code.len(), ro.len(), data.len())
         || stack.len() > 0x60000
         || output.len() > 3 *% MAX_OUT
         || input.len() > 65536

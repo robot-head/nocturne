@@ -29,26 +29,39 @@ static void send(const void *bytes, unsigned size) {
 }
 
 _Noreturn void task(void) {
-    const u64 code_length = launch[4], stack_length = launch[5], input_length = launch[6];
+    const u64 layout = launch[4], stack_length = launch[5], input_length = launch[6];
+    const int custom = (layout & HELD) != 0;
+    const int low = custom && (layout & (HELD >> 1));
+    const u64 first = low ? 0x10000 : 0;
+    const u64 base = low ? 0 : 0x400000;
+    const u64 writable = custom ? ((layout >> 30) & 511) * 4096 : 0x120000;
     const u8 *initial = (const u8 *)(launch + 11);
-    if (code_length > 0x100000 || stack_length > 98304 || !stack_length
+    if ((!custom && layout > 0x100000) || writable <= first || writable >= 0x140000
+        || stack_length > 98304 || !stack_length
         || stack_length % 16 || input_length > 65536 || launch[10] > 1) exit(42);
     memcpy(context, launch, 4 * sizeof(u64));
     context[10] = context[11] = launch[7];
-    context[12] = 0x540000;
+    context[12] = base + 0x140000;
+    if (custom) {
+        context[13] = base + first;
+        context[31] = base + writable;
+    }
     context[15] = launch[8];
     context[16] = launch[9];
     context[30] = launch[10];
     memcpy((void *)(0x800000 - stack_length), initial, stack_length);
     VIEW(state, context, 304);
     VIEW(regs, frame, 32);
-    VIEW(code, 0x600000, code_length);
-    VIEW(constants, 0x700000, 0x20000);
+    // Custom layouts expose one contiguous read-only view containing
+    // headers, code and sealed constants. Guest addresses never become
+    // supervisor pointers. Aliases always start in slot three.
+    VIEW(code, 0x600000 + first, custom ? writable - first : layout);
+    VIEW(constants, 0x700000, custom ? 0 : 0x20000);
     VIEW(input, initial + stack_length, input_length);
-    VIEW(data, 0x720000, 0x60000);
+    VIEW(data, 0x600000 + writable, 0x180000 - writable);
     VIEW(stack, 0x7a0000, 0x60000);
     VIEW(output, streams, sizeof(streams));
-    u64 reply = 0x600000 - stack_length;
+    u64 reply = base + 0x200000 - stack_length;
     while (context[5] == 0) {
         if (context[4] >= context[3]) exit(43);
         if (context[30] && context[4] >= 4096) exit(50);
