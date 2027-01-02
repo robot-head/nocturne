@@ -2025,7 +2025,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.3eb83bfbea62ea555ba9bc8d95a3c1c143f663d33ed72d8efe2224d7607821ef",
+          "version": "0.1.0+blake3.3fe9a21761af622ac1c629645c001365878c04b4d03cc7addf8a980f989b02b9",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [

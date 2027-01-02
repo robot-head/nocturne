@@ -61,7 +61,8 @@ authority.
 `prism sysinfo` reports the [boot profile](../../../nucleus/ports/),
 translation page size and serial or display grant in the running guest.
 On x86 the image line includes `CET SHSTK` when the board has enabled
-a separate shadow stack for each task.
+a separate shadow stack for each task. `IBT` indicates that the CPU also
+checks indirect jumps and calls. Try both with `bin/nocturne run x86_64 --bochs --la57`.
 The standard launcher identifies itself as `virt`. The 16 KiB Arm
 launcher keeps that name and reports the larger page size. The m1n1
 fixture uses `m1n1` and the UEFI image uses `uefi`. The shell's editable

@@ -1,4 +1,4 @@
-"""Exercise PCID, INVPCID, task switches and the untagged fallback in Bochs 3."""
+"""Exercise PCID, INVPCID, CET, task switches and legacy CPUs in Bochs 3."""
 from pathlib import Path
 import tempfile
 
@@ -32,15 +32,25 @@ def switches(work, image, la57):
     # donation between scans without disturbing its backing frame.
     trace = console(work, image, la57=la57, commands=(
         b"prism sysinfo\nframe put ababa\nvscan aba\nframe unmap\nframe show\n"
-        b"frame map\nframe show\nvscan ba |> vtop --tail --limit=1\nprism pulse-top\n"))
+        b"frame map\nframe show\nvscan ba |> vtop --tail --limit=1\nprism pulse-top\n"
+        b"vscan aba |> vrel --field=@offset --ge=1 --count --sum=length\n"))
     require(b"Translation  PCID  INVPCID\n" in trace and
-            (b"Isolation  CET SHSTK\n" in trace) == la57 and
-            (b"Image:    Astral client + search worker  CET SHSTK\n" in trace) == la57 and
+            (b"Isolation  CET SHSTK IBT\n" in trace) == la57 and
+            (b"Image:    Astral client + search worker  CET SHSTK IBT\n" in trace) == la57 and
             f"ISA:      x86_64  PML{5 if la57 else 4}  CPL3\n".encode() in trace and
             b"matches=2 0 2\n" in trace and b"frame unavailable\n" in trace and
             b"frame show\nababa\n" in trace and b"matches=1 3\n" in trace and
-            b"replies=7\n" in trace, f"bad PCID session {trace[-700:]!r}")
+            b"replies=7\n" in trace and b'{"count":1,"sum":3}\n' in trace,
+            f"bad PCID session {trace[-700:]!r}")
     print("PML5" if la57 else "PML4", "passed private client and worker roots")
+
+    if la57:
+        # Exercise all built-in console paths with IBT enabled. Dense
+        # integer matches may otherwise become unmarked jump tables.
+        def run(arch, path, harts, commands):
+            return console(work, path, la57=True, commands=commands)
+
+        boot.session_test("x86_64", image, 1, runner=run)
 
 
 def main():

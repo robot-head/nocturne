@@ -17,7 +17,8 @@ the boot profile. Its low byte identifies the ISA (1 for RV64, 2 for
 AArch64 and 3 for x86-64). Standard QEMU images return that byte alone.
 The Arm 16 KiB board returns `0x102`, the physical T8132 build `0x202`,
 the m1n1 fixture `0x302`, x86-64 UEFI `0x103` and PML5 `0x203`.
-Bit 16 additionally indicates active x86 user shadow stacks. The
+Bit 16 indicates active x86 user shadow stacks. Bit 17 reports indirect
+branch tracking in the Bochs serial build. The
 supervisor checks both reserved operands, rejects unpaired queries and
 denies the worker. The profile describes the linked board code. It
 confers no authority and provides no hardware attestation.
@@ -174,7 +175,12 @@ supporting CPUs. It checks both return addresses inside a nested call
 through ENDBR64, waits for a timer across system calls, rechecks SSP
 and returns. The Bochs test runs this on Tiger Lake with four levels
 and Sapphire Rapids with five, and switches between two independent
-shadow stacks in a real Vesh session on Sapphire Rapids.
+shadow stacks in a real Vesh session on Sapphire Rapids. That serial
+build enables user IBT as well. Its client and worker use direct branches
+for menu rows, Conduit message kinds and Prism predicates. The complete
+console suite runs under IBT to catch regressions in those paths.
+Other linked capsules can contain indirect jumps to labels without
+ENDBR64, so they enable only shadow stacks on supported processors.
 
 ### Five-level paging
 

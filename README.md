@@ -239,7 +239,8 @@ python3 build/console/riscv64/volume.py build/console/riscv64/evening.oxbow
 With Bochs 3 and its term plugin installed, try
 `bin/nocturne run x86_64 --bochs` or add `--la57` to exercise
 [PCID and INVPCID](nucleus/ports/#tagged-address-spaces) on a serial
-board. The downloadable images use QEMU.
+board. The latter also enables [CET shadow stacks and indirect branch
+tracking](nucleus/ports/#user-shadow-stacks). The downloadable images use QEMU.
 
 Use the [guest display](vesperglass/terminal/) to see the boot splash,
 login glyph and live Prism card on the board's framebuffer. Add

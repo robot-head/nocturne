@@ -307,11 +307,14 @@ pub fn reduction(in raw: Slice[u8], in records: Slice[u8], n: u64, first: u64) -
 }
 
 pub fn column(index: u64, offset: u64, width: u64, line: u64) -> u64 {
-    match index {
-        1 => offset,
-        2 => width,
-        3 => line,
-        _ => 0,
+    if index == 1 {
+        offset
+    } else if index == 2 {
+        width
+    } else if index == 3 {
+        line
+    } else {
+        0
     }
 }
 
@@ -324,12 +327,10 @@ pub fn accepts(q: Query, offset: u64, width: u64, line: u64) -> bool {
         return false;
     }
     let x = column(q.field, offset, width, line);
-    match q.op {
-        0 => true,
-        1 => x == q.value,
-        2 => x > q.value,
-        3 => x >= q.value,
-        4 => x < q.value,
-        _ => false,
-    }
+    // Use direct branches. The freestanding x86 console can enable IBT.
+    q.op == 0
+        || (q.op == 1 && x == q.value)
+        || (q.op == 2 && x > q.value)
+        || (q.op == 3 && x >= q.value)
+        || (q.op == 4 && x < q.value)
 }

@@ -118,13 +118,11 @@ pub fn inspect(in header: Slice[u8], in data: Slice[u8], expected: u64) -> u64 {
             }
             let n = widen_u64(frame.row_count);
             let kind = widen_u64(frame.channel_kind);
-            let ok = match kind {
-                1 => table(in data, n),
-                2 => expected == DIAG && diagnostics(in data, n),
-                3 => expected == CANVAS && paths(in data, n),
-                4 => expected == TEXT && n == 0 && printable(in data),
-                _ => false,
-            };
+            // Keep this dispatch on direct branches for the CET console.
+            let ok = (kind == 1 && table(in data, n))
+                || (kind == 2 && expected == DIAG && diagnostics(in data, n))
+                || (kind == 3 && expected == CANVAS && paths(in data, n))
+                || (kind == 4 && expected == TEXT && n == 0 && printable(in data));
             if ok { kind } else { 0 }
         },
         Result::Err(_) => 0,

@@ -148,7 +148,7 @@ def wire_rows():
     yield b"prism vwire --offset=4096 --width=1\n", b"E_WIRE_CORRUPT\n"
 
 
-def session_test(arch, image, harts):
+def session_test(arch, image, harts, *, runner=boot):
     check_marks()
     note = b"day | night"
     worker = b"vscan  [endpoint:reply]\n"
@@ -260,7 +260,7 @@ def session_test(arch, image, harts):
         (b"frame unmap\n", b"[console:rw | frame:unmapped]\n"),
         (b"exit\n", RETIRED),
     ]
-    output = boot(arch, image, harts, b"".join(c for c, _ in rows))
+    output = runner(arch, image, harts, b"".join(c for c, _ in rows))
     require(b"vesh> prism fe\n" in output and b"vesh> echo stars\nstars\n" in output,
             f"{arch} completion ignored the active wallet")
     start, *answers = output.split(PROMPT)
@@ -300,25 +300,25 @@ def session_test(arch, image, harts):
                     and count == replies, f"invalid timer or IPC statistics {body!r}")
     # Ambiguous prefixes print another prompt. Check their redraw and the
     # mapping transition separately from the one-response-per-line script.
-    editing = boot(arch, image, harts, b"prism p\t\x03frame unmap\nframe \t\n"
-                  b"vscan x |> vrel --field=\t\x03prism ps-cap\nexit\n")
+    editing = runner(arch, image, harts, b"prism p\t\x03frame unmap\nframe \t\n"
+                     b"vscan x |> vrel --field=\t\x03prism ps-cap\nexit\n")
     require(b"ps-cap pulse-top\nvesh> prism p\ncancelled\n" in editing and
             b"vesh> frame map\n[console:rw | frame:rw]" in editing and
             b"@length @line @offset\nvesh> vscan x |> vrel --field=\ncancelled" in editing,
             f"{arch} choices, cancellation or mapping completion failed")
     # Start through completion, splice Unicode at scalar boundaries, then
     # cancel a second draft. The trailing LF in CRLF belongs to the shell.
-    editor = boot(arch, image, harts, b"frame put ab\nfo\t\n\x02X\x19\x1a\x19\x05\n"
-                  + "é🌔".encode() + b"\x02\x08\x0fframe show\nfolio\r\nunwanted\x03"
-                  b"frame show\nframe unmap\nfolio\nframe map\n")
+    editor = runner(arch, image, harts, b"frame put ab\nfo\t\n\x02X\x19\x1a\x19\x05\n"
+                    + "é🌔".encode() + b"\x02\x08\x0fframe show\nfolio\r\nunwanted\x03"
+                    b"frame show\nframe unmap\nfolio\nframe map\n")
     require(b"Folio  applied 8 bytes\n" in editor and b"Folio  discarded\n" in editor
             and editor.count(b"frame show\naXb\\x0a\\xf0\\x9f\\x8c\\x94\n") == 2
             and b"Folio  line=2 col=2 bytes=8 undo=0 redo=0\n\\xf0\\x9f\\x8c\\x94<|>\nunwanted" in editor
             and b"folio\nframe unavailable\n" in editor, f"{arch} Folio frame transaction failed")
     doc = b"<h1>Night</h1><p>Read <i>me</i>!</p>"
-    reader = boot(arch, image, harts, b'frame put "'+doc+b'"\nlu\t\nlumen 2\nlumen 0\n'
-                  b'lumen "https://nocturne.invalid/"\nframe show\nframe unmap\nlumen\nframe map\n'
-                  b'frame put "<b>unclosed"\nlumen\nvscan b\n')
+    reader = runner(arch, image, harts, b'frame put "'+doc+b'"\nlu\t\nlumen 2\nlumen 0\n'
+                    b'lumen "https://nocturne.invalid/"\nframe show\nframe unmap\nlumen\nframe map\n'
+                    b'frame put "<b>unclosed"\nlumen\nvscan b\n')
     require(b"vesh> lumen\nLumen  frame  page=1/1\n| # Night\n| Read me!\n" in reader
             and b"Lumen  last page=1\n" in reader and b"usage: lumen " in reader
             and b"network unavailable\n" in reader and b"frame show\n"+doc+b"\n" in reader

@@ -46,18 +46,21 @@ use sys::initial::{frame_byte, invoke, set_frame_byte};
 const WINDOW: u64 = 0x580000;
 const INPUT: u64 = 160;
 // Sub-operation 6 returns the ISA in the low byte and the boot path
-// in the next byte. The display bit comes from the separate entry ABI.
+// in the next byte. Bits 16 and 17 indicate x86 CET features. The
+// display bit comes from the separate entry ABI.
 const ARM16: u64 = 0x102;
 const M4: u64 = 0x202;
 const M1N1_FIXTURE: u64 = 0x302;
 const UEFI: u64 = 0x103;
 const PML5: u64 = 0x203;
 const SHSTK: u64 = 0x10000;
+const IBT: u64 = 0x20000;
 
 struct State {
     isa: u64,
     board: u64,
     shadow: bool,
+    ibt: bool,
     display: bool,
     broker: bool,
     selector: u64,
@@ -103,73 +106,69 @@ fn board_name(profile: u64) eff [Ffi[InitialTask]] {
 }
 
 fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
-    match index {
-        0 => {
-            say(in "init@nocturne-");
-            board_name(s.board);
-        },
-        1 => {
-            if s.board == M4 {
-                say(in "================");
-            } else {
-                say(in "==================");
+    // Keep every branch direct when the serial capsule uses CET IBT.
+    if index == 0 {
+        say(in "init@nocturne-");
+        board_name(s.board);
+    } else if index == 1 {
+        if s.board == M4 {
+            say(in "================");
+        } else {
+            say(in "==================");
+        }
+    } else if index == 2 {
+        say(in "OS:       Nocturne 0.1.0 (Modal Framekernel)");
+    } else if index == 3 {
+        say(in "ISA:      ");
+        if s.isa == 1 {
+            say(in "RV64  Sv48  U-mode");
+        } else if s.isa == 2 {
+            say(in "AArch64  EL0");
+        } else if s.board == PML5 {
+            say(in "x86_64  PML5  CPL3");
+        } else {
+            say(in "x86_64  PML4  CPL3");
+        }
+    } else if index == 4 {
+        say(in "Nucleus:  Vesper  ");
+        if s.board == ARM16 || s.board == M4 || s.board == M1N1_FIXTURE {
+            say(in "16 KiB pages");
+        } else if s.board == UEFI || s.board == PML5 || (s.board >= 1 && s.board <= 3) {
+            say(in "4 KiB pages");
+        } else {
+            say(in "page size unavailable");
+        }
+    } else if index == 5 {
+        say(in "Proofs:   no live attestation");
+    } else if index == 6 {
+        if s.display {
+            say(in "Shell:    vesh  display profile");
+        } else {
+            say(in "Shell:    vesh  serial profile");
+        }
+    } else if index == 7 {
+        say(in "CoreCLI:  Prism vscan vrel vsort vtop vwire vpatch");
+    } else if index == 8 {
+        say(in "Image:    Astral client + search worker");
+        if s.shadow {
+            say(in "  CET SHSTK");
+            if s.ibt {
+                say(in " IBT");
             }
-        },
-        2 => say(in "OS:       Nocturne 0.1.0 (Modal Framekernel)"),
-        3 => {
-            say(in "ISA:      ");
-            if s.isa == 1 {
-                say(in "RV64  Sv48  U-mode");
-            } else if s.isa == 2 {
-                say(in "AArch64  EL0");
-            } else if s.board == PML5 {
-                say(in "x86_64  PML5  CPL3");
-            } else {
-                say(in "x86_64  PML4  CPL3");
-            }
-        },
-        4 => {
-            say(in "Nucleus:  Vesper  ");
-            if s.board == ARM16 || s.board == M4 || s.board == M1N1_FIXTURE {
-                say(in "16 KiB pages");
-            } else if s.board == UEFI || s.board == PML5 || (s.board >= 1 && s.board <= 3) {
-                say(in "4 KiB pages");
-            } else {
-                say(in "page size unavailable");
-            }
-        },
-        5 => say(in "Proofs:   no live attestation"),
-        6 => {
-            if s.display {
-                say(in "Shell:    vesh  display profile");
-            } else {
-                say(in "Shell:    vesh  serial profile");
-            }
-        },
-        7 => say(in "CoreCLI:  Prism vscan vrel vsort vtop vwire vpatch"),
-        8 => {
-            say(in "Image:    Astral client + search worker");
-            if s.shadow {
-                say(in "  CET SHSTK");
-            }
-        },
-        9 => {
-            say(in "Ticks:    ");
-            number(invoke(4, 0, 0, 0));
-        },
-        10 => {
-            say(in "Selector: ");
-            number(s.selector);
-        },
-        11 => {
-            say(in "Note:     ");
-            number(s.length);
-            say(in " bytes");
-        },
-        _ => {
-            say(in "Wallet:   ");
-            wallet(in s);
-        },
+        }
+    } else if index == 9 {
+        say(in "Ticks:    ");
+        number(invoke(4, 0, 0, 0));
+    } else if index == 10 {
+        say(in "Selector: ");
+        number(s.selector);
+    } else if index == 11 {
+        say(in "Note:     ");
+        number(s.length);
+        say(in " bytes");
+    } else {
+        say(in "Wallet:   ");
+        wallet(in s);
     }
 }
 
@@ -656,6 +655,7 @@ pub fn session(isa: u64) -> u64 eff [Ffi[InitialTask]] {
         isa: isa & 255,
         board: profile & 65535,
         shadow: (profile & SHSTK) != 0,
+        ibt: (profile & IBT) != 0,
         display: (isa & 256) != 0,
         broker: invoke(3, grant, 5, 0) == 0x4e42,
         selector: grant,

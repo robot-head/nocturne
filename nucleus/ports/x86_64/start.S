@@ -360,6 +360,17 @@ console_profile:
     andl $0x800000, %ecx
     shrl $7, %ecx
     orl %ecx, %eax
+#ifdef NOCTURNE_BOCHS
+    testl %ecx, %ecx
+    jz 1f
+    movl %eax, %esi
+    movl $0x6a0, %ecx
+    rdmsr
+    andl $4, %eax
+    shll $15, %eax
+    orl %esi, %eax
+1:
+#endif
     ret
 .globl architecture
 architecture:

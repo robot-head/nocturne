@@ -19,9 +19,10 @@ enable_cet:
     testl $0x80, %ecx              // CET_SS
     jz 2f
     movl $1, %esi                  // SH_STK_EN, never WR_SHSTK_EN
-#ifndef CAPSULE_TEXT
-    // The built-in task has ENDBR64 at every indirect target.
-    // Linked Vesper objects do not yet provide that guarantee.
+#if !defined(CAPSULE_TEXT) || defined(NOCTURNE_BOCHS)
+    // The built-in task has an ENDBR64 landing pad. The Bochs serial
+    // client and worker use direct dispatch. Other user objects may
+    // contain jump tables whose destinations have no landing pads.
     testl $0x100000, %edx          // CET_IBT
     jz 1f
     orl $4, %esi
