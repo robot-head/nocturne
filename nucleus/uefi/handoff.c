@@ -1,13 +1,14 @@
 // Map physical ACPI table addresses to short-lived, bounded Vesper borrows.
 // Runs once in the firmware identity map after ExitBootServices.
 #include "../abi/slice.h"
+#include "vtd.h"
 #include <stddef.h>
 
 extern uint64_t vesper_boot_uefi(const struct slice *, uint64_t, const struct slice *);
 extern uint64_t vesper_boot_covers(const struct slice *, uint64_t, uint64_t, uint64_t, uint64_t);
 extern uint64_t vesper_boot_acpi(const struct slice *, uint64_t);
 extern uint64_t vesper_boot_ecam(const struct slice *, uint64_t, uint64_t);
-extern uint64_t vesper_boot_remapper(const struct slice *, uint64_t);
+extern uint64_t vesper_boot_remappers(const struct slice *, uint64_t, const struct slice *);
 extern void put_byte(uint64_t);
 
 struct memory {
@@ -21,6 +22,29 @@ static uint8_t extents[1024 * 24];
 // A discovered page confers no permission to modify device state.
 uintptr_t nvme_config;
 uintptr_t nvme_remapper;
+uint64_t vtd_mask;
+
+// This runs once, before the firmware identity map is discarded. Neither
+// the mask nor the owner is published on an invalid route.
+void vtd_discover(const struct slice *data, uint64_t count) {
+    uintptr_t bases[VTD_UNITS];
+    VIEW(units, bases);
+    uintptr_t owner = vesper_boot_remappers(data, 5 << 3, &units);
+    if (!owner || count > VTD_UNITS) return;
+    unsigned mask = 0;
+    for (unsigned i = 0; i < VTD_UNITS; i++) {
+        if (i >= count) {
+            if (bases[i]) return;
+            continue;
+        }
+        unsigned bit = unit_bit(bases[i]);
+        if (!bit || (mask & bit)) return;
+        mask |= bit;
+    }
+    if (!(mask & unit_bit(owner))) return;
+    nvme_remapper = owner;
+    vtd_mask = mask;
+}
 
 static uint32_t get32(const uint8_t *at) {
     uint32_t n;
@@ -146,7 +170,9 @@ uint64_t firmware_handoff(const uint8_t *map, size_t length, size_t stride, uint
         size_t bytes = get32((const uint8_t *)routing+4);
         const struct allocation desc = {bytes, bytes, routing};
         const struct slice data = {&desc, 0, bytes};
-        nvme_remapper = vesper_boot_remapper(&data, 5 << 3);
+        // A rejected table leaves the storage profile without any
+        // approved registers. The diskless console does not need VT-d.
+        vtd_discover(&data, dmar);
     }
     return 1;
 }

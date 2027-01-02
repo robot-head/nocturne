@@ -32,6 +32,7 @@ class Handoff(unittest.TestCase):
             "uefi": ("bytes", "u64", "buffer"),
             "ecam": ("bytes", "u64", "u64"),
             "remapper": ("bytes", "u64"),
+            "remappers": ("bytes", "u64", "word_buffer"),
             "domain": ("word_buffer", "u64", "u64"),
             "interrupts": ("word_buffer", "u64"),
             "window": ("word_buffer", "u64", "u64", "u64"),
@@ -133,6 +134,63 @@ class Handoff(unittest.TestCase):
         for bad in (dict(flags=1), dict(flags=2), dict(flags=65536), dict(pa=1),
                     dict(width=31), dict(ir=0), dict(bdf=41), dict(bdf=65536), dict(suffix=b"\x01\0\x04\0")):
             self.assertEqual(route(nvme, **bad), 0)
+
+    def test_remapping_units(self):
+        def endpoint(sid, kind=1, ident=0):
+            return bytes((kind, 8, 0, 0, ident, sid >> 8, (sid >> 3) & 31, sid & 7))
+
+        def unit(index, *scopes, flags=0):
+            return (struct.pack("<HHIQ", 0, 16+8*len(scopes), flags, address(index))
+                    + b"".join(scopes))
+
+        def address(index):
+            return 0xfed90000 + index*4096
+
+        def check(records, sid, owner, expected=()):
+            raw = table(b"DMAR", bytes((38, 1))+bytes(10)+records)
+            registers = bytearray(b"\xaa"*32)
+            target = address(owner) if owner is not None else 0
+            self.assertEqual(self.kernel.call("remappers", raw, sid, registers), target)
+            self.assertEqual(self.kernel.call("remapper", raw, sid), target)
+            self.assertEqual(registers, b"\xaa"*32 if not target else
+                             b"".join(struct.pack("<Q", address(i)) for i in expected).ljust(32, b"\0"))
+            self.assertFalse(self.kernel.call("remappers", raw, sid, bytearray(24)))
+
+        direct = unit(3, endpoint(40))
+        catch = unit(1, endpoint(0xff00, 3, 1), flags=1)
+        check(direct+catch, 40, 3, [3, 1])
+        check(direct+catch, 41, 1, [3, 1])
+        check(direct+catch, 0xff00, None)
+        for bad in (direct+direct, direct+unit(0, endpoint(40)),
+                    unit(0, endpoint(41))+unit(0, endpoint(40)), catch+direct,
+                    catch+unit(0, flags=1), direct+unit(0), direct+unit(0, endpoint(41, 2)),
+                    direct+unit(0, endpoint(41), flags=0x100),
+                    direct+unit(0, endpoint(41, 3, 1))+catch,
+                    direct+unit(0, endpoint(42), endpoint(42)),
+                    direct+unit(0, endpoint(41), flags=1),
+                    direct+b"\x01\x00\x04\x00"+catch, direct+catch+b"\x02\x00\x04\x00",
+                    direct+unit(1, *(endpoint(i+100) for i in range(256))),
+                    b"".join(unit(i, endpoint(40+i)) for i in range(5))):
+            check(bad, 40, None)
+
+        # Permute register order and route holes, explicit functions and
+        # the endpoints of the 16-bit requester space with and without
+        # a final segment-wide unit.
+        rng = random.Random(0x28)
+        for _ in range(128):
+            order = rng.sample(range(4), rng.randint(2, 4))
+            default = rng.choice([order[-1], None])
+            groups = order if default is None else order[:-1]
+            routes = {}
+            records = bytearray()
+            for index in groups:
+                ids = set(rng.sample(range(65536), rng.randint(2, 18))) - routes.keys()
+                routes.update(dict.fromkeys(ids, index))
+                records.extend(unit(index, *(endpoint(sid) for sid in ids)))
+            if default is not None:
+                records.extend(unit(default, flags=1))
+            for sid in [0, 0xffff, 40, *rng.sample(list(routes), 2)]:
+                check(records, sid, routes.get(sid, default), order)
 
     def test_interrupts(self):
         ir = bytearray(4096)

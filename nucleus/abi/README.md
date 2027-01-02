@@ -41,6 +41,13 @@ to the import-free Vesper package. The firmware build checks this
 manifest separately before linking. Run `sh scripts/test-uefi.sh` with
 OVMF installed to check the handoff and packaged disk.
 
+`vesper_boot_remappers` borrows a DMAR table and a PCI requester ID
+and takes a four-word output slice. On success it returns the owning
+DRHD base and writes the unit bases in firmware order, zeroing unused
+words. On failure it returns zero and leaves the output unchanged.
+The adapter validates each address against its own MMIO aperture.
+The earlier `vesper_boot_remapper` lookup remains available.
+
 The shared `board.json` includes `vesper_hal_tile_entry`, which accepts
 a scalar nesting level and returns a scalar result. The tile operations
 use the existing `Board` capability. They link to the EL1 adapter only

@@ -74,6 +74,9 @@ pci_bind:
     movw $0x402, 4(%rdx)
     mfence
     movq %rdx, %rax
+    // ECAM is page aligned. The low nibble identifies only those
+    // DRHD pages admitted by the validated firmware handoff.
+    orq vtd_mask(%rip), %rax
     ret
 
 // The final supervisor root maps one ECAM page at 0x09001000,

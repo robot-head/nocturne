@@ -19,7 +19,7 @@ use self::sys::board::{
     vtd_window,
 };
 
-pub fn pages() -> Option[(u64, u64)] eff [Ffi[Board]] {
+pub fn pages() -> Option[(u64, u64, u64)] eff [Ffi[Board]] {
     if pci_config(0) != 0x00101b36 || (pci_config(8) >>% 8) != 0x010802 {
         return Option::None;
     }
@@ -47,11 +47,12 @@ pub fn pages() -> Option[(u64, u64)] eff [Ffi[Board]] {
     {
         return Option::None;
     }
-    let ecam = pci_bind(base);
+    let binding = pci_bind(base);
+    let ecam = binding & ~15u64;
     if ecam != 0xe0028000 {
         return Option::None;
     }
-    Option::Some((ecam, base))
+    Option::Some((ecam, base, binding & 15))
 }
 
 // There is one single-flight requester. A token spans the entire reset

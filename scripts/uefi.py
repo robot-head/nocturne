@@ -14,6 +14,7 @@ SOURCE = ROOT/"nucleus/uefi"
 EXPORTS = {"uefi": ["bytes", "u64", "buffer"], "acpi": ["bytes", "u64"],
            "ecam": ["bytes", "u64", "u64"],
            "remapper": ["bytes", "u64"],
+           "remappers": ["bytes", "u64", "word_buffer"],
            "domain": ["word_buffer", "u64", "u64"],
            "interrupts": ["word_buffer", "u64"],
            "window": ["word_buffer", "u64", "u64", "u64"],

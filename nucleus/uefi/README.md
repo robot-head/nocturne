@@ -108,9 +108,19 @@ pages are separate.
 
 ### VT-d remapping
 
-The [adapter](remap.c) checks the single q35 DRHD at 0xfed90000.
-It enables queued invalidation, scalable translation and interrupt
-remapping before the driver can enable bus mastering. The guest prints
+The [adapter](remap.c) admits up to four segment-zero DRHD pages in
+the 16 KiB aperture starting at 0xfed90000. It maps only the pages
+listed in the validated DMAR. A direct endpoint scope takes priority
+over a final include-all unit. The guest checks every remapper's
+features and initial state before writing any of their registers.
+
+Each unit has its own invalidation queue and completion word. The
+adapter arms unrelated units first with empty translation and interrupt
+tables. Only the unit responsible for 00:05.0 receives the NVMe tables.
+The driver checks each unit's translation, interrupt and queue registers
+before and after changes to the NVMe tables. It enables queued
+invalidation, scalable translation and interrupt remapping on every unit
+before the controller can enable bus mastering. The guest prints
 `VT-d  scalable=1  QI=1  IR=1  NVMe=00:05.0` before the shell starts.
 The [page table](../firmware/src/vtd.ves) permits DMA only from
 00:05.0 with PASID zero. Each linear `VtdDomainGrant` spans one operation.
@@ -149,8 +159,14 @@ before returning the frame. A submission timeout invalidates the mount
 and leaves write status uncertain until recovery. A missing remapper,
 remapping fault or failed reset stops the guest. This is a coherent,
 single-CPU QEMU profile.
-Physical hardware, multiple remappers, PCI bridges and multicore IRQ
-distribution remain untested.
+
+QEMU q35 provides a single unit at 0xfed90000. The
+[register fixture](../../scripts/test_vtd.py) links the same UEFI handoff,
+queue producer and Vesper tables against scripted MMIO. It covers all
+32 possible nonempty unit sets and owner choices, repeated queue wraps,
+incorrect register values, missing completions and faults on a second
+unit. Physical hardware, PCI bridges and multicore IRQ distribution
+remain untested.
 
 ## Reproduce the checks
 

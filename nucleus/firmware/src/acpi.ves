@@ -139,51 +139,119 @@ fn units(in data: Slice[u8]) -> u64 {
     count
 }
 
-// q35 has one remapping unit on segment zero. Reject reserved-memory
-// exceptions, additional units and ambiguous routes. Only a direct PCI
-// endpoint scope (or the unit's INCLUDE_PCI_ALL flag) covers the BDF.
-pub fn direct_unit(in data: Slice[u8], bdf: u64) -> u64 {
-    if bdf > 0xffff
-        || entries(in data, DMAR) != 1
+// No bus walks or firmware-derived MMIO here. Each segment-zero unit
+// claims direct endpoints, IOAPICs or HPETs. The optional final INCLUDE_ALL
+// unit receives only PCI functions absent from all explicit scopes.
+const MAX_UNITS: u64 = 4;
+const MAX_SCOPES: u64 = 256;
+
+fn claim(inout used: Slice[u64], key: u64) -> bool {
+    let slot = key >>% 6;
+    let mask = 1u64 <<% ((key & 63) as% u32);
+    let word = used.try_get(slot).unwrap_or(u64::MAX);
+    (word & mask) == 0 && used.try_set(slot, word | mask)
+}
+
+// On success publish the register bases in firmware order and return
+// the owning DRHD address. A failed lookup never changes the output.
+pub fn route_units(in data: Slice[u8], bdf: u64, inout dst: Slice[u64]) -> u64 {
+    if dst.len() != MAX_UNITS
+        || bdf > 0xffff
         || data.len() < 64
+        || data.len() > 48 +% MAX_UNITS *% 16 +% MAX_SCOPES *% 8
         || data.try_get(36).unwrap_or(0) != 38
-        || (data.try_get(37).unwrap_or(0) & 1) != 1
-        || data.try_read_u16_le(48).unwrap_or(1) != 0
-        || (data.try_read_u16_le(50).unwrap_or(0) :> u64) != data.len() -% 48
-        || data.try_read_u32_le(52).unwrap_or(2) > 1
-        || (data.len() -% 64) % 8 != 0
+        || (data.try_get(37).unwrap_or(0) & 0xf9) != 1
+        || data.try_read_u64_le(38).unwrap_or(1) != 0
+        || data.try_read_u16_le(46).unwrap_or(1) != 0
     {
         return 0;
     }
-    let mut routed = data.try_get(52).unwrap_or(0) == 1;
-    for i in 0..(data.len() -% 64) / 8 {
-        let at = 64 +% i *% 8;
-        let kind = data.try_get(at).unwrap_or(0);
-        let bus = data.try_get(at +% 5).unwrap_or(0) :> u64;
-        let dev = data.try_get(at +% 6).unwrap_or(32) :> u64;
-        let fun = data.try_get(at +% 7).unwrap_or(8) :> u64;
-        if kind < 1
-            || kind > 3
-            || data.try_get(at +% 1).unwrap_or(0) != 8
-            || data.try_read_u16_le(at +% 2).unwrap_or(1) != 0
-            || (kind != 3 && data.try_get(at +% 4).unwrap_or(1) != 0)
-            || dev > 31
-            || fun > 7
+    let count = entries(in data, DMAR);
+    if count == 0 || count > MAX_UNITS {
+        return 0;
+    }
+    let mut addresses = [0u64; 4];
+    let mut requesters = [0u64; 1024];
+    let mut enumerated = [0u64; 8];
+    let mut owner = 0u64;
+    let mut at = 48u64;
+    let mut scopes = 0u64;
+    for i in 0..count {
+        let n = data.try_read_u16_le(at +% 2).unwrap_or(0) :> u64;
+        let flags = data.try_read_u32_le(at +% 4).unwrap_or(2);
+        let address = data.try_read_u64_le(at +% 8).unwrap_or(0);
+        // Accept only 4 KiB DRHD apertures. Do not silently skip
+        // reserved memory exceptions or unsupported device paths.
+        if data.try_read_u16_le(at).unwrap_or(1) != 0
+            || n < 16
+            || (n & 7) != 0
+            || at +% n > data.len()
+            || flags > 1
+            || (flags == 1 && i +% 1 != count)
+            || (flags == 0 && n == 16)
+            || address == 0
+            || (address & 4095) != 0
+            || (address >>% 39) != 0
         {
             return 0;
         }
-        if ((bus <<% 8) | (dev <<% 3) | fun) == bdf {
-            if routed || kind != 1 {
+        for j in 0..i {
+            if addresses[j & 3] == address {
                 return 0;
             }
-            routed = true;
         }
+        addresses[i & 3] = address;
+        let items = (n -% 16) / 8;
+        scopes = scopes +% items;
+        if scopes > MAX_SCOPES {
+            return 0;
+        }
+        for j in 0..items {
+            let pos = at +% 16 +% j *% 8;
+            let kind = data.try_get(pos).unwrap_or(0);
+            let id = data.try_get(pos +% 4).unwrap_or(0) :> u64;
+            let bus = data.try_get(pos +% 5).unwrap_or(0) :> u64;
+            let dev = data.try_get(pos +% 6).unwrap_or(32) :> u64;
+            let fun = data.try_get(pos +% 7).unwrap_or(8) :> u64;
+            if (kind != 1 && kind != 3 && kind != 4)
+                || data.try_get(pos +% 1).unwrap_or(0) != 8
+                || data.try_read_u16_le(pos +% 2).unwrap_or(1) != 0
+                || (kind == 1 && (id != 0 || flags == 1))
+                || dev > 31
+                || fun > 7
+            {
+                return 0;
+            }
+            let sid = (bus <<% 8) | (dev <<% 3) | fun;
+            if !claim(inout requesters[0..1024], sid) {
+                return 0;
+            }
+            if kind != 1 {
+                let key = if kind == 3 { id } else { 256 +% id };
+                if bdf == sid || !claim(inout enumerated[0..8], key) {
+                    return 0;
+                }
+            } else if sid == bdf {
+                owner = address;
+            }
+        }
+        if flags == 1 && owner == 0 {
+            owner = address;
+        }
+        at = at +% n;
     }
-    if routed {
-        data.try_read_u64_le(56).unwrap_or(0)
-    } else {
-        0
+    if owner == 0 || at != data.len() {
+        return 0;
     }
+    for i in 0..MAX_UNITS {
+        let _published = dst.try_set(i, addresses[i & 3]);
+    }
+    owner
+}
+
+pub fn direct_unit(in data: Slice[u8], bdf: u64) -> u64 {
+    let mut addresses = [0u64; 4];
+    route_units(in data, bdf, inout addresses[0..4])
 }
 
 pub fn entries(in data: Slice[u8], sig: u64) -> u64 {
