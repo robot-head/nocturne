@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.a3aaa6abb6528b58287e1047f348d480ae51c995ee34ec14abe14f562efdfe35"
+version = "0.1.0+blake3.fad160a31ee1cc6899c623ac5a1a059d91e14f8b4f78dc86d8ca726149a6d7db"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false

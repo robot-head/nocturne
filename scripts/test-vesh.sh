@@ -10,11 +10,8 @@ check_package services/vesh
 check_package services/vesh/stream
 replay_package tests/vesh-stream
 replay_package tests/vesh
-# The evaluator cannot scope the temporary and persistent region types.
 check_package services/vesh/scope
-check_package tests/epoch
-test "$("$vesper" jit tests/epoch)" = 42
-native_package tests/epoch
+replay_package tests/epoch
 mkdir -p "$scratch/tests"
 ln -s "$root/nucleus" "$scratch/nucleus"
 ln -s "$root/services" "$scratch/services"

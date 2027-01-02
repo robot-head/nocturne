@@ -14,9 +14,11 @@ rewound on both paths. Callers must reserve enough space in the destination
 for their entry budget. There is no general allocator in these packages.
 
 Run `sh scripts/test-services.sh`. Both packages have typed lint checks.
-The promotion test runs in the evaluator and as a native executable.
-Wave 204's JIT reports E0792 at the cross-region promotion. The rejection
-cases check region identity and use after rewind.
+The promotion test runs in the evaluator, JIT and native executable.
+The Strata and Vesh tests use the same `persistent` region name at the
+call site and in the signature. Wave 204's JIT still distinguishes those
+names during specialization. The rejection cases check region identity
+and use after rewind.
 
 ## Virtual memory
 

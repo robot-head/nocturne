@@ -28,14 +28,14 @@ fn request(directory: u64) -> Request {
 }
 
 fn promotion(result: Settlement) -> bool {
-    region dst(4096) {
-        let ok = match finish[dst: Region](17, result.job_id, 9, 10, result) {
-            Option::Some(value) => result.commit && dst.get(value) == 10,
+    region persistent(4096) {
+        let ok = match finish[persistent: Region](17, result.job_id, 9, 10, result) {
+            Option::Some(value) => result.commit && persistent.get(value) == 10,
             Option::None => !result.commit,
         };
         ok
-            && finish[dst: Region](17, 100, 9, 10, result).is_none()
-            && finish[dst: Region](17, result.job_id, 8, 10, result).is_none()
+            && finish[persistent: Region](17, 100, 9, 10, result).is_none()
+            && finish[persistent: Region](17, result.job_id, 8, 10, result).is_none()
     }
 }
 

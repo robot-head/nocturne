@@ -11,19 +11,24 @@ pub fn main() -> u64 {
     };
     let path = Path { names: [0; 16], count: 0 };
     let q = Walk { start: 0, epoch: 2, rights: SEARCH, crossing: false };
-    region cache(1024) {
-        let before = cache.used();
+    region persistent(1024) {
+        let before = persistent.used();
         let mut available: u64 = 0;
-        let denied = transactional_lookup[cache: Region](in space, in path, q, inout available);
-        let stable = denied.is_none() && available == 0 && cache.used() == before;
+        let denied = transactional_lookup[persistent: Region](
+            in space,
+            in path,
+            q,
+            inout available,
+        );
+        let stable = denied.is_none() && available == 0 && persistent.used() == before;
         available = 2;
-        let ok = transactional_lookup[cache: Region](in space, in path, q, inout available);
+        let ok = transactional_lookup[persistent: Region](in space, in path, q, inout available);
         match ok {
             Option::Some(entry) => {
-                let after = cache.used();
+                let after = persistent.used();
                 let mut stale = q;
                 stale.epoch = 1;
-                let rejected = transactional_lookup[cache: Region](
+                let rejected = transactional_lookup[persistent: Region](
                     in space,
                     in path,
                     stale,
@@ -32,10 +37,10 @@ pub fn main() -> u64 {
                 if stable
                     && available == 1
                     && after > before
-                    && cache.used() == after
+                    && persistent.used() == after
                     && rejected.is_none()
                 {
-                    cache.get(entry).inode
+                    persistent.get(entry).inode
                 } else {
                     3
                 }
