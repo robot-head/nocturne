@@ -1,0 +1,12 @@
+@sentinel_packed
+pub type FdSlotId = {
+    fd: u32 | fd != u32::MAX
+};
+
+pub fn slot(fd: u32) -> Option[FdSlotId] {
+    if fd != u32::MAX {
+        Option::Some(fd)
+    } else {
+        Option::None
+    }
+}

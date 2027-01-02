@@ -1,3 +1,6 @@
+{"blake3":"e2f6ecb12a0885729781b33db11368758c81d92244bd75c458be239799cf74d8","ceiling":[],"package":"@nocturne/aegis","path":"nocturne/aegis/Loom.toml"}
+{"blake3":"da144abb22b58babf268e68654d12ea587bdb142c8437f4af50789523852fe78","path":"nocturne/aegis/src/fd.ves"}
+{"blake3":"a7e256ddb2aed24518b00d05910566241eb38c1aac6b7bd923545e68efba985f","path":"nocturne/aegis/src/lib.ves"}
 {"blake3":"f482efff5763a75878494c3e56ca1d7c5367e73d1c02c1b8273a66b2ed26cb97","ceiling":[],"package":"@nocturne/astral","path":"nocturne/astral/Loom.toml"}
 {"blake3":"502eb66c76a9ee8b64419afc8f073f336c6e5662d924770e4bb92bf8a91f4528","ceiling":[],"package":"@nocturne/calculus","path":"nocturne/astral/calculus/Loom.toml"}
 {"blake3":"f522b03e3c0eba564b456959627cdf27cf923278f1d4d632b9af60a55614327a","path":"nocturne/astral/calculus/src/lib.ves"}
@@ -389,6 +392,8 @@
 {"blake3":"486543ffaaa59c49ba44068e43fb6d3550f6325adf2fa0482e98067e27144a52","path":"nocturne/services/workspace/src/lib.ves"}
 {"blake3":"628233e602e8f2b9700936cc12cd979c293238ed74a064b47bce63027fcf98d2","ceiling":[],"package":"@nocturne/admission-check","path":"nocturne/tests/admission/Loom.toml"}
 {"blake3":"773ade142f86f250f7f73550da4562e7efe21db0d80b15d1bb6518f1bedc32a3","path":"nocturne/tests/admission/src/lib.ves"}
+{"blake3":"660e0ec5f1a11037938ac034117ce2cea09e454e5e1576f282320076cebed45f","ceiling":[],"package":"@nocturne/test-aegis","path":"nocturne/tests/aegis/Loom.toml"}
+{"blake3":"5703f7938517eb783b082086cb3e5a846485728ab972ca3eee5bf7d5901d6a11","path":"nocturne/tests/aegis/src/lib.ves"}
 {"blake3":"679dd3f82b065b53b7db888a7fc94a8baccbb13173e573f8255738c661c6d7b6","ceiling":[],"package":"@nocturne/agent-check","path":"nocturne/tests/agent/Loom.toml"}
 {"blake3":"fa996f98b7a4de5f66cac17dfeec13477abfb84cdd2cff830ffcd93158b13255","path":"nocturne/tests/agent/src/lib.ves"}
 {"blake3":"d32ea6a47a878c6498cc3c873974545285ff9243595db2f361609556e23b7c12","ceiling":[],"package":"@nocturne/test-apple","path":"nocturne/tests/apple/Loom.toml"}

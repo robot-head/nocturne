@@ -54,7 +54,10 @@ def capture(fd, remaining, prefix=b""):
 
 
 def pack(args):
-    if args.command == "machine":
+    if args.command == "oci-import":
+        from aegis_oci import imported
+        archive = imported(args)
+    elif args.command == "machine":
         from guest_network import requested
         site = requested(args.net_origin, args.local_origin)
         service = None
@@ -155,9 +158,16 @@ def main(argv):
     guest.add_argument("--export", default="main")
     guest.add_argument("--arg", action="append", default=[], type=int)
     guest.add_argument("--fuel", type=int, default=1 << 20)
+    oci = commands.add_parser("oci-import", allow_abbrev=False,
+                              help="sign a local OCI image layout as an inert Linux sysroot")
+    oci.add_argument("layout", type=Path)
+    oci.add_argument("--ref", help="OCI reference name or complete manifest digest")
+    oci.add_argument("--arch", choices=sorted(ISA), required=True)
+    oci.add_argument("--name", required=True, help="Astral package name, such as @demo/linux")
+    oci.add_argument("--release", default="0.1.0")
     run = commands.add_parser("run", help="recheck and run the active Wasm package")
     run.add_argument("store")
-    for child in (build, policy, guest, machine):
+    for child in (build, policy, guest, machine, oci):
         child.add_argument("--vault", required=True)
         child.add_argument("--key", required=True)
         child.add_argument("--stamp", type=int, default=0, help="unsigned provenance timestamp")

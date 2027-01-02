@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+vesper=${VESPER:-vesper}
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+. scripts/vesper.sh
+check_package aegis
+replay_package tests/aegis
+sh scripts/vesper-source.sh
+: "${VESPER_LOGOS42_ROOT:?Set VESPER_LOGOS42_ROOT to the prepared Logos tool directory}"
+if test -z "${VESPER_LOGOS42:-}"; then
+    VESPER_LOGOS42=$(python3 scripts/build-logos.py)
+    export VESPER_LOGOS42
+fi
+sh scripts/build-aegis.sh
+python3 scripts/test_aegis_oci.py

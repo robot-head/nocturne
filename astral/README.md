@@ -364,6 +364,9 @@ switch commits only after all members of the closure pass.
 
 ## Crucible workspaces
 
+For OCI image layouts see [Aegis](../aegis/). `astral oci-import` also
+uses a signed read-only sysroot. Linux modes live in the guest metadata.
+
 A workspace carries its normal Vesper 2026 Loom.toml and a Crucible v1
 Loom.lock. The lock pins the manifest bytes, all five Castore roots,
 publisher identities and exact package names and versions. A signed

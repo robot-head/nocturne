@@ -1,0 +1,37 @@
+use @nocturne/aegis::{admit, mode};
+pub fn main() -> u64 {
+    let mut packet = [0u8; 32];
+    packet[0] = 42;
+    packet[16] = 128;
+    packet[20] = 100;
+    packet[24] = 1;
+    let mut root = [0u8; 32];
+    root[0] = 42;
+    if admit(in packet[0..28], in root[0..32], 128, 100, 1, 0, 0) != 1
+        || admit(in packet[0..28], in root[0..32], 127, 100, 1, 0, 0) != 0
+        || admit(in packet[0..28], in root[0..32], 128, 99, 1, 0, 0) != 0
+        || admit(in packet[0..28], in root[0..32], 128, 100, 2, 0, 0) != 0
+        || admit(in packet[0..27], in root[0..32], 128, 100, 1, 0, 0) != 0
+    {
+        return 1;
+    }
+    packet[24] = 2;
+    packet[25] = 1;
+    packet[26] = 2;
+    if admit(in packet[0..28], in root[0..32], 128, 100, 2, 0, 0) != 0
+        || admit(in packet[0..28], in root[0..32], 128, 100, 2, 1, 1) != 0
+        || admit(in packet[0..28], in root[0..32], 128, 100, 2, 1, 2) != 2
+    {
+        return 2;
+    }
+    root[9] = 2;
+    if admit(in packet[0..28], in root[0..32], 128, 100, 2, 1, 2) != 0
+        || mode(0, 4095) != 33279
+        || mode(1, 511) != 16895
+        || mode(2, 511) != 41471
+        || mode(3, 0) != 0
+    {
+        return 3;
+    }
+    42
+}

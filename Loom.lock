@@ -44,6 +44,24 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/aegis",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/agent-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -1643,7 +1661,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.e33f507916bf87d105d948c41930e11c5472a4211e507c70b1b24984a9299c09",
+          "version": "0.1.0+blake3.5277cf609f79d74190f011608a4926572e2c8ce8c7216e6affba420fb8a430ce",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2655,6 +2673,12 @@
             "features": []
           },
           "@nocturne/swap-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/test-aegis": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -8200,6 +8224,32 @@
             "optional": false,
             "features": [],
             "path": "../../vesperglass/swap"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/test-aegis",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis"
           }
         },
         "build-sandbox": null,

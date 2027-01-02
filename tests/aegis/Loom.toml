@@ -1,0 +1,8 @@
+[package]
+name = "@nocturne/test-aegis"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/aegis" = { version = "^0.1", path = "../../aegis" }

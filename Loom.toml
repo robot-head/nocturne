@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.e33f507916bf87d105d948c41930e11c5472a4211e507c70b1b24984a9299c09"
+version = "0.1.0+blake3.5277cf609f79d74190f011608a4926572e2c8ce8c7216e6affba420fb8a430ce"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -144,6 +144,7 @@ forbid_unsafe_ffi = false
 "@nocturne/strata-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/style-check" = { version = "=0.1.0", effects = ["DetFloat", "Isa", "Pulse"] }
 "@nocturne/swap-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/test-aegis" = { version = "=0.1.0", effects = [] }
 "@nocturne/test-apple" = { version = "=0.1.0", effects = [] }
 "@nocturne/test-entries" = { version = "=0.1.0", effects = ["ConstTime", "FsRead"] }
 "@nocturne/test-fault" = { version = "=0.1.0", effects = ["Alloc", "Fail", "Isa", "Pulse"] }
