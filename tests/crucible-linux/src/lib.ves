@@ -9,14 +9,17 @@ pub fn main() -> u64 {
     if admit(in data[0..128], in actual[0..128], 0) != 1 {
         return 1;
     }
-    for flag in 1..9 {
-        if admit(in data[0..128], in actual[0..128], flag) != 0 {
+    for flag in 1..33 {
+        let want = if flag == 10 { 1 } else { 0 };
+        if admit(in data[0..128], in actual[0..128], flag) != want {
             return 2;
         }
     }
     for i in 0..4 {
         actual[(i *% 32 +% 31) & 127] = 1;
-        if admit(in data[0..128], in actual[0..128], 0) != 0 {
+        if admit(in data[0..128], in actual[0..128], 0) != 0
+            || admit(in data[0..128], in actual[0..128], 10) != 0
+        {
             return 3;
         }
         actual[(i *% 32 +% 31) & 127] = 0;

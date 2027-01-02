@@ -25,9 +25,10 @@ fn same(in pin: Slice[u8], in actual: Slice[u8], start: u64) -> bool {
 }
 
 // Order: Castore rootfs, signed toolchain, trusted kernel, project descriptor.
-// The hosted serial adapter has no GPU, Wayland or subpage mapping authority.
+// Bits 0..2 are requests from the lock. Bit 3 comes only from the
+// operator and grants one wl_shm presentation for this invocation.
 pub fn admit(in pins: Slice[u8], in actual: Slice[u8], options: u64) -> u64 {
-    if pins.len() != 128 || actual.len() != 128 || options > 7 {
+    if pins.len() != 128 || actual.len() != 128 || options > 15 {
         return 0;
     }
     for i in 0..4 {
@@ -42,7 +43,11 @@ pub fn admit(in pins: Slice[u8], in actual: Slice[u8], options: u64) -> u64 {
         enable_wayland_gui: (options & 2) != 0,
         allow_gpu_compute: (options & 4) != 0,
     };
-    if spec.emulate_4k_granule || spec.enable_wayland_gui || spec.allow_gpu_compute {
+    let display_grant = (options & 8) != 0;
+    if spec.emulate_4k_granule
+        || spec.enable_wayland_gui != display_grant
+        || spec.allow_gpu_compute
+    {
         return 0;
     }
     1

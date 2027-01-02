@@ -6,7 +6,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aegis_oci import ANNO, project
 from aegis_unpack import DIRECTORY, Node
@@ -134,6 +134,46 @@ class Lock(unittest.TestCase):
             self.manifest.write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 Devbox.open(db, self.path, kernel)
+
+    def test_display_grant(self):
+        kernel = self.path/"kernel"
+        kernel.write_bytes(b"boot")
+        file = self.path/LOCK
+        with Store(self.path/"db") as db:
+            file.write_bytes(lock(db, self.path, kernel, 1))
+            with self.assertRaises(ValueError):
+                Devbox.open(db, self.path, kernel, wayland=True)
+            plain = Devbox.open(db, self.path, kernel)
+            with self.assertRaises(ValueError):
+                plain.execute(["gui"], present=Mock())
+            gui = lock(db, self.path, kernel, 1, wayland=True)
+            self.assertIn(b"enable_wayland_gui = true", gui)
+            for extra in (b"allow_gpu_compute", b"emulate_4k_granule"):
+                file.write_bytes(gui.replace(extra+b" = false", extra+b" = true"))
+                with self.assertRaises(ValueError):
+                    Devbox.open(db, self.path, kernel, wayland=True)
+            file.write_bytes(gui)
+            with self.assertRaises(ValueError):
+                Devbox.open(db, self.path, kernel)
+            box = Devbox.open(db, self.path, kernel, wayland=True)
+            from wayland_bridge import Surface
+            frame = Surface(7, 1, 1, 0xf4ac51, bytes(4))
+            good = Result(0, b"", b"", b"", frame)
+            project, present = Mock(), Mock()
+            with patch("crucible_linux.run", return_value=good) as launch:
+                present.side_effect = FileExistsError
+                with self.assertRaises(FileExistsError):
+                    box.execute(["gui"], project=project, commit=True, present=present)
+                self.assertTrue(launch.call_args.kwargs["wayland"])
+                project.finish.assert_not_called()
+                present.assert_called_once_with(frame)
+                present.side_effect = None
+                box.execute(["gui"], project=project, commit=True, present=present)
+                project.finish.assert_called_once_with(good, commit=True)
+                launch.return_value = Result(1, b"", b"failure")
+                present.reset_mock()
+                self.assertEqual(box.execute(["gui"], present=present).status, 1)
+                present.assert_not_called()
 
     @unittest.skipUnless("AEGIS_ARCH" in os.environ, "set AEGIS_ARCH, AEGIS_KERNEL and AEGIS_BUSYBOX")
     def test_execution(self):

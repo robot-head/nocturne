@@ -36,6 +36,31 @@ review changes whenever inputs change.
 For a session that can run the pinned tools without installing
 packages or changing files, see [Vesh Linux tools](../../services/vesh/#linux-tools).
 
+## Capturing a Linux window
+
+To run a [Wayland client](../../aegis/wayland/), select a signed Tier 2
+image containing the application and its libraries. Build the Vello
+renderer with `sh scripts/build-vello.sh`. Request a display in the lock
+and grant the capture explicitly at launch.
+
+~~~sh
+bin/crucible lock --linux --wayland demo/project --image 1 \
+  --store demo/gui-store --kernel demo/bzImage > demo/project/Crucible-linux.lock
+bin/crucible dev --linux demo/project --store demo/gui-store \
+  --kernel demo/bzImage --wayland-png weston.png -- /usr/bin/weston-simple-shm
+~~~
+
+Both flags must agree. The lock contains only a boolean. The launch
+command supplies the output path. A GUI lock cannot silently enable
+the display for Vesh pipelines. A headless lock rejects a request for
+a capture. GPU and subpage requests remain disabled.
+
+The command saves the first shared-memory frame with trusted chrome
+and asks the client to close. An unsuccessful client exits without an
+image. A failed capture prevents workspace publication. The PNG and
+Oxbow are separate outputs, so a later workspace conflict can leave a
+complete PNG. The default host timeout for this profile is 300 seconds.
+
 ## Editing an Oxbow project
 
 ~~~sh
