@@ -68,10 +68,15 @@ fn generic(isa: u64, nr: u64) -> u64 {
         158 => 158,
         186 => 178,
         202 => 98,
+        213 => 213,
         218 => 96,
         231 => 94,
+        232 => 232,
+        233 => 21,
         257 => 56,
         273 => 99,
+        281 => 22,
+        291 => 20,
         293 => 59,
         302 => 261,
         _ => u64::MAX,
@@ -346,6 +351,17 @@ fn scatter(
     size
 }
 
+fn fourth(isa: u64, in frame: Slice[u64]) -> u64 {
+    let slot = if isa == ARM {
+        3u64
+    } else if isa == X64 {
+        6u64
+    } else {
+        13u64
+    };
+    word(in frame, slot)
+}
+
 fn service(
     inout state: Slice[u64],
     in frame: Slice[u64],
@@ -361,6 +377,43 @@ fn service(
     let a = call.a;
     let b = call.b;
     let c = call.c;
+    let isa = word(in state, 0);
+    if op == 20 {
+        return self::events::new(inout state, a);
+    }
+    if op == 213 && isa == X64 {
+        if a == 0 || a > 0x7fffffff {
+            return EINVAL;
+        }
+        return self::events::new(inout state, 0);
+    }
+    if op == 21 {
+        return self::events::control(
+            inout state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
+    if op == 22 || (op == 232 && isa == X64) {
+        if op == 22 && word(in frame, if isa == 1 { 14u64 } else { 4u64 }) != 0 {
+            return ENOSYS;
+        }
+        return self::events::wait(
+            inout state,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
     if op == 93 || op == 94 {
         let _ok = state.try_set(5, (a & 255) +% 1);
         return 0;
@@ -391,7 +444,13 @@ fn service(
             return EBADF;
         }
         if op == 57 {
+            if a >= 3 {
+                self::events::forget(inout state, a);
+            }
             return close(inout state, a);
+        }
+        if kind(in state, a) == self::files::EPOLL {
+            return EINVAL;
         }
         if op == 80 {
             return fstat(in state, in input, inout data, inout stack, a, b);
@@ -442,14 +501,6 @@ fn service(
             if a == 0 {
                 return 0 -% 29;
             }
-            let isa = word(in state, 0);
-            let arg = if isa == ARM {
-                3u64
-            } else if isa == X64 {
-                6u64
-            } else {
-                13u64
-            };
             return input_read(
                 inout state,
                 in input,
@@ -458,7 +509,7 @@ fn service(
                 a,
                 b,
                 c,
-                Option::Some(word(in frame, arg)),
+                Option::Some(fourth(isa, in frame)),
             );
         }
         return input_read(inout state, in input, inout data, inout stack, a, b, c, Option::None);
@@ -509,7 +560,7 @@ pub fn dispatch(
 ) -> u64 {
     let isa = word(in state, 0);
     let seq = word(in state, 4);
-    if state.len() != 128
+    if state.len() != 256
         || frame.len() != 32
         || isa < 1
         || isa > 3

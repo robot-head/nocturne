@@ -131,6 +131,15 @@ before EOF. Writing to a closed reader returns EPIPE. This single-task
 profile returns EAGAIN when an operation would wait for another task,
 including on a pipe created without `O_NONBLOCK`. Signals are unavailable.
 
+`epoll_create1`, `epoll_ctl` and `epoll_pwait` support 32 registrations
+across the pipe descriptors. x86-64 also accepts `epoll_create` and
+`epoll_wait`. A wait checks the queues in rotation and reports data,
+space, hangup and error. A one-shot registration needs an explicit
+`EPOLL_CTL_MOD` to rearm. Close retires a descriptor's registrations
+before reuse. The sentry rejects edge-triggered events, nested epoll
+sets and signal masks. A finite wait with no ready events returns zero
+immediately. An indefinite wait in that state returns EAGAIN.
+
 `mmap`, `mprotect` and `munmap` use a 256 KiB private arena. A
 `MAP_PRIVATE` mapping can start zeroed (`MAP_ANONYMOUS`) or copy pages
 from a granted file. Both support `MAP_FIXED` and `MAP_FIXED_NOREPLACE`

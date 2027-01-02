@@ -16,7 +16,7 @@ extern _Noreturn void exit(int);
 extern void *memcpy(void *, const void *, size_t);
 extern u64 vesper_sentry_dispatch(View *, View *, View *, View *, View *, View *, View *, View *);
 extern const u64 launch[];
-static u64 context[128], frame[32];
+static u64 context[256], frame[32];
 // Two 32 KiB serial streams and four private 8 KiB pipe queues.
 static u8 streams[65536 + 4 * 8192];
 #define HELD (UINT64_C(1) << 63)
@@ -39,7 +39,7 @@ _Noreturn void task(void) {
     context[15] = launch[8];
     context[16] = launch[9];
     memcpy((void *)(0x800000 - stack_length), initial, stack_length);
-    VIEW(state, context, 128);
+    VIEW(state, context, 256);
     VIEW(regs, frame, 32);
     VIEW(code, 0x600000, code_length);
     VIEW(constants, 0x700000, 0x20000);

@@ -14,6 +14,7 @@ const STACK: u64 = 0x5a0000;
 // File metadata offsets are strictly below the input view's 64 KiB bound.
 pub const PIPE_READ: u64 = 65536;
 pub const PIPE_WRITE: u64 = 65537;
+pub const EPOLL: u64 = 65538;
 
 fn value(in state: Slice[u64], at: u64) -> u64 {
     state.try_get(at).unwrap_or(0)

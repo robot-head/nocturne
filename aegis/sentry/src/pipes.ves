@@ -19,7 +19,7 @@ fn get(in state: Slice[u64], i: u64) -> u64 {
     state.try_get(i).unwrap_or(0)
 }
 
-fn vacant(in state: Slice[u64], first: u64) -> u64 {
+pub fn vacant(in state: Slice[u64], first: u64) -> u64 {
     let mut fd = first;
     while fd < 19 && opened(in state, fd) {
         fd = fd +% 1;

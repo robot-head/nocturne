@@ -20,7 +20,7 @@ class Handler(unittest.TestCase):
         cls.sentry = Library(src, work, "sentry", SIGNATURE)
 
     def setUp(self):
-        self.state = bytearray(128*8)
+        self.state = bytearray(256*8)
         pack_into("<4Q", self.state, 0, 3, 99, 22, 40)
         pack_into("<3Q", self.state, 80, DATA, DATA, DATA+256)
         self.data = bytearray(256)
@@ -192,6 +192,57 @@ class Handler(unittest.TestCase):
             self.assertEqual(self.syscall(2, DATA), n)
         self.assertEqual(self.syscall(293, STACK), -24)
         self.assertEqual(self.syscall(2, DATA), 18)
+
+    def test_epoll(self):
+        r, w = self.pipe()
+        self.assertEqual(self.syscall(291, 0x100), -22)
+        self.assertEqual(self.syscall(213, 0), -22)
+        ep = self.syscall(291, 0x80000)
+        self.assertEqual(ep, 5)
+        self.assertEqual(self.syscall(233, ep, 1, 1, DATA), -1)
+        self.assertEqual(self.syscall(233, ep, 1, ep, DATA), -22)
+        self.assertEqual(self.syscall(233, ep, 1, 6, DATA), -9)
+        self.assertEqual(self.syscall(233, ep, 1, r, DATA+245), -14)
+        key = 0x8000000012345678
+        pack_into("<IQ", self.data, 0, 0x40000001, key)
+        self.assertEqual(self.syscall(233, ep, 1, r, DATA), 0)
+        self.assertEqual(self.syscall(233, ep, 1, r, DATA), -17)
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 0)
+        self.assertEqual(self.syscall(232, ep, STACK, 0), -22)
+        self.assertEqual(self.syscall(281, ep, STACK, 1, 0, DATA), -38)
+        self.assertEqual(self.syscall(1, w, 0x400000, 4), 4)
+        self.assertEqual(self.syscall(232, ep, STACK+245, 1), -14)
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 1)
+        self.assertEqual(unpack_from("<IQ", self.stack), (1, key))
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 0)
+        self.assertEqual(self.syscall(233, ep, 3, r, DATA), 0)
+        self.assertEqual(self.syscall(3, w), 0)
+        self.assertEqual(self.syscall(281, ep, STACK, 1), 1)
+        self.assertEqual(unpack_from("<IQ", self.stack), (17, key))
+        self.assertEqual(self.syscall(233, ep, 2, r, -1), 0)
+        self.assertEqual(self.syscall(233, ep, 2, r, -1), -2)
+        self.assertEqual(self.syscall(232, ep, STACK, 1), 0)
+
+    def test_epoll_reuse(self):
+        ep = self.syscall(213, 1)
+        r, w = self.pipe()
+        _, other = self.pipe()
+        for fd in (w, other):
+            pack_into("<IQ", self.data, 0, 4, fd)
+            self.assertEqual(self.syscall(233, ep, 1, fd, DATA), 0)
+        for fd in (w, other, w):
+            self.assertEqual(self.syscall(232, ep, STACK, 1), 1)
+            self.assertEqual(unpack_from("<IQ", self.stack), (4, fd))
+        self.assertEqual(self.syscall(3, r), 0)
+        self.assertEqual(self.syscall(232, ep, STACK, 2), 2)
+        self.assertEqual(unpack_from("<IQIQ", self.stack), (4, other, 12, w))
+        self.assertEqual(self.syscall(3, w), 0)
+        self.assertEqual(self.pipe(), (r, w))
+        self.assertEqual(self.syscall(232, ep, STACK, 2), 1)
+        self.assertEqual(unpack_from("<IQ", self.stack), (4, other))
+        self.assertEqual(self.syscall(3, ep), 0)
+        self.assertEqual(self.syscall(291, 0), ep)
+        self.assertEqual(self.syscall(232, ep, STACK, 2), 0)
 
     def arena(self, page):
         self.data = bytearray(0x60000)
