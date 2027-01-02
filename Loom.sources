@@ -74,6 +74,7 @@
 {"blake3":"6ec4120602fca0a2c80b2f244389fc8632cf43c44ba0cebda6e61959dd8ec814","path":"nocturne/drivers/transport/src/device.ves"}
 {"blake3":"c552dc818b77e0ea164295f35629ddd57cab30cd5184ac441b2ee8e6c24ebc61","path":"nocturne/drivers/transport/src/lib.ves"}
 {"blake3":"cdda27c565b6ed7598e1201190967db269108c07298c64737aea1a5c0f44d521","path":"nocturne/drivers/transport/src/mmio.ves"}
+{"blake3":"2b8104a1f72497c97f85277f674e1b9d9cd527d1f3fe59361126563a8b577882","path":"nocturne/drivers/transport/src/nvme.ves"}
 {"blake3":"0d64ab0ac9aedf97d3bd0b05cb928a1c930da0bc140ac2db32a5b46170c6082a","path":"nocturne/drivers/transport/src/pci.ves"}
 {"blake3":"432f011bdd4aa6211a0073b583da1b6d34e921e4adee1a3b0089ed64d7264936","path":"nocturne/drivers/transport/src/stream.ves"}
 {"blake3":"0f65bbb797c5d8f606f8bc34971d4481fab49ce509d858e11ecaae2fddf651a5","path":"nocturne/drivers/transport/src/virtio.ves"}
@@ -209,7 +210,7 @@
 {"blake3":"00f1c4a1256d6e74cca53b65ad0feaa540010ab949d96cce749eb00f88966e7e","path":"nocturne/nucleus/rv64/arch/virt.ld"}
 {"blake3":"c35ff8a9543942cfabfc81c8bcc52addb3c87a6e2e9a855a913402cf17b8e78d","path":"nocturne/nucleus/rv64/src/block.ves"}
 {"blake3":"f2305ac69906ecbe0c3a4bea848026d690e50dd8a40782820893f7dce1d9c8eb","path":"nocturne/nucleus/rv64/src/lib.ves"}
-{"blake3":"69ef1463d825a2852b6a0460dc78e99448e7f8b912e470ed1b946a69072ac11b","path":"nocturne/nucleus/rv64/src/nvme.ves"}
+{"blake3":"4ecfde3605a436ee5240cc073a52cf3339b8e79e0d86503903d2d55daa69bd21","path":"nocturne/nucleus/rv64/src/nvme.ves"}
 {"blake3":"aef3f0fdcbd36d83c7c36d24370803d81c7f84723d322229943f716245ed580f","path":"nocturne/nucleus/rv64/sys/virt.vsys"}
 {"blake3":"944c2c84b87607a2f7e6e7b40a3c89078a514990dbfcedc8e57ae9898d44b297","path":"nocturne/nucleus/src/arch.ves"}
 {"blake3":"f50fd29ac112cf9ba6cd6152511323ec91937b471f0086159a79bee789f56108","path":"nocturne/nucleus/src/cdt.ves"}
@@ -539,6 +540,8 @@
 {"blake3":"16ecb36777c3866f7628216b25d2e81aae1489f5753ab131a6e2b3aa7c7e88bb","path":"nocturne/tests/negative/unclosed_span.ves"}
 {"blake3":"f7ae8cc80fe04aaf95c3d958d6f07bef2637dcf69169f2da73cf118a3ac6626b","ceiling":[],"package":"@nocturne/nic-check","path":"nocturne/tests/nic/Loom.toml"}
 {"blake3":"807307ba0bb9ebf4dc1d5e5f2b8ff54d7f06ace7d3d1a385702789ba436b7210","path":"nocturne/tests/nic/src/lib.ves"}
+{"blake3":"60b57994137936f51aa7215a94c5e118ce84b4e89d9b37679427e1583b5d3dcb","ceiling":[],"package":"@nocturne/nvme-bus-check","path":"nocturne/tests/nvme-bus/Loom.toml"}
+{"blake3":"9d2496da57f1be6be6999f02a261c8ab1ad4b2bcf72ffed5f99e16e4a786cf1b","path":"nocturne/tests/nvme-bus/src/lib.ves"}
 {"blake3":"9ede2580eac1aeeefd7ad569abf6cd0d668f7ee87c7916c30c2fd81a7df12181","ceiling":[],"package":"@nocturne/prism-observer-tests","path":"nocturne/tests/observer/Loom.toml"}
 {"blake3":"66f41d50975dbb74bcb0aca977ac76b88d96107f1354975119727383e64fa72b","path":"nocturne/tests/observer/src/lib.ves"}
 {"blake3":"b10d51e06f7401bdcda21e6bcea48a8bbdf8b60760585775e534b6ae90f0b126","ceiling":["Alloc","Region"],"package":"@nocturne/prism-order-tests","path":"nocturne/tests/order/Loom.toml"}

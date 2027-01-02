@@ -1,0 +1,373 @@
+// Single-flight NVMe for coherent PCIe boards. All offsets are relative
+// to a private ECAM + two BAR pages or five queue pages. Only the board
+// handler touches device memory. Reset blocks until DMA has stopped.
+use self::{Command, nvme_command, nvme_received};
+
+use self::device::Action;
+
+const DEPTH: u64 = 16;
+pub const SECTOR: u64 = 2;
+pub const READ_ONLY: u64 = 5;
+pub const WRITABLE: u64 = 6;
+const CONFIG: u64 = 4;
+const CAP: u64 = 0x1000;
+const INTMS: u64 = 0x100c;
+const CC: u64 = 0x1014;
+const CSTS: u64 = 0x101c;
+const AQA: u64 = 0x1024;
+const ASQ: u64 = 0x1028;
+const ACQ: u64 = 0x1030;
+const BELLS: u64 = 0x2000;
+const WAIT: u64 = 10000000;
+const ERROR: u64 = 5;
+const DENIED: u64 = 13;
+
+// All queue offsets are relative to the dedicated supervisor buffer.
+// The device only sees physical addresses. None is mapped in U-mode.
+const ADMIN_SQ: u64 = 0;
+const ADMIN_CQ: u64 = 4096;
+const IO_SQ: u64 = 8192;
+const IO_CQ: u64 = 12288;
+const IDENTIFY: u64 = 16384;
+const PAGES: u64 = 5;
+
+pub fn permitted(grant: u64, frame: u64, base: u64, request: Option[Command], index: u64) -> bool {
+    let volume = grant == READ_ONLY || grant == WRITABLE;
+    if base == 0
+        || (base & 4095) != 0
+        || base > 0x100000000 -% PAGES *% 4096
+        || frame == 0
+        || (frame & 4095) != 0
+        || (frame >= base && frame < base +% PAGES *% 4096)
+    {
+        return false;
+    }
+    match request {
+        Option::None => volume && index == 0,
+        Option::Some(d) =>
+            d.iova == frame
+                && d.cid != 0
+                && ((volume && d.bytes == 4096 && index < 4096 && (!d.write || grant == WRITABLE))
+                    || (grant == SECTOR && d.bytes == 512 && index == 0)),
+    }
+}
+
+copy enum Phase {
+    Denied,
+    Begin,
+    Probe,
+    Low,
+    High,
+    Stopped,
+    Clear,
+    Masked,
+    Sizes,
+    AsqLo,
+    AsqHi,
+    AcqLo,
+    AcqHi,
+    CheckMaster,
+    Master,
+    Start,
+    Started,
+    Ready,
+    WaitReady,
+    Post,
+    Posted,
+    Bell,
+    Poll,
+    CheckError,
+    Retry,
+    Elapsed,
+    Verify,
+    Acknowledge,
+    Formats,
+    Layout,
+    Capacity,
+    Done,
+    Closed,
+}
+
+pub struct Cycle {
+    phase: Phase,
+    grant: u64,
+    info: bool,
+    op: Command,
+    base: u64,
+    sector: u64,
+    stage: u64,
+    cursor: u64,
+    timer: u64,
+    upper: u64,
+    outcome: u64,
+    data: [u64; 8],
+}
+
+pub fn begin(grant: u64, frame: u64, base: u64, request: Option[Command], index: u64) -> Cycle {
+    Cycle {
+        phase: if permitted(grant, frame, base, request, index) {
+            Phase::Begin
+        } else {
+            Phase::Denied
+        },
+        grant,
+        info: request == Option::None,
+        op: request.unwrap_or(Command { cid: 0, iova: 0, bytes: 0, write: false }),
+        base,
+        sector: index <<% 3,
+        stage: 0,
+        cursor: 0,
+        timer: 0,
+        upper: 0,
+        outcome: ERROR,
+        data: [0; 8],
+    }
+}
+
+// Four administrative commands, then one I/O and an optional FLUSH.
+// Queue depth 16 means the phase bit is always one within a transaction.
+fn command_id(stage: u64, cid: u16) -> u16 {
+    if stage < 4 {
+        (stage +% 1) as% u16
+    } else if stage == 4 {
+        cid
+    } else if cid == 1 {
+        2
+    } else {
+        1
+    }
+}
+
+fn completion(upper: u64, lower: u64, stage: u64, cid: u16) -> bool {
+    let mut raw: [u8; 16] = [0; 16];
+    for i in 0..8 {
+        raw[i] = wrapping_u8(lower >>% wrapping_u32(i *% 8));
+        raw[(i +% 8) & 15] = wrapping_u8(upper >>% wrapping_u32(i *% 8));
+    }
+    let queue = if stage < 4 { 0u16 } else { 1u16 };
+    nvme_received(in raw[0..16], queue, command_id(stage, cid), ((stage & 3) +% 1) as% u16, DEPTH)
+}
+
+// The SQ and CQ pages are zeroed once after each controller reset.
+// Only nonzero words need stores in admin SQEs and the final flush.
+fn post(stage: u64, base: u64, cid: u16) -> (Phase, Action) {
+    let code = if stage == 0 {
+        0x100000006u64
+    } else if stage == 1 {
+        9
+    } else if stage == 2 {
+        5
+    } else if stage == 3 {
+        1
+    } else {
+        0x100000000
+    };
+    let header = code | ((command_id(stage, cid) :> u64) <<% 16);
+    let offset = if stage < 4 {
+        ADMIN_SQ +% stage *% 64
+    } else {
+        IO_SQ +% 64
+    };
+    (Phase::Post, Action::Store(offset, header))
+}
+
+pub fn advance(
+    inout c.{
+        phase,
+        grant,
+        info,
+        op,
+        base,
+        sector,
+        stage,
+        cursor,
+        timer,
+        upper,
+        outcome,
+        data
+    }: Cycle,
+    reply: u64,
+) -> Action {
+    let stage = c.stage;
+    let admin = stage < 4;
+    let head = (stage & 3) +% 1;
+    let cq = (if admin { ADMIN_CQ } else { IO_CQ }) +% (stage & 3) *% 16;
+    let bell = if admin { BELLS } else { BELLS +% 8 };
+    let (phase, action) = match c.phase {
+        Phase::Denied => (Phase::Closed, Action::Complete(DENIED)),
+        Phase::Begin => (Phase::Probe, Action::Reset),
+        Phase::Probe => (Phase::Low, Action::Read(CAP)),
+        Phase::Low => if (reply & 0xffff) < 15 {
+            (Phase::Done, Action::Reset)
+        } else {
+            (Phase::High, Action::Read(CAP +% 4))
+        },
+        // NVM command set, DSTRD=0 and 4 KiB minimum memory page.
+        Phase::High => if (reply & 0xf002f) != 0x20 {
+            (Phase::Done, Action::Reset)
+        } else {
+            (Phase::Stopped, Action::Read(CSTS))
+        },
+        Phase::Stopped => if (reply & 3) != 0 {
+            (Phase::Done, Action::Reset)
+        } else {
+            (Phase::Clear, Action::Store(0, 0))
+        },
+        Phase::Clear => {
+            c.cursor = c.cursor +% 8;
+            if c.cursor < PAGES *% 4096 {
+                (Phase::Clear, Action::Store(c.cursor, 0))
+            } else {
+                (Phase::Masked, Action::Write(INTMS, 0xffffffff))
+            }
+        },
+        Phase::Masked => (Phase::Sizes, Action::Write(AQA, 0x000f000f)),
+        Phase::Sizes => (Phase::AsqLo, Action::Write(ASQ, c.base)),
+        Phase::AsqLo => (Phase::AsqHi, Action::Write(ASQ +% 4, 0)),
+        Phase::AsqHi => (Phase::AcqLo, Action::Write(ACQ, c.base +% ADMIN_CQ)),
+        Phase::AcqLo => (Phase::AcqHi, Action::Write(ACQ +% 4, 0)),
+        Phase::AcqHi => (Phase::CheckMaster, Action::Write(CONFIG, 0x406)),
+        Phase::CheckMaster => (Phase::Master, Action::Read(CONFIG)),
+        Phase::Master => if (reply & 0x407) == 0x406 {
+            (Phase::Start, Action::Write(CC, 0x460001))
+        } else {
+            (Phase::Done, Action::Reset)
+        },
+        Phase::Start => (Phase::Started, Action::Time),
+        Phase::Started => {
+            c.timer = reply;
+            (Phase::Ready, Action::Read(CSTS))
+        },
+        Phase::Ready => if (reply & 2) != 0 {
+            (Phase::Done, Action::Reset)
+        } else if (reply & 1) == 0 {
+            (Phase::WaitReady, Action::Time)
+        } else {
+            c.cursor = 0;
+            post(0, c.base, c.op.cid)
+        },
+        Phase::WaitReady => if reply -% c.timer > WAIT {
+            (Phase::Done, Action::Reset)
+        } else {
+            (Phase::Ready, Action::Read(CSTS))
+        },
+        Phase::Post => {
+            let sq = ADMIN_SQ +% stage *% 64;
+            if stage == 4 && c.cursor < 7 {
+                c.cursor = c.cursor +% 1;
+                let idx = c.cursor & 7;
+                (Phase::Post, Action::Store(IO_SQ +% idx *% 8, c.data[idx & 7]))
+            } else if stage == 4 || stage == 5 {
+                (Phase::Bell, Action::Write(bell, head))
+            } else if stage == 0 {
+                (Phase::Posted, Action::Store(sq +% 24, c.base +% IDENTIFY))
+            } else if stage == 1 {
+                (Phase::Posted, Action::Store(sq +% 40, 7))
+            } else if c.cursor == 0 {
+                c.cursor = 1;
+                let pointer = c.base +% (if stage == 2 { IO_CQ } else { IO_SQ });
+                (Phase::Post, Action::Store(sq +% 24, pointer))
+            } else {
+                let args = if stage == 2 {
+                    0x1000f0001u64
+                } else {
+                    0x10001000f0001
+                };
+                (Phase::Posted, Action::Store(sq +% 40, args))
+            }
+        },
+        Phase::Posted => (Phase::Bell, Action::Write(bell, head)),
+        Phase::Bell => (Phase::Poll, Action::Time),
+        Phase::Poll => {
+            c.timer = reply;
+            (Phase::CheckError, Action::Load(cq +% 8))
+        },
+        Phase::CheckError => if (reply & 0x1000000000000) == 0 {
+            (Phase::Retry, Action::Read(CSTS))
+        } else {
+            c.upper = reply;
+            (Phase::Verify, Action::Load(cq))
+        },
+        Phase::Retry => if (reply & 2) != 0 {
+            (Phase::Done, Action::Reset)
+        } else {
+            (Phase::Elapsed, Action::Time)
+        },
+        Phase::Elapsed => if reply -% c.timer > WAIT {
+            (Phase::Done, Action::Reset)
+        } else {
+            (Phase::CheckError, Action::Load(cq +% 8))
+        },
+        Phase::Verify => if completion(c.upper, reply, stage, c.op.cid) {
+            (Phase::Acknowledge, Action::Write(bell +% 4, head))
+        } else {
+            (Phase::Done, Action::Reset)
+        },
+        Phase::Acknowledge => {
+            c.stage = stage +% 1;
+            c.cursor = 0;
+            if stage == 0 {
+                (Phase::Formats, Action::Load(IDENTIFY +% 24))
+            } else if stage == 3 {
+                (Phase::Post, Action::Store(IO_SQ, c.data[0]))
+            } else if stage == 5 || (stage == 4 && (!c.op.write || c.grant == SECTOR)) {
+                c.outcome = 0;
+                (Phase::Done, Action::Reset)
+            } else {
+                post(c.stage, c.base, c.op.cid)
+            }
+        },
+        // Decline metadata, protection information, extended LBA indices
+        // and non-512-byte logical sectors before offering the frame.
+        Phase::Formats => {
+            let format = (reply >>% 16) & 255;
+            c.cursor = format & 1;
+            if format > 15 || format > ((reply >>% 8) & 255) || ((reply >>% 40) & 7) != 0 {
+                c.outcome = DENIED;
+                (Phase::Done, Action::Reset)
+            } else {
+                (Phase::Layout, Action::Load(IDENTIFY +% 128 +% (format >>% 1) *% 8))
+            }
+        },
+        Phase::Layout => {
+            let format = if c.cursor == 0 { reply } else { reply >>% 32 };
+            c.cursor = 0;
+            if (format & 0xffffff) != 0x090000 {
+                c.outcome = DENIED;
+                (Phase::Done, Action::Reset)
+            } else {
+                (Phase::Capacity, Action::Load(IDENTIFY))
+            }
+        },
+        Phase::Capacity => {
+            let mut bytes: [u8; 64] = [0; 64];
+            if reply == 0
+                || (c.grant != SECTOR && (reply < 88 || reply > 32768 || (reply & 7) != 0))
+            {
+                c.outcome = DENIED;
+                (Phase::Done, Action::Reset)
+            } else if c.info {
+                let access = if c.grant == WRITABLE { 0x8000u64 } else { 0 };
+                c.outcome = 0x4f580000 | access | (reply >>% 3);
+                (Phase::Done, Action::Reset)
+            } else if nvme_command(inout bytes[0..64], c.op, 1, c.sector, reply)
+                != Result::Ok(true)
+            {
+                c.outcome = DENIED;
+                (Phase::Done, Action::Reset)
+            } else {
+                if c.op.write && c.grant == SECTOR {
+                    bytes[51] = bytes[51] | 64;
+                }
+                for i in 0..8 {
+                    c.data[i] = bytes[0..64].try_read_u64_le(i *% 8).unwrap_or(0);
+                }
+                post(1, c.base, c.op.cid)
+            }
+        },
+        Phase::Done => (Phase::Closed, Action::Complete(c.outcome)),
+        Phase::Closed => (Phase::Closed, Action::Complete(DENIED)),
+    };
+    c.phase = phase;
+    action
+}

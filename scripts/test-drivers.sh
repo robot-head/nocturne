@@ -10,6 +10,8 @@ check_package nucleus/display
 replay_package tests/display
 check_package drivers/transport
 replay_package tests/block-bus
+check_package tests/nvme-bus
+native_package tests/nvme-bus
 check_package drivers
 replay_package tests/drivers
 check_package drivers/broker

@@ -1,8 +1,10 @@
 // A single coherent NVMe controller at PCI 00:01.0. The trusted board
 // maps only that ECAM page and two pages of BAR0 into supervisor VA.
 // Each loan starts with new queues and completes a controller reset.
-use @nocturne/block-transport::{Command, nvme_command, nvme_received};
-use @nocturne/nucleus::dma::{DEPTH, Descriptor, FROM_DEVICE, TO_DEVICE};
+use @nocturne/block-transport::Command;
+use @nocturne/block-transport::device::Action;
+use @nocturne/block-transport::nvme::{SECTOR, advance, begin};
+use @nocturne/nucleus::dma::{Descriptor, FROM_DEVICE, TO_DEVICE};
 use self::sys::virt::{
     disk_read,
     disk_reset,
@@ -15,26 +17,8 @@ use self::sys::virt::{
 
 const CONFIG: u64 = 4;
 const BAR: u64 = 0x40000000;
-const CAP: u64 = 0x1000;
-const INTMS: u64 = 0x100c;
-const CC: u64 = 0x1014;
-const CSTS: u64 = 0x101c;
-const AQA: u64 = 0x1024;
-const ASQ: u64 = 0x1028;
-const ACQ: u64 = 0x1030;
-const BELLS: u64 = 0x2000;
-const WAIT: u64 = 10000000;
 const ERROR: u64 = 5;
 const DENIED: u64 = 13;
-
-// All queue offsets are relative to the dedicated supervisor buffer.
-// The device only sees physical addresses. None is mapped in U-mode.
-const ADMIN_SQ: u64 = 0;
-const ADMIN_CQ: u64 = 4096;
-const IO_SQ: u64 = 8192;
-const IO_CQ: u64 = 12288;
-const IDENTIFY: u64 = 16384;
-const PAGES: u64 = 5;
 
 fn connect() -> bool eff [Ffi[Virt]] {
     if disk_read(0) == 0xffffffff || disk_read(8) >>% 8 != 0x010802 {
@@ -55,144 +39,40 @@ fn connect() -> bool eff [Ffi[Virt]] {
     (disk_read(CONFIG) & 0x407) == 0x402
 }
 
-fn initialise() -> bool eff [Ffi[Virt]] {
-    let low = disk_read(CAP);
-    let high = disk_read(CAP +% 4);
-    // At least 16 entries, four-byte doorbells, NVM command set and
-    // support for a 4 KiB memory page. Restrict the board to that profile.
-    if (low & 0xffff) < 15 || (high & 0xf002f) != 0x20 || (disk_read(CSTS) & 3) != 0 {
-        return false;
-    }
-    let base = queue_address();
-    if (base & 4095) != 0 || base < 0x80000000 || base > 0x80200000 -% PAGES *% 4096 {
-        return false;
-    }
-    for i in 0..2560 {
-        queue_store(i *% 8, 0);
-    }
-    disk_write(INTMS, 0xffffffff);
-    disk_write(AQA, 0x000f000f);
-    disk_write(ASQ, base);
-    disk_write(ASQ +% 4, 0);
-    disk_write(ACQ, base +% ADMIN_CQ);
-    disk_write(ACQ +% 4, 0);
-    disk_write(CONFIG, 0x406);
-    if (disk_read(CONFIG) & 0x407) != 0x406 {
-        return false;
-    }
-    // EN=1, IOSQES=6, IOCQES=4. No interrupts or optional features.
-    disk_write(CC, 0x460001);
-    let start = timebase();
+fn run(grant: u64, frame: u64, base: u64, request: Option[Command], index: u64) -> u64
+    eff [Ffi[Virt]] {
+    let mut bus = begin(grant, frame, base, request, index);
+    let mut reply = 0u64;
     loop {
-        let status = disk_read(CSTS);
-        if (status & 2) != 0 || timebase() -% start > WAIT {
-            return false;
-        }
-        if (status & 1) != 0 {
-            return true;
-        }
-    }
-}
-
-fn complete(index: u64, queue: u16, cid: u16) -> bool eff [Ffi[Virt]] {
-    let admin = queue == 0;
-    let begin = if admin { ADMIN_CQ } else { IO_CQ };
-    let address = begin +% index *% 16;
-    let doorbell = if admin { BELLS } else { BELLS +% 8 };
-    disk_write(doorbell, index +% 1);
-    // Fewer than 16 commands per queue. Only initial phase 1 is valid.
-    let start = timebase();
-    let mut upper = queue_load(address +% 8);
-    while (upper & 0x1000000000000) == 0 {
-        if timebase() -% start > WAIT || (disk_read(CSTS) & 2) != 0 {
-            return false;
-        }
-        upper = queue_load(address +% 8);
-    }
-    let lower = queue_load(address);
-    let mut raw: [u8; 16] = [0; 16];
-    for i in 0..8 {
-        raw[i] = wrapping_u8(lower >>% wrapping_u32(i *% 8));
-        raw[(i +% 8) & 15] = wrapping_u8(upper >>% wrapping_u32(i *% 8));
-    }
-    if !nvme_received(in raw[0..16], queue, cid, wrapping_u16(index +% 1), DEPTH) {
-        return false;
-    }
-    disk_write(doorbell +% 4, index +% 1);
-    true
-}
-
-fn admin(index: u64, header: u64, pointer: u64, args: u64) -> bool eff [Ffi[Virt]] {
-    let entry = ADMIN_SQ +% index *% 64;
-    let cid = index +% 1;
-    queue_store(entry, header | (cid <<% 16));
-    queue_store(entry +% 24, pointer);
-    queue_store(entry +% 40, args);
-    complete(index, 0, wrapping_u16(cid))
-}
-
-fn namespace_size() -> u64 eff [Ffi[Virt]] {
-    // Identify namespace 1. NSZE is measured in active LBA units.
-    if !admin(0, 0x100000006, queue_address() +% IDENTIFY, 0) {
-        return 0;
-    }
-    let formats = queue_load(IDENTIFY +% 24);
-    let format = (formats >>% 16) & 255;
-    let last = (formats >>% 8) & 255;
-    // Decline extended indices, interleaved metadata, any protection
-    // information or non-512-byte sectors before offering a user PRP.
-    if format > 15 || format > last || ((formats >>% 40) & 7) != 0 {
-        return 0;
-    }
-    let pair = queue_load(IDENTIFY +% 128 +% (format >>% 1) *% 8);
-    let layout = if (format & 1) == 0 { pair } else { pair >>% 32 };
-    if (layout & 0xffffff) != 0x090000 {
-        return 0;
-    }
-    queue_load(IDENTIFY)
-}
-
-fn issue(d: Descriptor) -> u64 eff [Ffi[Virt]] {
-    let capacity = namespace_size();
-    if capacity == 0 {
-        return DENIED;
-    }
-    let base = queue_address();
-    // Set Features (number of queues), Create IOCQ, Create IOSQ. QID
-    // one and 16 physically contiguous entries in both directions.
-    if !admin(1, 9, 0, 7)
-        || !admin(2, 5, base +% IO_CQ, 0x1000f0001)
-        || !admin(3, 1, base +% IO_SQ, 0x10001000f0001)
-    {
-        return ERROR;
-    }
-    let mut bytes: [u8; 64] = [0; 64];
-    let command = Command {
-        cid: d.id.cid,
-        iova: d.iova,
-        bytes: d.bytes,
-        write: d.direction == TO_DEVICE,
-    };
-    if nvme_command(inout bytes[0..64], command, 1, 0, capacity) != Result::Ok(true) {
-        return DENIED;
-    }
-    if d.direction == TO_DEVICE {
-        // Force unit access for the one-sector write.
-        bytes[51] = bytes[51] | 64;
-    }
-    for i in 0..8 {
-        let word = bytes[0..64].try_read_u64_le(i *% 8).unwrap_or(0);
-        queue_store(IO_SQ +% i *% 8, word);
-    }
-    if complete(0, d.id.queue.sqid, d.id.cid) {
-        0
-    } else {
-        ERROR
+        reply = match advance(inout bus, reply) {
+            Action::Read(offset) => disk_read(offset),
+            Action::Write(offset, value) => {
+                disk_write(offset, value);
+                0
+            },
+            Action::Load(offset) => queue_load(offset),
+            Action::Store(offset, value) => {
+                queue_store(offset, value);
+                0
+            },
+            Action::Time => timebase(),
+            Action::Reset => {
+                disk_reset();
+                0
+            },
+            Action::Complete(status) => {
+                return status;
+            },
+        };
     }
 }
 
 pub fn nvme_transfer(d: Descriptor) -> u64 eff [Ffi[Virt]] {
-    if d.iova != 0x80380000
+    let base = queue_address();
+    if (base & 4095) != 0
+        || base < 0x80000000
+        || base > 0x80200000 -% 20480
+        || d.iova != 0x80380000
         || d.id.queue.sqid != 1
         || d.id.cid == 0
         || d.id.slot != 0
@@ -202,10 +82,13 @@ pub fn nvme_transfer(d: Descriptor) -> u64 eff [Ffi[Virt]] {
     {
         return DENIED;
     }
-    disk_reset();
-    let result = if initialise() { issue(d) } else { ERROR };
-    // No path back to the Nucleus while the controller can still DMA.
-    disk_reset();
+    let request = Command {
+        cid: d.id.cid,
+        iova: d.iova,
+        bytes: d.bytes,
+        write: d.direction == TO_DEVICE,
+    };
+    let result = run(SECTOR, 0x80380000, base, Option::Some(request), 0);
     disk_write(CONFIG, 0x400);
     if (disk_read(CONFIG) & 6) != 0 {
         return ERROR;

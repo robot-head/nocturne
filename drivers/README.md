@@ -11,6 +11,21 @@ validate the DMA descriptor before making that projection. Only the
 kernel handles the loan. The transport shares the VirtIO codecs with
 the public driver API.
 
+The [NVMe transport](transport/src/nvme.ves) drives one command at a
+time. The board handles one register, queue, clock or reset request
+per step. Each transaction clears five private pages, identifies namespace
+one, validates the active LBA format and checks the exact queue, head,
+command ID and status of each completion. A reset must finish before
+the board can return a borrowed page to the kernel. RV64 exercises a
+single-sector grant with force unit access. The volume protocol accepts
+4 KiB requests under a separate grant and requires a second, independently
+acknowledged FLUSH after a write.
+
+The [scripted device](../tests/nvme-bus/src/lib.ves) tests damaged
+completions, missing resets, timeouts and grant limits. Run
+`sh scripts/test-rv64.sh` to check the hardware adapter against QEMU's
+NVMe trace, including refusal of a namespace with 4 KiB logical sectors.
+
 The [keyboard](keyboard/src/lib.ves) and [NIC](nic/src/lib.ves) share
 [modern VirtIO configuration](transport/src/stream.ves). The input
 profile accepts type 18 with VERSION_1. It sets up 64 eight-byte event

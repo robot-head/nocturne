@@ -1513,7 +1513,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.03a09cd632bdb6432286c685f47123969408a1cd7f5d68889fdad2f74568fd2e",
+          "version": "0.1.0+blake3.628ca26d1baa4c3f521f359d32aa73c34a82e4212a577a0057a1032951674b0c",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2079,6 +2079,12 @@
             "features": []
           },
           "@nocturne/nucleus-public-api": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/nvme-bus-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,
@@ -5055,6 +5061,32 @@
             "optional": false,
             "features": [],
             "path": "../.."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/nvme-bus-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/block-transport": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/transport"
           }
         },
         "build-sandbox": null,
