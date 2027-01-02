@@ -13,7 +13,7 @@ const LENGTH: u64 = 0x35cde36e24309aa4;
 const LINE: u64 = 0x4ca3384840ffeb2d;
 const TIL: u64 = 0x314c4954;
 
-fn header(inout packet: Slice[u8], kind: u16, schema: u64, rows: u64, bytes: u64) -> bool {
+pub fn header(inout packet: Slice[u8], kind: u16, schema: u64, rows: u64, bytes: u64) -> bool {
     packet.try_write_u32_be(0, 0x4e434431)
         && packet.try_write_u16_le(4, kind)
         && packet.try_write_u64_le(6, schema)

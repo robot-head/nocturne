@@ -91,6 +91,9 @@ an empty prompt.
   frame put "evening star"
   prism vscan e
   vscan e |>> vrel --field=@offset --ge=2 --count --sum=offset
+  prism vwire --format=hex
+  prism vpatch --offset=0 --width=1 --value=69
+  prism vwire --width=1
   prism pulse-top
   frame unmap
   prism ps-cap

@@ -685,6 +685,13 @@
         },
         "features": {},
         "dependencies": {
+          "@nocturne/conduit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../conduit"
+          },
           "@nocturne/conduit-plot": {
             "version": "^0.1",
             "effects": [],
@@ -719,6 +726,13 @@
             "optional": false,
             "features": [],
             "path": "../../../prism/endpoint"
+          },
+          "@nocturne/prism-wire": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../../prism/wire"
           },
           "@nocturne/vesh-query": {
             "version": "^0.1",
@@ -2011,7 +2025,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.df77024c330b93f636e4510b8c12b91701ea2b45520543f071a2c1dee3eadb4e",
+          "version": "0.1.0+blake3.6da9c72fca70c2088fe7b8181d6299492137024e0fee74d7641a89911fc9d32b",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2849,9 +2863,7 @@
           },
           "@nocturne/prism-wire-tests": {
             "version": "=0.1.0",
-            "effects": [
-              "Isa"
-            ],
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -7337,9 +7349,7 @@
           "version": "0.1.0",
           "edition": "2026",
           "license": null,
-          "capability_ceiling": [
-            "Isa"
-          ],
+          "capability_ceiling": [],
           "forbid_unsafe_ffi": true
         },
         "features": {},
@@ -7365,18 +7375,14 @@
           "version": "0.1.0",
           "edition": "2026",
           "license": null,
-          "capability_ceiling": [
-            "Isa"
-          ],
+          "capability_ceiling": [],
           "forbid_unsafe_ffi": true
         },
         "features": {},
         "dependencies": {
           "@nocturne/prism-wire": {
             "version": "^0.1",
-            "effects": [
-              "Isa"
-            ],
+            "effects": [],
             "optional": false,
             "features": [],
             "path": "../../prism/wire"

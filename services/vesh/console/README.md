@@ -164,6 +164,39 @@ rejected input, the [brand](../../../brand/) strokes, timer monotonicity and the
 the mapping. A live proof count requires an attestation service, so the
 serial card reports its absence.
 
+## Inspect and patch bytes
+
+`prism vwire` reads the current frame. With no arguments it validates
+the whole note as displayable UTF-8. Use `--format=raw` for an escaped
+preview of arbitrary bytes. The following example changes one byte and
+reads the same pair of bytes as a big-endian number.
+
+```text
+vesh> frame put ab
+2 bytes written
+vesh> prism vwire --format=hex
+6162
+vesh> prism vpatch --offset=0 --width=1 --value=65
+patched 1 byte at 0
+vesh> prism vwire --width=2
+{"offset":0,"width":2,"value":16738}
+vesh> frame show
+Ab
+```
+
+Word reads default to four bytes at offset zero. Set `--width` to
+1, 2, 4 or 8, use decimal byte offsets and values, and pass `--little`
+for little-endian reads or edits. A patch requires all three numbers
+and cannot extend the note. Both commands require a mapped frame.
+
+The formats `hex`, `unhex` and `frame` print an escaped preview unless
+you append `|> frame put`. This sink replaces the note only after the
+entire conversion succeeds and fits in 4096 bytes. For example,
+`prism vwire --format=frame |> frame put` wraps displayable text in a
+Conduit NCD1 envelope. Use `prism vwire --format=inspect` to validate
+the envelope and read its kind, schema, row count and payload size.
+To persist a change, save the note to a writable Oxbow volume.
+
 ## Edit a frame in Folio
 
 Enter `frame put dusk` and then `folio`. The editor opens at the end

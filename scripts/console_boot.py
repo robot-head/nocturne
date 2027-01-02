@@ -99,6 +99,55 @@ def check_marks():
         require((USER/f"data/{name}.txt").read_bytes() == expected, f"stale {name} glyph")
 
 
+def wire_rows():
+    """Check the shared Prism wire kernels through the actual frame mapping."""
+    yield b"frame put abcdefgh\n", b"8 bytes written\n"
+    yield b"prism vwire\n", b"abcdefgh\n"
+    yield b"prism vw\t --fo\the\t\n", b"6162636465666768\n"
+    for width in (1, 2, 4, 8):
+        for endian in ("big", "little"):
+            offset = 8 - width
+            value = int.from_bytes(b"abcdefgh"[offset:], endian)
+            options = f"--offset={offset} --width={width}"
+            if endian == "little":
+                options += " --little"
+            yield (f"prism vwire {options}\n".encode(),
+                   f'{{"offset":{offset},"width":{width},"value":{value}}}\n'.encode())
+    yield b"prism vpatch --offset=1 --width=2 --value=20044 --little\n", b"patched 2 bytes at 1\n"
+    yield b"frame show\n", b"aLNdefgh\n"
+    for args in (b"--offset=1 --value=0", b"--offset=0 --width=3 --value=0",
+                 b"--offset=0 --width=1 --value=0 --value=3",
+                 b"--offset=0 --width=8 --value=18446744073709551616"):
+        yield b"prism vpatch "+args+b"\n", b"invalid wire options\n"
+    for args in (b"--offset=7 --width=2 --value=4", b"--offset=0 --width=1 --value=256"):
+        yield b"prism vpatch "+args+b"\n", b"E_WIRE_CORRUPT\n"
+    yield b"prism vwire --format=raw\n", b"aLNdefgh\n"
+    yield b"prism vpatch --offset=0 --width=8 --value=18446744073709551615\n", b"patched 8 bytes at 0\n"
+    yield b"prism vwire --format=utf8\n", b"E_WIRE_CORRUPT\n"
+    yield b"prism vwire --format=raw\n", b"\\xff"*8+b"\n"
+    yield b"frame put 1b00Ff\n", b"6 bytes written\n"
+    yield b"prism vwire --format=unhex |> frame put\n", b"3 bytes written\n"
+    yield b"frame show\n", b"\\x1b\\x00\\xff\n"
+    yield b"prism vwire --format=frame |> frame put\n", b"E_WIRE_CORRUPT\n"
+    yield b"frame show\n", b"\\x1b\\x00\\xff\n"
+    for bad in (b"ab1", b"ab0g"):
+        yield b"frame put "+bad+b"\n", str(len(bad)).encode()+b" bytes written\n"
+        yield b"prism vwire --format=unhex |> frame put\n", b"E_WIRE_CORRUPT\n"
+        yield b"frame show\n", bad+b"\n"
+    yield b"frame put evening\n", b"7 bytes written\n"
+    yield b"prism vwire --format=frame |> frame put\n", b"31 bytes written\n"
+    yield b"prism vwire --format=inspect\n", b'{"kind":4,"schema":944133205,"rows":0,"bytes":7}\n'
+    yield b"prism vpatch --offset=22 --width=1 --value=1\n", b"patched 1 byte at 22\n"
+    yield b"prism vwire --format=inspect\n", b"E_WIRE_CORRUPT\n"
+    yield b"frame put 0123456789abcdef\n", b"16 bytes written\n"
+    for power in range(5, 13):
+        yield b"prism vwire --format=hex |> frame put\n", f"{1 << power} bytes written\n".encode()
+    yield b"prism vwire --format=hex |> frame put\n", b"frame capacity exceeded\n"
+    yield b"prism vpatch --offset=4095 --width=1 --value=123\n", b"patched 1 byte at 4095\n"
+    yield b"prism vwire --offset=4095 --width=1\n", b'{"offset":4095,"width":1,"value":123}\n'
+    yield b"prism vwire --offset=4096 --width=1\n", b"E_WIRE_CORRUPT\n"
+
+
 def session_test(arch, image, harts):
     check_marks()
     note = b"day | night"
@@ -140,6 +189,8 @@ def session_test(arch, image, harts):
         (b"oxbow info\n", b"volume unavailable\n"),
         (b"prism lsd\n", b"volume unavailable\n"),
         (b"prism vscan day\n", b"frame unavailable\n"),
+        (b"prism vwire\n", b"frame unavailable\n"),
+        (b"prism vpatch --offset=0 --width=1 --value=0\n", b"frame unavailable\n"),
         (b"prism ps-cap\n", b"init  selector=129 [console:rw | frame:unmapped]\n"+worker),
         (b"frame map\n", b"[console:rw | frame:rw]\n"),
         (b"frame show\n", note+b"\n"),
@@ -157,6 +208,7 @@ def session_test(arch, image, harts):
         (b"prism fe\t\n", b"unavailable in serial profile\n"),
         (b"ec\xff\t\n", b"line rejected\n"),
         (b"exit"+b" "*153+b"ec\t\n", b"unknown command or arguments\n"),
+        *wire_rows(),
         (b"frame put ababa\n", b"5 bytes written\n"),
         search(b"aba", 5, 3, [0, 2]),
         search(b"aba", 5, 3, [0, 2], prefix=b"", pipe=b" |>> vrel --count"),

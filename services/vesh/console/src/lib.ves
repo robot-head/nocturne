@@ -18,6 +18,7 @@ use @nocturne/vesh-query::{
     token,
 };
 use @nocturne/vesh-query::prompt::{complete, grants};
+use @nocturne/vesh-query::wire::request;
 use @nocturne/vesh-syntax::scan;
 use self::disk::{
     CHECKPOINT,
@@ -40,6 +41,7 @@ use self::network::{fetch, origin};
 use self::reader::read;
 use self::results::{publish, report};
 use self::search::find;
+use self::wire::run;
 use sys::initial::{frame_byte, invoke, set_frame_byte};
 
 const WINDOW: u64 = 0x580000;
@@ -140,7 +142,7 @@ fn info(in s: State, index: u64) eff [Ffi[InitialTask]] {
                 say(in "Shell:    vesh  serial profile");
             }
         },
-        7 => say(in "CoreCLI:  Prism sysinfo / ps-cap / pulse-top / vscan"),
+        7 => say(in "CoreCLI:  Prism vscan / vrel / vsort / vwire / vpatch"),
         8 => say(in "Image:    Astral client + search worker"),
         9 => {
             say(in "Ticks:    ");
@@ -477,6 +479,8 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8], cr: bool) -> bo
         say(
             in "prism sysinfo | ps-cap | pulse-top | service | vscan PATTERN | lsd [DIR]\nvscan PATTERN |> vsort --reverse   vscan PATTERN |>> vrel --count\nvrel [--field=@offset --ge=N] [--count] [--sum=line]  fields: offset length line\nprism cp-ref FROM TO | xmv FROM TO | unlink PATH\noxbow info | list [DIR] | get PATH | load PATH | save PATH | put PATH TEXT\noxbow mkdir DIR | remove PATH | rename FROM TO | reflink FROM TO | checkpoint\nframe put TEXT | show | scrub | unmap | map\necho TEXT | exit\n"
         );
+        say(in "prism vwire --format=hex|unhex|raw|utf8|word|frame|inspect\n");
+        say(in "prism vpatch --offset=N --width=1|2|4|8 --value=N [--little]\n");
         if s.broker {
             say(in "prism net-cap | fetch URL\nlumen \"URL\" [PAGE]  read through the broker\n");
         }
@@ -507,6 +511,17 @@ fn dispatch(inout s: State, inout disk: Disk, in raw: Slice[u8], cr: bool) -> bo
                 let mut bytes = [0u8; 160];
                 let size = decode(in raw, value, inout bytes[0..160]);
                 s.length = fetch(s.selector, s.length, in bytes[0..size]);
+            }
+        } else if is_word(in raw, op, in "vwire") || is_word(in raw, op, in "vpatch") {
+            if !s.mapped {
+                say(in "frame unavailable\n");
+            } else {
+                match request(in raw, in records[0..192], n) {
+                    Option::Some(plan) => {
+                        s.length = run(plan, s.length);
+                    },
+                    Option::None => say(in "invalid wire options\n"),
+                }
             }
         } else if is_word(in raw, op, in "lsd")
             || is_word(in raw, op, in "cp-ref")

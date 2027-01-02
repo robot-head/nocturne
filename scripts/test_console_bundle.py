@@ -105,7 +105,11 @@ class Packaging(unittest.TestCase):
         display = (folder/"FONT.txt").exists()
         if display:
             self.assertIn(b"Bitstream", (folder/"FONT.txt").read_bytes())
-        commands = b'prism sysinfo\nframe put "<h1>Evening</h1>"\nfolio\n star\x0flumen\nexit\n'
+        commands = (b'prism sysinfo\nframe put "<h1>evening</h1>"\n'
+                    b'prism vwire --offset=4 --width=1\n'
+                    b'prism vpatch --offset=4 --width=1 --value=69\n'
+                    b'folio\n star\x0flumen\nexit\n')
+        word = b'{"offset":4,"width":1,"value":101}\n'
         result = subprocess.run(["sh", folder/"boot.sh"], cwd=root, capture_output=True,
                                 timeout=120, env=env, input=commands)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -115,6 +119,7 @@ class Packaging(unittest.TestCase):
         profile = b"display" if display else b"serial"
         self.assertIn(b"Nocturne 0.1.0 ["+profile+b"]\n", result.stdout)
         self.assertIn(b"Shell:    vesh  "+profile+b" profile\n", result.stdout)
+        self.assertIn(word, result.stdout)
         self.assertIn(b"Folio  applied 21 bytes\n", result.stdout)
         self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", result.stdout)
         self.assertEqual(b"display:rw]" in result.stdout, display)
@@ -127,6 +132,7 @@ class Packaging(unittest.TestCase):
             self.assertIn(b"TG0=16KiB", other.stdout)
             self.assertIn(b"Nucleus:  Vesper  16 KiB pages\n", other.stdout)
             self.assertIn(b"Selector: 129\n", other.stdout)
+            self.assertIn(word, other.stdout)
             self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", other.stdout)
             self.assertTrue(other.stdout.endswith(b"Nucleus  donation retired\n"))
             for flags in ([], ["--sprr"]):
@@ -136,6 +142,7 @@ class Packaging(unittest.TestCase):
                 self.assertIn(b"AArch64 EL1  m1n1 fixture\nTranslation  TG0=16KiB", relocated.stdout)
                 self.assertEqual(b"Isolation  SPRR fixture\n" in relocated.stdout, bool(flags))
                 self.assertIn(b"Selector: 129\n", relocated.stdout)
+                self.assertIn(word, relocated.stdout)
                 self.assertIn(b"init@nocturne-m1n1\n", relocated.stdout)
                 self.assertIn(b"Nucleus:  Vesper  16 KiB pages\n", relocated.stdout)
                 self.assertIn(b"Lumen  frame  page=1/1\n| # Evening\n| star\n", relocated.stdout)

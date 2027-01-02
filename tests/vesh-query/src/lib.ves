@@ -12,6 +12,7 @@ use @nocturne/vesh-query::{
     token,
 };
 use @nocturne/vesh-query::prompt::{complete, grants};
+use @nocturne/vesh-query::wire::{ENVELOPE, HEX, NUMBER, PATCH, UNHEX, Wire, request};
 use @nocturne/vesh-syntax::scan;
 
 fn offer(in line: Str, wallet: u64, choices: u64, in expected: Str) -> bool {
@@ -98,7 +99,65 @@ fn malformed() -> bool {
         && query(in "vscan e |>> conduit --plot extra").mode == 0
 }
 
+fn wire(in line: Str) -> Option[Wire] {
+    let mut records = [0u8; 192];
+    let n = scan(in line.as_bytes(), inout records[0..192]);
+    request(in line.as_bytes(), in records[0..192], n)
+}
+
+fn wire_cases() -> bool {
+    let local = grants(true, false, false, 0);
+    let Option::Some(a) = wire(in "prism vwire --little --offset=8") else {
+        return false;
+    };
+    let Option::Some(b) = wire(
+        in "prism vpatch --width=8 --offset=0 --value=18446744073709551615"
+    ) else {
+        return false;
+    };
+    let Option::Some(c) = wire(in "prism vwire --format=hex |> frame put") else {
+        return false;
+    };
+    a.mode == NUMBER
+        && a.width == 4
+        && a.little == 1
+        && a.offset == 8
+        && b.mode == PATCH
+        && b.width == 8
+        && b.value == u64::MAX
+        && b.little == 0
+        && c.mode == HEX
+        && c.replace
+        && wire(in "prism vwire --format=unhex").unwrap_or(c).mode == UNHEX
+        && wire(in "prism vwire --format=frame |> frame put").unwrap_or(c).mode == ENVELOPE
+        && wire(in "prism vwire --format=raw --offset=1").is_none()
+        && wire(in "prism vwire --offset=-1").is_none()
+        && wire(in "prism vwire --offset=1048577").is_none()
+        && wire(in "prism vwire --width=3").is_none()
+        && wire(in "prism vwire --value=0").is_none()
+        && wire(in "prism vwire --little --little").is_none()
+        && wire(in "prism vwire --offset=0 --offset=1").is_none()
+        && wire(in "prism vwire --format=inspect |> frame put").is_none()
+        && wire(in "prism vwire --format=hex |>> frame put").is_none()
+        && wire(in "prism vwire --format=hex |> frame put file").is_none()
+        && wire(in "prism vpatch --offset=0 --width=1").is_none()
+        && wire(in "prism vpatch --width=1 --value=2").is_none()
+        && wire(in "prism vpatch --offset=0 --value=2").is_none()
+        && wire(in "prism vpatch --offset=0 --width=8 --value=18446744073709551616").is_none()
+        && offer(in "prism vw", local, 1, in "ire")
+        && offer(in "prism vp", grants(false, true, true, 1), 0, in "")
+        && offer(in "prism vwire --format=u", local, 2, in "unhex utf8")
+        && offer(in "prism vpatch --width=", local, 4, in "1 2 4 8")
+        && offer(in "prism vwire --width=2 --format=", local, 1, in "word")
+        && offer(in "prism vwire --format=hex --", local, 0, in "")
+        && offer(in "prism vpatch --width=4 --w", local, 0, in "")
+        && offer(in "prism vpatch --width=4 --v", local, 1, in "alue=")
+}
+
 pub fn main() -> u64 eff [] {
+    if !wire_cases() {
+        return 6;
+    }
     if !menus() {
         return 4;
     }

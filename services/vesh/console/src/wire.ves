@@ -1,0 +1,160 @@
+// Project the current note through the same checked Prism kernels as
+// hosted Vesh. Only a validated edit or an explicit frame sink can write.
+use @nocturne/conduit::text::printable;
+use @nocturne/prism-wire::{frame, hexadecimal, patch, unpack};
+use @nocturne/vesh-query::wire::{ENVELOPE, HEX, INSPECT, NUMBER, PATCH, RAW, UNHEX, UTF8, Wire};
+use self::results::header;
+use self::serial::{number, print_bytes, put, say, visible_byte};
+use self::sys::initial::{frame_byte, set_frame_byte};
+
+fn invalid() eff [Ffi[InitialTask]] {
+    say(in "E_WIRE_CORRUPT\n");
+}
+
+fn escaped(in data: Slice[u8]) eff [Ffi[InitialTask]] {
+    for i in 0..data.len() {
+        visible_byte(widen_u64(data.try_get(i).unwrap_or(0)), false);
+    }
+    put(10);
+}
+
+fn inspect(in data: Slice[u8]) eff [Ffi[InitialTask]] {
+    let kind = frame(in data, 0);
+    if kind == 0 {
+        invalid();
+        return;
+    }
+    say(in "{\"kind\":");
+    number(kind);
+    say(in ",\"schema\":");
+    number(data.try_read_u64_le(6).unwrap_or(0));
+    say(in ",\"rows\":");
+    number(widen_u64(data.try_read_u32_le(14).unwrap_or(0)));
+    say(in ",\"bytes\":");
+    number(widen_u64(data.try_read_u32_le(18).unwrap_or(0)));
+    say(in "}\n");
+}
+
+fn word(in data: Slice[u8], plan: Wire) eff [Ffi[InitialTask]] {
+    let mut dst = [0u64; 1];
+    if unpack(in data, plan.offset, plan.width, plan.little, inout dst[0..1]) != 1 {
+        invalid();
+        return;
+    }
+    say(in "{\"offset\":");
+    number(plan.offset);
+    say(in ",\"width\":");
+    number(plan.width);
+    say(in ",\"value\":");
+    number(dst[0]);
+    say(in "}\n");
+}
+
+fn convert(in data: Slice[u8], mode: u64, inout result: Slice[u8]) -> Option[u64] {
+    let mut n = data.len();
+    if result.len() != 8192 || n > 4096 {
+        return Option::None;
+    }
+    if mode == ENVELOPE {
+        let schema = 0x38465455u64;
+        if !header(inout result, 4, schema, 0, n) {
+            return Option::None;
+        }
+        for i in 0..n {
+            let _stored = result.try_set(24 +% i, data.try_get(i).unwrap_or(0));
+        }
+        let size = 24 +% n;
+        if frame(in result[0..size], schema) != 4 {
+            return Option::None;
+        }
+        return Option::Some(size);
+    }
+    if mode != HEX && mode != UNHEX {
+        return Option::None;
+    }
+    let decode = mode == UNHEX;
+    if decode && n > 0 && data.try_get(n -% 1).unwrap_or(0) == 10 {
+        n = n -% 1;
+        if n > 0 && data.try_get(n -% 1).unwrap_or(0) == 13 {
+            n = n -% 1;
+        }
+    }
+    let size = if decode { n / 2 } else { n *% 2 };
+    let direction = if decode { 1u64 } else { 0u64 };
+    if hexadecimal(in data[0..n], direction, inout result[0..size]) == 1 {
+        Option::Some(size)
+    } else {
+        Option::None
+    }
+}
+
+fn deliver(in data: Slice[u8], plan: Wire) -> u64 eff [Ffi[InitialTask]] {
+    let old = data.len();
+    let mut result = [0u8; 8192];
+    let Option::Some(size) = convert(in data, plan.mode, inout result[0..8192]) else {
+        invalid();
+        return old;
+    };
+    if !plan.replace {
+        escaped(in result[0..size]);
+        return old;
+    }
+    if size > 4096 {
+        say(in "frame capacity exceeded\n");
+        return old;
+    }
+    for i in 0..size {
+        set_frame_byte(i, widen_u64(result[i & 8191]));
+    }
+    for i in size..old {
+        set_frame_byte(i, 0);
+    }
+    number(size);
+    say(in " bytes written\n");
+    size
+}
+
+pub fn run(plan: Wire, n: u64) -> u64 eff [Ffi[InitialTask]] {
+    if n > 4096 {
+        invalid();
+        return n;
+    }
+    let mut bytes = [0u8; 4096];
+    for i in 0..n {
+        bytes[i & 4095] = frame_byte(i) as% u8;
+    }
+    if plan.mode == PATCH {
+        if patch(inout bytes[0..n], plan.offset, plan.width, plan.little, plan.value) != 1 {
+            invalid();
+            return n;
+        }
+        for i in plan.offset..plan.offset +% plan.width {
+            set_frame_byte(i, widen_u64(bytes[i & 4095]));
+        }
+        say(in "patched ");
+        number(plan.width);
+        if plan.width == 1 {
+            say(in " byte at ");
+        } else {
+            say(in " bytes at ");
+        }
+        number(plan.offset);
+        put(10);
+    } else if plan.mode == NUMBER {
+        word(in bytes[0..n], plan);
+    } else if plan.mode == INSPECT {
+        inspect(in bytes[0..n]);
+    } else if plan.mode == RAW {
+        escaped(in bytes[0..n]);
+    } else if plan.mode == UTF8 {
+        if !printable(in bytes[0..n]) {
+            invalid();
+            return n;
+        }
+        print_bytes(in bytes[0..n]);
+        put(10);
+    } else {
+        return deliver(in bytes[0..n], plan);
+    }
+    n
+}
