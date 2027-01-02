@@ -8,6 +8,7 @@ import sys
 from aegis_image import Image
 from aegis_vm import MAX_IO, run
 from astral_store import Store
+from chronicle import Diverged
 from conduit import Legacy
 
 
@@ -30,6 +31,10 @@ def main(argv):
         if name == "run":
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
             sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
+            mode = sub.add_mutually_exclusive_group()
+            mode.add_argument("--record", type=Path, help="save a private Tier 1 Chronicle")
+            mode.add_argument("--replay", type=Path, help="check a Tier 1 re-execution against a Chronicle")
+            sub.add_argument("--root", help="independent BLAKE3 root for --replay")
             sub.add_argument("--file", action="append", default=[], metavar="GUEST_PATH",
                              help="grant a Tier 1 process read access to one absolute image path")
             sub.add_argument("--entrypoint", help="override OCI executable")
@@ -44,8 +49,10 @@ def main(argv):
     try:
         with Store(args.store) as store:
             if args.action == "run":
-                if args.kernel and (args.arm16 or args.file):
-                    parser.error("--arm16 and --file require Tier 1")
+                if (args.replay is None) != (args.root is None):
+                    parser.error("use --replay and --root together")
+                if args.kernel and (args.arm16 or args.file or args.record or args.replay):
+                    parser.error("--arm16, --file, --record and --replay require Tier 1")
                 image = Image(store, args.generation, memory=args.max_memory, fuel=args.max_fuel,
                               tiers=2 if args.kernel else 1)
                 data = sys.stdin.buffer.read(MAX_IO+1) if args.stdin else b""
@@ -54,8 +61,16 @@ def main(argv):
                                  stdin=data, timeout=args.timeout)
                 else:
                     from aegis_elf import run as native
+                    trace = None
+                    if args.record or args.replay:
+                        from aegis_chronicle import Session
+                        trace = Session.load(args.replay, args.root) if args.replay else Session()
                     result = native(image, argv[split+1:], entry=args.entrypoint, arm16=args.arm16,
-                                    stdin=data, timeout=args.timeout, files=args.file)
+                                    stdin=data, timeout=args.timeout, files=args.file, trace=trace)
+                    if trace:
+                        if args.record:
+                            trace.write(args.record)
+                        print(f"Chronicle root={trace.root.hex()} calls={trace.count}", file=sys.stderr)
                 output(sys.stdout, result.stdout)
                 output(sys.stderr, result.stderr)
                 return result.status
@@ -68,6 +83,6 @@ def main(argv):
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        msg = str(exc) if type(exc) in (ValueError, TimeoutError) else "cannot open image or run guest"
+        msg = str(exc) if type(exc) in (ValueError, TimeoutError, Diverged) else "cannot open image or run guest"
         print("aegis:", ascii(msg), file=sys.stderr)
         return 125

@@ -587,9 +587,25 @@ fn service(
     }
 }
 
+// Snapshot the original Linux register convention before any translation.
+// This is independent of how many arguments the handler interprets.
+fn remember(inout state: Slice[u64], in frame: Slice[u64], isa: u64) {
+    let slots = if isa == X64 {
+        [10u64, 17, 1, 12, 6, 4, 5]
+    } else if isa == ARM {
+        [8u64, 0, 1, 31, 3, 4, 5]
+    } else {
+        [17u64, 10, 11, 12, 13, 14, 15]
+    };
+    for i in 0u64..7 {
+        let _ok = state.try_set(23 +% i, word(in frame, slots[i]));
+    }
+}
+
 // ctx: ISA, uid, gid, call budget, sequence, status+1, out/err counts,
 // input cursor, closed stdio, brk limits, clear_tid, FS, grant size,
-// pages, pending leaves, virtual clock. Rows 32..95 are descriptors,
+// pages, pending leaves, virtual clock and Chronicle request and flag.
+// Rows 32..95 are descriptors,
 // 96..111 are queues, 128..255 are epoll registrations.
 pub fn dispatch(
     inout state: Slice[u64],
@@ -620,6 +636,9 @@ pub fn dispatch(
         return EINVAL;
     }
     let _ok = state.try_set(4, seq +% 1);
+    if word(in state, 30) != 0 {
+        remember(inout state, in frame, isa);
+    }
     self::time::advance(inout state, 1000, false);
     let call = handle LinuxSyscall in {
         invoke(isa, in frame)

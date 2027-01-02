@@ -167,6 +167,35 @@ With the corresponding QEMU user emulator installed it checks the same
 ELF under the Linux ABI as well. Tests cover binary I/O, credentials,
 permission denials, malformed headers, guest faults and the Arm page sizes.
 
+### Recording a Linux run
+
+Use `--record` on a Tier 1 launch to save up to 4096 reflected calls as
+an [Atelier Chronicle](../atelier/). The launcher reports a BLAKE3
+root and call count on stderr. Keep that root separately and assign
+its 64 hex digits to `root` for the next commands.
+
+~~~sh
+bin/aegis run --store demo/linux-store 1 --record run.ncr -- World
+bin/atelier chronicle aegis/sentry/src/lib.ves run.ncr --root "$root" --tick 2
+bin/aegis run --store demo/linux-store 1 --replay run.ncr --root "$root" -- World
+~~~
+
+The first event binds the signed package and launch bytes, including
+arguments, input, file grants and page size. Each subsequent call
+records the Linux number and six argument registers, the result and the
+virtual clock. The final event covers status, stream sizes and a digest
+of both streams. Replay checks the root and source, boots a new guest
+with the same stack seed and compares every effect. A mismatch stops
+publication of the guest's output and reports the first differing tick.
+Replay still requires the original inputs and a trusted Astral store.
+Log entries cannot grant file access.
+
+Treat recordings as private debugging data. They contain guest register
+values and the guest's `AT_RANDOM` bytes. Save them in a protected
+directory. The launcher creates a new mode-0600 file and refuses to
+replace an existing path. This comparison covers syscall boundaries
+and outputs. It does not snapshot guest memory or instruction timing.
+
 ### Static musl check
 
 The [libc example](../tests/aegis-linux/musl.c) uses `fgets`, `fputs`

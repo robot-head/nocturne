@@ -101,7 +101,7 @@ def grant_files(image, names, cwd, uid, gid, budget):
     return bytes(packet)
 
 
-def stack(plan, raw, argv, env, name, uid, gid, pagesize):
+def stack(plan, raw, argv, env, name, uid, gid, pagesize, seed=None):
     area = bytearray()
 
     def push(data):
@@ -111,7 +111,7 @@ def stack(plan, raw, argv, env, name, uid, gid, pagesize):
     values = [push(v+b"\0") for v in argv]
     environ = [push(v+b"\0") for v in env]
     path = push(name+b"\0")
-    random = push(os.urandom(16))
+    random = push(os.urandom(16) if seed is None else seed)
     push(bytes((-len(area)) % 8))
     phdr = plan.phdr or push(raw[64:64+56*plan.phnum])
     aux = [3, phdr, 4, 56, 5, plan.phnum, 6, pagesize, 7, 0, 9, plan.entry, 11, uid, 12, uid,
@@ -123,7 +123,7 @@ def stack(plan, raw, argv, env, name, uid, gid, pagesize):
     return bytes(area)
 
 
-def prepare(image, args, entry, stdin, *, arm16=False, files=()):
+def prepare(image, args, entry, stdin, *, arm16=False, files=(), trace=None):
     check(image.tier == 1 and (not arm16 or image.arch == "aarch64"), "wrong Linux personality")
     check(len(stdin) <= 65536, "Tier 1 input exceeds 64 KiB")
     arch = TARGET[image.arch][0]
@@ -133,13 +133,17 @@ def prepare(image, args, entry, stdin, *, arm16=False, files=()):
     check(len(strings) == argc+envc and argc)
     raw = executable(image, cwd, name, uid, gid)
     plan = layout(arch, raw)
-    initial = stack(plan, raw, strings[:argc], strings[argc:], name, uid, gid, 16384 if arm16 else 4096)
+    initial = stack(plan, raw, strings[:argc], strings[argc:], name, uid, gid,
+                    16384 if arm16 else 4096, trace.seed if trace else None)
     grants = grant_files(image, files, cwd, uid, gid, 65536-len(stdin))
-    head = struct.pack("<10Q", TARGETS[arch][0], uid, gid, image.fuel, plan.text,
+    head = struct.pack("<11Q", TARGETS[arch][0], uid, gid, image.fuel, plan.text,
                        len(initial), len(stdin)+len(grants), plan.brk, len(grants),
-                       16384 if arm16 else 4096)
+                       16384 if arm16 else 4096, int(trace is not None))
     check(len(head)+len(initial)+len(stdin)+len(grants) <= RESERVED, "launch data exceeds 120 KiB")
-    return arch, plan, head+initial+stdin+grants
+    profile = head+initial+stdin+grants
+    if trace is not None:
+        trace.bind(image.pkg.manifest.root, profile)
+    return arch, plan, profile
 
 
 def compile_pair(work, arch):
@@ -203,27 +207,40 @@ def link(objects, arch, plan, profile, *, arm16=False):
     return populate(work, arch, plan, profile, loader, size)
 
 
-def parse(serial, fuel):
-    _, sep, body = serial.partition(BANNER)
-    check(serial.startswith(SPLASH.read_bytes()) and sep and len(body) >= 16, "missing sentry result")
+def parse(serial, fuel, trace=None):
+    splash = SPLASH.read_bytes()
+    at = serial.find(b"\nNOC-", len(splash))
+    check(serial.startswith(splash) and at >= 0, "missing sentry result")
+    if trace is not None:
+        from aegis_chronicle import CALL, TAG
+        while serial.startswith(TAG, at):
+            at += len(TAG)
+            trace.step(serial[at:at+CALL.size])
+            at += CALL.size
+    check(serial.startswith(BANNER, at), "unexpected sentry record")
+    body = serial[at+len(BANNER):]
+    check(len(body) >= 16, "missing sentry result")
     status, out, err, calls = struct.unpack_from("<4I", body)
     check(status <= 255 and out <= 32768 and err <= 32768 and 0 < calls <= fuel
           and body[16+out+err:] == RETIRED, "incomplete sentry result")
-    return Result(status, body[16:16+out], body[16+out:16+out+err])
+    result = Result(status, body[16:16+out], body[16+out:16+out+err])
+    if trace is not None:
+        trace.finish(result, calls)
+    return result
 
 
-def execute(arch, kernel, timeout, fuel):
+def execute(arch, kernel, timeout, fuel, trace=None):
     check(0 < timeout <= 300, "invalid guest timeout")
     result = subprocess.run(command(arch, kernel, 1), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             timeout=timeout)
     check(result.returncode == (33 if arch == "x86_64" else 0), "sentry or guest faulted")
-    return parse(result.stdout, fuel)
+    return parse(result.stdout, fuel, trace)
 
 
-def run(image, args=(), *, stdin=b"", entry=None, timeout=45, arm16=False, files=()):
-    arch, plan, profile = prepare(image, args, entry, stdin, arm16=arm16, files=files)
+def run(image, args=(), *, stdin=b"", entry=None, timeout=45, arm16=False, files=(), trace=None):
+    arch, plan, profile = prepare(image, args, entry, stdin, arm16=arm16, files=files, trace=trace)
     with TemporaryDirectory(prefix="sentry-") as tmp:
         work = Path(tmp)
         compile_pair(work, arch)
         kernel = link(work, arch, plan, profile, arm16=arm16)
-        return execute(arch, kernel, timeout, image.fuel)
+        return execute(arch, kernel, timeout, image.fuel, trace)

@@ -7,11 +7,13 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import aegis_elf as sentry
+from aegis_chronicle import CALL, SOURCE, TAG, Session
 from aegis_image import Image
 from aegis_unpack import Unpacker
 from aegis_vm import Result, TARGET
 from astral_store import Store
 from capsule import TARGETS
+from chronicle import Diverged, Op, Trace
 from rv64 import ROOT, zig
 from test_aegis_vm import fixture
 
@@ -32,6 +34,44 @@ def program(work, arch):
 
 
 class Linux(unittest.TestCase):
+    def test_trace(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"guest.ncr"
+            session = Session()
+            session.bind(bytes(32), b"inputs")
+            tag = sentry.SPLASH.read_bytes()+b"boot\n"+TAG
+            call = CALL.pack(1, 2, 3, 4, 5, 6, 7, 42, 1000)
+            # Neither user bytes nor a register containing a magic sequence
+            # can create a new event or terminate a recording.
+            call = sentry.BANNER+call[len(sentry.BANNER):]
+            end = sentry.BANNER+struct.pack("<4I", 0, len(TAG), 0, 1)+TAG+sentry.RETIRED
+            expected = Result(0, TAG, b"")
+            self.assertEqual(sentry.parse(tag+call+end, 1, session), expected)
+            session.write(path)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                session.write(path)
+            with self.assertRaises(ValueError):
+                Session.load(path, "00"*32)
+            for changed in (call[:-1]+b"x", b"x"+call[1:]):
+                replay = Session.load(path, session.root.hex())
+                replay.bind(bytes(32), b"inputs")
+                with self.assertRaises(Diverged) as caught:
+                    sentry.parse(tag+changed+end, 1, replay)
+                self.assertEqual(caught.exception.tick, 2)
+            replay = Session.load(path, session.root.hex())
+            replay.bind(bytes(32), b"inputs")
+            with self.assertRaises(Diverged):
+                sentry.parse(tag+call+end.replace(TAG, b"z"*len(TAG)), 1, replay)
+            for fragment in (tag, tag+call, tag+call[:-1]+end, tag+call+TAG+call+end):
+                fresh = Session()
+                fresh.bind(bytes(32), b"inputs")
+                with self.assertRaises(ValueError):
+                    sentry.parse(fragment, 2, fresh)
+                with self.assertRaises(ValueError):
+                    fresh.write(Path(tmp)/"bad.ncr")
+            self.assertFalse((Path(tmp)/"bad.ncr").exists())
+
     def test_malformed(self):
         with TemporaryDirectory() as tmp:
             raw = program(Path(tmp), "x86_64").read_bytes()
@@ -77,6 +117,29 @@ class Linux(unittest.TestCase):
             _, plan, profile = sentry.prepare(img, ["read"], None, b"", files=["/etc/passwd"])
             board = sentry.link(work, arch, plan, profile)
             self.assertEqual(sentry.execute(arch, board, 10, img.fuel), Result(0, b"1234", b""))
+            log = work/"guest.ncr"
+            recording = Session()
+            _, plan, profile = sentry.prepare(img, ["World"], None, payload, trace=recording)
+            board = sentry.link(work, arch, plan, profile)
+            self.assertEqual(sentry.execute(arch, board, 10, img.fuel, recording), expected)
+            recording.write(log)
+            events = Trace.load(SOURCE, log.read_bytes(), recording.root).events
+            self.assertEqual(len(events), recording.count+2)
+            self.assertEqual(events[-1].op, Op.ASSERT)
+            trap = events[1]
+            self.assertEqual(trap.capsule, 2)
+            self.assertEqual(struct.unpack("<7Q", trap.request),
+                             (9 if arch == "x86_64" else 222, 0, 4096, 3, 34, 2**64-1, 0))
+            self.assertEqual(struct.unpack("<2Q", trap.reply), (0x540000, 1000))
+            replay = Session.load(log, recording.root.hex())
+            with self.assertRaises(Diverged):
+                sentry.prepare(img, ["World"], None, payload+b"x", trace=replay)
+            replay = Session.load(log, recording.root.hex())
+            _, plan, again = sentry.prepare(img, ["World"], None, payload, trace=replay)
+            self.assertEqual(profile, again)
+            board = sentry.link(work, arch, plan, again)
+            self.assertEqual(sentry.execute(arch, board, 10, img.fuel, replay), expected)
+            self.assertEqual(replay.root, recording.root)
             for arg in ("World", "policy", "fault"):
                 with self.subTest(arch=arch, arg=arg):
                     _, plan, profile = sentry.prepare(img, [arg], None, payload)
@@ -91,6 +154,12 @@ class Linux(unittest.TestCase):
                         _, plan, profile = sentry.prepare(img, [arg], None, payload, arm16=True)
                         board = sentry.link(work, arch, plan, profile, arm16=True)
                         self.assertEqual(sentry.execute(arch, board, 10, img.fuel), expected)
+        if arch == "x86_64":
+            cmd = [ROOT/"bin/aegis", "run", "--store", work/"store", "1", "--stdin",
+                   "--replay", log, "--root", recording.root.hex(), "--", "World"]
+            bad = subprocess.run(cmd, input=payload+b"x", capture_output=True, timeout=45)
+            self.assertEqual((bad.returncode, bad.stdout), (125, b""))
+            self.assertIn(b"diverged at effect 1", bad.stderr)
 
     def test_boards(self):
         with Unpacker() as guest:
