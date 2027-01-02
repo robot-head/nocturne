@@ -92,7 +92,7 @@ def main(argv):
                 output(sys.stdout, result.stdout)
                 output(sys.stderr, result.stderr)
                 return result.status
-            image = Image(store, args.generation, memory=4096, fuel=1 << 24)
+            image = Image(store, args.generation, memory=4096, fuel=1 << 24, gpu=None)
             if args.action == "inspect":
                 print(json.dumps(image.summary(), sort_keys=True))
             else:

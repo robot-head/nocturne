@@ -46,7 +46,8 @@ pub fn admit(
         || fuel == 0
         || fuel > 16777216
         || fuel > max_fuel
-        || mask > 3
+        || mask > 2
+        || (mask != 0 && tier != 2)
         || (mask & ~gpu) != 0
         || widen_u64(info.net_egress_count) > origins
     {

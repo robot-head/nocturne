@@ -174,6 +174,23 @@ class Layers(unittest.TestCase):
         with self.assertRaises(OSError):
             self.import_image()
 
+    def test_gpu_request(self):
+        layer = tar([("bin/app", b"app", 0o755)])
+        for machine, gpu in (("arm64", 2), ("amd64", 1)):
+            desc = layout(self.root, [("", layer)], arch=machine, extra={ANNO+"gpu": str(gpu)})
+            image = build(self.root, ARCH[machine], desc["digest"], "@test/gpu", "1.0.0", self.guest)
+            wire = image.read("oci.cbom")
+            root = image.index.nodes[b"rootfs"]
+            self.assertEqual(BOM.unpack(wire)[4], gpu)
+            for mask in (0, 1, 2):
+                admitted = engine().call("admit", wire, root, 256, 1 << 20, 2, mask, 0)
+                self.assertEqual(admitted, 2 if mask == gpu else 0)
+        for machine, tier, gpu in (("amd64", 1, 1), ("amd64", 2, 2), ("arm64", 2, 1),
+                                   ("riscv64", 2, 1), ("amd64", 2, 3), ("amd64", 2, 256)):
+            desc = layout(self.root, [("", layer)], arch=machine, tier=tier, extra={ANNO+"gpu": str(gpu)})
+            with self.assertRaises(ValueError):
+                build(self.root, ARCH[machine], desc["digest"], "@test/gpu", "1.0.0", self.guest)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

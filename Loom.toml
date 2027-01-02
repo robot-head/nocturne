@@ -2,14 +2,16 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.988ac57b64890df1e92fc35d9b131cedf38d35972693906811bfdb1ba4e0d366"
+version = "0.1.0+blake3.0db72f2812e504216029bb14f6ab2c2209825cc2e0c38939f827be407f515ebf"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[GuestBoard]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
 
 [dependencies]
 "@nocturne/abandon-gpu-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/abandon-gpu-grant" = { version = "=0.1.0", effects = [] }
 "@nocturne/admission-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/aegis-gpu-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/agent-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/ans-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/apple-agx-dcp-check" = { version = "=0.1.0", effects = [] }

@@ -5,7 +5,7 @@ import re
 import stat
 import struct
 
-from aegis_oci import BOM, FORMAT, META, document, engine, mapping, process, sha, text, vector
+from aegis_oci import BOM, FORMAT, GPU_ARCH, META, document, engine, mapping, process, sha, text, vector
 from aegis_unpack import MAX_LAYER, MAX_NAMES
 from astral_manifest import check, fields
 from astral_pager import Pager
@@ -25,7 +25,7 @@ class Entry:
 
 
 class Image:
-    def __init__(self, store, target, *, memory=512, fuel=4 << 20, tiers=3):
+    def __init__(self, store, target, *, memory=512, fuel=4 << 20, tiers=3, gpu=0):
         self.store, self.arch = store, store.arch
         self.pkg = store.package(target)
         manifest, tree = self.pkg.manifest, self.pkg.tree
@@ -41,9 +41,14 @@ class Image:
         check(self.process == doc["process"])
         wire = tree.read(b"oci.cbom", limit=BOM.size)
         check(16 <= memory <= 4096 and 0 < fuel <= 1 << 24)
-        check(engine().call("admit", wire, self.root, memory, fuel, tiers, 0, 0),
+        # Inspection can read a request but cannot supply a launch grant.
+        check(gpu is None or type(gpu) is int and gpu in (0, 1, 2))
+        check(engine().call("admit", wire, self.root, memory, fuel, tiers, 3 if gpu is None else gpu, 0),
               "Aegis tier, resource or device request exceeds policy")
-        _, self.memory, self.fuel, self.tier, _, _ = BOM.unpack(wire)
+        _, self.memory, self.fuel, self.tier, self.gpu, _ = BOM.unpack(wire)
+        check((not self.gpu or GPU_ARCH.get(self.gpu) == self.arch)
+              and (gpu is None or gpu == self.gpu), "wrong GPU request or platform")
+        self.cbom = wire
         self.entries = self._index(tree)
 
     def _index(self, tree):
@@ -76,7 +81,7 @@ class Image:
     def summary(self):
         return dict(**self.pkg.summary(), source=self.source, rootfs=self.root.hex(), arch=self.arch,
                     files=len(self.entries), region_mib=self.memory, fuel=self.fuel, tier=self.tier,
-                    network=False, gpu=False, process=self.process)
+                    network=False, gpu=False, gpu_request=self.gpu, process=self.process)
 
     def file(self, key, checkpoint=lambda: None):
         entry = self.entries[key]

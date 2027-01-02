@@ -6,6 +6,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 . scripts/vesper.sh
 check_package aegis
+check_package aegis/gpu
+replay_package tests/aegis-gpu
+reject tests/abandon-gpu-grant E0302
 check_package aegis/elf
 check_package aegis/sentry
 check_package aegis/wayland
@@ -25,6 +28,7 @@ if test -z "${VESPER_LOGOS42:-}"; then
 fi
 sh scripts/build-aegis.sh
 python3 scripts/test_aegis_oci.py
+python3 scripts/test_gpu_grant.py
 python3 scripts/test_aegis_vm.py
 python3 scripts/test_wayland_bridge.py
 python3 scripts/test_wayland_linux.py

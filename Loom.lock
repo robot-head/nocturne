@@ -37,6 +37,32 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/abandon-gpu-grant",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis-gpu": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis/gpu"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/admission-check",
           "version": "0.1.0",
           "edition": "2026",
@@ -79,6 +105,58 @@
         },
         "features": {},
         "dependencies": {},
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/aegis-gpu",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": ".."
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/aegis-gpu-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/aegis-gpu": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../aegis/gpu"
+          }
+        },
         "build-sandbox": null,
         "resolver": null,
         "verification": null
@@ -1926,7 +2004,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.988ac57b64890df1e92fc35d9b131cedf38d35972693906811bfdb1ba4e0d366",
+          "version": "0.1.0+blake3.0db72f2812e504216029bb14f6ab2c2209825cc2e0c38939f827be407f515ebf",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1960,7 +2038,19 @@
             "optional": false,
             "features": []
           },
+          "@nocturne/abandon-gpu-grant": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
           "@nocturne/admission-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/aegis-gpu-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,

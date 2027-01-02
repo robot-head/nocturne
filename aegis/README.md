@@ -53,6 +53,14 @@ authority is issued by the importer.
 | `org.nocturne.aegis.region-mib` | 256 | 16–4,096 |
 | `org.nocturne.aegis.fuel` | 1,048,576 | 1–16,777,216 |
 | `org.nocturne.aegis.tier` | 1 | 1 for a Linux ABI service, 2 for a VM |
+| `org.nocturne.aegis.gpu` | 0 | 0 for none, 1 for an x86-64 AD102 channel, 2 for an AArch64 AGX context. A device request requires Tier 2. |
+
+`aegis inspect` reports the signed `gpu_request` separately from granted
+authority. Launch requires an explicit matching grant. The
+[channel policy](gpu/) consumes one linear `GpuChannelGrant`, binds it
+to the signed package and checks the epoch, domain, context, PASID or
+stream ID at completion. A reset can retire an outstanding job. It
+cannot return a result for that job.
 
 The importer accepts up to 128 layers. A blob may use 16 MiB on disk
 and 128 MiB expanded. The image has a 256 MiB cumulative expansion

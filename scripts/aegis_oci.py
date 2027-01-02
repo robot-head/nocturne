@@ -15,6 +15,7 @@ from crucible import sysroot
 import local_library
 
 ARCH = {"amd64": "x86_64", "arm64": "aarch64", "riscv64": "rv64"}
+GPU_ARCH = {1: "x86_64", 2: "aarch64"}
 BASE = "application/vnd.oci.image."
 MANIFEST, CONFIG = BASE+"manifest.v1+json", BASE+"config.v1+json"
 TAG = "org.opencontainers.image.ref.name"
@@ -151,10 +152,12 @@ def project(files, arch, manifest, config, annotations, label, release):
     mib = numeric(annotations, "region-mib", 256)
     fuel = numeric(annotations, "fuel", 1 << 20)
     tier = numeric(annotations, "tier", 1)
+    gpu = numeric(annotations, "gpu", 0)
+    check(not gpu or (tier == 2 and GPU_ARCH.get(gpu) == arch), "invalid OCI GPU request")
     check(1 <= tier <= 2 and not any(key.startswith(ANNO) and
-          key not in {ANNO+n for n in ("region-mib", "fuel", "tier")} for key in annotations))
-    cbom = BOM.pack(root[:16], mib, fuel, tier, 0, 0)
-    check(engine().call("admit", cbom, root, 4096, 1 << 24, 3, 0, 0) == tier)
+          key not in {ANNO+n for n in ("region-mib", "fuel", "tier", "gpu")} for key in annotations))
+    cbom = BOM.pack(root[:16], mib, fuel, tier, gpu, 0)
+    check(engine().call("admit", cbom, root, 4096, 1 << 24, 3, gpu, 0) == tier)
     doc = dump(dict(format=FORMAT, root=root.hex(), arch=arch, manifest=manifest,
                     process=process(config)))
     check(len(doc) <= META)

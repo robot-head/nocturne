@@ -1,0 +1,242 @@
+// §9.5. One explicit, image-bound channel. Only the board can issue a
+// grant. The Linux task sends shape and data, never a GPU address,
+// object handle, firmware command, shader or ASID.
+use @nocturne/aegis::admit;
+
+pub const AD102: u64 = 1;
+pub const AGX: u64 = 2;
+pub const READY: u64 = 1;
+pub const PENDING: u64 = 2;
+pub const RETIRED: u64 = 3;
+const WORDS: u64 = 16;
+const SERIAL: u64 = 11;
+const STAMP: u64 = 12;
+const OUT: u64 = 13;
+const FUEL: u64 = 14;
+const BYTES: u64 = 15;
+const LIMIT: u64 = 4194304;
+
+pub linear struct GpuChannelGrant {
+    pub device_arch: u8,
+    pub tsg_or_ctx_id: u32,
+    pub vram_limit_mib: u32,
+    domain: u64,
+    tag: u64,
+    epoch: u64,
+}
+
+pub wire struct Request {
+    pub const magic: u32le = 0x3150474e,
+    pub serial: u32le,
+    pub kernel: u32le,
+    pub width: u32le,
+}
+
+fn get(in s: Slice[u64], i: u64) -> u64 {
+    s.try_get(i).unwrap_or(0)
+}
+
+fn put(inout s: Slice[u64], i: u64, n: u64) {
+    let _ok = s.try_set(i, n);
+}
+
+// AD102 uses a VT-d PASID. AGX uses a DART SID and one user ASID.
+// Both profiles reserve a 1 MiB private working set per channel.
+fn issue(in q: Slice[u64]) -> Option[GpuChannelGrant] {
+    let device_arch = get(in q, 0);
+    let tsg_or_ctx_id = get(in q, 1);
+    let vram_limit_mib = get(in q, 2);
+    let domain = get(in q, 3);
+    let tag = get(in q, 4);
+    let epoch = get(in q, 5);
+    if q.len() != 6
+        || tsg_or_ctx_id == 0
+        || vram_limit_mib != 1
+        || domain == 0
+        || domain > 65535
+        || epoch == 0
+    {
+        return Option::None;
+    }
+    if device_arch == AD102 {
+        if tag == 0 || tag >= 1048576 || tsg_or_ctx_id > 65535 {
+            return Option::None;
+        }
+    } else if device_arch != AGX || tag > 255 || tsg_or_ctx_id > 63 || domain != tsg_or_ctx_id {
+        return Option::None;
+    }
+    Option::Some(GpuChannelGrant {
+        device_arch: device_arch as% u8,
+        tsg_or_ctx_id: tsg_or_ctx_id as% u32,
+        vram_limit_mib: vram_limit_mib as% u32,
+        domain,
+        tag,
+        epoch,
+    })
+}
+
+fn attach(inout s: Slice[u64], sink token: GpuChannelGrant, in identity: Slice[u8], fuel: u64) {
+    let GpuChannelGrant { device_arch, tsg_or_ctx_id, vram_limit_mib, domain, tag, epoch } = token;
+    put(inout s, 0, READY);
+    put(inout s, 1, widen_u64(device_arch));
+    put(inout s, 2, widen_u64(tsg_or_ctx_id));
+    put(inout s, 3, widen_u64(vram_limit_mib));
+    put(inout s, 4, domain);
+    put(inout s, 5, tag);
+    put(inout s, 6, epoch);
+    for i in 0..4 {
+        put(inout s, 7 +% i, identity.try_read_u64_le(i *% 8).unwrap_or(0));
+    }
+    put(inout s, FUEL, fuel);
+}
+
+// The signed package must explicitly request the same device. A caller
+// ceiling alone cannot add an endpoint to an existing sysroot.
+pub fn bind(
+    inout s: Slice[u64],
+    in q: Slice[u64],
+    in cbom: Slice[u8],
+    in rootfs: Slice[u8],
+    in identity: Slice[u8],
+) -> u64 {
+    if s.len() != WORDS
+        || identity.len() != 32
+        || admit(in cbom, in rootfs, 4096, 16777216, 2, get(in q, 0), 0) != 2
+        || widen_u64(cbom.try_get(25).unwrap_or(0)) != get(in q, 0)
+    {
+        return 0;
+    }
+    for i in 0..WORDS {
+        if get(in s, i) != 0 {
+            return 0;
+        }
+    }
+    let mut bits = 0u64;
+    for i in 0..4 {
+        bits = bits | identity.try_read_u64_le(8 *% i).unwrap_or(0);
+    }
+    if bits == 0 {
+        return 0;
+    }
+    let fuel = widen_u64(cbom.try_read_u32_le(20).unwrap_or(0));
+    match issue(in q) {
+        Option::None => 0,
+        Option::Some(token) => {
+            attach(inout s, sink token, in identity, fuel);
+            READY
+        },
+    }
+}
+
+fn work(kernel: u64, n: u64) -> u64 {
+    if kernel == 1 { n } else { n *% n *% n }
+}
+
+// Packed lengths = exact output bytes above exact input bytes. Check
+// before accepting even a partial payload from the transport.
+pub fn lengths(in s: Slice[u64], in packet: Slice[u8]) -> u64 {
+    if s.len() != WORDS || get(in s, 0) != READY || packet.len() != 16 {
+        return 0;
+    }
+    let Result::Ok(q) = packet.view_wire_checked[Request]() else {
+        return 0;
+    };
+    let n = widen_u64(q.width);
+    let op = widen_u64(q.kernel);
+    let serial = widen_u64(q.serial);
+    if serial == 0
+        || serial > 1024
+        || serial != get(in s, SERIAL) +% 1
+        || n == 0
+        || !((op == 1 && n <= 4096) || (op == 2 && n <= 32))
+        || work(op, n) > get(in s, FUEL)
+    {
+        return 0;
+    }
+    let output = if op == 1 { n *% 4 } else { n *% n *% 4 };
+    let input = output *% op;
+    if input
+        > (
+            if get(in s, 1) == AD102 {
+                4096u64
+            } else {
+                16384u64
+            }
+        )
+        || input +% get(in s, BYTES) > LIMIT
+    {
+        return 0;
+    }
+    (output <<% 32) | input
+}
+
+pub fn begin(inout s: Slice[u64], in packet: Slice[u8]) -> u64 {
+    if packet.len() < 16 {
+        return 0;
+    }
+    let shape = lengths(in s, in packet[0..16]);
+    let input = shape & 0xffffffff;
+    if shape == 0 || packet.len() != 16 +% input {
+        return 0;
+    }
+    let serial = get(in s, SERIAL) +% 1;
+    let bytes = get(in s, BYTES) +% input;
+    let cost = work(
+        widen_u64(packet.try_read_u32_le(8).unwrap_or(0)),
+        widen_u64(packet.try_read_u32_le(12).unwrap_or(0)),
+    );
+    let fuel = get(in s, FUEL) -% cost;
+    put(inout s, SERIAL, serial);
+    put(
+        inout s,
+        STAMP,
+        if get(in s, 1) == AD102 {
+            serial
+        } else {
+            serial *% 256
+        },
+    );
+    put(inout s, OUT, shape >>% 32);
+    put(inout s, FUEL, fuel);
+    put(inout s, BYTES, bytes);
+    put(inout s, 0, PENDING);
+    serial
+}
+
+fn matches(in s: Slice[u64], in q: Slice[u64], in identity: Slice[u8]) -> bool {
+    if s.len() != WORDS || q.len() != 8 || identity.len() != 32 {
+        return false;
+    }
+    for i in 0..6 {
+        if get(in q, i) != get(in s, i +% 1) {
+            return false;
+        }
+    }
+    for i in 0..4 {
+        if identity.try_read_u64_le(8 *% i).unwrap_or(0) != get(in s, i +% 7) {
+            return false;
+        }
+    }
+    get(in q, 6) == get(in s, SERIAL) && get(in q, 7) == get(in s, STAMP)
+}
+
+// The board reports completion only after the corresponding device
+// stamp and DMA fence. Reset and drain, including on cancellation, may
+// retire a pending job but may never turn it into a successful reply.
+pub fn complete(inout s: Slice[u64], in q: Slice[u64], in identity: Slice[u8], size: u64) -> u64 {
+    if get(in s, 0) != PENDING || size != get(in s, OUT) || !matches(in s, in q, in identity) {
+        return 0;
+    }
+    put(inout s, 0, READY);
+    put(inout s, OUT, 0);
+    READY
+}
+
+pub fn retire(inout s: Slice[u64], in q: Slice[u64], in identity: Slice[u8]) -> u64 {
+    let state = get(in s, 0);
+    if (state != READY && state != PENDING) || !matches(in s, in q, in identity) {
+        return 0;
+    }
+    put(inout s, 0, RETIRED);
+    RETIRED
+}

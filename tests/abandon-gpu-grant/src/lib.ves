@@ -1,0 +1,5 @@
+use @nocturne/aegis-gpu::GpuChannelGrant;
+
+fn abandon(sink token: GpuChannelGrant) -> u64 {
+    widen_u64(token.tsg_or_ctx_id)
+}
