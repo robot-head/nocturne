@@ -1,4 +1,5 @@
 """Exercise real guest accesses on the stage-2 board without a Linux download."""
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -84,6 +85,55 @@ class Monitor(unittest.TestCase):
 
     def test_rv(self):
         self.check_access("rv64", RV, b"Nocturne HS Sv48x4\n", "rv64,h=off")
+
+    def test_bzimage(self):
+        import guest_vmx
+        raw = bytearray(8192)
+        raw[0x1fe:0x200] = b"\x55\xaa"
+        raw[0x201] = 0x6a
+        raw[0x202:0x206] = b"HdrS"
+        struct.pack_into("<H", raw, 0x206, 0x20c)
+        raw[0x211] = raw[0x236] = 1
+        struct.pack_into("<II", raw, 0x22c, 0x7fffffff, 2*MIB)
+        struct.pack_into("<I", raw, 0x238, 2048)
+        struct.pack_into("<QI", raw, 0x258, 16*MIB, 32*MIB)
+        image = guest_vmx.linux(64, raw, MIB)
+        self.assertEqual(image.code, raw[2560:])
+        self.assertEqual(image.initrd, 63*MIB)
+        self.assertEqual(struct.unpack_from("<III", image.params, 0x214), (16*MIB, 63*MIB, MIB))
+        self.assertEqual(image.params[4096:], guest_vmx.CMD)
+        for pos in (0x1fe, 0x201, 0x202, 0x206, 0x211, 0x232, 0x236, 0x239, 0x263):
+            damaged = raw.copy()
+            damaged[pos] = 0
+            with self.subTest(pos=hex(pos)), self.assertRaises(ValueError):
+                guest_vmx.linux(64, damaged, 1024)
+        for budget, size in ((32, 1), (66, 1), (64, 17*MIB), (256, 0)):
+            with self.assertRaises(ValueError):
+                guest_vmx.linux(budget, raw, size)
+
+    @unittest.skipUnless(os.environ.get("BOCHS"), "set BOCHS to a Bochs 3 binary with the term plugin")
+    def test_vmx(self):
+        import guest_vmx
+        work = Path(self.enterContext(TemporaryDirectory()))
+        board = compile_board(work, "x86_64")
+        obj, out = work / "probe.o", work / "probe.bin"
+        subprocess.run([*zig(), "cc", "-target", "x86_64-linux-gnu", "-ffreestanding", "-nostdlib",
+                        "-g0", "-c", ROOT / "tests/stage2/pc.S", "-o", obj], check=True)
+        subprocess.run([*zig(), "ld.lld", "-m", "elf_x86_64", "--oformat", "binary",
+                        "-Ttext=0x1000000", obj, "-o", out], check=True)
+        code = bytearray(out.read_bytes())
+        end = 64*MIB
+        banner = b"Nocturne VMX EPT VPID\n"
+        for address, expected in ((0, b"PK"+RETIRED), (end-1, b"PK"+RETIRED), (end, b"P"+FAULT)):
+            with self.subTest(address=hex(address)):
+                folder = work / str(address)
+                folder.mkdir()
+                struct.pack_into("<Q", code, 64, address)
+                image = guest_vmx.Image(bytes(4096), code, 60*MIB)
+                guest_vmx.build(folder, board, 64, image, b"test")
+                self.assertEqual(guest_vmx.emulate(folder, 20), banner+expected)
+        guest_vmx.build(work, board, 64, image, b"test", cpu="athlon64_clawhammer")
+        self.assertEqual(guest_vmx.emulate(work, 20), b"\nNocturne stage2 unsupported\n")
 
 
 if __name__ == "__main__":

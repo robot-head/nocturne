@@ -180,9 +180,12 @@ def capture(cmd, timeout, checkpoint=lambda: None, *, stage2=False):
     return parse(serial)
 
 
-def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45, project=None,
+def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=None, project=None,
         checkpoint=lambda: None, stage2=False):
     check(image.tier == 2, "expected a Tier 2 image")
+    if timeout is None:
+        timeout = 300 if stage2 and image.arch == "x86_64" else 45
+    check(0 < timeout <= 300, "invalid guest timeout")
     control = image.control(args, entry=entry, cwd="/workspace" if project is not None else None)
     with TemporaryDirectory(prefix="aegis-") as tmp:
         work = Path(tmp)
@@ -194,13 +197,18 @@ def run(image, kernel, args=(), *, stdin=b"", entry=None, timeout=45, project=No
         check(2*len(disk) <= image.memory << 20, "initramfs exceeds memory budget")
         (work/"initrd").write_bytes(disk)
         checkpoint()
-        if stage2:
+        if stage2 and image.arch == "x86_64":
+            import guest_vmx
+            serial = guest_vmx.run(work, image.memory, boot, disk, timeout, checkpoint)
+            result = parse(serial)
+        elif stage2:
             import guest_boot
             cmd = guest_boot.command(image.arch, image.memory, boot, work)
+            checkpoint()
+            result = capture(cmd, timeout, checkpoint, stage2=True)
         else:
             cmd = command(image.arch, image.memory, work/"kernel", work/"initrd")
-        checkpoint()
-        result = capture(cmd, timeout, checkpoint, stage2=stage2)
+            result = capture(cmd, timeout, checkpoint)
         check((result.project is not None) == (project is not None and result.status == 0),
               "missing or unsolicited workspace")
         return result

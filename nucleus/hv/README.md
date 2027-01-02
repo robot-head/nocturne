@@ -1,7 +1,7 @@
 # Nocturne stage 2
 
 [Run a signed Linux image](../../aegis/#running-linux-under-nocturne-stage-2)
-with `bin/aegis run --stage2`. This is a separate QEMU boot profile.
+with `bin/aegis run --stage2`. This is a separate emulator boot profile.
 The existing serial, display and UEFI console images do not load a VM.
 
 * [Vesper](src/lib.ves) consumes one linear `GuestVmCap`. The only producer
@@ -54,3 +54,29 @@ extensions report unsupported. The guest polls the 16550 UART and
 receives no PLIC or disk. After guest shutdown or a fault, HS unlinks
 the device subtree and executes `hfence.gvma` for VMID 1 after each
 extent removal, then clears `hgatp`.
+
+## x86-64 VMX
+
+The x86 monitor runs on the Bochs 3 Haswell model with its own [reset
+ROM](x86_64/reset.S). [The loader](x86_64/boot.S) enters long mode,
+requires VMX true controls, four-level WB EPT, 2 MiB leaves and single
+context invalidation. It reads a kernel and initrd from a temporary ATA
+image. Those bytes go into the donation, separate from the VMCS, host
+page tables, register saves and control bitmaps. The guest sees physical
+address zero at host 0x2000000. Its kernel starts at guest 0x1000200,
+using the Linux 64-bit entry convention and a generated E820 map.
+
+[VM entry and exit](x86_64/vmx.S) save register state on the host side.
+The [Vesper policy](src/vmx.ves) limits CPUID results and handles VM
+exits. Port bitmaps grant the PIC, PIT, port B and COM1. There is no
+guest access to ATA, PCI configuration or the Bochs shutdown port.
+The monitor treats a halt with interrupts clear as a terminal stop.
+It performs single-context INVEPT and INVVPID after each extent removal
+before leaving VMX. This CPU model uses legacy timer interrupts and
+does not exercise posted interrupts or multiple vCPUs.
+
+With Debian 13's Bochs 3 and term plugin installed, run the VMX tests
+with `BOCHS=$(command -v bochs-bin) python3 scripts/test_stage2.py`.
+The tests include a real VM exit from an EPT boundary access. The guest
+uses a valid first-stage translation for that address. Emulated CPUs
+without VMX are rejected before any guest code executes.

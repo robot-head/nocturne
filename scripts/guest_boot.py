@@ -25,7 +25,7 @@ class Layout:
 
 
 def layout(arch, memory, boot, size):
-    check(arch in ("aarch64", "rv64"), "stage 2 requires AArch64 or RV64")
+    check(arch in ("aarch64", "rv64"), "QEMU stage 2 requires AArch64 or RV64")
     check(64 <= memory <= 512 and memory % 32 == 0,
           "stage 2 needs 64 to 512 MiB in whole 32 MiB extents")
     check(len(boot) >= 64, "truncated Linux Image")
@@ -55,12 +55,15 @@ def compile_board(work, arch):
                     "--simple", "-o", obj], stdout=subprocess.DEVNULL, check=True)
     abi = json.loads(interface.read_bytes())
     scalar = {"kind": "scalar", "name": "u64"}
-    check(abi["abi"] == "vesper.native.export-abi/2" and len(abi["functions"]) == 1,
-          "unsupported guest monitor ABI")
-    fn = abi["functions"][0]
-    check(fn["symbol"] == "vesper_hv_boot" and not fn["result_pointer"] and fn["result"] == scalar
-          and len(fn["params"]) == 2 and all(p["ty"] == scalar and not p["pointer"] for p in fn["params"])
-          and fn["foreign"] == ["GuestBoard"], "wrong stage-2 entry convention")
+    check(abi["abi"] == "vesper.native.export-abi/2", "unsupported guest monitor ABI")
+    exports = {"vesper_hv_boot": (2, ["GuestBoard"]),
+               "vesper_hv_vm_cpuid": (3, []), "vesper_hv_vm_action": (3, [])}
+    for fn in abi["functions"]:
+        check(exports.pop(fn["symbol"], None) == (len(fn["params"]), fn.get("foreign", []))
+              and not fn["result_pointer"] and fn["result"] == scalar
+              and all(p["ty"] == scalar and not p["pointer"] for p in fn["params"]),
+              "wrong stage-2 entry convention")
+    check(not exports, "missing guest monitor exports")
     return obj
 
 

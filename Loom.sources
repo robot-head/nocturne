@@ -248,10 +248,14 @@
 {"blake3":"fe9e488bc73962e2824201e1ed52e63b7505fd2790ac58d572cd752b628a0d4a","path":"nocturne/nucleus/hv/aarch64/boot.S"}
 {"blake3":"80db1bed32a3e8b7ff89aa3cfcfe25c5cd162736f9fde3a4bf5f89fd6ba2f42a","path":"nocturne/nucleus/hv/kernel.ld"}
 {"blake3":"70e6b3048a65ad8fe4d66be52ac7829dd49a3a260579da67beb4d88439634680","path":"nocturne/nucleus/hv/rv64/boot.S"}
-{"blake3":"6afba80481a4a2d7ce14ce0057f0e85327e4c43ba381433ef57e62a792e4e5ef","path":"nocturne/nucleus/hv/src/lib.ves"}
+{"blake3":"0ceb06e37f6bad82530f652a38613640e5089d78b3daf3b9c79b418bcd6743c9","path":"nocturne/nucleus/hv/src/lib.ves"}
+{"blake3":"885a0ffab1feffb57dccc87ad31f00fa17144a8feadddbff7000b93c02c4a89d","path":"nocturne/nucleus/hv/src/vmx.ves"}
 {"blake3":"897cc45436922101d74543b789d992ad8d5158b0e383d520219d42212508a59f","ceiling":["Ffi[GuestBoard]"],"package":"@nocturne/guest-board","path":"nocturne/nucleus/hv/virt/Loom.toml"}
-{"blake3":"2d24faacd3cc0a61bb81097fd1a623fc8dfdc60ca925df0e52d9c85d2448f0c1","path":"nocturne/nucleus/hv/virt/src/lib.ves"}
+{"blake3":"a84686872b242c09d9278f784e0727bec0c1be1be93d41745bc56aa6ef1a2a9f","path":"nocturne/nucleus/hv/virt/src/lib.ves"}
 {"blake3":"6acee788bbb096fcc28a2cf0e9c3bd396e28824e9d5ac015c33473457bcedd3a","path":"nocturne/nucleus/hv/virt/sys/guest.vsys"}
+{"blake3":"be15c258e0bbfc5ad30a43518a3c6f798bfcb4fe818de14d3bd20e3e8c06abf4","path":"nocturne/nucleus/hv/x86_64/boot.S"}
+{"blake3":"a661e3d7620d68e7889534e80a1bc77ff768826161fa49737db353e89b1997fb","path":"nocturne/nucleus/hv/x86_64/reset.S"}
+{"blake3":"36b1afe8f0563adfe579af4cb4b719109a0c5f47b897d4ef809594721dbd58c9","path":"nocturne/nucleus/hv/x86_64/vmx.S"}
 {"blake3":"3bfd7030f5c7347a87e64fb01531b511935bda4afdf74f1bd3e64d2082e6fd33","ceiling":[],"package":"@nocturne/pcie","path":"nocturne/nucleus/pcie/Loom.toml"}
 {"blake3":"662e6ef854f5937d63995620c94811866b69f31eff14703450faf41e092ddd9e","path":"nocturne/nucleus/pcie/src/cap.ves"}
 {"blake3":"00525a38102726cca742fcb999e60822724444921f7d0b533b5ff48c03f31bf6","path":"nocturne/nucleus/pcie/src/lib.ves"}
@@ -773,8 +777,9 @@
 {"blake3":"6d612a044d421ce4e114c769fc5879c182a6ee4e5c2836a098162501cf172d93","path":"nocturne/tests/spine/src/lib.ves"}
 {"blake3":"737bb180b8930ee4952b8fb6ffbe577374752444770fa297bc327680b969c103","ceiling":[],"package":"@nocturne/test-stage2","path":"nocturne/tests/stage2/Loom.toml"}
 {"blake3":"8e2e20151ed72b62f589a4563065d5d45122cc8bfe4e813d074ddb1b6b0dbf47","path":"nocturne/tests/stage2/arm.S"}
+{"blake3":"a7a4f33c15fc88975826a0f8999ef0bc62432a434fe81d284b87afdf23dabf01","path":"nocturne/tests/stage2/pc.S"}
 {"blake3":"4034507f44bdb853fea664ffbd9b56f33fe4c1d2a4db8500d64395ab19d74e5e","path":"nocturne/tests/stage2/rv64.S"}
-{"blake3":"95ac2bad72c98d4bc8ad2fd7b907cfa14c1d7bb677b7318df1471bddbe1caf7c","path":"nocturne/tests/stage2/src/lib.ves"}
+{"blake3":"dcdf284c30bcb34797584a0650314c9d3c7a17d8ec502cb8a28829832d3f2a24","path":"nocturne/tests/stage2/src/lib.ves"}
 {"blake3":"e0ec719eb86561e25a48b961865a03468f1b83de46b4b579a14a66b470b4e98c","ceiling":[],"package":"@nocturne/strata-check","path":"nocturne/tests/strata/Loom.toml"}
 {"blake3":"2aeada3f18cfe5b8c709a1c356daafaad87afd7531c040f7a66630b49d3f1850","path":"nocturne/tests/strata/src/lib.ves"}
 {"blake3":"e8097b94be3382833b0633f3b3b358d8d42dedd2fd07145a1d9fe6ee96f3f759","ceiling":["DetFloat","Isa","Pulse"],"package":"@nocturne/style-check","path":"nocturne/tests/style/Loom.toml"}

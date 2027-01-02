@@ -1,0 +1,83 @@
+// One emulated Haswell CPU. A guest sees no nested VMX, APIC,
+// performance monitor, XSAVE or vector state beyond SSE.
+pub fn cpuid(leaf: u64, register: u64, raw: u64) -> u64 {
+    let value = raw & 0xffffffff;
+    if register > 3 {
+        return 0;
+    }
+    if leaf == 0 {
+        return if register == 0 { 4 } else { value };
+    }
+    if leaf == 1 {
+        if register == 1 {
+            return (value & 0xffff) | 0x10000;
+        }
+        if register == 2 {
+            return value & 0x42982203;
+        }
+        if register == 3 {
+            return value & ~0xb8601200;
+        }
+        return value;
+    }
+    if leaf == 2 || leaf == 4 {
+        return value;
+    }
+    if leaf == 0x80000000 {
+        return if register == 0 { 0x80000008 } else { value };
+    }
+    if leaf == 0x80000001 {
+        if register == 2 {
+            return value & 0x21;
+        }
+        if register == 3 {
+            return value & ~0x8000000;
+        }
+        return value;
+    }
+    if leaf > 0x80000001 && leaf <= 0x80000008 {
+        value
+    } else {
+        0
+    }
+}
+
+pub const STOP: u64 = 1;
+pub const FEATURE: u64 = 2;
+pub const ADVANCE: u64 = 3;
+pub const ZERO_MSR: u64 = 4;
+pub const IN_BYTE: u64 = 5;
+pub const IN_WORD: u64 = 6;
+pub const IN_DWORD: u64 = 7;
+
+// Only the PIC, PIT and COM1 bitmap grants reach the emulated board.
+// String I/O and all unexpected exits, including EPT failures, stop
+// the guest as a fault (0). Linux halts with IF clear after shutdown.
+pub fn action(reason: u64, qualification: u64, flags: u64) -> u64 {
+    if reason == 10 {
+        return FEATURE;
+    }
+    if reason == 12 {
+        return if (flags & 0x200) == 0 { STOP } else { ADVANCE };
+    }
+    if reason == 31 {
+        return ZERO_MSR;
+    }
+    if reason == 32 {
+        return ADVANCE;
+    }
+    if reason != 30 || (qualification & 0x30) != 0 {
+        return 0;
+    }
+    if (qualification & 8) == 0 {
+        return ADVANCE;
+    }
+    let width = qualification & 7;
+    if width == 0 {
+        return IN_BYTE;
+    }
+    if width == 1 {
+        return IN_WORD;
+    }
+    if width == 3 { IN_DWORD } else { 0 }
+}

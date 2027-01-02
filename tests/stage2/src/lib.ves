@@ -1,4 +1,5 @@
 use @nocturne/stage2::{Stage2, dispatch};
+use @nocturne/stage2::vmx::{ADVANCE, FEATURE, IN_DWORD, STOP, ZERO_MSR, action, cpuid};
 
 // A legal transcript has one install per extent, one entry,
 // then descending remove/fence pairs. No other event is accepted.
@@ -45,7 +46,8 @@ fn run(arch: u64, base: u64, mib: u64, count: u64, code: u64) -> bool {
                 && a.step < a.end
                 && (left & 1) == 1
                 && vmid == 1
-                && address == a.base +% ((left >>% 1) <<% 25);
+                && address
+                    == (if a.base == 0x2000000 { 0u64 } else { a.base }) +% ((left >>% 1) <<% 25);
             let mut next = a;
             next.step = if ok { next.step +% 1 } else { 99 };
             k((), sink next)
@@ -69,6 +71,25 @@ pub fn main() -> u64 {
         || !run(3, 0x2000000, 96, 3, 8)
     {
         return 2;
+    }
+    if (cpuid(1, 2, 0xffffffff) & 0x1c000020) != 0
+        || cpuid(0, 0, 0xffff) != 4
+        || cpuid(7, 1, 0xffff) != 0
+        || cpuid(1, 1, 0xffffffff) != 0x1ffff
+        || cpuid(1, 5, 6) != 0
+    {
+        return 3;
+    }
+    if action(10, 0, 2) != FEATURE
+        || action(12, 0, 2) != STOP
+        || action(12, 0, 0x202) != ADVANCE
+        || action(31, 0, 2) != ZERO_MSR
+        || action(30, 0xb, 2) != IN_DWORD
+        || action(30, 0x10, 2) != 0
+        || action(48, 0, 2) != 0
+        || action(0x80000021, 0, 2) != 0
+    {
+        return 4;
     }
     42
 }

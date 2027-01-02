@@ -371,20 +371,22 @@ silently opt into this backend.
 
 ### Running Linux under Nocturne stage 2
 
-Add `--stage2` to give a signed Tier 2 AArch64 or RV64 image a private physical
-memory range under the [Nocturne monitor](../nucleus/hv/). For example,
-use a store containing the matching Arm BusyBox and a local Linux Image.
+Add `--stage2` to give a signed Tier 2 image a private physical memory
+range under the [Nocturne monitor](../nucleus/hv/). Each example needs a
+store containing the matching BusyBox and a local Linux kernel.
 
 ~~~sh
 bin/aegis run --stage2 --store demo/arm-store 1 --kernel demo/Image \
   --entrypoint /bin/busybox --timeout 120 -- uname -m
 bin/aegis run --stage2 --store demo/rv-store 1 --kernel demo/vmlinux-riscv64 \
   --entrypoint /bin/busybox --timeout 120 -- uname -m
+bin/aegis run --stage2 --store demo/pc-store 1 --kernel demo/bzImage \
+  --entrypoint /bin/busybox -- uname -m
 ~~~
 
-This option builds the monitor with Vesper and Zig. It requires an
-uncompressed little-endian Image and 64–512 MiB of guest RAM in multiples
-of 32 MiB. QEMU reserves an additional 32 MiB for Nocturne. The default
+This option builds the monitor with Vesper and Zig. It requires
+64–512 MiB of guest RAM in multiples of 32 MiB. The emulator reserves
+an additional 32 MiB for Nocturne. The default
 Tier 2 command still boots Linux directly. A failed monitor launch exits
 with an error and never retries the direct path.
 
@@ -395,10 +397,18 @@ SBI calls, a virtual timer and polled UART. The guest runs in VS mode
 with Sv48x4 translation and needs a supervisor Image with a 2 MiB load
 offset. The stage-2 path requires the H and Sstc extensions in QEMU.
 
+On x86-64 install Bochs 3 with the term plugin. Debian 13 packages are
+`bochs bochs-term bochsbios vgabios`. This profile runs a 64-bit bzImage
+inside VMX with EPT and VPID. A private staging disk supplies the kernel
+and initrd to the loader. The guest has no access to that disk. A boot
+can take several minutes. The default timeout for Bochs is 300 seconds.
+Set `BOCHS` to the path of `bochs-bin` to select the executable and enable
+the VMX tests. The regular QEMU console images require no Bochs install.
+
 A guest fault stops the VM. The launcher accepts
 the PID 1 result only after the monitor has retired its mappings. The
-serial result still depends on a trusted kernel. This single-CPU TCG
-profile has no hardware AIC, virtual block or network devices, or live
+serial result still depends on a trusted kernel. These single-CPU
+profiles have no hardware AIC, virtual block or network devices, or live
 migration. `python3 scripts/test_stage2.py` exercises the monitor with a
 small program at the guest privilege level on each board without a
 guest distribution.

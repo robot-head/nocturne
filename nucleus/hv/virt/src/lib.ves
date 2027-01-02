@@ -1,4 +1,5 @@
 use @nocturne/stage2::{Stage2, dispatch};
+use @nocturne/stage2::vmx::{action, cpuid};
 use sys::guest::{guest_enter, guest_fence, guest_install, guest_remove};
 
 pub fn boot(arch: u64, mib: u64) -> u64 eff [Ffi[GuestBoard]] {
@@ -20,4 +21,12 @@ pub fn boot(arch: u64, mib: u64) -> u64 eff [Ffi[GuestBoard]] {
             k(())
         },
     }
+}
+
+pub fn vm_cpuid(leaf: u64, register: u64, raw: u64) -> u64 {
+    cpuid(leaf, register, raw)
+}
+
+pub fn vm_action(reason: u64, qualification: u64, flags: u64) -> u64 {
+    action(reason, qualification, flags)
 }

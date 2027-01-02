@@ -137,10 +137,13 @@ echo done >/dev/null
 $b cat
 exit 7"""
         payload = START+b"\0\1"+END
-        for options in ([[], ["--stage2"]] if arch in ("aarch64", "rv64") else [[]]):
+        modes = [[]]
+        if arch != "x86_64" or os.environ.get("BOCHS"):
+            modes.append(["--stage2"])
+        for options in modes:
             with self.subTest(options=options):
                 r = subprocess.run([*cmd, "run", *args, "--kernel", kernel, "--stdin",
-                                    "--timeout", "120", *options, "--", "sh", "-c", script],
+                                    "--timeout", "300", *options, "--", "sh", "-c", script],
                                    input=payload, capture_output=True)
                 self.assertEqual(r.returncode, 7, r.stderr)
                 self.assertIn(b"Read-only file system", r.stderr)

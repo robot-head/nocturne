@@ -31,7 +31,7 @@ def main(argv):
         if name == "run":
             sub.add_argument("--kernel", type=Path, help="trusted Linux boot image for Tier 2 only")
             sub.add_argument("--stage2", action="store_true",
-                             help="start Linux under Nocturne in QEMU (Arm EL2 or RV64-H)")
+                             help="start Linux under Nocturne in QEMU (Arm EL2, RV64-H) or Bochs (x86 VMX)")
             sub.add_argument("--arm16", action="store_true", help="Tier 1 on the 16 KiB Arm board")
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--record", type=Path, help="save a private Tier 1 Chronicle")
@@ -41,7 +41,7 @@ def main(argv):
                              help="grant a Tier 1 process read access to one absolute image path")
             sub.add_argument("--entrypoint", help="override OCI executable")
             sub.add_argument("--stdin", action="store_true", help="pass up to 1 MiB from stdin")
-            sub.add_argument("--timeout", type=float, default=45, help="wall time in seconds")
+            sub.add_argument("--timeout", type=float, help="emulator seconds (45, or 300 for Bochs)")
             sub.add_argument("--max-memory", type=int, default=512, help="admission limit in MiB")
             sub.add_argument("--max-fuel", type=int, default=4 << 20)
     split = argv.index("--") if "--" in argv else len(argv)
@@ -70,7 +70,8 @@ def main(argv):
                         from aegis_chronicle import Session
                         trace = Session.load(args.replay, args.root) if args.replay else Session()
                     result = native(image, argv[split+1:], entry=args.entrypoint, arm16=args.arm16,
-                                    stdin=data, timeout=args.timeout, files=args.file, trace=trace)
+                                    stdin=data, timeout=45 if args.timeout is None else args.timeout,
+                                    files=args.file, trace=trace)
                     if trace:
                         if args.record:
                             trace.write(args.record)

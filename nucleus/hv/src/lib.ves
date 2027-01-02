@@ -20,6 +20,7 @@ pub linear effect Stage2 {
 
 pub linear struct GuestVmCap {
     base: u64,
+    guest: u64,
     count: u64,
     space: VSpace,
 }
@@ -47,7 +48,9 @@ fn donate(arch: u64, mib: u64) -> Option[GuestVmCap] {
     if !space.join(0) {
         return Option::None;
     }
-    Option::Some(GuestVmCap { base, count: mib >>% 5, space })
+    // Linux on PC needs low guest addresses for its boot protocol.
+    let guest = if arch == (X64 :> u64) { 0u64 } else { base };
+    Option::Some(GuestVmCap { base, guest, count: mib >>% 5, space })
 }
 
 fn drain(inout s: VSpace, sink token: Invalidation) eff [Stage2] {
@@ -80,10 +83,10 @@ fn revoke(inout s: VSpace, slot: u64, cursor: RadixCursor) -> bool eff [Stage2] 
 
 fn launch(sink vm: GuestVmCap) -> u64 eff [Stage2] {
     use model Sv48Radix;
-    let GuestVmCap { base, count, space } = vm;
+    let GuestVmCap { base, guest, count, space } = vm;
     let mut s = space;
     let perms = PtePerms { rights: READ | WRITE, user: false };
-    let first = match s.map_leaf(base, base >>% 12, perms) {
+    let first = match s.map_leaf(guest, base >>% 12, perms) {
         Option::Some(v) => v,
         Option::None => {
             return BAD_MAP;
@@ -94,7 +97,7 @@ fn launch(sink vm: GuestVmCap) -> u64 eff [Stage2] {
     let mut n = 1u64;
     while n < count {
         let address = base +% (n *% EXTENT);
-        let cur = match s.map_leaf(address, address >>% 12, perms) {
+        let cur = match s.map_leaf(guest +% (n *% EXTENT), address >>% 12, perms) {
             Option::Some(v) => v,
             Option::None => {
                 break;
