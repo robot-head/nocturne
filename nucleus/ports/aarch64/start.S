@@ -3,6 +3,27 @@
 #if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
 #include "vector.h"
 #endif
+.pushsection .bss,"aw",%nobits
+.balign 8
+thread_pointers: .space 16
+.popsection
+
+// TPIDR_EL0 is writable from user mode. Select the bank using TTBR0,
+// not the user-supplied pointer. Covers both 4 and 16 KiB roots.
+.macro thread_bank
+    mrs x9, ttbr0_el1
+    and x9, x9, #0xffffffffffff
+    ldr x10, =tables
+    sub x9, x9, x10
+#ifdef NOCTURNE_ARM16
+    lsr x9, x9, #17
+#else
+    lsr x9, x9, #15
+#endif
+    cmp x9, #2
+    b.hs stop_bad_mapping
+    ldr x10, =thread_pointers
+.endm
 .section .boot,"ax"
 .globl _start
 _start:
@@ -314,6 +335,9 @@ run_user:
     stp x27, x28, [sp, #64]
     stp x29, x30, [sp, #80]
     str x0, [sp, #96]
+    thread_bank
+    ldr x10, [x10, x9, lsl #3]
+    msr tpidr_el0, x10
 #if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
     ldr x9, =kernel_vectors
     save_vectors
@@ -397,6 +421,10 @@ saved:
     mrs x2, esr_el1
     mrs x3, far_el1
     stp x2, x3, [x0, #272]
+    thread_bank
+    mrs x11, tpidr_el0
+    str x11, [x10, x9, lsl #3]
+    msr tpidr_el0, xzr
 #if defined(NOCTURNE_DISPLAY) || defined(NOCTURNE_REFLECT)
     vector_context
     save_vectors

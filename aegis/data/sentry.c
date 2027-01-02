@@ -52,6 +52,10 @@ _Noreturn void task(void) {
         for (unsigned i = 0; i < 32; i++) frame[i] = invoke(5, 7, i, 0);
         reply = vesper_sentry_dispatch(&state, &regs, &code, &constants, &input, &data, &stack, &output);
         if (context[4] != (trap & ~HELD)) exit(45);
+        if (context[14]) {
+            if (invoke(5, 8, context[14] - 1, 0) != 0) exit(47);
+            context[14] = 0;
+        }
     }
     if (context[5] > 256 || context[6] > 32768 || context[7] > 32768) exit(46);
     static const char header[] = "\nNOC-SENTRY-1";

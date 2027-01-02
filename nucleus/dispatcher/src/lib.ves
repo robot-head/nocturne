@@ -2,7 +2,7 @@
 // Callers never choose a destination, page, register bank or grant.
 // The private scheduling state stays on the privileged kernel stack.
 use @nocturne/grafts::policy::{BASELINE, Graft, Offer, decide};
-use @nocturne/nucleus::arch::{ARM64, CALL, Event, RV64, TICK};
+use @nocturne/nucleus::arch::{ARM64, CALL, Event, RV64, TICK, X64};
 use @nocturne/nucleus::task::MAX_TEXT;
 use @nocturne/nucleus::trap::{
     AGAIN,
@@ -262,6 +262,12 @@ fn resume_peer(
         state.service.words[2] = value;
     } else if op == 7 && value < 32 {
         state.client.words[10] = state.service.words[(value as% usize) & 31];
+        return;
+    } else if op == 8 && isa == X64 && value < STACK_TOP {
+        // A stopped x86 task uses the otherwise spare slot 15 for its
+        // thread pointer. The board admits only low canonical addresses.
+        state.service.words[15] = value;
+        state.client.words[10] = 0;
         return;
     } else if op == 5 || op == 6 {
         let result = if op == 6 { value | MESSAGE } else { value };

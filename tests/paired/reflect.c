@@ -6,6 +6,17 @@
 #define TOKEN UINT64_C(0xe5fa2ca21c9065f3)
 extern uint64_t invoke(uint64_t, uint64_t, uint64_t, uint64_t);
 
+#ifdef __aarch64__
+static void set_tls(uint64_t value) {
+    __asm__ volatile ("msr tpidr_el0, %0" :: "r"(value));
+}
+static uint64_t read_tls(void) {
+    uint64_t value;
+    __asm__ volatile ("mrs %0, tpidr_el0" : "=r"(value));
+    return value;
+}
+#endif
+
 #ifdef __x86_64__
 #define NR 10
 #define ARG 17
@@ -28,7 +39,16 @@ _Noreturn void task(void) {
     CHECK(invoke(5, 7, 0, 0) == 13);
     CELL(0x7ffff0) = TOKEN;
     CHECK(CELL(0x600000) != 0);
+#ifdef __aarch64__
+    set_tls(99);
+#endif
     CHECK(invoke(5, 5, 0x5ffff0, 0) == (HELD | 1));
+#ifdef __x86_64__
+    CHECK(invoke(5, 8, 0x600000, 0) == 13);
+    CHECK(invoke(5, 8, 0x520010, 0) == 0);
+#elif defined(__aarch64__)
+    CHECK(read_tls() == 99);
+#endif
     CHECK(invoke(5, 7, NR, 0) == 4);
     CHECK(invoke(5, 7, ARG, 0) == TOKEN);
     CHECK(invoke(5, 7, 33, 0) == 13);
@@ -64,8 +84,21 @@ static uint64_t request(uint64_t value) {
 
 _Noreturn void task(void) {
     CELL(0x520010) = CELL(0x5ffff0);
-    if (expected == CELL(0x520010) && request(CELL(0x520010)) == (uint64_t)-13
-        && request(CELL(0x520010)) == 19) {
+    if (expected != CELL(0x520010)) (void)request(0);
+#ifdef __aarch64__
+    if (read_tls() != 0) (void)request(0);
+    set_tls(42);
+#endif
+    if (request(CELL(0x520010)) != (uint64_t)-13) (void)request(0);
+    uint64_t value;
+#ifdef __x86_64__
+    __asm__ volatile ("movq %%fs:0, %0" : "=r"(value) :: "memory");
+#elif defined(__aarch64__)
+    value = read_tls();
+#else
+    value = CELL(0x520010);
+#endif
+    if (request(value) == 19) {
         (void)request(CELL(0x720010));
     }
     for (;;) (void)request(0);

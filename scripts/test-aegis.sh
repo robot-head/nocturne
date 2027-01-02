@@ -22,4 +22,6 @@ sh scripts/build-aegis.sh
 python3 scripts/test_aegis_oci.py
 python3 scripts/test_aegis_vm.py
 python3 scripts/test_aegis_elf.py
+python3 scripts/test_sentry.py
+python3 scripts/test_aegis_musl.py
 python3 scripts/test_crucible_linux.py

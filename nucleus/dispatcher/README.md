@@ -53,8 +53,10 @@ the task once with an aligned stack in the peer's stack range. A trap
 returns the top bit plus the call sequence. While the peer is stopped,
 method 7 reads a general register by slot (0–31). Methods 5 and 6 resume
 with the result high bit clear or set. Return PC, status and all other
-registers stay under kernel control. Only the next trap enables a new
-resume. The client can still use the console and exit.
+registers stay under kernel control. On x86-64 method 8 sets the stopped
+peer's FS base (slot 15) to an address below 0x600000. Arm saves and
+restores TPIDR_EL0 per task, and RV64 already preserves tp. Only the next
+trap enables a new resume. The client can still use the console and exit.
 
 No native syscall decoder sees the peer's call. An invalid return PC or
 fault closes the endpoint with 32. A slice lasting 128 timer ticks closes

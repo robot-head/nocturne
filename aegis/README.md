@@ -98,7 +98,8 @@ need Tier 2. There is no process creation, file tree mount or dynamic
 linker in this profile.
 
 Implemented operations cover standard descriptor reads, writes, close,
-process and user IDs, break adjustment, clear-TID registration and exit.
+scatter/gather I/O with up to 64 iovecs, process and user IDs, break
+adjustment, x86-64 FS base setup, clear-TID registration and exit.
 Socket and open requests return EACCES. Unsupported calls return ENOSYS.
 Input is at most 64 KiB and shares a 120 KiB budget with the initial
 stack and launch header. Each output stream holds up to 32 KiB. Each
@@ -111,6 +112,23 @@ Tier 1 cannot fall back to a guest kernel.
 With the corresponding QEMU user emulator installed it checks the same
 ELF under the Linux ABI as well. Tests cover binary I/O, credentials,
 permission denials, malformed headers, guest faults and the Arm page sizes.
+
+### Static musl check
+
+The [libc example](../tests/aegis-linux/musl.c) uses `fgets`, `fputs`
+and initialized thread-local data. The optional test links the platform's
+unmodified musl startup objects and static library using the board linker
+script. It signs and imports each ELF, runs it on Nocturne and checks
+both streams and status 29. With Debian 13 `musl-dev` packages extracted
+under `$AEGIS_MUSL_ROOT/{amd64,arm64,riscv64}/usr`, run the following
+after building the unpacker.
+
+~~~sh
+AEGIS_MUSL_ROOT=/path/to/extracted/packages python3 scripts/test_aegis_musl.py
+~~~
+
+The test uses QEMU user mode as an additional Linux reference when
+available. The default tests require only the system emulators.
 
 ## Running Linux under QEMU
 

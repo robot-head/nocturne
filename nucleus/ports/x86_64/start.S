@@ -412,6 +412,14 @@ run_user:
     movw $0x1b, %ax
     movw %ax, %ds
     movw %ax, %es
+#ifdef NOCTURNE_REFLECT
+    movq 120(%rdi), %rax
+    cmpq $0x600000, %rax
+    jae stop_bad_mapping
+    movl $0xc0000100, %ecx     // IA32_FS_BASE, always below 6 MiB
+    xorl %edx, %edx
+    wrmsr
+#endif
     movq (%rdi), %rcx
     movq 8(%rdi), %rsi
     movq 24(%rdi), %rbp
@@ -491,6 +499,15 @@ save:
     movq %rcx, 272(%rax)
     movq %cr2, %rdx
     movq %rdx, 280(%rax)
+#ifdef NOCTURNE_REFLECT
+    // Never run the board handler with a peer's TLS base.
+    movq %rcx, %rsi
+    movl $0xc0000100, %ecx
+    xorl %edx, %edx
+    xorl %eax, %eax
+    wrmsr
+    movq %rsi, %rcx
+#endif
     cmpq $32, %rcx
     jne 1f
     movb $32, %al

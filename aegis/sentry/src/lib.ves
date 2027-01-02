@@ -61,6 +61,7 @@ fn generic(isa: u64, nr: u64) -> u64 {
         107 => 175,
         108 => 177,
         110 => 173,
+        158 => 158,
         186 => 178,
         202 => 98,
         218 => 96,
@@ -180,6 +181,97 @@ fn emit(
     result
 }
 
+copy struct Iovec {
+    base: u64,
+    count: u64,
+}
+
+fn load_word(
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in data: Slice[u8],
+    in stack: Slice[u8],
+    ptr: u64,
+) -> Option[u64] {
+    if ptr >= STACK {
+        stack.try_read_u64_le(ptr -% STACK)
+    } else if ptr >= SLOT {
+        data.try_read_u64_le(ptr -% SLOT)
+    } else if ptr >= 0x500000 {
+        ro.try_read_u64_le(ptr -% 0x500000)
+    } else if ptr >= 0x400000 {
+        code.try_read_u64_le(ptr -% 0x400000)
+    } else {
+        Option::None
+    }
+}
+
+// Snapshot the complete descriptor array before modifying guest memory.
+// A read into the iovec itself cannot redirect a later element.
+fn scatter(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    inout output: Slice[u8],
+    call: Request,
+) -> u64 {
+    if call.c > 64 {
+        return EINVAL;
+    }
+    let read = call.op == 65;
+    if read != (call.a == 0) {
+        return EBADF;
+    }
+    let mut desc = [Iovec { base: 0, count: 0 }; 64];
+    let mut i = 0u64;
+    while i < call.c {
+        let at = call.b +| i *% 16;
+        let Option::Some(base) = load_word(in code, in ro, in data, in stack, at) else {
+            return EFAULT;
+        };
+        let Option::Some(count) = load_word(in code, in ro, in data, in stack, at +| 8) else {
+            return EFAULT;
+        };
+        if count > 0x7fffffffffffffff {
+            return EINVAL;
+        }
+        desc[i & 63] = Iovec { base, count };
+        i = i +% 1;
+    }
+    let mut size = 0u64;
+    let mut j = 0u64;
+    while j < call.c {
+        let item = desc[j & 63];
+        let n = if read {
+            input_read(inout state, in input, inout data, inout stack, item.base, item.count)
+        } else {
+            emit(
+                inout state,
+                in code,
+                in ro,
+                in data,
+                in stack,
+                inout output,
+                call.a,
+                item.base,
+                item.count,
+            )
+        };
+        if n > 0x7fffffffffffffff {
+            return if size == 0 { n } else { size };
+        }
+        size = size +% n;
+        if n < item.count {
+            return size;
+        }
+        j = j +% 1;
+    }
+    size
+}
+
 fn service(
     inout state: Slice[u64],
     in frame: Slice[u64],
@@ -202,7 +294,19 @@ fn service(
     if op == 198 || op == 199 || op == 56 {
         return EACCES;
     }
-    if op == 63 || op == 64 || op == 57 || op == 29 {
+    if op == 158 && word(in state, 0) == X64 {
+        // ARCH_SET_FS. Only addresses inside the fixed user slot or
+        // zero can reach the architecture-specific thread register.
+        if a != 0x1002 {
+            return EINVAL;
+        }
+        if b >= 0x600000 || (b != 0 && b < 0x400000) {
+            return EACCES;
+        }
+        let _ok = state.try_set(14, b +% 1);
+        return 0;
+    }
+    if op == 63 || op == 64 || op == 65 || op == 66 || op == 57 || op == 29 {
         if !admits(a) || a > 2 || (word(in state, 9) & (1u64 <<% (a as% u32))) != 0 {
             return EBADF;
         }
@@ -213,6 +317,18 @@ fn service(
         }
         if op == 29 {
             return 0 -% 25;
+        }
+        if op == 65 || op == 66 {
+            return scatter(
+                inout state,
+                in code,
+                in ro,
+                in input,
+                inout data,
+                inout stack,
+                inout output,
+                call,
+            );
         }
         if op == 64 {
             return emit(inout state, in code, in ro, in data, in stack, inout output, a, b, c);
