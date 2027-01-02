@@ -1,0 +1,9 @@
+[package]
+name = "@nocturne/ans"
+version = "0.1.0"
+edition = "2026"
+capability_ceiling = []
+
+[dependencies]
+"@nocturne/rtkit" = { version = "^0.1", path = "../rtkit" }
+"@nocturne/block-transport" = { version = "^0.1", path = "../transport" }

@@ -88,6 +88,72 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/ans",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/block-transport": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../transport"
+          },
+          "@nocturne/rtkit": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../rtkit"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
+          "name": "@nocturne/ans-check",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/ans": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../drivers/ans"
+          },
+          "@nocturne/nucleus": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../nucleus"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/apple-handoff",
           "version": "0.1.0",
           "edition": "2026",
@@ -1738,7 +1804,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.df263d3749ce455603a69b4f47bbfdc844e3b80c1f9ac08847d21ae1d23e5aec",
+          "version": "0.1.0+blake3.65c082552a0a721ebd94aeb70702b1cd2ac01fab9cb2929291d3797f490b3e0a",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -1772,6 +1838,12 @@
             "features": []
           },
           "@nocturne/agent-check": {
+            "version": "=0.1.0",
+            "effects": [],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/ans-check": {
             "version": "=0.1.0",
             "effects": [],
             "optional": false,

@@ -84,6 +84,20 @@ class Firmware(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Mailbox().start_ans(fw, self.src_fd, 1, 0x400000)
 
+    def test_ans_volume(self):
+        root = self.install("t8132", "aarch64")
+        image = self.work/"oxbow"
+        command = ("oxbow", image, "--ans-model", self.store, root, self.src)
+        invoke("oxbow", image, "new", "--blocks", "64")
+        content = bytes(range(256))*97
+        invoke(*command, "put", "data", data=content)
+        self.assertEqual(invoke(*command, "get", "data"), content)
+        self.assertEqual(invoke(*command, "checkpoint"), b"2\n")
+        self.assertEqual(invoke("oxbow", image, "get", "data"), content)
+        (self.src/"ans.bin").write_bytes(bytes(16384))
+        invoke(*command, "put", "data", data=b"stale handoff", status=1)
+        self.assertEqual(invoke("oxbow", image, "get", "data"), content)
+
     @property
     def src_fd(self):
         return self.enterContext(subdirectory(self.src))

@@ -13,6 +13,9 @@ check_package drivers/rtkit
 replay_package tests/rtkit
 sh scripts/vesper-source.sh
 python3 scripts/test_rtkit.py
+check_package drivers/ans
+replay_package tests/ans
+python3 scripts/test_ans.py
 replay_package tests/block-bus
 check_package tests/nvme-bus
 native_package tests/nvme-bus
