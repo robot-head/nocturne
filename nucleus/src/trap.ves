@@ -53,7 +53,7 @@ fn stop(inout ctx.{exit_code}: UserContext, code: u64) -> u64 {
     EXIT
 }
 
-fn valid_pc(isa: u8, pc: u64, text: u64) -> bool {
+pub fn valid_pc(isa: u8, pc: u64, text: u64) -> bool {
     if text > MAX_TEXT || pc < USER_PC || pc >= USER_PC +% text {
         return false;
     }
