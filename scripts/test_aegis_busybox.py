@@ -32,6 +32,9 @@ class Distribution(unittest.TestCase):
     def commands(self, work, image, arch, large):
         cases = [
             (["echo", "evening"], b"", b"evening\n"),
+            (["printf", "%s %d\\n", "strata", "42"], b"", b"strata 42\n"),
+            (["pwd"], b"", b"/\n"),
+            (["uname", "-m"], b"", arch.encode()+b"\n"),
             (["cat", "/etc/passwd"], b"", b"guest:x:1234:100:Test:/:/bin/sh\n"),
             (["wc", "-c"], b"test\0payload", b"12\n"),
             (["sort"], b"zeta\nalpha\nbeta\n", b"alpha\nbeta\nzeta\n"),

@@ -30,7 +30,7 @@ fn endpoint(inout state: Slice[u64], fd: u64, kind: u64, index: u64, flags: u64)
     let row = base(fd);
     let _kind = state.try_set(row, kind);
     let _index = state.try_set(row +% 1, index);
-    let _flags = state.try_set(row +% 2, flags);
+    self::files::set_flags(inout state, fd, flags);
 }
 
 pub fn create(

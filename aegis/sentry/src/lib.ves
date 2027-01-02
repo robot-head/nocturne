@@ -49,6 +49,7 @@ fn generic(isa: u64, nr: u64) -> u64 {
         10 => 226,
         11 => 215,
         12 => 214,
+        14 => 135,
         16 => 29,
         17 => 67,
         19 => 65,
@@ -61,13 +62,18 @@ fn generic(isa: u64, nr: u64) -> u64 {
         56 => 220,
         60 => 93,
         63 => 160,
+        72 => 25,
         79 => 17,
         96 => 169,
         102 => 174,
         104 => 176,
+        105 => 146,
+        106 => 144,
         107 => 175,
         108 => 177,
         110 => 173,
+        118 => 148,
+        120 => 150,
         158 => 158,
         186 => 178,
         202 => 98,
@@ -89,6 +95,7 @@ fn generic(isa: u64, nr: u64) -> u64 {
         425 => 425,
         426 => 426,
         427 => 427,
+        435 => 435,
         _ => u64::MAX,
     }
 }
@@ -493,6 +500,118 @@ fn fourth(isa: u64, in frame: Slice[u64]) -> u64 {
     word(in frame, slot)
 }
 
+fn sigprocmask(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    how: u64,
+    ptr: u64,
+    previous: u64,
+    size: u64,
+) -> u64 {
+    if size != 8 || (ptr != 0 && how > 2) {
+        return EINVAL;
+    }
+    let old = self::threads::blocked(in state);
+    let mut next = old;
+    if ptr != 0 {
+        if !access(in state, ptr, 8, false) {
+            return EFAULT;
+        }
+        let Option::Some(set) = load_word(in state, in code, in ro, in data, in stack, ptr) else {
+            return EFAULT;
+        };
+        next = if how == 0 {
+            old | set
+        } else if how == 1 {
+            old & ~set
+        } else {
+            set
+        };
+    }
+    if previous != 0 {
+        let ok = access(in state, previous, 8, true) && if previous >= stack_at(in state) {
+            stack.try_write_u64_le(previous -% stack_at(in state), old)
+        } else {
+            data.try_write_u64_le(previous -% data_at(in state), old)
+        };
+        if !ok {
+            return EFAULT;
+        }
+    }
+    self::threads::set_blocked(inout state, next);
+    0
+}
+
+// Snapshot the Linux clone_args struct before any TID stores. The
+// stack field is the lowest address, unlike the legacy clone argument.
+fn clone3(
+    inout state: Slice[u64],
+    in code: Slice[u8],
+    in ro: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    len: u64,
+) -> u64 {
+    if len > 88 {
+        return 0 -% 7;
+    }
+    if len != 64 && len != 80 && len != 88 {
+        return EINVAL;
+    }
+    if !access(in state, ptr, len, false) {
+        return EFAULT;
+    }
+    let mut args = [0u64; 11];
+    for i in 0..len / 8 {
+        let Option::Some(v) = load_word(
+            in state,
+            in code,
+            in ro,
+            in data,
+            in stack,
+            ptr +| i *% 8,
+        ) else {
+            return EFAULT;
+        };
+        if i < 11 {
+            args[i] = v;
+        }
+    }
+    // No pidfd, exit signal, target namespace IDs, detached child or cgroup.
+    if args[1] != 0
+        || args[4] != 0
+        || args[8] != 0
+        || args[9] != 0
+        || args[10] != 0
+        || (args[0] & 0x400000) != 0
+        || args[5] == 0
+        || args[6] < 16
+        || args[5] +| args[6] > stack_end(in state)
+    {
+        return EINVAL;
+    }
+    if !access(in state, args[5], args[6], true)
+        || (!includes(args[5], args[6], data_at(in state), data.len())
+            && !includes(args[5], args[6], stack_at(in state), stack.len()))
+    {
+        return EFAULT;
+    }
+    self::threads::spawn(
+        inout state,
+        inout data,
+        inout stack,
+        args[0],
+        args[5] +% args[6],
+        args[3],
+        args[2],
+        args[7],
+    )
+}
+
 fn service(
     inout state: Slice[u64],
     in frame: Slice[u64],
@@ -509,6 +628,37 @@ fn service(
     let b = call.b;
     let c = call.c;
     let isa = word(in state, 0);
+    if op == 17 {
+        return self::process::cwd(in state, in input, inout data, inout stack, a, b);
+    }
+    if op == 25 {
+        return self::files::fcntl(inout state, a, b, c);
+    }
+    if op == 135 {
+        return sigprocmask(
+            inout state,
+            in code,
+            in ro,
+            inout data,
+            inout stack,
+            a,
+            b,
+            c,
+            fourth(isa, in frame),
+        );
+    }
+    // Real, saved and effective identities are fixed by the OCI grant.
+    if op == 144 || op == 146 {
+        let id = word(in state, if op == 146 { 1u64 } else { 2u64 });
+        return if (a & 0xffffffff) == id { 0 } else { 0 -% 1 };
+    }
+    if op == 148 || op == 150 {
+        let id = word(in state, if op == 148 { 1u64 } else { 2u64 });
+        return self::process::ids(in state, inout data, inout stack, a, b, c, id);
+    }
+    if op == 160 {
+        return self::process::uname(in state, inout data, inout stack, a);
+    }
     if op == 124 {
         return 0;
     }
@@ -518,6 +668,9 @@ fn service(
         let tls = if isa == X64 { e } else { d };
         let child = if isa == X64 { d } else { e };
         return self::threads::spawn(inout state, inout data, inout stack, a, b, c, child, tls);
+    }
+    if op == 435 {
+        return clone3(inout state, in code, in ro, inout data, inout stack, a, b);
     }
     if op == 425 {
         return self::uring::setup(inout state, inout data, inout stack, a, b);
@@ -754,7 +907,7 @@ fn remember(inout state: Slice[u64], in frame: Slice[u64], isa: u64) {
 }
 
 // ctx: ISA, uid, gid, call budget, sequence, status+1, out/err counts,
-// input cursor, closed stdio, brk limits, program start, FS, grant size,
+// input cursor, descriptor flags, brk limits, program start, FS, grant size,
 // pages, pending leaves, virtual clock, Chronicle request and flag, data start.
 // Rows 32..95 are descriptors,
 // 96..111 are pipe queues, 112..127 hold one io_uring and its cursors,

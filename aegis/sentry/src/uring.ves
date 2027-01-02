@@ -111,6 +111,7 @@ pub fn setup(
         return result;
     }
     set(inout state, base(fd), URING);
+    self::files::set_flags(inout state, fd, 0x80000);
     set(inout state, FD, fd);
     set(inout state, SQ, result & MASK);
     set(inout state, CQ, result >>% 32);

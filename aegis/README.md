@@ -100,6 +100,12 @@ dynamic linker.
 Implemented operations cover standard descriptor reads, writes, close,
 scatter/gather I/O with up to 64 iovecs, process and user IDs, break
 adjustment, x86-64 FS base setup, clear-TID registration and exit.
+`getcwd` returns the image working directory. `uname` reports the
+Linux personality, its Aegis release and the emulated architecture.
+The real, effective and saved user and group IDs are fixed. Only
+requests to retain those IDs succeed through `setuid` and `setgid`.
+`fcntl` can query access modes and manage `FD_CLOEXEC` and
+`O_NONBLOCK` on open descriptors.
 Sockets and ungranted file access are denied. Unsupported calls return ENOSYS.
 Input and file grants together are at most 64 KiB and share a 120 KiB
 budget with the initial stack and launch header. Each output stream holds
@@ -157,7 +163,7 @@ instruction audit cannot enter this profile.
 
 ### Threads and I/O
 
-`clone` can create up to three additional threads in the same address
+`clone` and `clone3` can create up to three additional threads in the same address
 space. They share the descriptor table, working directory, clock and
 fuel budget. The [scheduler](sentry/src/threads.ves) assigns increasing
 TIDs and rotates runnable threads after each reflected syscall. The child
@@ -172,7 +178,11 @@ and `set_tid_address` support startup and joining. The sentry checks the
 stack and TID destinations before starting a child. On `exit` it clears
 the thread's registered word if still writable, wakes a waiter and
 retires the bank. The last exit or `exit_group` ends the process.
-There is no parallel execution or signal delivery.
+The 64, 80 and 88 byte `clone_args` layouts require a writable stack
+range and no pidfd, signal on exit, cgroup or namespace request.
+`rt_sigprocmask` reads or updates a thread's 64-bit mask. Child threads
+inherit a copy. SIGSTOP and SIGKILL stay unblocked. There is no parallel
+execution or signal delivery.
 
 Up to four `pipe2` queues share the same 16 descriptor slots as files.
 Each holds 8 KiB. `read`, `write`, `readv` and `writev` use private

@@ -39,7 +39,63 @@ pub fn opened(in state: Slice[u64], fd: u64) -> bool {
     fd < 19 && value(in state, base(fd)) != 0
 }
 
+// Word nine has three closed-stdio bits, followed by two distinct
+// bitsets for descriptor and stream flags. Only the low 19 are used
+// in each set. A reused number starts with fresh flags.
+pub fn set_flags(inout state: Slice[u64], fd: u64, flags: u64) {
+    if fd >= 19 {
+        return;
+    }
+    let bit = 1u64 <<% (fd as% u32);
+    let clear = ~((bit <<% 8) | (bit <<% 32));
+    let cloexec = if (flags & 0x80000) != 0 {
+        bit <<% 8
+    } else {
+        0u64
+    };
+    let nonblock = if (flags & 0x800) != 0 {
+        bit <<% 32
+    } else {
+        0u64
+    };
+    let next = (value(in state, 9) & clear) | cloexec | nonblock;
+    let _ok = state.try_set(9, next);
+}
+
+pub fn fcntl(inout state: Slice[u64], fd: u64, cmd: u64, arg: u64) -> u64 {
+    if !opened(in state, fd) {
+        return BAD_FD;
+    }
+    let bits = value(in state, 9) >>% (fd as% u32);
+    let cloexec = (bits <<% 11) & 0x80000;
+    let nonblock = (bits >>% 21) & 0x800;
+    if cmd == 1 {
+        return cloexec >>% 19;
+    }
+    if cmd == 2 {
+        set_flags(inout state, fd, nonblock | ((arg & 1) <<% 19));
+        return 0;
+    }
+    if cmd == 3 {
+        let tag = kind(in state, fd);
+        let mode = if fd == 1 || fd == 2 || tag == PIPE_WRITE {
+            1u64
+        } else if tag == EPOLL || tag == URING {
+            2u64
+        } else {
+            0u64
+        };
+        return mode | nonblock;
+    }
+    if cmd == 4 && (arg & ~0x8803u64) == 0 {
+        set_flags(inout state, fd, cloexec | (arg & 0x800));
+        return 0;
+    }
+    INVALID
+}
+
 pub fn close(inout state: Slice[u64], fd: u64) -> u64 {
+    set_flags(inout state, fd, 0);
     if fd < 3 {
         let closed = value(in state, 9) | (1u64 <<% (fd as% u32));
         let _ok = state.try_set(9, closed);
@@ -189,7 +245,11 @@ pub fn openat(
             if name[0] != 47 && (dir & 0xffffffff) != 0xffffff9c {
                 return BAD_FD;
             }
-            return locate(inout state, in packet, in name[0..i]);
+            let fd = locate(inout state, in packet, in name[0..i]);
+            if fd < 19 {
+                set_flags(inout state, fd, flags);
+            }
+            return fd;
         }
         name[i & 4095] = c;
         i = i +% 1;

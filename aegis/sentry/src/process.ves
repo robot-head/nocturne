@@ -1,0 +1,124 @@
+// All strings and identity information come from Nocturne and the
+// launch grant. No host system call or process environment is consulted.
+use self::address::{data_at, stack_at};
+use self::pages::access;
+
+const FAULT: u64 = 0xfffffffffffffff2;
+const INVALID: u64 = 0xffffffffffffffea;
+
+fn copy(inout dst: Slice[u8], at: u64, in src: Slice[u8]) -> bool {
+    if at > dst.len() || src.len() > dst.len() -% at {
+        return false;
+    }
+    for i in 0..src.len() {
+        let _ok = dst.try_set(at +% i, src.try_get(i).unwrap_or(0));
+    }
+    true
+}
+
+fn write(
+    in state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    in bytes: Slice[u8],
+) -> bool {
+    if !access(in state, ptr, bytes.len(), true) {
+        return false;
+    }
+    if ptr >= stack_at(in state) {
+        copy(inout stack, ptr -% stack_at(in state), in bytes)
+    } else {
+        copy(inout data, ptr -% data_at(in state), in bytes)
+    }
+}
+
+pub fn uname(
+    in state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+) -> u64 {
+    let isa = state.try_get(0).unwrap_or(0);
+    let mut bytes = [0u8; 390];
+    let _sys = copy(inout bytes[0..65], 0, in "Linux".as_bytes());
+    let _node = copy(inout bytes[65..130], 0, in "nocturne".as_bytes());
+    let _release = copy(inout bytes[130..195], 0, in "0.1.0-aegis".as_bytes());
+    let _version = copy(inout bytes[195..260], 0, in "Nocturne".as_bytes());
+    let _machine = if isa == 1 {
+        copy(inout bytes[260..325], 0, in "riscv64".as_bytes())
+    } else if isa == 2 {
+        copy(inout bytes[260..325], 0, in "aarch64".as_bytes())
+    } else {
+        copy(inout bytes[260..325], 0, in "x86_64".as_bytes())
+    };
+    let _domain = copy(inout bytes[325..390], 0, in "(none)".as_bytes());
+    if write(in state, inout data, inout stack, ptr, in bytes[0..390]) {
+        0
+    } else {
+        FAULT
+    }
+}
+
+pub fn cwd(
+    in state: Slice[u64],
+    in input: Slice[u8],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    ptr: u64,
+    size: u64,
+) -> u64 {
+    let grant = state.try_get(15).unwrap_or(0);
+    let mut path = [0u8; 4096];
+    path[0] = 47;
+    let mut n = 2u64;
+    if grant != 0 {
+        if grant < 5 || grant > input.len() {
+            return INVALID;
+        }
+        let at = input.len() -% grant;
+        let len = input.try_read_u32_le(at).unwrap_or(0) :> u64;
+        let start = at +% 4;
+        if len == 0
+            || len > grant -% 4
+            || len > 4096
+            || input.try_get(start).unwrap_or(0) != 47
+            || input.try_get(start +% len -% 1).unwrap_or(0) != 47
+        {
+            return INVALID;
+        }
+        // The grant carries a trailing slash for relative lookups.
+        // For non-root paths replace just that slash with a NUL.
+        if len > 1 {
+            n = len;
+            let _copy = copy(inout path[0..4096], 0, in input[start..start +% len -% 1]);
+        }
+    }
+    if n > size {
+        return 0 -% 34;
+    }
+    if write(in state, inout data, inout stack, ptr, in path[0..n]) {
+        n
+    } else {
+        FAULT
+    }
+}
+
+pub fn ids(
+    in state: Slice[u64],
+    inout data: Slice[u8],
+    inout stack: Slice[u8],
+    a: u64,
+    b: u64,
+    c: u64,
+    id: u64,
+) -> u64 {
+    let bytes = [id as% u8, (id >>% 8) as% u8, (id >>% 16) as% u8, (id >>% 24) as% u8];
+    let addresses = [a, b, c];
+    for i in 0..3 {
+        if !write(in state, inout data, inout stack, addresses[i], in bytes[0..4]) {
+            return FAULT;
+        }
+    }
+    0
+}

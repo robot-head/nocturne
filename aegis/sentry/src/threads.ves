@@ -25,6 +25,7 @@ const ADDRESS: u64 = 3;
 const MASK: u64 = 4;
 const DEADLINE: u64 = 5;
 const PRIVATE: u64 = 6;
+const SIGNALS: u64 = 7;
 
 fn get(in state: Slice[u64], offset: u64) -> u64 {
     state.try_get(offset).unwrap_or(0)
@@ -44,6 +45,16 @@ fn active(in state: Slice[u64]) -> u64 {
 
 pub fn tid(in state: Slice[u64]) -> u64 {
     get(in state, active(in state))
+}
+
+pub fn blocked(in state: Slice[u64]) -> u64 {
+    get(in state, active(in state) +% SIGNALS)
+}
+
+pub fn set_blocked(inout state: Slice[u64], flags: u64) {
+    let at = active(in state) +% SIGNALS;
+    // SIGKILL and SIGSTOP cannot be blocked.
+    set(inout state, at, flags & ~0x40100u64);
 }
 
 pub fn set_clear(inout state: Slice[u64], ptr: u64) -> u64 {
@@ -159,6 +170,8 @@ pub fn spawn(
         set(inout state, at +% i, 0);
     }
     set(inout state, at, id);
+    let inherited = blocked(in state);
+    set(inout state, at +% SIGNALS, inherited);
     set(inout state, at +% CLEAR, if clear { child } else { 0 });
     set(inout state, SERIAL, id);
     let pointer = if thread { tls +% 1 } else { 0u64 };

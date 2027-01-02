@@ -119,6 +119,91 @@ class Handler(unittest.TestCase):
         self.assertEqual(self.syscall(2, DATA, 0), 4)
         self.assertEqual(self.syscall(8, 4, 0, 1), 0)
 
+    def test_identity(self):
+        self.stack = bytearray(b"?"*400)
+        self.assertEqual(self.syscall(63, STACK+11), -14)
+        self.assertEqual(self.stack, b"?"*400)
+        self.assertEqual(self.syscall(63, STACK+10), 0)
+        fields = [b"Linux", b"nocturne", b"0.1.0-aegis", b"Nocturne", b"x86_64", b"(none)"]
+        self.assertEqual(self.stack[10:], b"".join(v.ljust(65, b"\0") for v in fields))
+        for ident, change, getter in [(99, 105, 118), (22, 106, 120)]:
+            self.assertEqual(self.syscall(change, 0), -1)
+            self.assertEqual(self.syscall(change, ident), 0)
+            self.assertEqual(self.syscall(getter, DATA, DATA+4, DATA+8), 0)
+            self.assertEqual(unpack_from("<3I", self.data), (ident,)*3)
+            self.assertEqual(self.syscall(getter, DATA, 0x400000, DATA+4), -14)
+        self.assertEqual(self.syscall(79, DATA, 1), -34)
+        self.assertEqual(self.syscall(79, DATA, 2), 2)
+        self.assertEqual(self.data[:2], b"/\0")
+        self.grant()
+        self.assertEqual(self.syscall(79, DATA, 4), -34)
+        self.assertEqual(self.syscall(79, STACK, 5), 5)
+        self.assertEqual(self.stack[:5], b"/dir\0")
+        self.assertEqual(self.syscall(79, 0x400000, 5), -14)
+        self.assertEqual(self.syscall(79, STACK+396, 5), -14)
+
+    def test_fcntl(self):
+        for fd, flags in [(0, 0), (1, 1), (2, 1)]:
+            self.assertEqual(self.syscall(72, fd, 3), flags)
+        self.assertEqual(self.syscall(72, 3, 1), -9)
+        self.assertEqual(self.syscall(72, 0, 4, 0x400), -22)
+        self.assertEqual(self.syscall(72, 2, 2, 1), 0)
+        self.assertEqual(self.syscall(72, 2, 1), 1)
+        self.assertEqual(self.syscall(72, 2, 3), 1)
+        r, w = self.pipe()
+        self.assertEqual(self.syscall(72, r, 3), 0x800)
+        self.assertEqual(self.syscall(72, w, 3), 0x801)
+        self.assertEqual(self.syscall(72, w, 4, 1), 0)
+        self.assertEqual(self.syscall(72, w, 3), 1)
+        self.assertEqual(self.syscall(72, w, 1), 1)
+        self.assertEqual(self.syscall(3, r), 0)
+        self.assertEqual(self.syscall(72, r, 3), -9)
+        self.assertEqual(self.syscall(291, 0), r)
+        self.assertEqual(self.syscall(72, r, 1), 0)
+        self.assertEqual(self.syscall(72, r, 3), 2)
+        self.grant()
+        f = self.syscall(257, -100, DATA, 0x80800)
+        self.assertEqual(self.syscall(72, f, 1), 1)
+        self.assertEqual(self.syscall(72, f, 3), 0x800)
+        self.assertEqual(self.syscall(1, f, DATA, 1), -9)
+
+    def test_signal_masks(self):
+        pack_into("<Q", self.data, 0, 0x40180)
+        self.assertEqual(self.syscall(14, 0, DATA, STACK, 16), -22)
+        self.assertEqual(self.syscall(14, 0, DATA, STACK, 8), 0)
+        self.assertEqual(unpack_from("<Q", self.stack)[0], 0)
+        self.assertEqual(self.syscall(14, 3, DATA, STACK, 8), -22)
+        self.assertEqual(self.syscall(14, 0, DATA+249, 0, 8), -14)
+        self.assertEqual(self.syscall(14, 1, DATA, 0x500000, 8), -14)
+        self.assertEqual(self.syscall(56, 0x10f00, STACK+240), 2)
+        self.assertEqual(self.syscall(14, 1, DATA, DATA, 8), 0)
+        self.assertEqual(unpack_from("<Q", self.data)[0], 0x80)
+        self.assertEqual(self.syscall(14, 0, 0, STACK, 8), 0)
+        self.assertEqual(unpack_from("<Q", self.stack)[0], 0x80)
+        self.assertEqual(self.syscall(14, 0, 0, STACK, 8), 0)
+        self.assertEqual(unpack_from("<Q", self.stack)[0], 0)
+
+    def test_clone3(self):
+        args = [0x1390f00, 0, DATA+96, DATA+100, 0, STACK, 240, DATA+128, 0, 0, 0]
+        pack_into("<11Q", self.data, 0, *args)
+        for i, bad, err in [(0, 17, -22), (0, args[0] | 0x400000, -22),
+                            (1, DATA, -22), (4, 17, -22), (5, 0, -22), (5, 0x500000, -14),
+                            (5, DATA+96, -14), (6, ALL, -22), (7, 42, -22), (8, 1, -22),
+                            (9, 1, -22), (10, 1, -22)]:
+            pack_into("<Q", self.data, 8*i, bad)
+            self.assertEqual(self.syscall(435, DATA, 88), err)
+            pack_into("<Q", self.data, 8*i, args[i])
+        self.assertEqual(self.syscall(435, DATA, 56), -22)
+        self.assertEqual(self.syscall(435, DATA, 89), -7)
+        self.assertEqual(self.syscall(435, ALL, 64), -14)
+        self.assertEqual(self.data[96:104], bytes(8))
+        self.assertEqual(self.syscall(435, DATA, 64), 2)
+        self.transition(10, 2, 0)
+        self.assertEqual(unpack_from("<II", self.data, 96), (2, 2))
+        self.assertEqual(self.get(258), (1 << 48) | ((DATA+129) << 24) | (STACK+240))
+        self.assertEqual(self.syscall(60, 0), 0)
+        self.assertEqual(unpack_from("<II", self.data, 96), (0, 2))
+
     def test_capacity(self):
         self.grant()
         for slot in range(3, 19):

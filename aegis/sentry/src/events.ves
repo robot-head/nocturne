@@ -31,7 +31,7 @@ pub fn new(inout state: Slice[u64], flags: u64) -> u64 {
         return 0 -% 24;
     }
     let _ok = state.try_set(base(fd), EPOLL);
-    let _flags = state.try_set(base(fd) +% 2, flags);
+    self::files::set_flags(inout state, fd, flags);
     fd
 }
 

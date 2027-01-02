@@ -1,14 +1,14 @@
 // Linux-only ABI. This program links to no Nocturne code or headers.
 typedef unsigned long word;
 #ifdef __x86_64__
-enum { TID = 186, PID = 39 };
+enum { TID = 186, PID = 39, MASK = 14 };
 enum { READ = 0, WRITE = 1, EXIT = 60, USER = 102, SOCKET = 41 };
 enum { OPENAT = 257, SEEK = 8, CLOSE = 3, FSTAT = 5, PIPE2 = 293 };
 enum { EPOLL_CREATE1 = 291, EPOLL_CTL = 233, EPOLL_PWAIT = 281 };
 enum { FUTEX = 202, GETTIME = 228, SLEEP = 35, MAP = 9, PROTECT = 10, UNMAP = 11, PPOLL = 271 };
 struct __attribute__((packed)) event { unsigned mask; word data; };
 #else
-enum { TID = 178, PID = 172 };
+enum { TID = 178, PID = 172, MASK = 135 };
 enum { READ = 63, WRITE = 64, EXIT = 93, USER = 174, SOCKET = 198 };
 enum { OPENAT = 56, SEEK = 62, CLOSE = 57, FSTAT = 80, PIPE2 = 59 };
 enum { EPOLL_CREATE1 = 20, EPOLL_CTL = 21, EPOLL_PWAIT = 22 };
@@ -63,9 +63,12 @@ static void write_bytes(word fd, const char *buf, word size) {
 static char buffer[32];
 
 extern word start_thread(word, word, volatile unsigned *, volatile unsigned *);
+extern word start_thread3(const word *, word);
 static volatile unsigned parent_tid, child_tid, finished;
 
 _Noreturn void child_entry(void) {
+    word empty = 0, mask = 0;
+    if (call6(MASK, 2, (word)&empty, (word)&mask, 8, 0, 0) || mask != 0x80) stop(118);
     word id = call(TID, 0, 0, 0);
     if (id != child_tid || id != parent_tid || id == call(PID, 0, 0, 0)) stop(120);
     write_bytes(1, "child\n", 6);
@@ -74,13 +77,17 @@ _Noreturn void child_entry(void) {
 }
 
 static _Noreturn void threads(void) {
+    word mask = 0x40180; // SIGKILL and SIGSTOP must be ignored.
+    if (call6(MASK, 2, (word)&mask, 0, 8, 0, 0)) stop(119);
     word stack = call6(MAP, 0, 32768, 3, 0x20022, -1, 0);
     if (stack >= (word)-4095) stop(121);
     for (unsigned i = 0; i < 3; ++i) {
         parent_tid = child_tid = finished = 0;
         // VM, FS, FILES, SIGHAND, THREAD, PARENT_SETTID, CHILD_SETTID,
         // CHILD_CLEARTID. Wait for the child to clear its own TID.
-        word id = start_thread(0x1310f00, stack+32768, &parent_tid, &child_tid);
+        word args[11] = {0x1310f00, 0, (word)&child_tid, (word)&parent_tid, 0, stack, 32768};
+        word id = i == 0 ? start_thread(args[0], stack+32768, &parent_tid, &child_tid)
+                         : start_thread3(args, i == 1 ? 64 : sizeof(args));
         if (id != i+2 || id != parent_tid) stop(122);
         while (child_tid) {
             word result = call6(FUTEX, (word)&child_tid, 0, id, 0, 0, 0);

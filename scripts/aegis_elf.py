@@ -84,11 +84,12 @@ def executable(image, cwd, name, uid, gid):
 
 
 def grant_files(image, names, cwd, uid, gid, budget):
-    if not names:
+    if not names and cwd == b"/":
         return b""
     check(len(names) <= 16 and len(set(names)) == len(names), "expected up to 16 distinct file grants")
     prefix = cwd if cwd == b"/" else cwd+b"/"
     packet = bytearray(struct.pack("<I", len(prefix))+prefix)
+    check(len(prefix) <= 4096 and len(packet) <= budget, "working directory exceeds the launch budget")
     for name in names:
         check(name.startswith("/"), "grant an absolute guest path")
         raw = name.encode()
@@ -130,6 +131,7 @@ def prepare(image, args, entry, stdin, *, arm16=False, files=(), trace=None):
     control = image.control(args, entry=entry)
     uid, gid, argc, envc, _ = struct.unpack_from("<5I", control)
     cwd, name, *strings = control[20:-1].split(b"\0")
+    cwd = cwd.rstrip(b"/") or b"/"
     check(len(strings) == argc+envc and argc)
     raw = executable(image, cwd, name, uid, gid)
     plan = layout(arch, raw, arm16=arm16)
