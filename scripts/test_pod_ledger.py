@@ -1,8 +1,9 @@
 """Explore every fence, completion, abort and revocation interleaving."""
 from dataclasses import replace
 import unittest
+from unittest.mock import patch
 
-from pod_ledger import DURABLE, EVENT, RETIRED, STATE, Group, Op, Rejected, Window, engine
+from pod_ledger import DURABLE, EVENT, RETIRED, STATE, Group, Op, Rejected, Window, clock, engine, horizon
 
 
 class Ledger(unittest.TestCase):
@@ -11,6 +12,24 @@ class Ledger(unittest.TestCase):
 
     def start(self, op=Op.MOVE, kind=Window.TYPE2, **kw):
         return self.base.step(op, kind=kind, peer=8, key=0x80010001, **kw)
+
+    def test_repair_horizon(self):
+        limit = 2**64-1
+        for remaining in range(41):
+            for ticks in (0, 1, max(remaining-1, 0), remaining, remaining+1, 65536):
+                self.assertEqual(horizon(limit-remaining, remaining, ticks), min(remaining, ticks))
+            if remaining:
+                with self.assertRaises(Rejected):
+                    horizon(limit-remaining+1, remaining, 0)
+        for bad in ((limit, 1, 1), (0, 41, 1), (0, 0, 65537)):
+            for library in (clock(), engine()):
+                self.assertEqual(library.call("horizon", *bad), limit)
+            with self.assertRaises(Rejected):
+                horizon(*bad)
+        with patch("pod_ledger.clock") as wrong:
+            wrong.return_value.call.return_value = 2
+            with self.assertRaisesRegex(Rejected, "disagrees"):
+                horizon(4, 5, 3)
 
     def test_bitmap(self):
         with self.assertRaises(Rejected):

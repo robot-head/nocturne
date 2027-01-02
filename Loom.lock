@@ -1513,7 +1513,7 @@
       "manifest": {
         "package": {
           "name": "@nocturne/distribution",
-          "version": "0.1.0+blake3.41ebe85c09c6356dc0a7e1d465750dd35c962579e60ba59326b3b2070b27edca",
+          "version": "0.1.0+blake3.6ce0b7cb747dde04ac00f76de519deab01da2a36bd0d5969304c0492d6fc53f9",
           "edition": "2026",
           "license": null,
           "capability_ceiling": [
@@ -2121,6 +2121,12 @@
             "effects": [
               "Ffi[DisplayPipe]"
             ],
+            "optional": false,
+            "features": []
+          },
+          "@nocturne/pod-clock": {
+            "version": "=0.1.0",
+            "effects": [],
             "optional": false,
             "features": []
           },
@@ -5356,6 +5362,32 @@
     {
       "manifest": {
         "package": {
+          "name": "@nocturne/pod-clock",
+          "version": "0.1.0",
+          "edition": "2026",
+          "license": null,
+          "capability_ceiling": [],
+          "forbid_unsafe_ffi": true
+        },
+        "features": {},
+        "dependencies": {
+          "@nocturne/reconcile": {
+            "version": "^0.1",
+            "effects": [],
+            "optional": false,
+            "features": [],
+            "path": "../../services/reconcile"
+          }
+        },
+        "build-sandbox": null,
+        "resolver": null,
+        "verification": null
+      },
+      "features": []
+    },
+    {
+      "manifest": {
+        "package": {
           "name": "@nocturne/pod-cpu",
           "version": "0.1.0",
           "edition": "2026",
@@ -5415,13 +5447,6 @@
             "optional": false,
             "features": [],
             "path": "../../nucleus"
-          },
-          "@nocturne/reconcile": {
-            "version": "^0.1",
-            "effects": [],
-            "optional": false,
-            "features": [],
-            "path": "../../services/reconcile"
           }
         },
         "build-sandbox": null,

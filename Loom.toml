@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.41ebe85c09c6356dc0a7e1d465750dd35c962579e60ba59326b3b2070b27edca"
+version = "0.1.0+blake3.6ce0b7cb747dde04ac00f76de519deab01da2a36bd0d5969304c0492d6fc53f9"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -89,6 +89,7 @@ forbid_unsafe_ffi = false
 "@nocturne/oxbow-inspect" = { version = "=0.1.0", effects = [] }
 "@nocturne/pager-check" = { version = "=0.1.0", effects = ["Alloc"] }
 "@nocturne/planes" = { version = "=0.1.0", effects = ["Ffi[DisplayPipe]"] }
+"@nocturne/pod-clock" = { version = "=0.1.0", effects = [] }
 "@nocturne/pod-cpu-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/pod-ledger-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/pod-pipe-check" = { version = "=0.1.0", effects = [] }

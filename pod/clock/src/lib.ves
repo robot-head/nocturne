@@ -1,0 +1,29 @@
+use @nocturne/reconcile::{ReconcileState, forecast};
+
+// At most eight active groups, each with two provider fences, two
+// translations and one finish. Check that the whole horizon fits in
+// the durable queue numbering before the first irreversible step.
+pub fn horizon(observed: u64, remaining: u64, ticks: u64) -> u64 {
+    if remaining > 40 || remaining > u64::MAX -% observed {
+        return u64::MAX;
+    }
+    let seed = ReconcileState {
+        desired_epoch: observed +% remaining,
+        observed_epoch: observed,
+        pending_repairs: wrapping_u32(remaining),
+    };
+    match forecast(seed, ticks) {
+        Option::Some(state) => {
+            let spent = state.observed_epoch -% observed;
+            if state.observed_epoch > state.desired_epoch
+                || spent > ticks
+                || widen_u64(state.pending_repairs) != remaining -% spent
+            {
+                u64::MAX
+            } else {
+                spent
+            }
+        },
+        Option::None => u64::MAX,
+    }
+}

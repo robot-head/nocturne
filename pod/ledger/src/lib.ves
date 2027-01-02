@@ -1,6 +1,5 @@
 // Single-writer durable coordination records. The provider owns cookies,
 // page contents and the persistence barrier, never the ownership decision.
-use @nocturne/reconcile::{ReconcileState, forecast};
 use @nocturne/nucleus::quarantine::{DRAIN, INVALIDATE, WindowId, advance, drained, hold};
 
 const MOVE: u64 = 1;
@@ -311,30 +310,12 @@ pub fn repairs(in s: Slice[u64]) -> u64 {
     fences +% widen_u64(count_ones_u64(g.waiting)) +% 1
 }
 
-// At most eight active groups, each with two provider fences, two
-// translations and one finish. Check that the whole horizon fits in
-// the durable queue numbering before the first irreversible step.
+// Independent upper bound for the clock's repair proposal. Every repair
+// consumes one tick and one durable generation. Reject a plan before
+// spending a tick if all outstanding work cannot be numbered.
 pub fn horizon(observed: u64, remaining: u64, ticks: u64) -> u64 {
-    if remaining > 40 || remaining > u64::MAX -% observed {
+    if ticks > 65536 || remaining > 40 || remaining > u64::MAX -% observed {
         return u64::MAX;
     }
-    let seed = ReconcileState {
-        desired_epoch: observed +% remaining,
-        observed_epoch: observed,
-        pending_repairs: wrapping_u32(remaining),
-    };
-    match forecast(seed, ticks) {
-        Option::Some(state) => {
-            let spent = state.observed_epoch -% observed;
-            if state.observed_epoch > state.desired_epoch
-                || spent > ticks
-                || widen_u64(state.pending_repairs) != remaining -% spent
-            {
-                u64::MAX
-            } else {
-                spent
-            }
-        },
-        Option::None => u64::MAX,
-    }
+    if remaining < ticks { remaining } else { ticks }
 }

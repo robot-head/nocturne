@@ -216,8 +216,12 @@ decision. A live operation, unreadable image or failed barrier stops
 progress. A timeout grants no additional rights.
 
 The [Vesper clock](../services/reconcile/src/lib.ves) carries only
-copyable counts. The [ledger](ledger/src/lib.ves) computes distance from
-the durable queue and refuses overflow.
+copyable counts. A [separate native entry](clock/src/lib.ves) asks it
+how many repairs fit in the tick budget. The [ledger](ledger/src/lib.ves)
+checks that all outstanding repairs fit the durable sequence range and
+computes the same bound independently. The supervisor must see the two
+results agree before the first repair. This keeps the clock binder out
+of the package that imports Nucleus window custody on Wave 204.
 
 The [Lean model](../proofs/Reconcile.lean)
 proves saturation, split horizons, bounded work and termination for every

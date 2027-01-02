@@ -39,15 +39,25 @@ def engine():
         "validate": ("words",), "reserve": ("u64", "u64"),
         "repairs": ("words",), "horizon": ("u64", "u64", "u64"),
         "step": ("words", "words", "word_buffer"),
-    }, ("nucleus", "services/reconcile"))
+    }, ("nucleus",))
+
+
+@lru_cache(maxsize=1)
+def clock():
+    return local_library.load("pod/clock", "podclock", {
+        "horizon": ("u64", "u64", "u64"),
+    }, ("services/reconcile",))
 
 
 def horizon(generation, repairs, ticks):
     if type(ticks) is not int or not 0 <= ticks <= 65536:
         raise Rejected("expected 0 to 65536 ticks")
-    spent = engine().call("horizon", generation, repairs, ticks)
-    if spent > min(repairs, ticks):
+    bound = engine().call("horizon", generation, repairs, ticks)
+    if bound > min(repairs, ticks):
         raise Rejected("repair plan exceeds the durable epoch range")
+    spent = clock().call("horizon", generation, repairs, ticks)
+    if spent != bound:
+        raise Rejected("repair clock disagrees with the durable ledger")
     return spent
 
 
