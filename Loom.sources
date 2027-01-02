@@ -80,7 +80,8 @@
 {"blake3":"7a0b5e96af22d2db871028757e95c1193fde43b52a3a20bd9839234b0162b5d7","ceiling":[],"package":"@nocturne/apple-agx-dcp","path":"nocturne/drivers/apple_agx_dcp/Loom.toml"}
 {"blake3":"c157121f9dc72dab8161148e7a6a314c2d926b83eaad11986bd79c3e7503456a","path":"nocturne/drivers/apple_agx_dcp/src/agx.ves"}
 {"blake3":"a15ea576c971999f571319c0e90ac9c3d2627d2bdda475f00d4117e9e6e31565","path":"nocturne/drivers/apple_agx_dcp/src/common.ves"}
-{"blake3":"01475287f2acdcd3a825e794b403ff0a114472b810d71deedfe0e9072973237c","path":"nocturne/drivers/apple_agx_dcp/src/lib.ves"}
+{"blake3":"25422da7de6f0e2e7b807c50613199ebc36bd6a2ac48dcab67b66c05e73f2c88","path":"nocturne/drivers/apple_agx_dcp/src/dcp.ves"}
+{"blake3":"1dabc9ae0b60cbcf1c79e9fbb593ee8b8f4e405e5bda74654c12ccea80db9b09","path":"nocturne/drivers/apple_agx_dcp/src/lib.ves"}
 {"blake3":"f36f70f3baf7484854dc548830d804a2a67a2a248381c677415a99ae8329c379","ceiling":[],"package":"@nocturne/broker-wire","path":"nocturne/drivers/broker/Loom.toml"}
 {"blake3":"e6f26d4200a2a42387ba8f42a4c1349981c1a8de2e4b4a170996367769208db4","path":"nocturne/drivers/broker/src/lib.ves"}
 {"blake3":"b1d39703d2c470de45a53468222ca21465eb061d3632a2030c49fc57aed91caf","ceiling":[],"package":"@nocturne/coprocessor","path":"nocturne/drivers/firmware/Loom.toml"}
@@ -448,7 +449,8 @@
 {"blake3":"8742e0a2206363bc407e7de52672c727cdcbcfabec97008e57263aac134c7dd4","path":"nocturne/tests/apple/stage.ld"}
 {"blake3":"48e2ba772005ef72a5a59add5c5b32fb231ec7a9728cb0b6dd588fb5942cd750","path":"nocturne/tests/apple/start.S"}
 {"blake3":"87c24b9d159e03bba7a967cbac36549bbba58952a046d773fb7a784fe1f5b00a","ceiling":[],"package":"@nocturne/apple-agx-dcp-check","path":"nocturne/tests/apple_agx_dcp/Loom.toml"}
-{"blake3":"44d07427d915233c28ae8827f27d9b02c99a6adadb3881b4fa9aad5b43075cb1","path":"nocturne/tests/apple_agx_dcp/src/lib.ves"}
+{"blake3":"63bfbcef0974bc40becee4a2e5a7ef3e0713477e35d31c160d3fb495d55c6e7f","path":"nocturne/tests/apple_agx_dcp/src/disp.ves"}
+{"blake3":"1dc4ce3c6b2a4614bd46b7e191b3b2273b5fc78f412ad75766c5d6a5f4c95203","path":"nocturne/tests/apple_agx_dcp/src/lib.ves"}
 {"blake3":"4c79e33ba1b9b581ccc36d956293a4b1c479a2f4f7c049923c888e2fb62f207e","ceiling":[],"package":"@nocturne/arch-check","path":"nocturne/tests/arch/Loom.toml"}
 {"blake3":"3add1b808e623e3fa95b9d0dbd006d7c71c8e518c58f6e62d1c472d4c66c4435","path":"nocturne/tests/arch/src/lib.ves"}
 {"blake3":"0bccd848fd73b64cf1ff35a527ec92f09b93669fdbe895d27c7f472e4fc63bfb","ceiling":["Isa","Pulse"],"package":"@nocturne/archive-tests","path":"nocturne/tests/archive/Loom.toml"}

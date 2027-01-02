@@ -1,0 +1,76 @@
+use @nocturne/apple-agx-dcp::{display, flip, scanout, READY, POST, POLL, UNMAP, RESUME, FLAG, VBLANK, FENCED};
+
+fn header(inout rings: Slice[u8], tx: u64, rx: u64, tail: u64) {
+    let _a = rings.try_write_u32_le(0, 4096);
+    let _b = rings.try_write_u32_le(64, tx as% u32);
+    let _c = rings.try_write_u32_le(128, tx as% u32);
+    let _d = rings.try_write_u32_le(192, 4096);
+    let _e = rings.try_write_u32_le(256, rx as% u32);
+    let _f = rings.try_write_u32_le(320, tail as% u32);
+}
+
+fn reflect(inout dst: Slice[u8], in src: Slice[u8]) {
+    for j in 0u64..86 {
+        let _copied = dst.try_set(j, src.try_get(j).unwrap_or(0));
+    }
+}
+
+fn commit(inout state: Slice[u64], serial: u64, addr: u64, at: u64, swap: u64) -> bool {
+    let mut rings = [0u8; 384];
+    let mut pkt = [0u8; 384];
+    let key = [2u64, 5, 99, serial, addr, 24576, at];
+    let ack = [2u64, 5, 99, serial, FLAG, 0, 0, 0];
+    let base = 384 *% (serial -% 1);
+    header(inout rings[0..384], base, base, base);
+    if flip(inout state, in key[0..7], in rings[0..384], inout pkt[0..384]) != POST {
+        return false;
+    }
+    for i in 0u64..3 {
+        let mut rx = [0u8; 556];
+        let slot = base +% i *% 128;
+        let tail = slot +% 128;
+        let op = if i == 0 { 15u8 } else if i == 1 { 16u8 } else { 18u8 };
+        if pkt[152] != op || pkt[16] != 35 || pkt[14] != 0xa2 || pkt[36] != 3 || pkt[61] != 0x30 {
+            return false;
+        }
+        if i == 1 && (pkt[308] != 0 || pkt[312] != 1 || pkt[316] != 128 || pkt[320] != 48
+            || pkt[324] != 1 || pkt[348] != 128 || pkt[368] != 48) {
+            return false;
+        }
+        rx[6] = 0x85;
+        rx[8] = 35;
+        header(inout rx[16..400], tail, slot, tail);
+        reflect(inout rx[400..486], in pkt[24..110]);
+        rx[412] = 4;
+        rx[437] = 0x20;
+        rx[476] = if i == 0 { 28 } else { 8 };
+        rx[477] = 0;
+        rx[528] = op;
+        rx[532] = rx[476];
+        if i == 0 {
+            rx[548] = swap as% u8;
+        }
+        let action = scanout(inout state, in ack[0..8], in rx[0..556], inout pkt[0..384]);
+        if action != if i == 2 { POLL } else { POST } {
+            return false;
+        }
+    }
+    let latch = [2u64, 5, 99, serial, VBLANK, addr, swap, at];
+    let result = scanout(inout state, in latch[0..8], in rings[0..0], inout pkt[0..0]);
+    result == if serial == 1 { RESUME } else { UNMAP }
+}
+
+pub fn run() -> bool {
+    let mut state = [0u64; 27];
+    let mut rings = [0u8; 384];
+    header(inout rings[0..384], 0, 0, 0);
+    let grant = [2u64,5,99,1,120,128,48,512,0x400000,0x100000,0x104000,0x108000,0x10c000,0x200000,0x208000,0x210000];
+    let proof = [1u8,0,0,0,12,11,32,35,5,0,0,0,0,0,0,0];
+    let fence = [2u64,5,99,1,FENCED,0x200000,43,20000000];
+    let mut empty = [0u8; 1];
+    display(inout state[0..27], in grant[0..16], in proof[0..16], in rings[0..384]) == READY
+        && commit(inout state[0..27], 1, 0x200000, 10000000, 42)
+        && commit(inout state[0..27], 2, 0x208000, 20000000, 43)
+        && scanout(inout state[0..27], in fence[0..8], in rings[0..0], inout empty[0..0]) == RESUME
+        && scanout(inout state[0..27], in fence[0..8], in rings[0..0], inout empty[0..0]) == 0
+}

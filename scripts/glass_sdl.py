@@ -126,9 +126,9 @@ class Host:
             x, y = self.mouse
             d.scroll(max(0, x), max(0, y), max(-100, min(100, amount * (3 if flipped else -3))))
 
-    def run(self, desktop):
+    def run(self, desktop, *, presenter=None):
         event = (c.c_ubyte*64)()
-        with Pump() as pump:
+        with Pump(presenter) as pump:
             while not desktop.quit:
                 pump.poll(desktop, self.latch)
                 if desktop.tick():

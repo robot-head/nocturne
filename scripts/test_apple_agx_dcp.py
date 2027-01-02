@@ -7,7 +7,8 @@ from struct import pack, pack_into
 from tempfile import TemporaryDirectory
 import unittest
 
-from apple_agx_dcp import Agx, Grant, PAGE, engine, words
+from apple_agx_dcp import Agx, Dcp, Grant, PAGE, engine, words
+import dcp_model
 from astral_cli import subdirectory
 from astral_firmware import APPLE, Bundle
 from astral_store import Store
@@ -102,7 +103,44 @@ class ComputeBoard(Asc):
         return key if self.fault != "late" else (*key[:-1], key[-1]+256)
 
 
-class Graphics(unittest.TestCase):
+class DisplayBoard(dcp_model.Board):
+    fault = None
+    reset_ok = True
+    late = None
+
+    def sample(self):
+        raw = bytearray(super().sample())
+        if self.fault == "short":
+            return raw[:-1]
+        offsets = {"reader": 64, "writer": 320, "magic": 384, "channel": 392,
+                   "seq": 401, "status": 440, "rx": 444, "tx": 452,
+                   "length": 460, "cmd": 512, "id": 532}
+        if self.fault in offsets:
+            raw[offsets[self.fault]] ^= 2
+        return raw
+
+    def latch(self, key):
+        proof = list(super().latch(key))
+        if self.fault == "early":
+            proof[6] -= 1
+        if self.fault == "missing":
+            return None
+        if self.fault == "other":
+            proof[5] += 1
+        return tuple(proof)
+
+    def reset(self, *key):
+        return super().reset(*key) if self.reset_ok else None
+
+    def drain(self, key, reset):
+        if reset and self.late == key[4]:
+            return (*key[:3], key[3]-1, *key[4:])
+        if not reset and self.fault == "fence":
+            return (*key[:3], key[3]+1, *key[4:])
+        return super().drain(key, reset)
+
+
+class SignedBoard(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         base = Path(cls.enterClassContext(TemporaryDirectory()))
@@ -121,9 +159,85 @@ class Graphics(unittest.TestCase):
         package = invoke("astral", "firmware", "--source", source, "--target", "t8132",
                          "--vault", keys, "--key", "builder")
         root = json.loads(invoke("prism", "--store", store, "astral", "import", data=package))["root"]
-        cls.bundle = Bundle(cls.enterClassContext(Store(store)), root, "t8132")
-        cls.fd = cls.enterClassContext(subdirectory(source))
-        cls.source = source
+        cls.source, cls.store, cls.root = source, store, root
+
+
+class Graphics(SignedBoard):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.bundle = Bundle(cls.enterClassContext(Store(cls.store)), cls.root, "t8132")
+        cls.fd = cls.enterClassContext(subdirectory(cls.source))
+
+    def test_panel(self):
+        p = dcp_model.panel(121, 37)
+        for bad in (replace(p, hz=23), replace(p, hz=121), replace(p, width=0),
+                    replace(p, stride=484), replace(p, stride=448), replace(p, stride=16448),
+                    replace(p, tx=p.rx), replace(p, responses=p.frames[1]+PAGE),
+                    replace(p, commands=p.scratch+0x2fc000), replace(p, channel=8),
+                    replace(p, frames=(p.frames[0], p.frames[0]+PAGE, p.frames[2])),
+                    replace(p, frames=(p.frames[0], p.frames[1], (1 << 40)-PAGE))):
+            state = bytearray(27*8)
+            proof = words(0x23200b0c00000001, 1)
+            self.assertFalse(engine().call("display", state, bad.encode(2, 1), proof,
+                                           dcp_model.Board(p).queues()))
+            self.assertEqual(state, bytes(27*8))
+
+    def test_scanout_reap(self):
+        p = dcp_model.panel(121, 37)
+        for fault in ("reader", "writer", "magic", "short", "channel", "seq", "status",
+                      "rx", "tx", "length", "cmd", "id", "early", "other", "missing", "fence"):
+            with self.subTest(fault=fault):
+                board = DisplayBoard(p)
+                queue = Dcp(board, p)
+                queue.start(self.bundle, self.fd)
+                self.addCleanup(queue.close)
+                queue.present(lambda _: None)
+                board.fault = fault
+                board.reset_ok = False
+                with self.assertRaises(OSError):
+                    queue.present(lambda _: None)
+                self.assertEqual(len(queue.loans), 2)
+                self.assertFalse(queue.online)
+                board.reset_ok = True
+                for i, addr in enumerate((*p.frames, p.tx)):
+                    board.late = addr
+                    self.assertFalse(queue.close())
+                    self.assertEqual(queue.drained, i)
+                    self.assertEqual(len(queue.loans), 2)
+                board.late = None
+                self.assertTrue(queue.close())
+                self.assertFalse(queue.loans)
+                self.assertFalse(board.slots)
+
+    def test_display(self):
+        for hz in (24, 120):
+            p = dcp_model.panel(121, 37, hz=hz)
+            board = dcp_model.Board(p)
+            queue = Dcp(board, p)
+            queue.start(self.bundle, self.fd)
+            self.addCleanup(queue.close)
+            with self.assertRaises(ValueError):
+                queue.present(None, due=1_000_000_000//hz-1)
+            for i in range(1, 38):
+                rgba = bytes([i, 10, 150, 255])*(121*37)
+                latch = queue.present(lambda buf: buf.__setitem__(slice(None), rgba))
+                self.assertEqual(latch.swap, i)
+                self.assertEqual(latch.tick, i*(1_000_000_000//hz))
+                self.assertEqual(latch.ticket.serial, i)
+                self.assertEqual(latch.ticket.active, (i-1)%3+1)
+                self.assertEqual(latch.ticket.recycled, (i-2)%3+1 if i > 1 else 0)
+                self.assertEqual(tuple(queue.loans), (p.frames[(i-1)%3],))
+                self.assertEqual(board.image(), rgba)
+                raw = queue.loans[queue.front].pixels
+                row = bytes([150, 10, i, 255])*121+bytes(28)
+                self.assertEqual(raw, row*37+bytes(2*PAGE-37*512))
+            self.assertEqual(board.rx, (37*384)%4096)
+            self.assertTrue(queue.close())
+            self.assertTrue(queue.close())
+            self.assertFalse(queue.loans)
+            self.assertFalse(board.slots)
+            self.assertFalse(queue.online)
 
     def open(self, grant=GRANT):
         board = ComputeBoard()

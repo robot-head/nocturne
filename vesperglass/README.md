@@ -33,6 +33,24 @@ wrap through the emblem, the pane shows the vector mark beside the
 account and the same system fields below. Widen the pane to see the
 ASCII card again.
 
+## Apple display model
+
+To send Vello output through the [DCP scanout driver](../drivers/#dcp-scanout),
+use an initialized AArch64 Astral store, the root of a signed
+[t8132 firmware package](../astral/#coprocessor-firmware) and the
+directory with the corresponding independent handoff measurements.
+
+~~~sh
+bin/vesperglass --dcp-model "$STORE" "$ROOT" "$HANDOFF" --capture panel.png
+bin/vesperglass --dcp-model "$STORE" "$ROOT" "$HANDOFF"
+~~~
+
+Both the PNG and SDL window read the plane latched by the scripted
+display service. The adapter checks padded rows and converts BGRA
+back to RGBA. Changing the window size retires all three mappings and
+starts a new display epoch. Rendering still uses the host Vulkan device.
+The virtual panel cannot establish a hardware refresh rate.
+
 ## Constellation
 
 The 28 px top bar shows nine workspaces, the focused surface, a launcher,

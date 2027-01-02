@@ -85,5 +85,5 @@ fn run(abort: bool) -> bool {
 }
 
 fn main() -> u64 {
-    if run(false) && run(true) { 42 } else { 1 }
+    if run(false) && run(true) && self::disp::run() { 42 } else { 1 }
 }

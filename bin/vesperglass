@@ -41,10 +41,17 @@ def main():
     cli.add_argument("--chronicle", metavar=("FILE", "ROOT"), nargs=2,
                      help="open one explicit trace and its BLAKE3 root against the editor source")
     cli.add_argument("--capture", type=Path, metavar="PNG", help="write a new PNG and exit without opening a window")
+    cli.add_argument("--dcp-model", nargs=3, metavar=("STORE", "ROOT", "HANDOFF"),
+                     help="send rendered frames through a scripted Apple disp0 service")
     lane = cli.add_mutually_exclusive_group()
     lane.add_argument("--servo", action="store_true", help="open HTML in the isolated compatibility guest")
     lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
+    plane = None
+    if args.dcp_model:
+        from dcp_model import factory
+        plane = factory(*args.dcp_model)
+    del args.dcp_model
     if args.ink and not args.loupe:
         cli.error("--ink requires --loupe")
     if args.review is not None or args.stage is not None:
@@ -60,7 +67,7 @@ def main():
             args.chronicle = f.read(MAX_BYTES+1), bytes.fromhex(tag)
         args.atelier = True
     if args.capture:
-        with Desktop(args, *args.size) as desk, Presenter() as display:
+        with Desktop(args, *args.size) as desk, Presenter(plane=plane) as display:
             def capture(frame):
                 data = png(*args.size, frame)
                 with args.capture.open("xb") as stream:
@@ -71,7 +78,7 @@ def main():
     else:
         from glass_sdl import Host
         with Host(*args.size) as host, Desktop(args, *host.size) as desk:
-            host.run(desk)
+            host.run(desk, presenter=Presenter(plane=plane))
 
 
 if __name__ == "__main__":

@@ -37,3 +37,32 @@ pub fn event(inout state: Slice[u64], in key: Slice[u64], in sample: Slice[u8]) 
 pub fn event_head(in state: Slice[u64]) -> u64 {
     self::agx::event_head(in state)
 }
+
+pub const VBLANK: u64 = 5;
+
+pub fn display(
+    inout state: Slice[u64],
+    in grant: Slice[u64],
+    in proof: Slice[u8],
+    in queues: Slice[u8],
+) -> u64 {
+    self::dcp::attach(inout state, in grant, in proof, in queues)
+}
+
+pub fn flip(
+    inout state: Slice[u64],
+    in key: Slice[u64],
+    in rings: Slice[u8],
+    inout packet: Slice[u8],
+) -> u64 {
+    self::dcp::flip(inout state, in key, in rings, inout packet)
+}
+
+pub fn scanout(
+    inout state: Slice[u64],
+    in key: Slice[u64],
+    in snapshot: Slice[u8],
+    inout packet: Slice[u8],
+) -> u64 {
+    self::dcp::advance(inout state, in key, in snapshot, inout packet)
+}

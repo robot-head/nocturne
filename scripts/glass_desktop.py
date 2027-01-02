@@ -683,9 +683,10 @@ class Desktop:
 
 
 class Presenter:
-    def __init__(self):
+    def __init__(self, *, plane=None):
         self.device = Renderer()
         self.plane = self.clock = None
+        self._make_plane = plane or Plane
 
     def present(self, desktop, scanout, *, now=None, cursor=True):
         scene = desktop.scene(now=now, cursor=cursor)
@@ -704,7 +705,7 @@ class Presenter:
         if first:
             if self.plane:
                 self.plane.close()
-            self.plane = Plane(*size)
+            self.plane = self._make_plane(*size)
             self.clock = Clock()
         if self.clock.advance(focus, (1 << damage)-1) is None:
             # The first scanout is immediate. Subsequent requests coalesce

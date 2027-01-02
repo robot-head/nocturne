@@ -104,6 +104,33 @@ synthetic firmware measurements and work completion. G16G command
 construction, shader execution, UAT and DART programming and hardware
 interrupts still need a physical board implementation.
 
+## DCP scanout
+
+The [disp0 driver](apple_agx_dcp/src/dcp.ves) negotiates the `0x20`
+and `0x23` endpoints of an authenticated RTKit session. The board
+supplies a discovered `disp0-service`, a channel and an idle pair of
+4 KiB AFK rings. Each swap sends three EPIC commands on service
+`0xc0` using the iBoot 13.3+ layout. The driver sets one linear
+BGRA plane with matching source and destination rectangles.
+
+An acquired reply must match the pending ring offsets, sequence,
+channel, buffer addresses and lengths. A successful swap-end reply
+still leaves the previous frame pinned. A separate VBlank observation
+must match the plane, incarnation, serial, address and swap ID and
+reach the scheduled tick. Reuse then requires a DART fence on the
+retired image. On failure, the driver retains all staged frames until
+reset and four drains cover the three scanout mappings and control
+pages. Each session ends before its 16-bit request sequence wraps.
+
+The [scripted peer](../scripts/dcp_model.py) independently packs and
+checks the messages and reads back the latched pixels. The adapter
+copies VesperGlass RGBA into display-owned, stride-padded 16 KiB
+pages. Its clock advances at the requested deadline. See the
+[capture command](../vesperglass/#apple-display-model) and
+[tests](../scripts/test_glass_dcp.py). This profile assumes ring
+setup and service discovery. It does not implement the separate IOMFB
+command endpoint or measure physical display timing.
+
 ## AD102 compute channel
 
 The [Vesper driver](nv_ad102/) accepts a fixed set of channel grants
