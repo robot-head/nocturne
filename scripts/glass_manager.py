@@ -145,12 +145,19 @@ class Manager:
             layers.append(Layer(key, i, a.x, a.y, a.w, a.h, lens=lens.wire if lens else None))
         return compose(self.width, self.height, layers, pointer=pointer)
 
+    def _select(self, target):
+        self.seat.select(target.identity)
+        if self.tiling[self.space]:
+            for owner in self.visible():
+                if self.windows[owner] is not target:
+                    self.windows[owner].zoom = False
+
     def open(self, owner, bounds):
         if (type(owner) is not int or not 2 <= owner < 1 << 64 or owner in self.windows
                 or len(self.windows) >= 32):
             raise ValueError("invalid or duplicate client")
         surface = Surface(Focus(owner, self.serial+1), self.fit(bounds), self.space)
-        self.seat.select(surface.identity)
+        self._select(surface)
         self.serial += 1
         self.windows[owner] = surface
         self.order.append(owner)
@@ -159,7 +166,7 @@ class Manager:
         target = self.windows[owner]
         if target.space != self.space:
             self.switch(target.space)
-        self.seat.select(target.identity)
+        self._select(target)
         target.hidden = False
         self.order.remove(owner)
         self.order.append(owner)

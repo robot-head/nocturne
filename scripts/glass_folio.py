@@ -132,6 +132,16 @@ class FolioApp:
         self.dialog = action
         self.query = ""
 
+    def open_file(self, name):
+        if self.dialog:
+            raise ValueError("Finish the current Folio prompt first")
+        if self.editor.dirty:
+            raise ValueError("Save changes or undo them before opening another file")
+        self.editor = Editor.open(self.wallet, name)
+        self.clipboard = ""
+        self.drag = None
+        self.reveal = True
+
     def _answer(self):
         action, query = self.dialog, self.query
         if not query:

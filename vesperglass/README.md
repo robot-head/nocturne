@@ -1,7 +1,7 @@
 # VesperGlass
 
 The Linux host runs the Constellation desktop with GlassTerm (Conduit),
-Folio and the [Lumen browser](../lumen/).
+Folio, the [Lumen browser](../lumen/) and [Cartograph](../cartograph/).
 Install the [Python dependencies](../tools/requirements.txt).
 Use the Vesper installation and source checkout in the [build guide](../README.md).
 Install SDL2, a Vulkan compute driver, Rust with Cargo, Open Sans and DejaVu
@@ -15,9 +15,11 @@ sh scripts/build-vello.sh
 bin/vesperglass
 bin/vesperglass --size 1560x910 --capture desktop.png
 bin/vesperglass --url lumen:home --capture browser.png
+bin/vesperglass --app cartograph --image example.img --cwd project
 ~~~
 
 The capture command creates a new file. It does not open a host window.
+The Cartograph example uses the Oxbow image created below.
 The terminal uses the same checked Vesh plan and Conduit lanes as the command
 line. Startup runs `prism sysinfo`. Values reflect this session, including the
 host account and wallet. A plain launch grants no directory.

@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from glass_desktop import Desktop, Presenter
+from glass_desktop import APPS, Desktop, Presenter
 from glass_render import png
 from identity import add_grants
 
@@ -25,6 +25,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     add_grants(cli)
     cli.add_argument("--size", type=geometry, default=(1560, 910), help="desktop size in pixels")
+    cli.add_argument("--app", choices=sorted(APPS), help="focus and maximize an application at startup")
     cli.add_argument("--lens-state", type=Path, metavar="FILE",
                      help="load and save schema-specific view settings in this file")
     cli.add_argument("--url", metavar="ADDRESS", help="open Lumen at a local or granted address")
@@ -40,7 +41,7 @@ def main():
     lane.add_argument("--media", action="store_true", help="use Wasm HarfBuzz text shaping and WebP and AV1 decoding")
     args = cli.parse_args()
     if args.review is not None:
-        if args.file or args.chronicle or args.url:
+        if args.file or args.chronicle or args.url or args.app:
             cli.error("--review opens its own Folio session")
         from atelier_review import MAX_PLAN
         with args.review.open("rb") as f:

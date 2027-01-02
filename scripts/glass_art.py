@@ -81,6 +81,26 @@ def icon(scene, name, x, y, size, paint=MOON, weight=None):
     if name == "terminal":
         line((3, 5), (10, 12), (3, 19))
         line((12, 19), (21, 19))
+    elif name == "folder":
+        line((2, 19), (2, 5), (9, 5), (12, 8), (22, 8), (22, 19), (2, 19))
+        line((3, 11), (21, 11))
+    elif name == "file":
+        line((5, 21), (5, 3), (14, 3), (19, 8), (19, 21), (5, 21))
+        line((14, 3), (14, 8), (19, 8))
+        line((8, 14), (16, 14))
+    elif name == "columns":
+        for i in (3, 10, 17):
+            line((i, 3), (i+4, 3), (i+4, 21), (i, 21), (i, 3))
+    elif name == "grid":
+        for i in (3, 14):
+            for j in (3, 14):
+                line((i, j), (i+7, j), (i+7, j+7), (i, j+7), (i, j))
+    elif name == "branch":
+        ring(6, 5, 3)
+        ring(6, 19, 3)
+        ring(18, 8, 3)
+        line((6, 8), (6, 16))
+        line((6, 13), (12, 13), (16, 10))
     elif name == "editor":
         line((4, 20), (5.5, 14.5), (17.4, 2.6), (21.4, 6.6), (9.5, 18.5), (4, 20))
         line((14.8, 5.4), (18.6, 9.2))

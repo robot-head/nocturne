@@ -80,7 +80,7 @@ distinctions matter when choosing hardware or downloading an image.
 | 9.4 · Provisioning | [Astral machine profiles](astral/), hosted workspaces and volume tools | Board firmware bundles and direct workspace mounts on physical devices |
 | 9.5 · Aegis | Per-task mappings and a capability broker | OCI layers, Linux personality, second-stage translation and device grants |
 | 10.4 · Native graphics | Vello on Linux and framebuffer output under QEMU | AGX, DCP, NVIDIA GSP-RM, native scanout and physical refresh measurements |
-| 10.5 · Desktop suite | [Constellation](vesperglass/#constellation), nine workspaces, tiled keyboard navigation, overview, command palette, [schema-checked lenses](vesperglass/#reshaping-views), GlassTerm, Folio and Lumen | Additional apps, direct capability transfer and measured frame time |
+| 10.5 · Desktop suite | [Constellation](vesperglass/#constellation), nine workspaces, tiled keyboard navigation, overview, command palette, [schema-checked lenses](vesperglass/#reshaping-views), [Cartograph](cartograph/) with Oxbow lineage and typed filters, GlassTerm, Folio and Lumen | Additional apps, direct capability transfer and measured frame time |
 | 12.5 · Crucible-Linux | [Hosted editor and workspaces](atelier/) | Linux devbox activation, Wayland forwarding and deterministic Linux replay |
 
 ## Reproducing checks

@@ -9,6 +9,8 @@ check_package vesperglass
 replay_package tests/glass
 check_package vesperglass/shell
 replay_package tests/shell
+check_package cartograph
+replay_package tests/cartograph
 reject tests/duplicate-view E0303
 reject tests/private-view E0112
 check_package vesperglass/seat
@@ -61,6 +63,7 @@ python3 scripts/test_glass_planes.py
 python3 scripts/test_glass_manager.py
 python3 scripts/test_glass_shell.py
 python3 scripts/test_glass_lens.py
+python3 scripts/test_cartograph.py
 python3 scripts/test_glass_terminal.py
 python3 scripts/test_glass_grid.py
 python3 scripts/test_glass_jobs.py

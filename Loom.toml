@@ -2,7 +2,7 @@
 # The build metadata is the BLAKE3 digest of Loom.sources.
 [package]
 name = "@nocturne/distribution"
-version = "0.1.0+blake3.90ca23cb7e1b93977e6951f45269193b021b9416128474c2ecae778a61c07df9"
+version = "0.1.0+blake3.a2bec21900e1ae84f2a1ea1389b3d445d96c0eecda85fae044d0d51a704cb93c"
 edition = "2026"
 capability_ceiling = ["Alloc", "ConstTime", "DetFloat", "Fail", "Ffi[BatchPipe]", "Ffi[Board]", "Ffi[DisplayPipe]", "Ffi[InitialTask]", "Ffi[RenderPipe]", "Ffi[SeatPipe]", "Ffi[TilePipe]", "Ffi[VendorPhy]", "Ffi[Virt]", "Ffi[Worker]", "FsRead", "Isa", "Pulse", "Region"]
 forbid_unsafe_ffi = false
@@ -22,6 +22,7 @@ forbid_unsafe_ffi = false
 "@nocturne/cadence-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/calculus-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/capsule-check" = { version = "=0.1.0", effects = [] }
+"@nocturne/cartograph-check" = { version = "=0.1.0", effects = [] }
 "@nocturne/cascade-check" = { version = "=0.1.0", effects = ["Alloc", "DetFloat", "Fail", "Isa", "Pulse"] }
 "@nocturne/castore-index-tests" = { version = "=0.1.0", effects = [] }
 "@nocturne/cells-check" = { version = "=0.1.0", effects = ["Alloc"] }

@@ -46,6 +46,8 @@
 {"blake3":"17f5c48d688e59922f8104d2b22b28e0f8518a1e8e71f52e7e9d0fe2bdc9b20e","path":"nocturne/atelier/ranker/src/lib.ves"}
 {"blake3":"36dcc163e5dda02ccb456204c052c1c76214668dab00909c10d9bfedf7e595dd","ceiling":["Alloc","Fail"],"package":"@nocturne/atelier-unit","path":"nocturne/atelier/unit/Loom.toml"}
 {"blake3":"b62bc418215ccdf9489648f0bfc20867b6f01b936d54c16efdbbb39b98789ae7","path":"nocturne/atelier/unit/src/lib.ves"}
+{"blake3":"38a221e5154edbd477fbb48f6d37e0f778e5bde3e08267d2a3fe118161397e3f","ceiling":[],"package":"@nocturne/cartograph","path":"nocturne/cartograph/Loom.toml"}
+{"blake3":"1a55932dd83b4afd44054a010a7735875dfaf26d28aa2cf4673e7f18d74755e3","path":"nocturne/cartograph/src/lib.ves"}
 {"blake3":"c2be93f57ee7f070e0c0a3dedcc80c52c46ecc8d5c36eedf2f13ac453c512759","path":"nocturne/contracts/atelier.ves"}
 {"blake3":"ad73a90efacba1c2832d106cb9ecbe48df75c374bbd9dfb33dc6d50546e59b31","path":"nocturne/contracts/decode.ves"}
 {"blake3":"960b6a498f3f667f2f7471d6a73e7bf1c374eeab5a1818a651c3b131c5b75ff8","path":"nocturne/contracts/doorbell.ves"}
@@ -406,6 +408,8 @@
 {"blake3":"d7df4e9b9043dcbb2ddeecc051e46977a43e9c71deff477e190c21dd402ad135","path":"nocturne/tests/calculus/src/lib.ves"}
 {"blake3":"9380db7ae9df757b307b79d4a4187e4a6a3c9b5e0d30a67f41c1993551c1641f","ceiling":[],"package":"@nocturne/capsule-check","path":"nocturne/tests/capsule/Loom.toml"}
 {"blake3":"53b811c66ac27b9b7a8a712fa81ec5d34ad7f3930e34e5522ff50c749e8589ef","path":"nocturne/tests/capsule/src/lib.ves"}
+{"blake3":"612a1843a0662ca57838faf159a74c295ad3123bd23336d4c71e4907fc97f5ef","ceiling":[],"package":"@nocturne/cartograph-check","path":"nocturne/tests/cartograph/Loom.toml"}
+{"blake3":"5bcdb740b19c5dd5a34b026b5dd3ec39def7015f32d386d859fba67a1779e002","path":"nocturne/tests/cartograph/src/lib.ves"}
 {"blake3":"15f4504be33cd0142dac507bb98ef12aec9b3fcfdba9b4261b12dd681e400e28","ceiling":["DetFloat","Isa","Pulse"],"package":"@nocturne/cascade-check","path":"nocturne/tests/cascade/Loom.toml"}
 {"blake3":"595a421ddd5d889610d9b86332ee1e05272d71c2f665beea28e57fbe0a4ed9f4","path":"nocturne/tests/cascade/src/lib.ves"}
 {"blake3":"cf72e32fc1233db932960777e9361cd6561503b9f2a1977003ef57aa2421c59e","path":"nocturne/tests/cdt.ves"}

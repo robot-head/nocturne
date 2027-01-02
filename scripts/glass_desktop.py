@@ -7,6 +7,7 @@ import glass_chrome as ui
 from display import Plane
 from glass_art import emblem
 from glass_clock import Clock
+from glass_cartograph import Cartograph
 from glass_console import ConsoleApp
 from glass_folio import FolioApp
 from glass_input import Gesture, Seat
@@ -19,8 +20,11 @@ from glass_shell import Shell
 from glass_terminal import Console, printable
 from glass_views import Change, Tree, View
 from identity import open_wallet
+from wallet import RO
 
 CONDUIT, FOLIO, LUMEN = 2, 3, 4
+CARTOGRAPH = 5
+APPS = {"cartograph": CARTOGRAPH, "glassterm": CONDUIT, "folio": FOLIO, "lumen": LUMEN}
 
 
 class Desktop:
@@ -54,6 +58,7 @@ class Desktop:
             stack.callback(self.apps[FOLIO].close)
             self.apps[LUMEN] = LumenApp(self.wallet, args)
             stack.callback(self.apps[LUMEN].close)
+            self.apps[CARTOGRAPH] = Cartograph(self.wallet, self.preferences, self.launch)
             self.show(FOLIO)
             self.show(CONDUIT)
             if args.file or atelier:
@@ -73,6 +78,11 @@ class Desktop:
                     self.desk.maximize(FOLIO)
                 self.attention()
             self.apps[CONDUIT].start()
+            if getattr(args, "app", None) and not self.inspector:
+                owner = APPS[args.app]
+                self.show(owner)
+                if not self.desk.windows[owner].zoom:
+                    self.desk.maximize(owner)
             self._stack = stack.pop_all()
 
     def facts(self):
@@ -101,6 +111,8 @@ class Desktop:
         if owner == LUMEN:
             self.apps[LUMEN].open()
             self.connections["browser"] = "Lumen (origin capsules, Vello)"
+        elif owner == CARTOGRAPH:
+            self.apps[owner].open()
         if owner in self.desk.windows:
             self.desk.focus(owner)
         else:
@@ -109,6 +121,8 @@ class Desktop:
         self.changed(owner)
 
     def changed(self, owner=None):
+        if self.desk.front != CARTOGRAPH or self.drag is None:
+            self.apps[CARTOGRAPH].brush = None
         self.pending = True
         if owner:
             self.epoch[owner] = self.epoch.get(owner, 0)+1
@@ -217,6 +231,13 @@ class Desktop:
         kind, value = action
         if kind == "space":
             self.desk.switch(value)
+        elif kind == "file":
+            path, inode = value
+            folio = self.apps[FOLIO]
+            with folio.wallet._at(path, RO) as (volume, target):
+                with volume.pinned(target, inode):
+                    folio.open_file(path.decode("utf-8"))
+            self.show(FOLIO)
         elif kind == "reshape":
             self.panel("reshape")
         elif kind == "setting":
@@ -410,7 +431,8 @@ class Desktop:
             self.drag = ("resize", k, x, y, r)
         else:
             self.drag = ("select", k, x, y, r)
-            self._app(self.apps[k].pointer, "down", x, y, ctrl=ctrl, shift=shift)
+            extra = {"twice": twice} if k == CARTOGRAPH else {}
+            self._app(self.apps[k].pointer, "down", x, y, ctrl=ctrl, shift=shift, **extra)
 
     def pointer(self, phase, x, y, *, ctrl=False, shift=False, twice=False):
         d = self.desk
@@ -419,6 +441,7 @@ class Desktop:
         self.mouse = x, y
         if phase == "down":
             self.drag = None
+            self.apps[CARTOGRAPH].brush = None
             d.seat.advance()
             self._down(x, y, ctrl, shift, twice)
         elif self.drag:
